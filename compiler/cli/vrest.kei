@@ -228,9 +228,9 @@ fn with_detail(n0: Note, tag: Str, rest: Str, func: Str) -> Note {
         let pair = Shown { name: uv.before, value: uv.after }
         if tag == "show" {
             n.proof.has_cex = true
-            // the bounds a `for` loop keeps (`__for_lo_L_C`) are the
-            // compiler's, not the program's
-            if !starts(uv.before, "__for_") {
+            // `$lo_3_5`, `$place1`, `$ok1`: a local that the front end adds,
+            // not the program
+            if !starts(uv.before, "$") {
                 n.proof.cex = push(n.proof.cex, pair)
             }
         } else {
@@ -498,7 +498,7 @@ fn finish(io: Io, pk: Pkg, texts: [Str], fl: Flags) -> Int {
     if limit > 1000 {
         limit = 1000
     }
-    ns = suggest_invariants(io, d, ns, targets, traces, ts, infos, files, pk.argv, limit)
+    ns = suggest_invariants(io, d, ns, targets, traces, infos, files, pk.argv, limit)
     ns = with_sources(io, append_notes(ns, warning_notes(pk.warns)))
     print_notes(io, pk.notes)
     print_report(io, ns, reps, ok, fl.as_json, saved, nsaved)

@@ -43,6 +43,8 @@ struct Df {
     vals: [Str],
     val_u: [Int],
     val_k: [Int],
+    // the functions whose precondition has a spec fn, and its name
+    pre_fns: [Str],
     pres: [Str],
     diags: [load.Diag],
 }
@@ -156,16 +158,18 @@ fn all_names(units: [load.Unit]) -> [Str] {
     return out
 }
 
-// The package part of a qualified name ("" for the main package).
+// The package part of a qualified name ("" for the main package). Type
+// arguments have packages of their own.
 fn package_of(name: Str) -> Str {
-    var i = len(name)
+    let h = head(name)
+    var i = len(h)
     while i > 0
-        invariant 0 <= i && i <= len(name)
+        invariant 0 <= i && i <= len(h)
         decreases i
     {
         i = i - 1
-        if name[i] == '.' {
-            return substr(name, 0, i)
+        if h[i] == '.' {
+            return substr(h, 0, i)
         }
     }
     return ""
@@ -429,7 +433,7 @@ fn lift(inout units: [load.Unit], u: Int, lk: Int, inout st: Df) -> Str
         return ""
     }
     let ln = nodes[lk]
-    let name = fresh(&st, qualified(unit_package(x.p), "lambda_" + to_str(ln.line) + "_" + to_str(ln.col)))
+    let name = fresh(&st, "lambda_" + to_str(ln.line) + "_" + to_str(ln.col))
     let ns = cap_names(ln.text)
     let ts = cap_types(ln.text)
     var ps = array(0, 0)
@@ -464,14 +468,16 @@ fn lift(inout units: [load.Unit], u: Int, lk: Int, inout st: Df) -> Str
 fn pre_of(inout units: [load.Unit], name: Str, inout st: Df) -> Str
     ensures len(units) == len(old(units))
 {
-    let pname = qualified(package_of(name), "pre_of_" + short_name(name))
-    if index_of(st.pres, pname) >= 0 {
-        return pname
+    let known = index_of(st.pre_fns, name)
+    if known >= 0 && known < len(st.pres) {
+        return st.pres[known]
     }
+    let pname = fresh(&st, qualified(package_of(name), "pre_of_" + short_name(name)))
     let u = decl_unit(units, name)
     if u < 0 || u >= len(units) {
         return pname
     }
+    st.pre_fns = push(st.pre_fns, name)
     st.pres = push(st.pres, pname)
     var x = units[u]
     let f = decl_node(x.p, name)
@@ -806,7 +812,7 @@ fn instantiate_req(inout units: [load.Unit], r: Req, inout st: Df)
                     invariant 0 <= j && j <= len(tys)
                     decreases len(tys) - j
                 {
-                    let cname = pn.text + "__c" + to_str(j)
+                    let cname = pn.text + "$c" + to_str(j)
                     let ck = type_node(&nodes, tys[j], pn.line, pn.col)
                     let cp = add_node(&nodes, mk("param", cname, pn.line, pn.col, [ck]))
                     capps = push(capps, cp)
@@ -983,7 +989,8 @@ pub fn defun(units0: [load.Unit]) -> Defun {
     var units = units0
     let tpls = templates(units)
     var st = Df { tpls: tpls, keys: array(0, ""), insts: array(0, ""), work: array(0, Req { tpl: 0, inst: "", targets: array(0, ""), captys: array(0, "") }),
-        names: all_names(units), vals: array(0, ""), val_u: array(0, 0), val_k: array(0, 0), pres: array(0, ""),
+        names: all_names(units), vals: array(0, ""), val_u: array(0, 0), val_k: array(0, 0), pre_fns: array(0, ""),
+        pres: array(0, ""),
         diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }) }
     if len(tpls) == 0 {
         return Defun { units: units, diags: st.diags, unused: array(0, "") }

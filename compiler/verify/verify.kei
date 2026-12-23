@@ -2637,7 +2637,7 @@ fn sf_name(n: Str) -> Str {
 }
 
 fn is_box(n: Str) -> Bool {
-    return contains(n, "__box<")
+    return contains(n, "$box<")
 }
 
 // ---- type facts

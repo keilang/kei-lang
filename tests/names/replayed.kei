@@ -1,0 +1,37 @@
+// A counterexample is shown and run with the names of the source, also when
+// the C spells them differently (ADR 0103).
+enum Kind {
+    A_x(Int),
+    B,
+}
+
+struct S {
+    max_x: Int,
+    k: Kind,
+}
+
+type Small_x = Int where 0 <= self && self < 100
+
+fn f(o: Option<Int>, s: S) -> Int
+    ensures result != 3
+{
+    match o {
+        Some(v) => {
+            return v
+        }
+        None => {
+            return 0
+        }
+    }
+}
+
+fn g(n: Int) -> Small_x
+    requires 0 <= n && n <= 1000
+{
+    let y_x: Small_x = n
+    return y_x
+}
+
+fn main(io: Io) {
+    println(io, f(None, S { max_x: 1, k: B }) + g(1))
+}

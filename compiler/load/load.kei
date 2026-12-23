@@ -530,11 +530,14 @@ fn resolve(l: L, info: PkgInfo, key: Str, is_main: Bool, aliases: [Str], paths: 
     } else {
         local = index_of(info.decls, n) >= 0
     }
-    if local && !is_main {
-        return key + "." + n
-    }
     if !local && key != "std/core" && in_prelude(kind, n) && find_pkg(l, "std/core") >= 0 {
         return "std/core." + n
+    }
+    // an unknown type or variant is one that the package lacks, not one that
+    // the program happens to declare; an unknown value or function may still
+    // be a local variable or a built-in (the checker knows)
+    if !is_main && (local || kind == "variant" || (kind == "type" && n != "fn")) {
+        return key + "." + n
     }
     return n
 }
@@ -620,7 +623,7 @@ fn name_kind(kind: Str, text: Str) -> Str {
     if kind == "ty" && !is_builtin_type(text) {
         return "type"
     }
-    if kind == "variant" || kind == "is" || kind == "pat" {
+    if kind == "variant" || kind == "is" || (kind == "pat" && text != "true" && text != "false") {
         return "variant"
     }
     if kind == "var" || kind == "inout" {
@@ -632,7 +635,21 @@ fn name_kind(kind: Str, text: Str) -> Str {
     return ""
 }
 
-// Qualify every global name in a parsed file; returns the aliases used.
+// The type parameters `K,V` of a declaration, named as its package's own.
+fn own_params(key: Str, ps: Str) -> Str {
+    var o = key + "."
+    for i in 0..len(ps) {
+        o = o + from_byte(ps[i])
+        if ps[i] == ',' {
+            o = o + key + "."
+        }
+    }
+    return o
+}
+
+// Qualify every global name in a parsed file; returns the aliases used. The
+// type parameters of an imported package are qualified too: `T` in std is
+// not the type `T` that the program may declare.
 fn qualify(l: L, info: PkgInfo, key: Str, is_main: Bool, inout p: parse.P) -> [Str] {
     let imps = imports(p)
     var aliases = array(0, "")
@@ -657,7 +674,11 @@ fn qualify(l: L, info: PkgInfo, key: Str, is_main: Bool, inout p: parse.P) -> [S
     {
         let n = nodes[k]
         let nk = node_kind(n)
-        if nk != "" {
+        if n.kind == "tvar" && !is_main {
+            var m = n
+            m.text = key + "." + n.text
+            nodes[k] = m
+        } else if nk != "" {
             let q = resolve(l, info, key, is_main, aliases, paths, nk, n.text, &used)
             if q != n.text {
                 var m = n
@@ -668,6 +689,17 @@ fn qualify(l: L, info: PkgInfo, key: Str, is_main: Bool, inout p: parse.P) -> [S
         k = k + 1
     }
     p.nodes = nodes
+    if !is_main {
+        var ps = p.gparams
+        let n = len(ps)
+        p.gparams = []
+        for g in 0..n
+            invariant len(ps) == n
+        {
+            ps[g] = own_params(key, ps[g])
+        }
+        p.gparams = ps
+    }
     return used
 }
 

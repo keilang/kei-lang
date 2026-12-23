@@ -295,7 +295,7 @@ fn run_outputs(io: Io, p: gen.CProgram, ts: [gen.Testee]) -> Int {
         invariant 0 <= t
         decreases len(ts) - t
     {
-        todo = push(todo, gen.c_ident(ts[t].name))
+        todo = push(todo, ts[t].name)
         t = t + 1
     }
     var rounds = 0
@@ -444,7 +444,7 @@ fn c_index(ts: [gen.Testee], c: Str) -> Int {
         invariant 0 <= i
         decreases len(ts) - i
     {
-        if gen.c_ident(ts[i].name) == c {
+        if ts[i].name == c {
             return i
         }
         i = i + 1

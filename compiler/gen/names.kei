@@ -1,0 +1,206 @@
+// The names of the generated C (ADR 0103).
+//
+// The part of a C identifier before its first `_` is its family. A family
+// holds the names of one kind of thing in the program, or names of the
+// compiler's own, never both. So no name in a program can change what
+// another name of the C means, whatever it looks like: a C keyword, a macro
+// of a system header or a name the compiler makes up.
+//
+//     v_X             the local or parameter X
+//     pp_X vo_X       where an `inout` parameter X is, and what it held
+//                     when the function was called
+//     f_X f_X__I      the field X, and payload I of the variant X
+//     k_X             the function X
+//     kpre_X kbody_X  its precondition and its body, when they are checked
+//     ktk_X ktkrun_X  the record of a task that runs X, and what runs it
+//     ksc_X kchs_X    the state of the scope X and of the channel X
+//     kt_X kok_X      the type X, and whether a value satisfies its `where`
+//     kr_T ks_T ...   what is done with a value of the type with id T (tid)
+//     ka_X krun_X ... how the test harness calls X (fn_harness)
+//     kg_T kp_T ...   how it makes and prints a value of the type T
+//
+// The compiler's own names are `kl_*` for a local of a generated function,
+// `kei_*` for the runtime, and `ktest_*` and `kx*` for what the harness and
+// the explorer keep. X is written by c_ident, which never gives two names
+// one spelling. The C's names stay in the C: what a program prints or
+// reports has the names of the source (kei_ident).
+import "github.com/keilang/kei-lang/compiler/parse"
+
+// A byte that may appear in a C identifier.
+spec fn ident_byte(c: Int) -> Bool {
+    return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') || c == '_'
+}
+
+// Every byte of s may appear in a C identifier.
+pub spec fn c_safe(s: Str) -> Bool {
+    return forall i in 0..len(s): ident_byte(s[i])
+}
+
+fn hex_digit(d: Int) -> Str
+    ensures len(result) == 1 && c_safe(result)
+{
+    if 0 <= d && d < 10 {
+        return from_byte('0' + d)
+    }
+    if 10 <= d && d < 16 {
+        return from_byte('a' + d - 10)
+    }
+    return "0"
+}
+
+// A byte as two hex digits.
+fn hex2(b: Int) -> Str
+    requires 0 <= b && b < 256
+    ensures c_safe(result)
+{
+    return hex_digit(b / 16) + hex_digit(b % 16)
+}
+
+// A name as a part of a C identifier. Letters, digits and `_` stay as they
+// are, and any other byte becomes `_x<two hex digits>_` (`@` is `_x40_`).
+// The `_` of a name's own `_x` is written so too, as `_x5f_`: an `_x` in
+// the result always starts a byte written in hex, so different names give
+// different results and kei_ident reads the name back.
+pub fn c_ident(s: Str) -> Str
+    ensures c_safe(result)
+{
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && c_safe(o)
+        decreases len(s) - i
+    {
+        let b = s[i]
+        let letter = ('a' <= b && b <= 'z') || ('A' <= b && b <= 'Z') || ('0' <= b && b <= '9')
+        if letter || (b == '_' && !(i + 1 < len(s) && s[i + 1] == 'x')) {
+            o = o + from_byte(b)
+        } else {
+            o = o + "_x" + hex2(b) + "_"
+        }
+        i = i + 1
+    }
+    return o
+}
+
+// The value of a hex digit as c_ident writes it, or -1.
+fn hex_value(c: Int) -> Int
+    ensures -1 <= result && result < 16
+{
+    if '0' <= c && c <= '9' {
+        return c - '0'
+    }
+    if 'a' <= c && c <= 'f' {
+        return c - 'a' + 10
+    }
+    return -1
+}
+
+// The names in a text of the generated C as the source writes them: the
+// inverse of c_ident, also for a text that holds such names.
+pub fn kei_ident(s: Str) -> Str {
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        var b = s[i]
+        var n = 1
+        if b == '_' && i < len(s) - 4 && s[i + 1] == 'x' && s[i + 4] == '_' {
+            let h = hex_value(s[i + 2])
+            let l = hex_value(s[i + 3])
+            if h >= 0 && l >= 0 {
+                b = h * 16 + l
+                n = 5
+            }
+        }
+        o = o + from_byte(b)
+        i = i + n
+    }
+    return o
+}
+
+// ---- the names of a file
+
+// Whether a node of this kind has a name of the program as its text: that
+// of a function, a type, a variant or a local. (A field stays as written:
+// it is a letter or `_` and then letters, digits and `_`.)
+fn names_something(kind: Str) -> Bool {
+    return kind == "fn" || kind == "type" || kind == "struct" || kind == "enum" || kind == "lit" || kind == "variant" || kind == "is"
+        || kind == "pat" || kind == "call" || kind == "recv" || kind == "await" || kind == "var" || kind == "inout" || kind == "let"
+        || kind == "assign" || kind == "assign-index" || kind == "assign-field" || kind == "param" || kind == "bind" || kind == "forall"
+        || kind == "exists" || kind == "scope"
+}
+
+// Write every name of a file as c_ident does, so that from here on the
+// names in the tree are parts of C identifiers.
+fn c_names(p: parse.P) -> parse.P {
+    var q = p
+    var nodes = q.nodes
+    q.nodes = array(0, parse.node(p, -1))
+    var k = 0
+    while k < len(nodes)
+        invariant 0 <= k
+        decreases len(nodes) - k
+    {
+        let n = nodes[k]
+        var c = n.text
+        if n.kind == "ty" {
+            c = c_type(n.text, len(n.text))
+        } else if names_something(n.kind) {
+            c = c_ident(n.text)
+        }
+        if c != n.text {
+            var m = n
+            m.text = c
+            nodes[k] = m
+        }
+        k = k + 1
+    }
+    // `Secret<T>` is erased: `declassify(x)` is the value itself
+    var d = 0
+    while d < len(nodes)
+        invariant 0 <= d
+        decreases len(nodes) - d
+    {
+        let n = nodes[d]
+        if n.kind == "call" && n.text == "declassify" && len(n.kids) == 1 && 0 <= n.kids[0] && n.kids[0] < len(nodes) {
+            nodes[d] = nodes[n.kids[0]]
+        }
+        d = d + 1
+    }
+    q.nodes = nodes
+    return q
+}
+
+// A type written as text (a monomorphized instance writes its type
+// arguments so, as in `Option<[Int]>`'s payload `[Int]`) with the names in
+// it made C identifiers: an array type stays one.
+fn c_type(t: Str, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    if is_array(t) && fuel > 0 {
+        return "[" + c_type(substr(t, 1, len(t) - 1), fuel - 1) + "]"
+    }
+    if is_chan(t) && len(t) >= 6 && fuel > 0 {
+        return substr(t, 0, 5) + c_type(chan_elem(t), fuel - 1) + ">"
+    }
+    if t == "Int" || t == "Bool" || is_cap(t) || t == "Str" || t == "()" {
+        return t
+    }
+    return c_ident(t)
+}
+
+// Whether a local (as c_names wrote it) holds a value on its way in and out
+// of a place: `p.xs[i] = v` is written `var $place1 = p.xs;
+// $place1[i] = v; p.xs = $place1` (parse assign_path).
+fn is_place_local(n: Str) -> Bool {
+    // c_ident("$place")
+    return has_prefix(n, "_x24_place")
+}
+
+// The member of an enum's C struct that holds payload i of the variant v.
+fn payload(v: Str, i: Int) -> Str {
+    return "f_" + v + "__" + to_str(i)
+}

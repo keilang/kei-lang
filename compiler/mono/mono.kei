@@ -487,8 +487,8 @@ fn lower_block(inout nodes: [parse.Node], b: Int, inout temps: Int) -> Int {
     if temps < 1000000000 {
         temps = temps + 1
     }
-    let v = "__try" + to_str(temps)
-    let e = "__err" + to_str(temps)
+    let v = "$ok" + to_str(temps)
+    let e = "$err" + to_str(temps)
     let scrut = t.kids[0]
     // e? becomes the bound value
     var tv = t
@@ -1143,8 +1143,8 @@ fn cat_diags(a: [load.Diag], b: [load.Diag]) -> [load.Diag] {
 //
 // A recursive type is laid out with a box: wherever an enum variant holds
 // a value of its own type, or of a type that holds the enum again without
-// an array in between, the payload becomes `__box<T>`, a one-element array
-// (`type __box<T> = [T] where len(self) == 1`). Constructor calls wrap the
+// an array in between, the payload becomes `$box<T>`, a one-element array
+// (`type $box<T> = [T] where len(self) == 1`). Constructor calls wrap the
 // argument in `[...]`, and a pattern binding `x` of a boxed payload binds the
 // box and reads `box[0]` wherever `x` is used. Arrays already add the
 // indirection, so cycles through arrays need no box.
@@ -1338,7 +1338,7 @@ fn box_enum(inout units: [load.Unit], tds: [TD], names: [Str], adj: [Edges], i: 
             let t = parse.node(p, tk)
             let ti = index_of(names, t.text)
             if t.kind == "ty" && ti >= 0 && reaches(adj, ti, i) && 0 <= tk && tk < len(p.nodes) {
-                let alias = qualifier(tds[i].name) + "__box<" + t.text + ">"
+                let alias = qualifier(tds[i].name) + "$box<" + t.text + ">"
                 if index_of(aliases, alias) < 0 {
                     aliases = push(aliases, alias)
                     add_box_alias(&p, alias, t.text, e.line, e.col)
@@ -1422,7 +1422,7 @@ fn unbox_uses(p0: parse.P, bv: [Str], bp: [Int]) -> parse.P {
                     let bk = pat.kids[j]
                     if is_boxed(bv, bp, pat.text, j) && 0 <= bk && bk < len(nodes) && nodes[bk].text != "_" && fresh < 1000000000 {
                         let old_name = nodes[bk].text
-                        let box = old_name + "__box" + to_str(fresh)
+                        let box = old_name + "$box" + to_str(fresh)
                         fresh = fresh + 1
                         var b = nodes[bk]
                         b.text = box

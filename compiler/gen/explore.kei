@@ -160,15 +160,16 @@ fn concat_strs(xs: [Str], ys: [Str]) -> [Str] {
     return o
 }
 
-// "PREFIX" + f + "SUFFIX" for each field f.
-fn each_field(fs: [Field], prefix: Str, suffix: Str) -> [Str] {
+// The C of each field of the struct that `at` is a place or a pointer to
+// (`t.`, `&t.`, `s->`).
+fn each_field(fs: [Field], at: Str) -> [Str] {
     var o = array(0, "")
     var i = 0
     while i < len(fs)
         invariant 0 <= i
         decreases len(fs) - i
     {
-        o = push(o, prefix + fs[i].name + suffix)
+        o = push(o, at + "f_" + fs[i].name)
         i = i + 1
     }
     return o
@@ -278,7 +279,7 @@ fn encoders(g: Prog) -> Str {
         invariant 0 <= i
         decreases len(named) - i
     {
-        o = o + "static void kh_" + named[i] + "(kx_buf *o, k_" + named[i] + " v);\n"
+        o = o + "static void kh_" + tid(g, named[i]) + "(kx_buf *o, " + cty(g, named[i]) + " v);\n"
         i = i + 1
     }
     i = 0
@@ -286,7 +287,7 @@ fn encoders(g: Prog) -> Str {
         invariant 0 <= i
         decreases len(elems) - i
     {
-        o = o + "static void kh_arr_" + tid(g, elems[i]) + "(kx_buf *o, kei_arr *a);\n"
+        o = o + "static void kh_a_" + tid(g, elems[i]) + "(kx_buf *o, kei_arr *a);\n"
         i = i + 1
     }
     i = 0
@@ -295,13 +296,13 @@ fn encoders(g: Prog) -> Str {
         decreases len(g.structs) - i
     {
         let s = g.structs[i]
-        var b = "static void kh_" + s.name + "(kx_buf *o, k_" + s.name + " v) { "
+        var b = "static void kh_" + tid(g, s.name) + "(kx_buf *o, " + cty(g, s.name) + " v) { "
         var j = 0
         while j < len(s.fields)
             invariant 0 <= j
             decreases len(s.fields) - j
         {
-            b = b + "kh_" + tid(g, s.fields[j].ty) + "(o, v." + s.fields[j].name + "); "
+            b = b + "kh_" + tid(g, s.fields[j].ty) + "(o, v.f_" + s.fields[j].name + "); "
             j = j + 1
         }
         o = o + b + "}\n"
@@ -313,7 +314,7 @@ fn encoders(g: Prog) -> Str {
         decreases len(g.enums) - i
     {
         let e = g.enums[i]
-        var b = "static void kh_" + e.name + "(kx_buf *o, k_" + e.name + " v) { kh_int(o, v.tag); switch (v.tag) { "
+        var b = "static void kh_" + tid(g, e.name) + "(kx_buf *o, " + cty(g, e.name) + " v) { kh_int(o, v.tag); switch (v.tag) { "
         var vi = 0
         while vi < len(e.variants)
             invariant 0 <= vi
@@ -326,7 +327,7 @@ fn encoders(g: Prog) -> Str {
                 invariant 0 <= j
                 decreases len(v.fields) - j
             {
-                b = b + "kh_" + tid(g, v.fields[j]) + "(o, v." + v.name + "__" + to_str(j) + "); "
+                b = b + "kh_" + tid(g, v.fields[j]) + "(o, v." + payload(v.name, j) + "); "
                 j = j + 1
             }
             b = b + "break; "
@@ -342,7 +343,7 @@ fn encoders(g: Prog) -> Str {
     {
         let eid = tid(g, elems[i])
         let ect = cty(g, elems[i])
-        o = o + "static void kh_arr_" + eid + "(kx_buf *o, kei_arr *a) { kh_int(o, a->len); for (int64_t i = 0; i < a->len; i++) kh_" + eid + "(o, ((" + ect + " *)a->data)[i]); }\n"
+        o = o + "static void kh_a_" + eid + "(kx_buf *o, kei_arr *a) { kh_int(o, a->len); for (int64_t i = 0; i < a->len; i++) kh_" + eid + "(o, ((" + ect + " *)a->data)[i]); }\n"
         i = i + 1
     }
     return o
@@ -370,9 +371,9 @@ pub fn explorer(g: Prog) -> Out {
         pi = pi + 1
     }
     o = o + "\n"
-    o = o + "static uint64_t ka_rng;\n"
-    o = o + "static uint64_t ka_next(void) { uint64_t z = (ka_rng += 0x9E3779B97F4A7C15ULL); z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL; z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL; return z ^ (z >> 31); }\n"
-    o = o + "static uint64_t ka_below(uint64_t n) { return n ? ka_next() % n : 0; }\n"
+    o = o + "static uint64_t kx_rng;\n"
+    o = o + "static uint64_t kx_next(void) { uint64_t z = (kx_rng += 0x9E3779B97F4A7C15ULL); z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL; z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL; return z ^ (z >> 31); }\n"
+    o = o + "static uint64_t kx_below(uint64_t n) { return n ? kx_next() % n : 0; }\n"
     let actors = actors_of(g)
     var acases = ""
     var ai = 0
@@ -443,7 +444,7 @@ fn arg_expr(g: Prog, own: [Param], k: Int) -> Str {
         return "(a[" + to_str(k) + "] != 0)"
     }
     if find_enum(g, b) >= 0 {
-        return "({ k_" + b + " v_; memset(&v_, 0, sizeof v_); v_.tag = (int)a[" + to_str(k) + "]; v_; })"
+        return "({ " + cty(g, b) + " kl_e; memset(&kl_e, 0, sizeof kl_e); kl_e.tag = (int)a[" + to_str(k) + "]; kl_e; })"
     }
     return "a[" + to_str(k) + "]"
 }
@@ -500,11 +501,11 @@ fn actor_tests(g: Prog, ai: Int, act: Actor, protos: [Proto]) -> Out {
     }
     let pfields = g.structs[psd].fields
     let afields = g.structs[asd].fields
-    let pst = "k_" + pr.state
-    let ast = "k_" + act.state
+    let pst = cty(g, pr.state)
+    let ast = cty(g, act.state)
     let p = "ka" + to_str(ai)
     let maxp = to_str(max_params(pr))
-    let avals = join(each_field(afields, "c->", ""), ", ")
+    let avals = join(each_field(afields, "c->"), ", ")
     var o = ""
     o = o + "\n"
     o = o + "/* ---- actor " + act.name + " implements " + pr.name + " */\n"
@@ -517,7 +518,7 @@ fn actor_tests(g: Prog, ai: Int, act: Actor, protos: [Proto]) -> Out {
     o = o + "    kei_spec_ovf = 0; kei_testing = 1; v = k_" + act.view + "(" + avals + "); kei_testing = 0;\n"
     o = o + "    if (kei_spec_ovf) return -1;\n"
     o = o + "    kx_buf x = {0, 0, 0}, y = {0, 0, 0};\n"
-    o = o + "    kh_" + pr.state + "(&x, v); kh_" + pr.state + "(&y, *s);\n"
+    o = o + "    kh_" + tid(g, pr.state) + "(&x, v); kh_" + tid(g, pr.state) + "(&y, *s);\n"
     o = o + "    int eq = x.n == y.n && memcmp(x.b, y.b, x.n) == 0;\n"
     o = o + "    free(x.b); free(y.b);\n"
     o = o + "    return eq;\n"
@@ -526,7 +527,7 @@ fn actor_tests(g: Prog, ai: Int, act: Actor, protos: [Proto]) -> Out {
     o = o + "    " + pst + " v;\n"
     o = o + "    if (setjmp(kei_jb)) { kei_testing = 0; printf(\"null\"); return; }\n"
     o = o + "    kei_spec_ovf = 0; kei_testing = 1; v = k_" + act.view + "(" + avals + "); kei_testing = 0;\n"
-    o = o + "    if (kei_spec_ovf) printf(\"null\"); else kp_" + pr.state + "_(v);\n"
+    o = o + "    if (kei_spec_ovf) printf(\"null\"); else kp_" + gname(g, pr.state) + "(v);\n"
     o = o + "}\n"
     // one step: 0 done, 1 not allowed by the protocol, 2 the actor's action
     // failed, 3 the views differ, 4 the protocol's action failed, 7 the view
@@ -562,13 +563,13 @@ fn actor_tests(g: Prog, ai: Int, act: Actor, protos: [Proto]) -> Out {
         }
         let own = own_params(g.fns[pf], len(pfields))
         let args = arg_exprs(g, own, len(own))
-        let pre_s = join(concat_strs(each_field(pfields, "s->", ""), args), ", ")
-        let pcall = join(concat_strs(each_field(pfields, "&s->", ""), args), ", ")
-        let hcall = join(concat_strs(each_field(afields, "&c->", ""), args), ", ")
+        let pre_s = join(concat_strs(each_field(pfields, "s->"), args), ", ")
+        let pcall = join(concat_strs(each_field(pfields, "&s->"), args), ", ")
+        let hcall = join(concat_strs(each_field(afields, "&c->"), args), ", ")
         let his = to_str(hi)
         cases = cases + "    case " + his + ": {\n"
         cases = cases + "        kei_spec_ovf = 0;\n"
-        cases = cases + "        if (!k_" + pa.func + "__pre(" + pre_s + ") || kei_spec_ovf) return 1;\n"
+        cases = cases + "        if (!kpre_" + pa.func + "(" + pre_s + ") || kei_spec_ovf) return 1;\n"
         cases = cases + "        if (setjmp(kei_jb)) { kei_testing = 0; return 4; }\n"
         cases = cases + "        kei_testing = 1; k_" + pa.func + "(" + pcall + "); kei_testing = 0;\n"
         cases = cases + "        if (setjmp(kei_jb)) { kei_testing = 0; return 2; }\n"
@@ -586,11 +587,11 @@ fn actor_tests(g: Prog, ai: Int, act: Actor, protos: [Proto]) -> Out {
             decreases len(d.ds) - k
         {
             if d.ds[k].lo != "" {
-                let prev = join(concat_strs(each_field(pfields, "s->", ""), arg_exprs(g, own, k)), ", ")
+                let prev = join(concat_strs(each_field(pfields, "s->"), arg_exprs(g, own, k)), ", ")
                 gn = gn + "        { kei_spec_ovf = 0; int64_t lo = k_" + d.ds[k].lo + "(" + prev + "), hi = k_" + d.ds[k].hi + "(" + prev
-                    + "); if (kei_spec_ovf || hi <= lo) return 0; a[" + to_str(k) + "] = (int64_t)((uint64_t)lo + ka_below((uint64_t)hi - (uint64_t)lo)); }\n"
+                    + "); if (kei_spec_ovf || hi <= lo) return 0; a[" + to_str(k) + "] = (int64_t)((uint64_t)lo + kx_below((uint64_t)hi - (uint64_t)lo)); }\n"
             } else {
-                gn = gn + "        a[" + to_str(k) + "] = (int64_t)ka_below(" + to_str(d.ds[k].n) + ");\n"
+                gn = gn + "        a[" + to_str(k) + "] = (int64_t)kx_below(" + to_str(d.ds[k].n) + ");\n"
             }
             k = k + 1
         }
@@ -626,7 +627,7 @@ fn actor_tests(g: Prog, ai: Int, act: Actor, protos: [Proto]) -> Out {
     o = o + "   ranges; 0 when the protocol has no value for a range */\n"
     o = o + "static int " + p + "_gen(" + p + "_step *st, const " + pst + " *s) {\n"
     o = o + "    memset(st, 0, sizeof *st);\n"
-    o = o + "    st->act = (int)ka_below(" + nact_s + ");\n"
+    o = o + "    st->act = (int)kx_below(" + nact_s + ");\n"
     o = o + "    int64_t *a = st->args; (void)a; (void)s;\n"
     o = o + "    switch (st->act) {\n"
     o = o + gens + "    }\n"
@@ -641,7 +642,7 @@ fn actor_tests(g: Prog, ai: Int, act: Actor, protos: [Proto]) -> Out {
     o = o + "    *at = -1;\n"
     o = o + "    if (setjmp(kei_jb)) { kei_testing = 0; if (print) printf(\"[]\"); return 5; }\n"
     o = o + "    kei_testing = 1; s = k_" + pr.init + "(); c = k_" + act.init + "(); kei_testing = 0;\n"
-    o = o + "    if (print) { printf(\"[{\\\"action\\\":\\\"init\\\",\\\"args\\\":{},\\\"state\\\":\"); kp_" + pr.state + "_(s); printf(\",\\\"view\\\":\"); " + p + "_print_view(&c); printf(\"}\"); }\n"
+    o = o + "    if (print) { printf(\"[{\\\"action\\\":\\\"init\\\",\\\"args\\\":{},\\\"state\\\":\"); kp_" + gname(g, pr.state) + "(s); printf(\",\\\"view\\\":\"); " + p + "_print_view(&c); printf(\"}\"); }\n"
     o = o + "    int e = " + p + "_view_eq(&c, &s);\n"
     o = o + "    if (e <= 0) { if (print) printf(\"]\"); return e < 0 ? 7 : 6; }\n"
     o = o + "    for (int64_t i = 0; i < n; i++) {\n"
@@ -650,7 +651,7 @@ fn actor_tests(g: Prog, ai: Int, act: Actor, protos: [Proto]) -> Out {
     o = o + "        if (print) {\n"
     o = o + "            int pa = " + p + "_pacts[steps[i].act];\n"
     o = o + "            printf(\",{\\\"action\\\":\\\"%s\\\",\\\"args\\\":{\", " + p + "_acts[steps[i].act]); kx" + pi_s + "_print_args(pa, steps[i].args); printf(\"},\\\"state\\\":\");\n"
-    o = o + "            kp_" + pr.state + "_(s); printf(\",\\\"view\\\":\"); if (r == 2 || r == 7) printf(\"null\"); else " + p + "_print_view(&c); printf(\"}\");\n"
+    o = o + "            kp_" + gname(g, pr.state) + "(s); printf(\",\\\"view\\\":\"); if (r == 2 || r == 7) printf(\"null\"); else " + p + "_print_view(&c); printf(\"}\");\n"
     o = o + "        }\n"
     o = o + "        if (r != 0) { *at = i; if (print) printf(\"]\"); return r; }\n"
     o = o + "    }\n"
@@ -663,7 +664,7 @@ fn actor_tests(g: Prog, ai: Int, act: Actor, protos: [Proto]) -> Out {
     o = o + "    int code = 0; int64_t n = 0, q = 0;\n"
     o = o + "    code = " + p + "_replay(steps, 0, 0, &at);\n"
     o = o + "    for (q = 0; q < seqs && code == 0; q++) {\n"
-    o = o + "        ka_rng = seed * 0x100000001B3ULL + (uint64_t)q;\n"
+    o = o + "        kx_rng = seed * 0x100000001B3ULL + (uint64_t)q;\n"
     o = o + "        " + pst + " s; " + ast + " c;\n"
     o = o + "        if (setjmp(kei_jb)) { kei_testing = 0; code = 5; break; }\n"
     o = o + "        kei_testing = 1; s = k_" + pr.init + "(); c = k_" + act.init + "(); kei_testing = 0;\n"
@@ -702,8 +703,8 @@ fn actor_tests(g: Prog, ai: Int, act: Actor, protos: [Proto]) -> Out {
     o = o + "        char *keep = (char *)malloc(strlen(msg) + 1); strcpy(keep, msg);\n"
     o = o + "        int64_t at3 = -1;\n"
     o = o + "        printf(\"{\\\"status\\\":\\\"failed\\\",\\\"kind\\\":\\\"%s\\\",\\\"name\\\":\", kinds[code]);\n"
-    o = o + "        kr_json_str(at >= 0 ? " + p + "_acts[steps[at].act] : \"init\");\n"
-    o = o + "        printf(\",\\\"message\\\":\"); kr_json_str(code == 2 || code == 4 || code == 5 ? keep : \"\");\n"
+    o = o + "        ktest_json_str(at >= 0 ? " + p + "_acts[steps[at].act] : \"init\");\n"
+    o = o + "        printf(\",\\\"message\\\":\"); ktest_json_str(code == 2 || code == 4 || code == 5 ? keep : \"\");\n"
     o = o + "        printf(\",\\\"sequences\\\":%lld,\\\"seed\\\":%llu,\\\"trace\\\":\", (long long)q, (unsigned long long)seed);\n"
     o = o + "        " + p + "_replay(steps, n, 1, &at3);\n"
     o = o + "        printf(\"}\\n\");\n"
@@ -724,13 +725,13 @@ fn one(g: Prog, pi: Int, pr: Proto) -> Out {
         return failed("protocol `" + pr.name + "`: no state struct")
     }
     let fields = g.structs[sd].fields
-    let st = "k_" + pr.state
+    let st = cty(g, pr.state)
     let rc = has_rc(g, pr.state)
     var share_cur = "cur"
     var release_t = ""
     if rc {
-        share_cur = "ks_" + pr.state + "(cur)"
-        release_t = "kr_" + pr.state + "(t);"
+        share_cur = "ks_" + tid(g, pr.state) + "(cur)"
+        release_t = "kr_" + tid(g, pr.state) + "(t);"
     }
     let maxp = to_str(max_params(pr))
     let p = "kx" + to_str(pi)
@@ -746,7 +747,7 @@ fn one(g: Prog, pi: Int, pr: Proto) -> Out {
     o = o + "static " + p + "_node *" + p + "_nodes; static int64_t " + p + "_n, " + p + "_cap;\n"
     o = o + "static int64_t *" + p + "_tab; static int64_t " + p + "_tabn;\n"
     o = o + "static uint64_t " + p + "_counts[" + nact_s + "];\n"
-    o = o + "static void " + p + "_key(" + p + "_node *x) { kx_buf b = {0, 0, 0}; kh_" + pr.state + "(&b, x->s); x->key = b.b; x->keyn = b.n; x->hash = kx_hash(b.b, b.n); }\n"
+    o = o + "static void " + p + "_key(" + p + "_node *x) { kx_buf b = {0, 0, 0}; kh_" + tid(g, pr.state) + "(&b, x->s); x->key = b.b; x->keyn = b.n; x->hash = kx_hash(b.b, b.n); }\n"
     o = o + "/* the index of a state equal to x, or -1 */\n"
     o = o + "static int64_t " + p + "_find(const " + p + "_node *x) {\n"
     o = o + "    if (!" + p + "_tabn) return -1;\n"
@@ -775,7 +776,7 @@ fn one(g: Prog, pi: Int, pr: Proto) -> Out {
     o = o + "}\n"
     // invariants: the index of the first that fails, or -1
     o = o + "static int " + p + "_inv(const " + st + " *s) {\n    (void)s;\n"
-    let svals = join(each_field(fields, "(*s).", ""), ", ")
+    let svals = join(each_field(fields, "(*s)."), ", ")
     var ii = 0
     while ii < len(pr.invs)
         invariant 0 <= ii
@@ -821,7 +822,7 @@ fn one(g: Prog, pi: Int, pr: Proto) -> Out {
                 pargs = pargs + sep + "printf(\"\\\"" + q.name + "\\\":%s\", a[" + ks + "] ? \"true\" : \"false\"); "
             } else if e >= 0 {
                 let en = g.enums[e].name
-                pargs = pargs + sep + "printf(\"\\\"" + q.name + "\\\":\"); { k_" + en + " v; memset(&v, 0, sizeof v); v.tag = (int)a[" + ks + "]; kp_" + en + "_(v); } "
+                pargs = pargs + sep + "printf(\"\\\"" + q.name + "\\\":\"); { " + cty(g, en) + " v; memset(&v, 0, sizeof v); v.tag = (int)a[" + ks + "]; kp_" + gname(g, en) + "(v); } "
             } else {
                 return failed("protocol `" + pr.name + "`: parameter `" + q.name + "` of action `" + a.label + "` cannot be enumerated")
             }
@@ -856,7 +857,7 @@ fn one(g: Prog, pi: Int, pr: Proto) -> Out {
     o = o + "        if (i) printf(\",\");\n"
     o = o + "        if (x->act < 0) printf(\"{\\\"action\\\":\\\"init\\\",\\\"args\\\":{},\\\"state\\\":\");\n"
     o = o + "        else { printf(\"{\\\"action\\\":\\\"%s\\\",\\\"args\\\":{\", " + p + "_acts[x->act]); " + p + "_print_args(x->act, x->args); printf(\"},\\\"state\\\":\"); }\n"
-    o = o + "        kp_" + pr.state + "_(x->s); printf(\"}\");\n"
+    o = o + "        kp_" + gname(g, pr.state) + "(x->s); printf(\"}\");\n"
     o = o + "    }\n"
     o = o + "    printf(\"]\");\n"
     o = o + "    free(path);\n"
@@ -868,14 +869,14 @@ fn one(g: Prog, pi: Int, pr: Proto) -> Out {
     o = o + "}\n"
     o = o + "/* report a violation in the state k (already added) and stop */\n"
     o = o + "static int " + p + "_violation(const char *kind, const char *name, const char *msg, int line, int64_t k, int64_t depth) {\n"
-    o = o + "    printf(\"{\\\"status\\\":\\\"violation\\\",\\\"kind\\\":\\\"%s\\\",\\\"name\\\":\", kind); kr_json_str(name);\n"
-    o = o + "    printf(\",\\\"message\\\":\"); kr_json_str(msg ? msg : \"\"); printf(\",\\\"line\\\":%d,\\\"depth\\\":%lld,\\\"states\\\":%lld,\", line, (long long)depth, (long long)" + p + "_n);\n"
+    o = o + "    printf(\"{\\\"status\\\":\\\"violation\\\",\\\"kind\\\":\\\"%s\\\",\\\"name\\\":\", kind); ktest_json_str(name);\n"
+    o = o + "    printf(\",\\\"message\\\":\"); ktest_json_str(msg ? msg : \"\"); printf(\",\\\"line\\\":%d,\\\"depth\\\":%lld,\\\"states\\\":%lld,\", line, (long long)depth, (long long)" + p + "_n);\n"
     o = o + "    " + p + "_counts_json(); printf(\",\\\"trace\\\":\"); " + p + "_trace(k); printf(\"}\\n\");\n"
     o = o + "    return 1;\n"
     o = o + "}\n"
     // one function per action: try every argument from state `from`
-    let tvals = each_field(fields, "t.", "")
-    let tptrs = each_field(fields, "&t.", "")
+    let tvals = each_field(fields, "t.")
+    let tptrs = each_field(fields, "&t.")
     ai = 0
     while ai < len(pr.actions)
         invariant 0 <= ai
@@ -897,7 +898,7 @@ fn one(g: Prog, pi: Int, pr: Proto) -> Out {
         {
             let ks = to_str(k)
             if d.ds[k].lo != "" {
-                let prev = join(concat_strs(each_field(fields, "cur.", ""), arg_exprs(g, own, k)), ", ")
+                let prev = join(concat_strs(each_field(fields, "cur."), arg_exprs(g, own, k)), ", ")
                 loops = loops + "    { kei_spec_ovf = 0; int64_t lo" + ks + " = k_" + d.ds[k].lo + "(" + prev + "); int64_t hi" + ks + " = k_" + d.ds[k].hi + "(" + prev
                     + "); if (kei_spec_ovf) return 0;\n    for (a[" + ks + "] = lo" + ks + "; a[" + ks + "] < hi" + ks + "; a[" + ks + "]++) {\n"
             } else {
@@ -921,10 +922,10 @@ fn one(g: Prog, pi: Int, pr: Proto) -> Out {
         o = o + "        }\n"
         o = o + "        if (mutant != " + ais + ") {\n"
         o = o + "            kei_spec_ovf = 0;\n"
-        o = o + "            if (!k_" + a.func + "__pre(" + pre_s + ") || kei_spec_ovf) { " + release_t + " continue; }\n"
+        o = o + "            if (!kpre_" + a.func + "(" + pre_s + ") || kei_spec_ovf) { " + release_t + " continue; }\n"
         o = o + "            kei_testing = 1; k_" + a.func + "(" + call_s + "); kei_testing = 0;\n"
         o = o + "        } else {\n"
-        o = o + "            kei_testing = 1; k_" + a.func + "__body(" + call_s + "); kei_testing = 0;\n"
+        o = o + "            kei_testing = 1; kbody_" + a.func + "(" + call_s + "); kei_testing = 0;\n"
         o = o + "        }\n"
         o = o + "        " + p + "_counts[" + ais + "]++;\n"
         o = o + "        " + p + "_node x; memset(&x, 0, sizeof x); x.s = t; x.parent = from; x.act = " + ais + "; memcpy(x.args, a, sizeof a); x.depth = depth;\n"
@@ -953,7 +954,7 @@ fn one(g: Prog, pi: Int, pr: Proto) -> Out {
     o = o + "    " + p + "_node x; memset(&x, 0, sizeof x); x.parent = -1; x.act = -1;\n"
     o = o + "    if (setjmp(kei_jb)) {\n"
     o = o + "        kei_testing = 0;\n"
-    o = o + "        printf(\"{\\\"status\\\":\\\"violation\\\",\\\"kind\\\":\\\"init\\\",\\\"name\\\":\\\"init\\\",\\\"message\\\":\"); kr_json_str(kei_fail_msg ? kei_fail_msg : \"\");\n"
+    o = o + "        printf(\"{\\\"status\\\":\\\"violation\\\",\\\"kind\\\":\\\"init\\\",\\\"name\\\":\\\"init\\\",\\\"message\\\":\"); ktest_json_str(kei_fail_msg ? kei_fail_msg : \"\");\n"
     o = o + "        printf(\",\\\"line\\\":%d,\\\"depth\\\":0,\\\"states\\\":0,\", kei_fail_line); " + p + "_counts_json(); printf(\",\\\"trace\\\":[]}\\n\");\n"
     o = o + "        return 1;\n"
     o = o + "    }\n"

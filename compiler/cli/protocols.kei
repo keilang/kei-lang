@@ -686,7 +686,7 @@ pub fn protocol_notes(e: Explored, b: Bounds) -> [Note] {
             }
         } else {
             let name = member_text(v, "name")
-            let msg = kei_ident(member_text(v, "message"))
+            let msg = member_text(v, "message")
             let trace = array_of(v, "trace")
             var steps = 0
             if len(trace) > 0 {
@@ -729,11 +729,11 @@ pub fn protocol_notes(e: Explored, b: Bounds) -> [Note] {
             let steps = trace_steps(v)
             let name = member_text(v, "name")
             let kind = member_text(v, "kind")
-            var what = "action `" + name + "` fails after " + to_str(steps) + " earlier action(s): " + kei_ident(member_text(v, "message"))
+            var what = "action `" + name + "` fails after " + to_str(steps) + " earlier action(s): " + member_text(v, "message")
             if kind == "invariant" {
                 what = "invariant `" + name + "` is violated after " + to_str(steps) + " action(s)"
             } else if kind == "init" {
-                what = "the initial state cannot be built: " + kei_ident(member_text(v, "message"))
+                what = "the initial state cannot be built: " + member_text(v, "message")
             }
             out = push(out, diag_at("K0232", r.file, r.info.line, r.info.col,
                 "protocol `" + r.info.name + "`: " + what + "; the shortest trace:" + render_trace(array_of(v, "trace")),
@@ -788,78 +788,6 @@ fn action_written(r: ActorRun, label: Str) -> At {
         i = i + 1
     }
     return At { file: r.file, line: r.info.line, col: r.info.col }
-}
-
-// A C identifier back as the Kei name it encodes (`_x40_` is `@`).
-fn kei_ident(s: Str) -> Str {
-    var o = ""
-    var run = 0
-    var i = 0
-    while i < len(s)
-        invariant 0 <= run && run <= i
-        decreases len(s) - i
-    {
-        if s[i] == '_' && i + 1 < len(s) && s[i + 1] == 'x' {
-            // `_x` HEX `_`
-            var j = i + 2
-            var v = 0
-            while j < len(s) && hex_byte(s[j]) && v < 1114112
-                invariant i + 2 <= j && 0 <= v
-                decreases len(s) - j
-            {
-                v = v * 16 + hex_value(s[j])
-                j = j + 1
-            }
-            if j > i + 2 && j < len(s) && s[j] == '_' && v < 1114112 && (v < 55296 || v > 57343) {
-                o = o + substr(s, run, i) + utf8_of(v)
-                i = j + 1
-                run = i
-            } else {
-                i = i + 2
-            }
-        } else {
-            i = i + 1
-        }
-    }
-    if run >= len(s) {
-        return o
-    }
-    return o + substr(s, run, len(s))
-}
-
-fn hex_byte(c: Int) -> Bool {
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
-}
-
-fn hex_value(c: Int) -> Int
-    ensures 0 <= result && result < 16
-{
-    if c >= '0' && c <= '9' {
-        return c - '0'
-    }
-    if c >= 'a' && c <= 'f' {
-        return c - 'a' + 10
-    }
-    if c >= 'A' && c <= 'F' {
-        return c - 'A' + 10
-    }
-    return 0
-}
-
-// The UTF-8 encoding of code point v.
-fn utf8_of(v: Int) -> Str
-    requires 0 <= v && v < 1114112
-{
-    if v < 128 {
-        return from_byte(v)
-    }
-    if v < 2048 {
-        return from_byte(192 + v / 64) + from_byte(128 + v % 64)
-    }
-    if v < 65536 {
-        return from_byte(224 + v / 4096) + from_byte(128 + v / 64 % 64) + from_byte(128 + v % 64)
-    }
-    return from_byte(240 + v / 262144) + from_byte(128 + v / 4096 % 64) + from_byte(128 + v / 64 % 64) + from_byte(128 + v % 64)
 }
 
 // ---- summaries

@@ -422,7 +422,7 @@ static KEI_NOINLINE kei_arr *kei_str_lit_alloc(const char *s, int64_t n) {
     return a;
 }
 /* A string literal: immortal static buffer (no heap allocation or init branch). */
-#define KEI_LIT(s, n) ((n) == 0 ? (kei_arr *)&kei_empty_str : (n) == 1 ? kei_byte_str((unsigned char)(s)[0]) : ({ static struct { union { int64_t rc; kei_arr *next; }; int64_t len; int64_t cap; int64_t esz; _Alignas(16) unsigned char data[(n) + 1]; } k_lit_ = { { KEI_IMMORTAL_RC }, (n), (n), 1, s }; (kei_arr *)&k_lit_; }))
+#define KEI_LIT(s, n) ((n) == 0 ? (kei_arr *)&kei_empty_str : (n) == 1 ? kei_byte_str((unsigned char)(s)[0]) : ({ static struct { union { int64_t rc; kei_arr *next; }; int64_t len; int64_t cap; int64_t esz; _Alignas(16) unsigned char data[(n) + 1]; } kl_lit = { { KEI_IMMORTAL_RC }, (n), (n), 1, s }; (kei_arr *)&kl_lit; }))
 static inline kei_arr *kei_str_lit(const char *s, int64_t n) {
     if (n == 0) return (kei_arr *)&kei_empty_str;
     if (n == 1) return kei_byte_str((unsigned char)s[0]);

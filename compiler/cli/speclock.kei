@@ -669,191 +669,100 @@ fn short_hash(s: Str) -> Str {
     return substr(encoding.hex_encode(crypto.sha256(s)), 0, 16)
 }
 
-// The names the front end makes up: lifted lambdas (`lambda_12_7`, named
-// after the position of the literal) and the binders of recursive payloads
-// (`__box3`, numbered across the file). They change when unrelated code
-// moves, so they are numbered again by first appearance before hashing. A
-// name the user declared is never renumbered.
-fn made_up(g: Prog, s: Str) -> [Str] {
-    var out = array(0, "")
-    let prefixes = ["lambda_", "__box"]
-    var q = 0
-    while q < len(prefixes)
-        invariant 0 <= q
-        decreases len(prefixes) - q
-    {
-        let prefix = prefixes[q]
-        var from = 0
-        while from < len(s)
-            invariant 0 <= from
-            decreases len(s) - from
-        {
-            let rel = find(substr(s, from, len(s)), prefix)
-            if rel < 0 {
-                from = len(s)
-            } else {
-                let i = from + rel
-                var j = i + len(prefix)
-                while j < len(s) && (('0' <= s[j] && s[j] <= '9') || (prefix == "lambda_" && s[j] == '_'))
-                    invariant i <= j
-                    decreases len(s) - j
-                {
-                    j = j + 1
-                }
-                if j > len(s) {
-                    j = len(s)
-                }
-                var e = j
-                while e > i && s[e - 1] == '_'
-                    invariant i <= e && e <= j
-                    decreases e
-                {
-                    e = e - 1
-                }
-                let name = substr(s, i, e)
-                var made = false
-                if prefix == "lambda_" {
-                    let f = find_fn(g, name)
-                    made = f >= 0 && lifted(g.decls[f])
-                } else {
-                    made = len(name) > len(prefix) && declared(g, name) < 0
-                }
-                if made && !has_name(out, name) {
-                    out = push(out, name)
-                }
-                if j > i {
-                    from = j
-                } else {
-                    from = i + 1
-                }
-            }
-        }
-        q = q + 1
-    }
-    return by_first_use(out, s)
-}
-
-fn has_name(xs: [Str], x: Str) -> Bool {
-    var i = 0
-    while i < len(xs)
-        invariant 0 <= i
-        decreases len(xs) - i
-    {
-        if xs[i] == x {
-            return true
-        }
-        i = i + 1
-    }
-    return false
-}
-
-// The names ordered by where they first appear in `s` (stable).
-fn by_first_use(names: [Str], s: Str) -> [Str] {
-    var out = names
-    var i = 1
-    while i < len(out)
-        invariant 1 <= i && len(out) == len(names)
-        decreases len(out) - i
-    {
-        var j = i
-        while j > 0 && j < len(out) && find(s, out[j - 1]) > find(s, out[j])
-            invariant 0 <= j && len(out) == len(names)
-            decreases j
-        {
-            let t = out[j]
-            out[j] = out[j - 1]
-            out[j - 1] = t
-            j = j - 1
-        }
-        i = i + 1
-    }
-    return out
-}
-
-// Replace each made-up name by its number; `lambda_8_2` must not match
-// inside `lambda_8_27`. Longest names first, so that a name is never
-// replaced inside a longer one.
-fn renumber(s: Str, names: [Str]) -> Str {
-    // indices into names, longest first (stable)
-    var order = array(0, 0)
-    var i = 0
-    while i < len(names)
-        invariant 0 <= i && i <= len(names) && len(order) == i
-        decreases len(names) - i
-    {
-        order = push(order, i)
-        i = i + 1
-    }
-    var a = 1
-    while a < len(order)
-        invariant 1 <= a && len(order) == len(names)
-        decreases len(order) - a
-    {
-        var b = a
-        while b > 0 && b < len(order) && 0 <= order[b] && order[b] < len(names) && 0 <= order[b - 1] && order[b - 1] < len(names)
-            && len(names[order[b - 1]]) < len(names[order[b]])
-            invariant 0 <= b && len(order) == len(names)
-            decreases b
-        {
-            let t = order[b]
-            order[b] = order[b - 1]
-            order[b - 1] = t
-            b = b - 1
-        }
-        a = a + 1
-    }
-    var out = s
-    var m = 0
-    while m < len(order)
-        invariant 0 <= m
-        decreases len(order) - m
-    {
-        let k = order[m]
-        if 0 <= k && k < len(names) {
-            let n = names[k]
-            var tag = "__box#" + to_str(k)
-            if starts(n, "lambda_") {
-                tag = "lambda#" + to_str(k)
-            }
-            out = replace_name(out, n, tag)
-        }
-        m = m + 1
-    }
-    return out
-}
-
-fn replace_name(s: Str, n: Str, tag: Str) -> Str {
-    if len(n) == 0 {
-        return s
-    }
-    var res = ""
-    var rest = s
-    var go = true
-    while go && len(rest) > 0
-        decreases len(rest)
-    {
-        let i = find(rest, n)
-        if i < 0 {
-            res = res + rest
-            rest = ""
-            go = false
-        } else {
-            let after = i + len(n)
-            res = res + substr(rest, 0, i)
-            if after < len(rest) && (('0' <= rest[after] && rest[after] <= '9') || rest[after] == '_') {
-                res = res + n
-            } else {
-                res = res + tag
-            }
-            rest = substr(rest, after, len(rest))
-        }
-    }
-    return res + rest
-}
-
-// What is hashed: the position-free dump with made-up names renumbered.
+// A dump, or a text for people, as a record has it: the names that the
+// front end makes up are numbered by first appearance. Such a name says
+// where something is (`lambda_12_7`, `$lo_3_5`) or counts through the file
+// (`x$box3`, `$idx1`), so it changes when unrelated code moves. A name of
+// the program stays: it has no `$`, and a function that the user called
+// `lambda_12_7` is not a lifted one.
 fn canon(g: Prog, raw: Str) -> Str {
-    return renumber(raw, made_up(g, raw))
+    var made = array(0, "")
+    var out = ""
+    var run = 0
+    var in_str = false
+    var i = 0
+    while i < len(raw)
+        invariant 0 <= run && run <= i && i <= len(raw)
+        decreases len(raw) - i
+    {
+        let ch = raw[i]
+        var j = i + 1
+        if in_str {
+            if ch == '\\' && i < len(raw) - 1 {
+                j = i + 2
+            } else if ch == '"' {
+                in_str = false
+            }
+        } else if ch == '"' {
+            in_str = true
+        } else if ch == '$' || (ch == 'l' && lifted_at(g, raw, i)) {
+            j = word_end(raw, i + 1)
+            let name = substr(raw, i, j)
+            var word = steady_word(name)
+            if word == "" {
+                if index_of(made, name) < 0 {
+                    made = push(made, name)
+                }
+                word = numbered_word(name, index_of(made, name))
+            }
+            out = out + substr(raw, run, i) + word
+            run = j
+        }
+        i = j
+    }
+    return out + substr(raw, run, len(raw))
+}
+
+// What stands in a record for a made-up name that says nothing about where
+// it is: the type `$box` of a recursive payload and a captured value
+// (`f$c0`), or "". A record spells them as the compiler did when the first
+// records were written.
+fn steady_word(name: Str) -> Str {
+    if name == "$box" {
+        return "__box"
+    }
+    if starts(name, "$c") {
+        return "__" + substr(name, 1, len(name))
+    }
+    return ""
+}
+
+// What stands in a record for any other made-up name, the k-th of the item.
+fn numbered_word(name: Str, k: Int) -> Str {
+    if starts(name, "$box") {
+        return "__box#" + to_str(k)
+    }
+    if starts(name, "$") {
+        return "$#" + to_str(k)
+    }
+    return "lambda#" + to_str(k)
+}
+
+// Whether the name of a lifted lambda starts at `i`.
+fn lifted_at(g: Prog, s: Str, i: Int) -> Bool
+    requires 0 <= i && i <= len(s)
+{
+    let name = substr(s, i, word_end(s, i))
+    if !starts(name, "lambda_") {
+        return false
+    }
+    let f = find_fn(g, name)
+    return f >= 0 && lifted(g.decls[f])
+}
+
+// Where the letters, digits and `_` from `i` on end.
+fn word_end(s: Str, i: Int) -> Int
+    requires 0 <= i && i <= len(s)
+    ensures i <= result && result <= len(s)
+{
+    var j = i
+    while j < len(s) && (('a' <= s[j] && s[j] <= 'z') || ('A' <= s[j] && s[j] <= 'Z') || ('0' <= s[j] && s[j] <= '9') || s[j] == '_')
+        invariant i <= j && j <= len(s)
+        decreases len(s) - j
+    {
+        j = j + 1
+    }
+    return j
 }
 
 // A type, struct or enum: its kind, what is hashed, and its text.
@@ -993,7 +902,7 @@ fn made_up_lambda(g: Prog, name: Str) -> Bool {
 // gone. Decided from the name and the program, never from the record, so a
 // record cannot exempt an entry.
 fn unstable(g: Prog, owners: [Str], name: Str) -> Bool {
-    let copy = has_byte(name, '@') && !has_name(owners, owner(name))
+    let copy = has_byte(name, '@') && !has(owners, owner(name))
     return has_byte(name, '<') || copy || made_up_lambda(g, name)
 }
 
@@ -1127,7 +1036,7 @@ pub fn entries(g: Prog, io: Fs) -> [Entry] {
                                 let t = type_dump(g, d)
                                 refs = idents(t.dump)
                                 out = push(out,
-                                    Entry { group: "types", name: n, kind: t.kind, text: [t.text], hash: short_hash(canon(g, t.dump)), file: d.file,
+                                    Entry { group: "types", name: canon(g, n), kind: t.kind, text: [canon(g, t.text)], hash: short_hash(canon(g, t.dump)), file: d.file,
                                         line: d.line, col: d.col, unstable: has_byte(n, '<') })
                                 found = true
                             }
@@ -1655,10 +1564,14 @@ pub fn check(io: Fs, path: Str, g: Prog) -> [load.Diag] {
         let k = find_locked(r.items, e.name)
         if k >= 0 {
             let l = r.items[k]
-            if !(l.hash == e.hash && same_text(l.text, e.text) && l.group == e.group) {
-                out = push(out,
-                    spec_diag(g, e.file, e.line, e.col,
-                        "the " + noun(e.group) + " of `" + e.name + "` differs from " + file + ":" + indent(l.text, "-") + indent(e.text, "+"), hint))
+            let same = same_text(l.text, e.text) && l.group == e.group
+            if !(l.hash == e.hash && same) {
+                var how = " differs from " + file + ":" + indent(l.text, "-") + indent(e.text, "+")
+                if same {
+                    how = " reads as it does in " + file
+                        + ", but does not mean the same: a name in it stands for another declaration, or another version of kei wrote the record"
+                }
+                out = push(out, spec_diag(g, e.file, e.line, e.col, "the " + noun(e.group) + " of `" + e.name + "`" + how, hint))
             }
         } else if !e.unstable {
             out = push(out,

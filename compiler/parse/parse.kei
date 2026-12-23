@@ -4,6 +4,12 @@
 // lives in one array and refers to its children by index; nested
 // assignments are desugared (`kei ast FILE` shows the result of `dump`).
 //
+// A local or a type that the front end makes up has a `$` in its name
+// (`$lo_3_5`, `$place1`, `x$box3`, `$box<Tree>`). The lexer takes no `$`,
+// so no program can write such a name, and wherever a name with a `$` turns
+// up it is the compiler's (ADR 0103). A new one needs a `$` too: `__` or
+// any other spelling would be a name that a program may have.
+//
 // Every function is proved free of out-of-bounds accesses and overflow,
 // and every loop and every recursive call terminates: the recursive-descent
 // functions decrease `(len(toks) - pos) * 16 + level`, where a function
@@ -2023,13 +2029,13 @@ fn while_stmt(toks: [lex.Token], inout p: P) -> Int
 // `for i in lo..hi invariant ... { body }` (roadmap L10, ADR 0087): a
 // `while` over a range, written as
 //     if true {
-//         let __for_lo_L_C = lo
-//         let __for_hi_L_C = hi
-//         var i = __for_lo_L_C
-//         while i < __for_hi_L_C
-//             invariant __for_lo_L_C <= i && (i <= __for_hi_L_C || i == __for_lo_L_C)
+//         let $lo_L_C = lo
+//         let $hi_L_C = hi
+//         var i = $lo_L_C
+//         while i < $hi_L_C
+//             invariant $lo_L_C <= i && (i <= $hi_L_C || i == $lo_L_C)
 //             invariant ...
-//             decreases __for_hi_L_C - i
+//             decreases $hi_L_C - i
 //         { body; i = i + 1 }
 //     }
 // The bounds are evaluated once, the range's invariant and the measure are
@@ -2096,8 +2102,8 @@ fn for_stmt(toks: [lex.Token], inout p: P) -> Int
         return -1
     }
     let at = "_" + to_str(t.line) + "_" + to_str(t.col)
-    let lon = "__for_lo" + at
-    let hin = "__for_hi" + at
+    let lon = "$lo" + at
+    let hin = "$hi" + at
     let l = t.line
     let c = t.col
     let lo_s = stmt_node(&p, "let", lon, "", l, c, [-1, lo])
@@ -2362,7 +2368,7 @@ fn assign_path(inout p: P, target: Int, value: Int, line: Int, col: Int) -> Int
             let n = node(p, ix)
             if n.kind != "int" && n.kind != "var" {
                 let tn = next_temp(&p)
-                let t = "__idx" + to_str(tn)
+                let t = "$idx" + to_str(tn)
                 let s = stmt_node(&p, "let", t, "", line, col, [-1, ix])
                 p.pre = push(p.pre, s)
                 ix = add(&p, mk("var", t, line, col, none()))
@@ -2382,7 +2388,7 @@ fn assign_path(inout p: P, target: Int, value: Int, line: Int, col: Int) -> Int
         decreases m - 1 - h
     {
         let tn = next_temp(&p)
-        let t = "__place" + to_str(tn)
+        let t = "$place" + to_str(tn)
         let base = add(&p, mk("var", holders[h], line, col, none()))
         var init = -1
         if fk[h] == 0 {

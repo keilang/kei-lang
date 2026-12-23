@@ -464,6 +464,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **V15** contract strength (`--spec-check`) is measured weekly, and CI checks that deliberately wrong implementations fail to prove
 - [x] **L10** `for i in lo..hi`: sugar for a `while` that needs no range invariant and no `decreases`
 - [x] **S11** stronger contracts for `split`, `fields`, `cut` and `index` in `std/strings`; `std/math.checked_add` and the MCP tool `kei_doc`
+- [x] **D14** no name breaks a program (a variable `result` or a field `int` builds, and the names that the compiler makes up never collide with yours)
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D12** a function named like a built-in (`push` and the like) gets one error that says so
 - [x] **D11** a warning (`K0242`) for private types and functions that nothing uses

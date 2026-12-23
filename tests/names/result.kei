@@ -1,0 +1,17 @@
+// `result` is the return value in an `ensures` alone. Anywhere else it is a
+// name like any other, here a local that a function literal takes with it
+// and a parameter.
+import "std/arrays"
+
+fn over(xs: [Int], result: Int) -> Int
+    requires len(xs) <= result * 4
+{
+    return len(arrays.filter(xs, fn(x: Int) -> Bool { return x > result }))
+}
+
+fn main(io: Io) {
+    let result = 2
+    let ys = arrays.map([1, 5], fn(x: Int) -> Int { return if x < result { x } else { result } })
+    assert ys[1] == 2
+    println(io, over([1, 2, 3, 4], result))
+}
