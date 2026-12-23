@@ -1,11 +1,11 @@
 // ---- the solver scripts (roadmap R2e)
 //
 // What is sent to Z3 for a function: the fast pass asks every
-// obligation left after the goal is simplified and the facts pruned, under
-// a header with only the datatypes and preludes they use, in a trie of
-// `(push 1)`/`(pop 1)` scopes so shared facts are asserted once; the exact
-// pass asks an obligation the fast pass did not prove on its own, with
-// every definition and with models on. `smt` writes both in the format of
+// obligation left after the goal is simplified and the facts pruned, in a trie
+// of `(push 1)`/`(pop 1)` scopes so shared facts are asserted once; the exact
+// pass asks an obligation the fast pass did not prove on its own, with all its
+// facts and with models on. Both have a header with only the datatypes and the
+// recursive definitions that are used. `smt` writes both in the format of
 // `kei __vcs --smt`, which was compared with the Rust one until roadmap R6e3.
 
 import "std/os"
@@ -66,12 +66,12 @@ fn fapp_decls(g: G) -> Str {
     return out
 }
 
-// The datatypes a script declares: all of them, or those of the marked
-// structs, enums, Str and arrays.
-struct Need { all: Bool, str: Bool, structs: [Bool], enums: [Bool], arrs: [Str] }
+// The datatypes a script declares: those of the marked structs, enums, Str and
+// arrays.
+struct Need { str: Bool, structs: [Bool], enums: [Bool], arrs: [Str] }
 
 fn need_none(g: Prog) -> Need {
-    return Need { all: false, str: false, structs: array(len(g.structs), false), enums: array(len(g.enums), false), arrs: array(0, "") }
+    return Need { str: false, structs: array(len(g.structs), false), enums: array(len(g.enums), false), arrs: array(0, "") }
 }
 
 fn datatypes(g: Prog, nd: Need) -> Str {
@@ -82,7 +82,7 @@ fn datatypes(g: Prog, nd: Need) -> Str {
         invariant 0 <= i && i <= len(g.structs)
         decreases len(g.structs) - i
     {
-        if nd.all || (i < len(nd.structs) && nd.structs[i]) {
+        if i < len(nd.structs) && nd.structs[i] {
             let sd = g.structs[i]
             let sn = sd.smt
             names = names + " (T_" + sn + " 0)"
@@ -107,7 +107,7 @@ fn datatypes(g: Prog, nd: Need) -> Str {
         invariant 0 <= i && i <= len(g.enums)
         decreases len(g.enums) - i
     {
-        if nd.all || (i < len(nd.enums) && nd.enums[i]) {
+        if i < len(nd.enums) && nd.enums[i] {
             let ed = g.enums[i]
             names = names + " (T_" + ed.smt + " 0)"
             var vs = ""
@@ -143,7 +143,7 @@ fn datatypes(g: Prog, nd: Need) -> Str {
         }
         i = i + 1
     }
-    if nd.all || nd.str {
+    if nd.str {
         names = names + " (Str 0)"
         bodies = bodies + " ((mk_Str (dat_Str (Array Int Int)) (ln_Str Int)))"
     }
@@ -174,14 +174,14 @@ fn datatypes(g: Prog, nd: Need) -> Str {
         decreases len(elems) - i
     {
         let et = elems[i]
-        if nd.all || has(nd.arrs, et) {
+        if has(nd.arrs, et) {
             let a = "Arr_" + tid_of(g, tbase(g, et))
             names = names + " (" + a + " 0)"
             bodies = bodies + " ((mk_" + a + " (dat_" + a + " (Array Int " + sort(g, et) + ")) (ln_" + a + " Int)))"
         }
         i = i + 1
     }
-    if !nd.all && !nd.str && !any_true(nd.structs) && !any_true(nd.enums) && len(nd.arrs) == 0 {
+    if !nd.str && !any_true(nd.structs) && !any_true(nd.enums) && len(nd.arrs) == 0 {
         return ""
     }
     return "(declare-datatypes (" + substr_from(names, 1) + ") (" + substr_from(bodies, 1) + "))\n"
@@ -398,8 +398,9 @@ fn tok_sep(c: Int) -> Bool {
     return c == '(' || c == ')' || c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 12 || c == 11
 }
 
-// Marks what every token of an SMT text names.
-fn mark_text(g: Prog, text: Str, inout nd: Need) {
+// Marks the datatypes that an SMT text names. `seen` holds the names that were
+// looked up before: the texts of a function repeat them many times.
+fn mark_text(g: Prog, text: Str, inout nd: Need, inout seen: Ix) {
     var i = 0
     while i < len(text)
         invariant 0 <= i && i <= len(text)
@@ -408,14 +409,25 @@ fn mark_text(g: Prog, text: Str, inout nd: Need) {
         if tok_sep(text[i]) {
             i = i + 1
         } else {
+            // the name of a datatype or of one of its parts has a `_`, but `Str`
+            var named = text[i] == 'S'
             var j = i
             while j < len(text) && !tok_sep(text[j])
                 invariant i <= j && j <= len(text)
                 decreases len(text) - j
             {
+                if text[j] == '_' {
+                    named = true
+                }
                 j = j + 1
             }
-            mark_token(g, substr(text, i, j), &nd)
+            if named {
+                let tok = substr(text, i, j)
+                if ix_get(seen, tok) < 0 {
+                    ix_put(&seen, tok, 0)
+                    mark_token(g, tok, &nd)
+                }
+            }
             i = j
         }
     }
@@ -801,28 +813,23 @@ fn fast_start(g: G, texts: [Str], used: [Bool], limit: Str, seed: Int, fp: Bool)
     } else {
         hdr = hdr + "(set-option :smt.array.extensional true)\n"
     }
-    let rec_proof = fapp_decls(g) + g.rec_defs_proof
-    let rec_full = fapp_decls(g) + g.rec_defs
-    if rec_full == "" {
-        nd.str = nd.str || need_str
-        for k in 0..len(texts) {
-            mark_text(g.prog, texts[k], &nd)
-        }
-        hdr = hdr + datatypes(g.prog, nd)
-    } else {
-        var all = need_none(g.prog)
-        all.all = true
-        hdr = hdr + datatypes(g.prog, all)
-        need_prelude = true
-        need_str = true
+    let defs = definition_literals(g, false) + fapp_decls(g) + g.rec_defs_proof
+    need_prelude = need_prelude || contains(defs, "tdiv") || contains(defs, "tmod")
+    need_str = need_str || uses_str_ops(defs)
+    nd.str = nd.str || need_str
+    var names = ix_new()
+    mark_text(g.prog, defs, &nd, &names)
+    for t in 0..len(texts) {
+        mark_text(g.prog, texts[t], &nd, &names)
     }
+    hdr = hdr + datatypes(g.prog, nd)
     if need_prelude {
         hdr = hdr + prelude(false)
     }
     if need_str {
         hdr = hdr + str_prelude_proof()
     }
-    return FastStart { text: hdr + definition_literals(g, false) + rec_proof + decl_buf, ask: fast_check(fp) }
+    return FastStart { text: hdr + defs + decl_buf, ask: fast_check(fp) }
 }
 
 // For each fact of g, how many of the obligations pvs use it.
@@ -1113,12 +1120,24 @@ fn exact_header(g: G, timeout_ms: Int) -> Str {
     return exact_start(g, false, 0, 100, 0, timeout_ms, uses_fp(g)) + exact_context(g)
 }
 
-// What every question of the exact pass about g needs: every datatype, the
-// functions on strings, the recursive definitions and every constant.
+// What every question of the exact pass about g needs: the datatypes that the
+// function's obligations take, the functions on strings, the recursive
+// definitions and every constant.
 fn exact_context(g: G) -> Str {
-    var all = need_none(g.prog)
-    all.all = true
-    var h = datatypes(g.prog, all) + str_prelude() + definition_literals(g, true) + fapp_decls(g) + g.rec_defs
+    let defs = definition_literals(g, true) + fapp_decls(g) + g.rec_defs
+    var nd = need_none(g.prog)
+    // the functions on strings
+    nd.str = true
+    for i in 1..len(g.decls) {
+        mark_type(g.prog, g.decls[i].ty, &nd, 1000000)
+    }
+    var names = ix_new()
+    mark_text(g.prog, defs, &nd, &names)
+    let texts = said(g)
+    for t in 0..len(texts) {
+        mark_text(g.prog, texts[t], &nd, &names)
+    }
+    var h = datatypes(g.prog, nd) + str_prelude() + defs
     var i = 1
     while i < len(g.decls)
         invariant 1 <= i

@@ -1567,9 +1567,6 @@ struct G {
     // those of mathematics always do. Code is told less of a recursive value:
     // it learns of the elements of the arrays in it where it reads them.
     whole: Bool,
-    // whether `mw_T` and `cw_T` are used (see `fits_name`)
-    math_used: Bool,
-    whole_used: Bool,
     // parameters of recursive `spec fn`s (`wide_name`) that `domain` does not
     // hold to their types: the function is also defined where the argument
     // violates a `where`
@@ -1600,10 +1597,13 @@ struct G {
     wf_body: Bool,
     // while a definition is read (see `prepare_rec`)
     in_def: Bool,
-    // the definitions of recursive types and spec fns, and those for the proof-only pass, where a spec fn with
-    // a Bool parameter is a function with its defining equation as an axiom
+    // the definitions of recursive types and spec fns, and those for the
+    // proof-only pass, where a spec fn with a Bool parameter is a function with
+    // its defining equation as an axiom
     rec_defs: Str,
     rec_defs_proof: Str,
+    // the selectors that the definitions of `wf_T`, `cw_T` and `mw_T` read
+    fits_sels: [Str],
     // opaque spec fns whose definition is told for all arguments, by name
     told_all: [Str],
     // opaque spec fns revealed so far, by declaration name; applications not
@@ -1630,8 +1630,8 @@ struct SlitF { cid: Int, lenf: Int, full: Int }
 
 fn new_gen(prog: Prog) -> G {
     return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), drefs: array(1, false), facts: array(0, Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
-        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "", defining: false, ghost: false, math: false, whole: false, math_used: false, whole_used: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
-        pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, in_def: false, def_lits: [], rec_defs: "", rec_defs_proof: "",
+        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "", defining: false, ghost: false, math: false, whole: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
+        pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, in_def: false, def_lits: [], rec_defs: "", rec_defs_proof: "", fits_sels: [],
         told_all: array(0, ""), revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }), open: false }), reveal_facts: array(0, 0),
         spawn_facts: array(0, 0), tasks: array(0, TaskF { t: "", facts: array(0, 0) }), skip: "", vunit: 0 }
 }
@@ -2612,13 +2612,11 @@ fn measure(inout g: G, t: Str, ty: Str) -> Str {
 // The predicate that a value of recursive type n satisfies its type: `wf_n`
 // is what code is told, `cw_n` everything (see G.whole), and `mw_n` everything
 // about a value of mathematics (see G.math).
-fn fits_name(inout g: G, n: Str) -> Str {
+fn fits_name(g: G, n: Str) -> Str {
     if g.math {
-        g.math_used = true
         return "|mw_" + n + "|"
     }
     if g.whole && deep(g.prog, n) {
-        g.whole_used = true
         return "|cw_" + n + "|"
     }
     return wf_name(n)
@@ -2820,7 +2818,7 @@ fn type_facts_strings(inout g: G, ty: Str, t: Str, fuel: Int) -> [Str]
         return out
     }
     if has(g.prog.rec_types, ty) && !g.unfold {
-        let fits = fits_name(&g, ty)
+        let fits = fits_name(g, ty)
         out = push(out, "(" + fits + " " + t + ")")
         return out
     }
@@ -3186,7 +3184,7 @@ fn push_type_facts_ex(inout g: G, inout assume: [Int], ty: Str, t: Str, syms: [I
         return
     }
     if has(g.prog.rec_types, ty) {
-        let fits = fits_name(&g, ty)
+        let fits = fits_name(g, ty)
         push_type_fact(&g, &assume, "(" + fits + " " + t + ")")
         return
     }
@@ -5420,6 +5418,11 @@ fn add_sels(inout set: Ix, xs: [Str]) -> Bool {
     return changed
 }
 
+// Whether t speaks of `wf_T`, `cw_T` or `mw_T` (see `fits_name`).
+fn says_fits(t: Str) -> Bool {
+    return contains(t, "|wf_") || contains(t, "|cw_") || contains(t, "|mw_")
+}
+
 fn prune_vc(g: G, v: Vc, goal: Str) -> Pruned {
     let nd = len(g.decls)
     let nf = len(g.facts)
@@ -5430,6 +5433,11 @@ fn prune_vc(g: G, v: Vc, goal: Str) -> Pruned {
     let d9 = set_flags(&dat_needed, ge.dat)
     var needed_sels = ix_sized(len(ge.sels))
     let d10 = add_sels(&needed_sels, ge.sels)
+    // that a value fits a recursive type follows, by the definition, from
+    // facts about what the definition reads
+    if says_fits(goal) {
+        let d16 = add_sels(&needed_sels, g.fits_sels)
+    }
     let n = len(v.assume)
     var keep = array(n, false)
     var dat_prop_done = array(n, false)
@@ -8743,130 +8751,294 @@ fn all_of(facts: [Str]) -> Str {
     return out + ")"
 }
 
-// The definitions of recursive types and spec fns: `wf_T`, the type facts of a recursive type T unfolded one
-// level at a time; `ks_T`, the size of a T value; each recursive spec fn
-// as an SMT function, on its `domain`. The spec fns of the recursion group
-// `own` are only declared: their definitions may not help to show that they
-// end, because one that does not end can prove anything.
-fn prepare_rec(inout g: G, own: Int, fuel: Int)
+// ---- recursive definitions (roadmap V18, ADR 0111)
+
+// A definition for the solver that can name itself and others: what makes a
+// value one of a recursive type T, unfolded one level at a time (`wf_T`,
+// `cw_T` or `mw_T`, see `fits_name`); the size of such a value (`ks_T`); or a
+// recursive spec fn on its `domain`.
+struct Def {
+    name: Str,
+    // ` (name (parameters) sort)`, and what it is equal to: "" if it is only
+    // declared
+    head: Str,
+    body: Str,
+    // what it needs before it, and what else is known of it
+    before: Str,
+    axioms: Str,
+    // for the proof-only pass, a spec fn with a Bool parameter is a function
+    // whose defining equation is an axiom instantiated per application (as a
+    // recursive definition, Z3 fails to settle facts that follow by
+    // congruence)
+    declared: Str,
+    equation: Str,
+}
+
+// Adds to `out` the names of recursive definitions in t, a text for the
+// solver. Each is a quoted name, such as `|sf_total|`.
+fn rec_names(t: Str, inout out: [Str]) {
+    var i = 0
+    while i < len(t)
+        invariant 0 <= i && i <= len(t)
+        decreases len(t) - i
+    {
+        var j = i + 1
+        if t[i] == '|' {
+            while j < len(t) && t[j] != '|'
+                invariant i < j && j <= len(t)
+                decreases len(t) - j
+            {
+                j = j + 1
+            }
+            if j < len(t) {
+                j = j + 1
+                if j - i > 4 && t[i + 3] == '_' {
+                    let kind = substr(t, i + 1, i + 3)
+                    let n = substr(t, i, j)
+                    if (kind == "wf" || kind == "cw" || kind == "mw" || kind == "ks" || kind == "sf") && !has(out, n) {
+                        out = push(out, n)
+                    }
+                }
+            }
+        }
+        i = j
+    }
+}
+
+// The recursive definitions that `said`, all that the solver is told and
+// asked, speaks of, and those that they do. One that nothing speaks of cannot
+// matter to an answer, but the solver has to find a value for it before it can
+// give a counterexample. The spec fns of the recursion group `own` are only
+// declared: their definitions may not help to show that they end, because one
+// that does not end can prove anything.
+fn prepare_rec(inout g: G, own: Int, said: [Str], fuel: Int)
+    requires fuel >= 0
+{
+    let rts = g.prog.rec_types
+    let specs = rec_spec_names(g.prog)
+    g.rec_defs = ""
+    g.rec_defs_proof = ""
+    if len(rts) == 0 && len(specs) == 0 {
+        return
+    }
+    var names = array(0, "")
+    for i in 0..len(said) {
+        rec_names(said[i], &names)
+    }
+    // a definition is mathematics, whatever is being verified
+    g.ghost = false
+    g.defining = false
+    g.mgrp = -1
+    g.mterm = ""
+    g.in_def = true
+    var defs = array(0, no_def())
+    var axioms = ""
+    // each round defines one more of the names: there are four to a type and
+    // one to a spec fn
+    var left = fuel
+    while left > 0 && len(defs) < len(names)
+        decreases left
+    {
+        let told = len(g.reveal_facts)
+        let d = define(&g, own, names[len(defs)], fuel)
+        rec_names(d.body, &names)
+        defs = push(defs, d)
+        // the opaque spec fns that the definition applies, if `reveal` told
+        // theirs
+        for i in told..len(g.reveal_facts) {
+            let t = fact_text(g, g.reveal_facts[i])
+            rec_names(t, &names)
+            axioms = axioms + "(assert " + t + ")\n"
+        }
+        left = left - 1
+    }
+    g.in_def = false
+    var reads = array(0, "")
+    for i in 0..len(defs) {
+        if says_fits(defs[i].name) {
+            let e = extract(defs[i].body, 0, true)
+            for k in 0..len(e.sels) {
+                insert_str_in(&reads, e.sels[k])
+            }
+        }
+    }
+    g.fits_sels = reads
+    var order = array(0, "")
+    for i in 0..len(rts) {
+        order = push(push(order, wf_name(rts[i])), ks_name(rts[i]))
+    }
+    for i in 0..len(specs) {
+        order = push(order, sf_name(specs[i]))
+    }
+    for i in 0..len(rts) {
+        order = push(push(order, "|mw_" + rts[i] + "|"), "|cw_" + rts[i] + "|")
+    }
+    var before = ""
+    var heads = ""
+    var bodies = ""
+    var declared = ""
+    var equations = ""
+    var heads_proof = ""
+    var bodies_proof = ""
+    for i in 0..len(order) {
+        let d = def_of(defs, order[i])
+        before = before + d.before
+        axioms = axioms + d.axioms
+        declared = declared + d.declared
+        equations = equations + d.equation
+        if d.body != "" {
+            heads = heads + d.head
+            bodies = bodies + " " + d.body
+            if d.equation == "" {
+                heads_proof = heads_proof + d.head
+                bodies_proof = bodies_proof + " " + d.body
+            }
+        }
+    }
+    g.rec_defs = before + rec_block(heads, bodies) + axioms
+    g.rec_defs_proof = before + declared + rec_block(heads_proof, bodies_proof) + equations + axioms
+}
+
+fn no_def() -> Def {
+    return Def { name: "", head: "", body: "", before: "", axioms: "", declared: "", equation: "" }
+}
+
+fn def_of(defs: [Def], name: Str) -> Def {
+    for i in 0..len(defs) {
+        if defs[i].name == name {
+            return defs[i]
+        }
+    }
+    return no_def()
+}
+
+// The definition of `name`, one of those that `rec_names` finds.
+fn define(inout g: G, own: Int, name: Str, fuel: Int) -> Def
+    requires fuel >= 0
+{
+    if len(name) < 5 {
+        return no_def()
+    }
+    let kind = substr(name, 1, 3)
+    let n = substr(name, 4, len(name) - 1)
+    if kind == "sf" {
+        let d = define_spec(&g, own, n, fuel)
+        return d
+    }
+    let x = " ((x$ " + sort(g.prog, n) + "))"
+    if kind == "ks" {
+        let app = "(" + name + " x$)"
+        let axiom = "(assert (forall" + x + " (! (<= 0 " + app + ") :pattern (" + app + "))))\n"
+        return Def { name: name, head: " (" + name + x + " Int)", body: size_body(g, n, "x$"), before: "", axioms: axiom, declared: "", equation: "" }
+    }
+    // unlike `wf_T`, the other two say everything that makes x$ a T, also of
+    // the elements of its arrays: a value that a specification makes is
+    // checked against them, and not part by part as in code
+    g.math = kind == "mw"
+    g.whole = kind != "wf"
+    let body = unfolded(&g, n, fuel)
+    g.math = false
+    g.whole = false
+    return Def { name: name, head: " (" + name + x + " Bool)", body: body, before: "", axioms: "", declared: "", equation: "" }
+}
+
+// The parameters of a recursive spec fn in its definition.
+fn def_env(f: FDecl) -> [Bind] {
+    var env = array(0, Bind { name: "", t: "", ty: "" })
+    for j in 0..len(f.params) {
+        env_set(&env, f.params[j].name, "a$" + to_str(j), f.params[j].ty)
+    }
+    return env
+}
+
+// Notes in G.wide the recursive spec fns whose `domain` leaves something out.
+fn note_wide(inout g: G, fuel: Int)
     requires fuel >= 0
 {
     let specs = rec_spec_names(g.prog)
-    if len(g.prog.rec_types) == 0 && len(specs) == 0 {
-        return
-    }
-    g.in_def = true
-    var decls = ""
-    var bodies = ""
-    var axioms = ""
-    let rts = g.prog.rec_types
-    var i = 0
-    while i < len(rts)
-        invariant 0 <= i && i <= len(rts)
-        decreases len(rts) - i
-    {
-        let n = rts[i]
-        let so = sort(g.prog, n)
-        let wf = unfolded(&g, n, fuel)
-        decls = decls + " (" + wf_name(n) + " ((x$ " + so + ")) Bool)"
-        bodies = bodies + " " + wf
-        decls = decls + " (" + ks_name(n) + " ((x$ " + so + ")) Int)"
-        bodies = bodies + " " + size_body(g, n, "x$")
-        let ks = ks_name(n)
-        axioms = axioms + "(assert (forall ((x$ " + so + ")) (! (<= 0 (" + ks + " x$)) :pattern ((" + ks + " x$)))))\n"
-        i = i + 1
-    }
-    // the proof-only pass: the types' definitions, then each spec fn's,
-    // except that one with a Bool parameter is a function whose defining
-    // equation is an axiom instantiated per application (as a recursive
-    // definition, Z3 fails to settle facts that follow by congruence)
-    var pdecls = decls
-    var pbodies = bodies
-    var eq_decls = ""
-    var eq_axioms = ""
-    var fn_decls = ""
-    i = 0
-    while i < len(specs)
-        invariant 0 <= i && i <= len(specs)
-        decreases len(specs) - i
-    {
-        let name = specs[i]
-        let fi = find_fn(g.prog, name)
+    let outer = g.oapps
+    for i in 0..len(specs) {
+        let fi = find_fn(g.prog, specs[i])
         if fi >= 0 {
             let f = g.prog.fns[fi]
-            var env = array(0, Bind { name: "", t: "", ty: "" })
-            var ps = ""
-            var sorts = ""
-            var vars = ""
-            var j = 0
-            while j < len(f.params)
-                invariant 0 <= j && j <= len(f.params)
-                decreases len(f.params) - j
-            {
-                let v = "a$" + to_str(j)
-                let so = sort(g.prog, f.params[j].ty)
-                if j > 0 {
-                    ps = ps + " "
-                    sorts = sorts + " "
-                }
-                ps = ps + "(" + v + " " + so + ")"
-                sorts = sorts + so
-                vars = vars + " " + v
-                env_set(&env, f.params[j].name, v, f.params[j].ty)
-                j = j + 1
-            }
-            let sf = sf_name(name)
-            let signature = " (" + sorts + ") " + sort(g.prog, f.ret) + ")\n"
-            let b = expr_body(g.prog, f)
-            if own >= 0 && group_of(g.prog, name) == own {
-                fn_decls = fn_decls + "(declare-fun " + sf + signature
-            } else if b >= 0 {
-                var scratch = array(0, 0)
-                let equality = len(f.params) == 2 && (starts(name, "__eq<") || starts(name, "__ne<"))
-                // no F64 of a program is not a number (NaN), but the solver's
-                // values of the type can hold one, which `fp.eq` keeps apart
-                // from itself: the axiom below would be false of them (ADR 0104)
-                g.prog.nan_equal = equality
-                let body = eval(&g, f.unit, b, env, &scratch, true, fuel)
-                g.prog.nan_equal = false
-                // a generated structural equality is reflexive; Z3 cannot see
-                // that through a recursive definition without induction
-                if equality {
-                    let so = sort(g.prog, f.params[0].ty)
-                    var fact = "(" + sf + " x$ x$)"
-                    if starts(name, "__ne<") {
-                        fact = "(not (" + sf + " x$ x$))"
-                    }
-                    axioms = axioms + "(assert (forall ((x$ " + so + ")) (! " + fact + " :pattern ((" + sf + " x$ x$)))))\n"
-                }
-                let decl = " (" + sf + " (" + ps + ") " + sort(g.prog, f.ret) + ")"
-                let facts = domain(&g, f, env, fuel)
-                var def = body.t
-                if len(facts) > 0 {
-                    // the exception first: Z3 tries the cases of a
-                    // definition in turn, and in this order it proved
-                    // `count` of std/strings with a thirtieth of the work
-                    let un = "|un_" + name + "|"
-                    fn_decls = fn_decls + "(declare-fun " + un + signature
-                    def = "(ite (not " + all_of(facts) + ") (" + un + vars + ") " + body.t + ")"
-                }
-                if bool_param(g.prog, f.params) {
-                    let app = "(" + sf + vars + ")"
-                    eq_decls = eq_decls + "(declare-fun " + sf + signature
-                    eq_axioms = eq_axioms + "(assert (forall (" + ps + ") (! (= " + app + " " + def + ") :pattern (" + app + "))))\n"
-                } else {
-                    pdecls = pdecls + decl
-                    pbodies = pbodies + " " + def
-                }
-                decls = decls + decl
-                bodies = bodies + " " + def
-            }
+            domain(&g, f, def_env(f), fuel)
         }
-        i = i + 1
     }
-    g.in_def = false
-    g.rec_defs = fn_decls + rec_block(decls, bodies) + axioms
-    g.rec_defs_proof = fn_decls + eq_decls + rec_block(pdecls, pbodies) + eq_axioms + axioms
+    // a `reveal` has nothing to say of the parameters of a definition
+    g.oapps = outer
+}
+
+// The definition of the recursive spec fn n.
+fn define_spec(inout g: G, own: Int, n: Str, fuel: Int) -> Def
+    requires fuel >= 0
+{
+    let fi = find_fn(g.prog, n)
+    if fi < 0 {
+        return no_def()
+    }
+    let f = g.prog.fns[fi]
+    let env = def_env(f)
+    var ps = ""
+    var sorts = ""
+    var vars = ""
+    for j in 0..len(f.params) {
+        let v = "a$" + to_str(j)
+        let so = sort(g.prog, f.params[j].ty)
+        if j > 0 {
+            ps = ps + " "
+            sorts = sorts + " "
+        }
+        ps = ps + "(" + v + " " + so + ")"
+        sorts = sorts + so
+        vars = vars + " " + v
+    }
+    let sf = sf_name(n)
+    let signature = " (" + sorts + ") " + sort(g.prog, f.ret) + ")\n"
+    let b = expr_body(g.prog, f)
+    if own >= 0 && group_of(g.prog, n) == own {
+        return Def { name: sf, head: "", body: "", before: "(declare-fun " + sf + signature, axioms: "", declared: "", equation: "" }
+    }
+    if b < 0 {
+        return no_def()
+    }
+    let equality = len(f.params) == 2 && (starts(n, "__eq<") || starts(n, "__ne<"))
+    // no F64 of a program is not a number (NaN), but the solver's values of the
+    // type can hold one, which `fp.eq` keeps apart from itself: the axiom below
+    // would be false of them (ADR 0104)
+    g.prog.nan_equal = equality
+    var scratch = array(0, 0)
+    let body = eval(&g, f.unit, b, env, &scratch, true, fuel)
+    g.prog.nan_equal = false
+    // a generated structural equality is reflexive; Z3 cannot see that through
+    // a recursive definition without induction
+    var axioms = ""
+    if equality {
+        let so = sort(g.prog, f.params[0].ty)
+        var fact = "(" + sf + " x$ x$)"
+        if starts(n, "__ne<") {
+            fact = "(not (" + sf + " x$ x$))"
+        }
+        axioms = "(assert (forall ((x$ " + so + ")) (! " + fact + " :pattern ((" + sf + " x$ x$)))))\n"
+    }
+    let facts = domain(&g, f, env, fuel)
+    var def = body.t
+    var before = ""
+    if len(facts) > 0 {
+        // the exception first: Z3 tries the cases of a definition in turn, and
+        // in this order it proved `count` of std/strings with a thirtieth of
+        // the work
+        let un = "|un_" + n + "|"
+        before = "(declare-fun " + un + signature
+        def = "(ite (not " + all_of(facts) + ") (" + un + vars + ") " + body.t + ")"
+    }
+    var declared = ""
+    var equation = ""
+    if bool_param(g.prog, f.params) {
+        let app = "(" + sf + vars + ")"
+        declared = "(declare-fun " + sf + signature
+        equation = "(assert (forall (" + ps + ") (! (= " + app + " " + def + ") :pattern (" + app + "))))\n"
+    }
+    return Def { name: sf, head: " (" + sf + " (" + ps + ") " + sort(g.prog, f.ret) + ")", body: def, before: before, axioms: axioms, declared: declared, equation: equation }
 }
 
 // What `wf_n`, `cw_n` or `mw_n` says of x$ (see `fits_name`): the facts of the
@@ -8904,35 +9076,6 @@ fn unfolded(inout g: G, n: Str, fuel: Int) -> Str
     }
     g.wf_body = false
     return out
-}
-
-// The definitions of `mw_T` (`math`) or `cw_T` for the recursive types.
-// Unlike `wf_T` they say everything that makes x$ a T, also of the elements
-// of its arrays: a value that a specification makes is checked against them,
-// and not part by part as in code.
-fn whole_defs(inout g: G, math: Bool, fuel: Int) -> Str
-    requires fuel >= 0
-{
-    let outer = g.math
-    let whole = g.whole
-    g.math = math
-    g.whole = true
-    g.in_def = true
-    var decls = ""
-    var bodies = ""
-    let rts = g.prog.rec_types
-    for i in 0..len(rts) {
-        if math || deep(g.prog, rts[i]) {
-            let fits = fits_name(&g, rts[i])
-            let body = unfolded(&g, rts[i], fuel)
-            decls = decls + " (" + fits + " ((x$ " + sort(g.prog, rts[i]) + ")) Bool)"
-            bodies = bodies + " " + body
-        }
-    }
-    g.math = outer
-    g.whole = whole
-    g.in_def = false
-    return rec_block(decls, bodies)
 }
 
 // The definitions of functions that may call each other.
@@ -8979,17 +9122,28 @@ fn gen_probe(prog: Prog, fi: Int, probe: Str, k: Int) -> G {
     let fuel = 1000000
     var g = new_gen(prog)
     obligations(&g, fi, probe, k, fuel)
-    var defs = ""
-    if g.math_used {
-        defs = whole_defs(&g, true, fuel)
-    }
-    if g.whole_used {
-        let code = whole_defs(&g, false, fuel)
-        defs = defs + code
-    }
-    g.rec_defs = g.rec_defs + defs
-    g.rec_defs_proof = g.rec_defs_proof + defs
+    let own = if g.defining && 0 <= fi && fi < len(prog.grp) { prog.grp[fi] } else { -1 }
+    let texts = said(g)
+    prepare_rec(&g, own, texts, fuel)
     return g
+}
+
+// What the solver is told and asked in the obligations of g.
+fn said(g: G) -> [Str] {
+    var out = array(0, "")
+    var told = array(len(g.facts), false)
+    for i in 0..len(g.vcs) {
+        out = push(out, g.vcs[i].goal)
+        let fs = g.vcs[i].assume
+        for j in 0..len(fs) {
+            let k = fs[j]
+            if 0 <= k && k < len(told) && k < len(g.facts) && !told[k] {
+                told[k] = true
+                out = push(out, g.facts[k].text)
+            }
+        }
+    }
+    return out
 }
 
 // The obligations of gen_probe.
@@ -9008,9 +9162,8 @@ fn obligations(inout g: G, fi: Int, probe: Str, k: Int, fuel: Int)
         return
     }
     let group = if fi < len(prog.grp) { prog.grp[fi] } else { -1 }
+    note_wide(&g, fuel)
     g.defining = group >= 0 && is_spec(f)
-    let own = if g.defining { group } else { -1 }
-    prepare_rec(&g, own, fuel)
     g.ghost = is_spec(f) || f.kind == "lemma"
     g.math = g.ghost
     g.whole = g.ghost

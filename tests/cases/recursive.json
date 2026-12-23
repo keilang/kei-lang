@@ -12,5 +12,6 @@
   {"name": "recursive mistake: err4.kei", "args": ["check", "tests/recursive/err4.kei"], "exit": 1, "stderr_has": ["error[K0212]", "type `Loop` has no finite value"]},
   {"name": "recursive mistake: err5.kei", "args": ["check", "tests/recursive/err5.kei"], "exit": 1, "stderr_has": ["error[K0215]", "the contract of `next` depends on itself: it calls `next`", "hint: say what `next` returns with a `spec fn`"], "stderr_lacks": ["fix:"]},
   {"name": "recursive mistake: err6.kei", "args": ["check", "tests/recursive/err6.kei"], "exit": 1, "stderr_has": ["the contract of `even` depends on itself", "the contract of `odd` depends on itself"], "stderr_lacks": ["needs a `decreases` clause"]},
-  {"name": "a recursive call on a value that is not smaller does not verify", "args": ["verify", "tests/recursive/err3.kei", "--timeout", "1000"], "exit": 1, "stderr_has": ["`decreases` of `walk` gets smaller", "verification failed"]}
+  {"name": "a recursive call on a value that is not smaller does not verify", "args": ["verify", "tests/recursive/err3.kei", "--timeout", "1000"], "exit": 1, "stderr_has": ["`decreases` of `walk` gets smaller", "verification failed"]},
+  {"name": "a proof that fails has a counterexample, also next to recursive types", "args": ["verify", "tests/recursive/apart.kei", "--timeout", "1000", "--no-suggest"], "exit": 1, "stderr_has": ["counterexample: a = 0, b = 0\n  confirmed by running it", "`lookup(xs = [", "counterexample: name = \"\"\n  confirmed by running it"], "stderr_lacks": ["K0302"]}
 ]
