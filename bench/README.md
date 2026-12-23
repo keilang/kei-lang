@@ -99,16 +99,16 @@ not depend on the machine, so they compare well across commits ([ADR 0077](../do
 <!-- bench:results:begin -->
 | bench | what it measures | Kei | C | Go | Rust | Zig | Kei binary (bytes) |
 |---|---|---:|---:|---:|---:|---:|---:|
-| sieve | array loops (sieve of Eratosthenes) | 0.33 s | 0.28 s | 0.35 s | 0.28 s | 0.31 s | 8904 |
-| records | in-place updates on an array of structs | 0.20 s | 0.30 s | 0.33 s | 0.23 s | 0.21 s | 11312 |
-| strings | string building and scanning | 0.34 s | 1.68 s | 0.99 s | 0.96 s | 0.82 s | 11600 |
-| maps | hash maps with string and integer keys | 0.46 s | — | 0.46 s | — | — | 25024 |
-| hashmap | generic hash map with struct keys | 0.39 s | — | 0.46 s | — | — | 23904 |
-| trees | allocating and walking recursive trees | 0.15 s | 0.23 s | 0.22 s | — | — | 8840 |
-| msort | merge sort of a million integers | 0.50 s | 0.44 s | 0.52 s | — | — | 9688 |
-| collatz | integer arithmetic (Collatz chains) | 0.65 s | 0.51 s | 0.69 s | — | — | 5688 |
-| json | parsing and encoding JSON (std/json) | 0.68 s | — | 0.86 s | — | — | 39456 |
-| http | parsing requests and writing responses (std/http) | 0.32 s | — | 1.09 s | — | — | 40848 |
+| sieve | array loops (sieve of Eratosthenes) | 0.31 s | 0.25 s | 0.34 s | 0.25 s | 0.28 s | 8904 |
+| records | in-place updates on an array of structs | 0.20 s | 0.30 s | 0.33 s | 0.24 s | 0.21 s | 11312 |
+| strings | string building and scanning | 0.34 s | 1.69 s | 1.03 s | 0.97 s | 0.90 s | 11600 |
+| maps | hash maps with string and integer keys | 0.62 s | — | 0.72 s | — | — | 25024 |
+| hashmap | generic hash map with struct keys | 0.51 s | — | 0.72 s | — | — | 23904 |
+| trees | allocating and walking recursive trees | 0.19 s | 0.23 s | 0.23 s | — | — | 8840 |
+| msort | merge sort of a million integers | 0.51 s | 0.45 s | 0.53 s | — | — | 9688 |
+| collatz | integer arithmetic (Collatz chains) | 0.64 s | 0.51 s | 0.68 s | — | — | 5688 |
+| json | parsing and encoding JSON (std/json) | 0.86 s | — | 0.90 s | — | — | 40112 |
+| http | parsing requests and writing responses (std/http) | 0.31 s | — | 1.20 s | — | — | 40848 |
 
-Run time, median of 7 interleaved runs on a GitHub Actions `ubuntu-latest` runner, at commit `3bfa0efa483e`. A dash means there is no reference in that language.
+Run time, median of 7 interleaved runs on a GitHub Actions `ubuntu-latest` runner, at commit `e3425630fb18`. A dash means there is no reference in that language.
 <!-- bench:results:end -->
