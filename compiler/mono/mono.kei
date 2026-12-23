@@ -567,6 +567,10 @@ fn find_bar(s: Str) -> Int
 // Lower every `e?` of a unit into `match`.
 fn lower_tries(p0: parse.P) -> parse.P {
     var p = p0
+    // The parser leaves nodes behind that are part of no declaration, such as
+    // the body of a `for` loop before it became that of a `while` loop. They
+    // share statements with the real ones, whose `?` it is.
+    let live = subtrees(p0, p0.decls)
     var nodes = p.nodes
     p.nodes = array(0, parse.node(p0, -1))
     var temps = p.temps
@@ -576,7 +580,7 @@ fn lower_tries(p0: parse.P) -> parse.P {
         invariant 0 <= k
         decreases len(nodes) - k
     {
-        if nodes[k].kind == "block" {
+        if nodes[k].kind == "block" && k < len(live) && live[k] {
             queue = push(queue, k)
         }
         k = k + 1
@@ -761,6 +765,26 @@ pub fn subtrees(p: parse.P, roots: [Int]) -> [Bool] {
     return marked
 }
 
+// The nodes of p that are not part of an ordinary (not generic) declaration:
+// those of the generic ones, and those that the parser left behind (see
+// `lower_tries`), which may name a type parameter.
+fn not_ordinary(p: parse.P) -> [Bool] {
+    var roots: [Int] = []
+    for i in 0..len(p.decls) {
+        if parse.generic_params(p, p.decls[i]) == "" {
+            roots = push(roots, p.decls[i])
+        }
+    }
+    var out = subtrees(p, roots)
+    let n = len(out)
+    for k in 0..n
+        invariant len(out) == n
+    {
+        out[k] = !out[k]
+    }
+    return out
+}
+
 fn pop(xs: [Int]) -> [Int] {
     var out = array(0, 0)
     var i = 0
@@ -774,8 +798,8 @@ fn pop(xs: [Int]) -> [Int] {
     return out
 }
 
-// The instances named by the nodes of p from `from` on that are not part
-// of a generic declaration.
+// The instances named by the nodes of p from `from` on that `skip` does not
+// mark.
 fn scan(p: parse.P, from: Int, skip: [Bool], gs: [Gen], inout seen: [Str], inout work: [Str]) {
     var k = from
     if k < 0 {
@@ -786,8 +810,8 @@ fn scan(p: parse.P, from: Int, skip: [Bool], gs: [Gen], inout seen: [Str], inout
         decreases len(p.nodes) - k
     {
         let n = p.nodes[k]
-        let generic_part = k < len(skip) && skip[k]
-        if !generic_part && (names_instance(n.kind) || n.kind == "array") {
+        let skipped = k < len(skip) && skip[k]
+        if !skipped && (names_instance(n.kind) || n.kind == "array") {
             note(gs, n.text, &seen, &work)
         }
         k = k + 1
@@ -1079,18 +1103,7 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
         decreases len(units) - u
     {
         let p = units[u].p
-        var roots = array(0, 0)
-        var i = 0
-        while i < len(gs)
-            invariant 0 <= i && i <= len(gs)
-            decreases len(gs) - i
-        {
-            if gs[i].unit == u {
-                roots = push(roots, gs[i].node)
-            }
-            i = i + 1
-        }
-        scan(p, 0, subtrees(p, roots), gs, &seen, &work)
+        scan(p, 0, not_ordinary(p), gs, &seen, &work)
         u = u + 1
     }
     var qi = 0
