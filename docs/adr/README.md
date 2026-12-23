@@ -112,6 +112,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0108](0108-programs-in-parts.md) | 大きなプログラムの C は、4 つに分けて同時にコンパイルする | 採用 |
 | [0109](0109-c-libraries-apart.md) | 暗号の C ライブラリは、プログラムとは別に 1 回だけコンパイルする | 採用 |
 | [0110](0110-answers-after-an-error.md) | ソルバーがエラーを出したら、その後の答えは使わない | 採用 |
+| [0111](0111-only-what-an-obligation-names.md) | ソルバーには、義務が触れる定義と型だけを渡す | 採用 |
 | [0112](0112-stability-of-what-changed.md) | 証明の安定性は、証明が変わりうる関数だけを、5 回ずつ測る | 採用 |
 | [0113](0113-long-outputs-in-review.md) | `kei review` の出力の比較は、長い文字列を要約し、行を文字列のまま比べる | 採用 |
 | [0114](0114-macos-where-it-matters.md) | macOS のチェックは 1 台のマシンで済ませ、macOS に関わる PR と main で動かす | 採用 |

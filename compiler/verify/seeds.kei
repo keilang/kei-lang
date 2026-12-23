@@ -20,12 +20,6 @@ struct SeedAsk {
     types: [Str],
 }
 
-// Whether a text names a recursive definition: a recursive spec fn, or the
-// facts or the size of a recursive type.
-fn names_rec(t: Str) -> Bool {
-    return contains(t, "|sf_") || contains(t, "|wf_") || contains(t, "|ks_")
-}
-
 fn seed_ask(prog: Prog, name: Str, targets: [Row]) -> SeedAsk {
     var types = array(0, "")
     let fi = find_fn(prog, name)
@@ -69,9 +63,7 @@ fn seed_ask(prog: Prog, name: Str, targets: [Row]) -> SeedAsk {
     // and only the definitions that takes: the solver reads the script of
     // most functions many times as fast without the types and the recursive
     // functions of the whole program
-    if names_rec(facts + fapp_decls(g)) {
-        prepare_rec(&g, -1, fuel)
-    }
+    prepare_rec(&g, -1, [facts], fuel)
     var lits = ""
     i = 0
     while i < len(g.slit_facts)
@@ -96,9 +88,10 @@ fn seed_ask(prog: Prog, name: Str, targets: [Row]) -> SeedAsk {
         consts = consts + "(declare-const " + g.decls[i].name + " " + g.decls[i].sort + ")\n"
         i = i + 1
     }
-    mark_text(prog, facts, &nd)
-    mark_text(prog, lits, &nd)
-    mark_text(prog, defs, &nd)
+    var seen = ix_new()
+    mark_text(prog, facts, &nd, &seen)
+    mark_text(prog, lits, &nd, &seen)
+    mark_text(prog, defs, &nd, &seen)
     var s = "(set-option :produce-models true)\n(set-option :timeout 1500)\n" + datatypes(prog, nd) + prelude(false)
     if nd.str {
         s = s + str_prelude()

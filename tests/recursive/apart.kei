@@ -1,0 +1,48 @@
+// `add`, `lookup` and `greet` are wrong, and each has a counterexample. None
+// of them speaks of the recursive types and functions of this file, so the
+// solver is not told of those (ADR 0111): before it can show a counterexample,
+// it has to find a value for everything that it was told of.
+
+enum Tree { Leaf, Node(Int, [Tree]) }
+
+enum List { Nil, Cons(Int, List) }
+
+spec fn total(xs: List) -> Int
+    decreases xs
+{
+    return match xs {
+        Nil => 0,
+        Cons(v, rest) => v + total(rest),
+    }
+}
+
+fn size(t: Tree) -> Int {
+    return match t {
+        Leaf => 0,
+        Node(_, kids) => len(kids),
+    }
+}
+
+fn add(a: Int, b: Int) -> Int
+    requires 0 <= a && a < 1000 && 0 <= b && b < 1000
+    ensures result > a
+{
+    return a + b
+}
+
+fn lookup(xs: [Int], i: Int) -> Int
+    ensures result >= 0
+{
+    return if 0 <= i && i < len(xs) { xs[i] } else { 0 }
+}
+
+fn greet(name: Str) -> Str
+    ensures len(result) > 5
+{
+    return "hello" + name
+}
+
+fn main(io: Io) {
+    println(io, add(1, 2) + lookup([1, 2], 1) + size(Leaf))
+    println(io, greet("you"))
+}
