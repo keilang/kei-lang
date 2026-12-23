@@ -1,0 +1,637 @@
+// std/cli: reads the arguments of a program into a struct (roadmap S13,
+// ADR 0135). The struct says everything once: the names, the types, what may
+// be left out and, in the comments, what `--help` shows.
+//
+//     // Shows the largest rows of a CSV file.
+//     struct Args: Json {
+//         // The file to read
+//         file: Str,
+//         // Rows to show (10 if left out)
+//         rows: Option<Count>,
+//         // Print every column
+//         all_columns: Bool,
+//     }
+//
+//     let args: Result<Args, cli.Stop> = cli.parse("top", os.args(io))
+//     match args {
+//         Ok(a) => { .. }
+//         Err(s) => { cli.stop(io, s) }
+//     }
+//
+// - A field is an argument given by position: `top sales.csv`.
+// - An `Option` or a `Bool` is an option: `--rows 5` or `--rows=5`, and
+//   `--all-columns`. It is `None` or `false` when it is not given.
+// - An array takes the positions that are left if it is the last field given
+//   by position, else it is an option that may be given again and again. It
+//   is empty when nothing is given.
+// - An enum whose variants hold values is a command, `todo add --due 3 milk`:
+//   each variant is one, with the arguments that the struct it holds says.
+//   It may be the whole type or the last field given by position.
+// - Another kind of value is given as JSON.
+//
+// After `--`, everything is given by position. `-5` is a number, not an
+// option. The values are checked like JSON (`json.from_json`), so what
+// `parse` returns satisfies the `where` of its types.
+
+import "std/core"
+import "std/fmt"
+import "std/json"
+import "std/os"
+import "std/strings"
+
+// Why a program does not go on: it was asked for help, or its arguments are
+// wrong. The text is what to show.
+pub enum Stop {
+    Help(Str),
+    Wrong(Str),
+}
+
+// Shows s and ends the program: help on standard output with status 0, a
+// mistake on standard error with status 2.
+pub fn stop(io: Io, s: Stop) {
+    match s {
+        Help(text) => {
+            os.print(io, text)
+            os.exit(io, 0)
+        }
+        Wrong(text) => {
+            os.eprint(io, text)
+            os.exit(io, 2)
+        }
+    }
+}
+
+// Reads the arguments args of the program called name.
+pub fn parse<T: Json>(name: Str, args: [Str]) -> Result<T, Stop> {
+    let s: json.Schema<T> = json.schema()
+    let v = read(s.value, name, args, 0)?
+    let r: Result<T, json.JsonError> = json.from_json(v, json.defaults())
+    return match r {
+        Ok(x) => Ok(x),
+        Err(e) => Err(wrong(name, labelled(s.value, e))),
+    }
+}
+
+// The text that `--help` shows for a type.
+pub fn help<T: Json>(name: Str) -> Str {
+    let s: json.Schema<T> = json.schema()
+    return help_text(s.value, name)
+}
+
+fn wrong(name: Str, why: Str) -> Stop {
+    return Wrong(name + ": " + why + "\nTry `" + name + " --help`.\n")
+}
+
+// ---- what a schema says
+
+fn text_at(v: json.Json, key: Str) -> Str {
+    return match json.get(v, key) {
+        Some(x) => core.unwrap_or(json.as_str(x), ""),
+        None => "",
+    }
+}
+
+fn items_at(v: json.Json, key: Str) -> [json.Json] {
+    return match json.get(v, key) {
+        Some(x) => match x {
+            json.Arr(xs) => xs,
+            _ => [],
+        },
+        None => [],
+    }
+}
+
+fn members_at(v: json.Json, key: Str) -> [json.Member] {
+    return match json.get(v, key) {
+        Some(x) => match x {
+            json.Obj(ms) => ms,
+            _ => [],
+        },
+        None => [],
+    }
+}
+
+// How a field is given.
+enum Way {
+    // by position
+    Place,
+    // the positions that are left
+    Rest,
+    // `--name value`
+    Value,
+    // `--name value`, again and again
+    Values,
+    // `--name`
+    Switch,
+    // the name of a command and its arguments
+    Command,
+}
+
+struct Field {
+    key: Str,
+    way: Way,
+    // the schema of the field, or of one value of an array
+    of: json.Json,
+    about: Str,
+    required: Bool,
+}
+
+// The fields of the struct with the schema v. For the value of a variant that
+// is no struct, a field for each value.
+fn fields_of(v: json.Json) -> [Field] {
+    if is_loose(v) {
+        return loose_fields(v)
+    }
+    let ps = members_at(v, "properties")
+    let needed = items_at(v, "required")
+    var out: [Field] = []
+    // the last field given by position
+    var last = -1
+    for i in 0..len(ps) {
+        let of = ps[i].value
+        var required = false
+        for j in 0..len(needed) {
+            required = required || core.unwrap_or(json.as_str(needed[j]), "") == ps[i].key
+        }
+        let kind = text_at(of, "type")
+        var way = if kind == "boolean" { Switch } else if !required { Value } else if is_command(of) { Command } else { Place }
+        var one = of
+        if kind == "array" {
+            way = Values
+            one = match json.get(of, "items") {
+                Some(x) => x,
+                None => of,
+            }
+        }
+        if required && way != Switch {
+            last = i
+        }
+        out = push(out, Field { key: ps[i].key, way: way, of: one, about: text_at(of, "description"), required: required })
+    }
+    if 0 <= last && last < len(out) && out[last].way == Values {
+        out[last].way = Rest
+    }
+    return out
+}
+
+// Whether v is the schema of something other than a struct.
+fn is_loose(v: json.Json) -> Bool {
+    return json.get(v, "properties") is None
+}
+
+fn loose_fields(v: json.Json) -> [Field] {
+    let several = items_at(v, "prefixItems")
+    if len(several) > 0 {
+        var out: [Field] = []
+        for i in 0..len(several) {
+            out = push(out, loose(several[i], Place))
+        }
+        return out
+    }
+    return match json.get(v, "items") {
+        Some(x) => [loose(x, Rest)],
+        None => [loose(v, Place)],
+    }
+}
+
+fn loose(of: json.Json, way: Way) -> Field {
+    return Field { key: placeholder(of), way: way, of: of, about: text_at(of, "description"), required: true }
+}
+
+// Whether v is the schema of an enum whose variants hold values.
+fn is_command(v: json.Json) -> Bool {
+    return len(items_at(v, "oneOf")) > 0
+}
+
+// `all_columns` as it is given: `all-columns`.
+fn dashed(key: Str) -> Str {
+    var out = ""
+    for i in 0..len(key) {
+        out = out + if key[i] == '_' { "-" } else { from_byte(key[i]) }
+    }
+    return out
+}
+
+fn upper(s: Str) -> Str {
+    var out = ""
+    for i in 0..len(s) {
+        let c = s[i]
+        out = out + from_byte(if 'a' <= c && c <= 'z' { c - 32 } else { c })
+    }
+    return out
+}
+
+// The name of a field in the help and in messages: `--rows` or `FILE`.
+fn label(f: Field) -> Str {
+    return match f.way {
+        Place => upper(dashed(f.key)),
+        Rest => upper(dashed(f.key)),
+        Command => upper(dashed(f.key)),
+        _ => "--" + dashed(f.key),
+    }
+}
+
+// What stands for a value in the help: `debug|info`, `COUNT`, `INTEGER`.
+fn placeholder(v: json.Json) -> Str {
+    let names = items_at(v, "enum")
+    if len(names) > 0 {
+        var out = ""
+        for i in 0..len(names) {
+            out = out + (if i > 0 { "|" } else { "" }) + core.unwrap_or(json.as_str(names[i]), "")
+        }
+        return out
+    }
+    let kind = text_at(v, "type")
+    if kind == "integer" || kind == "number" || kind == "string" {
+        let title = text_at(v, "title")
+        return upper(if title != "" { title } else if kind == "string" { "text" } else { kind })
+    }
+    return "JSON"
+}
+
+// ---- reading
+
+// The arguments from `from` on, for the type with the schema v, as the JSON
+// that `from_json` reads.
+fn read(v: json.Json, name: Str, args: [Str], from: Int) -> Result<json.Json, Stop>
+    requires 0 <= from && from <= len(args)
+    decreases 2 * (len(args) - from) + 1
+{
+    if is_command(v) || len(items_at(v, "enum")) > 0 {
+        return read_command(v, name, args, from)
+    }
+    let fs = fields_of(v)
+    var set: [Option<json.Json>] = array(len(fs), None)
+    var place = 0
+    var only_places = false
+    var i = from
+    while i < len(args)
+        invariant from <= i && i <= len(args) && len(set) == len(fs) && 0 <= place && place <= len(fs)
+        decreases len(args) - i
+    {
+        let a = args[i]
+        i = i + 1
+        if !only_places && a == "--" {
+            only_places = true
+            continue
+        }
+        if !only_places && is_option(a) {
+            let o = option_of(a)
+            let k = find_option(fs, o.name)
+            if k < 0 || k >= len(fs) {
+                if a == "--help" || a == "-h" {
+                    return Err(Help(help_text(v, name)))
+                }
+                return Err(wrong(name, "unknown option `" + (if o.name == "" { a } else { "--" + o.name }) + "`"))
+            }
+            let f = fs[k]
+            var text = o.value
+            if f.way == Switch {
+                if !o.has_value {
+                    text = "true"
+                }
+            } else if !o.has_value {
+                if i >= len(args) {
+                    return Err(wrong(name, label(f) + " needs a value"))
+                }
+                text = args[i]
+                i = i + 1
+            }
+            if f.way != Values && set[k] is Some {
+                return Err(wrong(name, label(f) + " is given twice"))
+            }
+            let x = value_of(f, text, name)?
+            set[k] = Some(if f.way == Values { more(set[k], x) } else { x })
+            continue
+        }
+        while place < len(fs) && !by_place(fs[place])
+            invariant 0 <= place && place <= len(fs)
+            decreases len(fs) - place
+        {
+            place = place + 1
+        }
+        if place >= len(fs) {
+            return Err(wrong(name, "unexpected argument `" + a + "`"))
+        }
+        let f = fs[place]
+        if f.way == Command {
+            let x = read_command(f.of, name, args, i - 1)?
+            set[place] = Some(x)
+            i = len(args)
+        } else {
+            let x = value_of(f, a, name)?
+            if f.way == Rest {
+                set[place] = Some(more(set[place], x))
+            } else {
+                set[place] = Some(x)
+                place = place + 1
+            }
+        }
+    }
+    let ms = complete(fs, set, name)?
+    if !is_loose(v) {
+        return Ok(json.Obj(ms))
+    }
+    // one value, or an array of several
+    if len(items_at(v, "prefixItems")) == 0 && len(ms) == 1 {
+        return Ok(ms[0].value)
+    }
+    var values: [json.Json] = []
+    for j in 0..len(ms) {
+        values = push(values, ms[j].value)
+    }
+    return Ok(json.Arr(values))
+}
+
+// The command named by the argument at `from`, with its own arguments.
+fn read_command(v: json.Json, name: Str, args: [Str], from: Int) -> Result<json.Json, Stop>
+    requires 0 <= from && from <= len(args)
+    decreases 2 * (len(args) - from)
+{
+    if from >= len(args) {
+        return Err(wrong(name, "missing COMMAND"))
+    }
+    let a = args[from]
+    if a == "--help" || a == "-h" {
+        return Err(Help(help_text(v, name)))
+    }
+    let cs = commands_of(v)
+    for i in 0..len(cs) {
+        if cs[i].name == a {
+            match cs[i].of {
+                Some(s) => {
+                    let x = read(about_command(s, cs[i].about), name + " " + a, args, from + 1)?
+                    return Ok(json.Obj([json.Member { key: a, value: x }]))
+                }
+                None => {
+                    if from + 1 < len(args) {
+                        let b = args[from + 1]
+                        return Err(if b == "--help" || b == "-h" { Help(help_text(v, name)) } else { wrong(name + " " + a, "unexpected argument `" + b + "`") })
+                    }
+                    return Ok(json.Text(a))
+                }
+            }
+        }
+    }
+    return Err(wrong(name, "unknown command `" + a + "`"))
+}
+
+// The schema v of what a command holds, with what the command is for unless v
+// says so itself.
+fn about_command(v: json.Json, about: Str) -> json.Json {
+    return match v {
+        json.Obj(ms) => if text_at(v, "description") == "" { json.Obj(push(ms, json.Member { key: "description", value: json.Text(about) })) } else { v },
+        _ => v,
+    }
+}
+
+struct CommandOf { name: Str, about: Str, of: Option<json.Json> }
+
+// The commands of the enum with the schema v.
+fn commands_of(v: json.Json) -> [CommandOf] {
+    var out: [CommandOf] = []
+    let names = items_at(v, "enum")
+    for i in 0..len(names) {
+        out = push(out, CommandOf { name: core.unwrap_or(json.as_str(names[i]), ""), about: "", of: None })
+    }
+    let shapes = items_at(v, "oneOf")
+    for i in 0..len(shapes) {
+        let about = text_at(shapes[i], "description")
+        let ps = members_at(shapes[i], "properties")
+        if len(ps) > 0 {
+            let own = text_at(ps[0].value, "description")
+            out = push(out, CommandOf { name: ps[0].key, about: if about != "" { about } else { own }, of: Some(ps[0].value) })
+        } else {
+            out = push(out, CommandOf { name: text_at(shapes[i], "const"), about: about, of: None })
+        }
+    }
+    return out
+}
+
+// Whether a is an option: `-` alone is a value, and so is a negative number.
+fn is_option(a: Str) -> Bool {
+    return len(a) > 1 && a[0] == '-' && !(('0' <= a[1] && a[1] <= '9') || a[1] == '.')
+}
+
+struct Given { name: Str, has_value: Bool, value: Str }
+
+// The parts of `--name` or `--name=value`; no name for anything else.
+fn option_of(a: Str) -> Given {
+    if len(a) < 3 || a[0] != '-' || a[1] != '-' {
+        return Given { name: "", has_value: false, value: "" }
+    }
+    for i in 2..len(a) {
+        if a[i] == '=' {
+            return Given { name: substr(a, 2, i), has_value: true, value: substr(a, i + 1, len(a)) }
+        }
+    }
+    return Given { name: substr(a, 2, len(a)), has_value: false, value: "" }
+}
+
+fn by_place(f: Field) -> Bool {
+    return f.way == Place || f.way == Rest || f.way == Command
+}
+
+fn find_option(fs: [Field], name: Str) -> Int {
+    for i in 0..len(fs) {
+        if !by_place(fs[i]) && name != "" && dashed(fs[i].key) == name {
+            return i
+        }
+    }
+    return -1
+}
+
+// The text of an argument as the JSON that the field f holds.
+fn value_of(f: Field, text: Str, name: Str) -> Result<json.Json, Stop> {
+    let kind = text_at(f.of, "type")
+    if kind == "string" {
+        return Ok(json.Text(text))
+    }
+    if kind == "integer" || kind == "number" {
+        return match json.number(text) {
+            Some(n) => Ok(n),
+            None => Err(wrong(name, label(f) + ": expected " + (if kind == "integer" { "an integer" } else { "a number" }) + ", found `" + text + "`")),
+        }
+    }
+    return match json.parse(text) {
+        Ok(v) => Ok(v),
+        Err(_) => Err(wrong(name, label(f) + ": expected " + (if kind == "boolean" { "`true` or `false`" } else { "JSON" }) + ", found `" + text + "`")),
+    }
+}
+
+// The values given so far and one more.
+fn more(before: Option<json.Json>, x: json.Json) -> json.Json {
+    return match before {
+        Some(v) => match v {
+            json.Arr(xs) => json.Arr(push(xs, x)),
+            _ => json.Arr([x]),
+        },
+        None => json.Arr([x]),
+    }
+}
+
+// The members of the struct with the fields fs; what is not given is `false`,
+// an empty array or left out.
+fn complete(fs: [Field], set: [Option<json.Json>], name: Str) -> Result<[json.Member], Stop>
+    requires len(set) == len(fs)
+{
+    var out: [json.Member] = []
+    for i in 0..len(fs) {
+        let f = fs[i]
+        match set[i] {
+            Some(x) => {
+                out = push(out, json.Member { key: f.key, value: x })
+            }
+            None => {
+                if f.required {
+                    if f.way == Place || f.way == Command {
+                        return Err(wrong(name, "missing " + label(f)))
+                    }
+                    out = push(out, json.Member { key: f.key, value: if f.way == Switch { json.Bool(false) } else { json.Arr([]) } })
+                }
+            }
+        }
+    }
+    return Ok(out)
+}
+
+// ---- mistakes in values
+
+// What the schema v says a value has to be, in words, "" for nothing.
+fn limits(v: json.Json) -> Str {
+    let keys = ["minimum", "exclusiveMinimum", "maximum", "exclusiveMaximum", "minLength", "maxLength"]
+    let words = ["at least ", "more than ", "at most ", "less than ", "a length of at least ", "a length of at most "]
+    var out = ""
+    for i in 0..len(keys) {
+        match json.get(v, keys[i]) {
+            Some(x) => {
+                match x {
+                    json.Num(n) => {
+                        out = out + (if out == "" { "" } else { " and " }) + words[i] + n
+                    }
+                    _ => {}
+                }
+            }
+            None => {}
+        }
+    }
+    return out
+}
+
+// What is wrong with a value, with the name of its argument in front.
+fn labelled(v: json.Json, e: json.JsonError) -> Str {
+    var at = v
+    var name = ""
+    var from = 0
+    let path = e.path + "."
+    for i in 0..len(path)
+        invariant 0 <= from && from <= i
+    {
+        if path[i] == '.' || path[i] == '[' {
+            let part = substr(path, from, i)
+            let fs = fields_of(at)
+            for j in 0..len(fs) {
+                if fs[j].key == part {
+                    name = label(fs[j]) + ": "
+                    at = fs[j].of
+                }
+            }
+            let cs = commands_of(at)
+            for j in 0..len(cs) {
+                if cs[j].name == part {
+                    name = ""
+                    at = match cs[j].of {
+                        Some(s) => s,
+                        None => at,
+                    }
+                }
+            }
+            from = i + 1
+        }
+    }
+    // only a `where` refuses a value of the right kind
+    let limit = limits(at)
+    return name + e.reason + if limit != "" && strings.has_prefix(e.reason, "the value is not") { " (" + limit + ")" } else { "" }
+}
+
+// ---- help
+
+// The rows of a list in the help, in two columns.
+struct Rows { left: [Str], right: [Str] } where len(self.left) == len(self.right)
+
+fn no_rows() -> Rows {
+    return Rows { left: [], right: [] }
+}
+
+fn row(rs: Rows, left: Str, right: Str) -> Rows {
+    return Rows { left: push(rs.left, left), right: push(rs.right, right) }
+}
+
+fn listed(title: Str, rs: Rows) -> Str {
+    if len(rs.left) == 0 {
+        return ""
+    }
+    var width = 0
+    for i in 0..len(rs.left)
+        invariant 0 <= width && width <= 30
+    {
+        if len(rs.left[i]) > width && len(rs.left[i]) <= 30 {
+            width = len(rs.left[i])
+        }
+    }
+    var out = "\n" + title + ":\n"
+    for i in 0..len(rs.left) {
+        out = out + "  " + (if rs.right[i] == "" { rs.left[i] } else { fmt.pad_right(rs.left[i], width, ' ') + "  " + rs.right[i] }) + "\n"
+    }
+    return out
+}
+
+fn help_text(v: json.Json, name: Str) -> Str {
+    let about = text_at(v, "description")
+    let intro = if about == "" { "" } else { "\n" + about + "\n" }
+    if is_command(v) || len(items_at(v, "enum")) > 0 {
+        return "usage: " + name + " COMMAND\n" + intro + listed("commands", command_rows(v)) + "\n`" + name + " COMMAND --help` shows the arguments of a command.\n"
+    }
+    let fs = fields_of(v)
+    var line = "usage: " + name + (if has_options(fs) { " [options]" } else { "" })
+    var places = no_rows()
+    var options = no_rows()
+    var commands = no_rows()
+    for i in 0..len(fs) {
+        let f = fs[i]
+        if by_place(f) {
+            line = line + " " + (if f.way == Rest { "[" + label(f) + "...]" } else { label(f) })
+            if f.way == Command {
+                commands = command_rows(f.of)
+            } else {
+                places = row(places, label(f), about_of(f))
+            }
+        } else {
+            options = row(options, label(f) + (if f.way == Switch { "" } else { " " + placeholder(f.of) }), about_of(f))
+        }
+    }
+    options = row(options, "--help", "Show this help")
+    return line + "\n" + intro + listed("arguments", places) + listed("commands", commands) + listed("options", options)
+}
+
+fn command_rows(v: json.Json) -> Rows {
+    var out = no_rows()
+    let cs = commands_of(v)
+    for i in 0..len(cs) {
+        out = row(out, cs[i].name, cs[i].about)
+    }
+    return out
+}
+
+fn has_options(fs: [Field]) -> Bool {
+    for i in 0..len(fs) {
+        if !by_place(fs[i]) {
+            return true
+        }
+    }
+    return false
+}
+
+fn about_of(f: Field) -> Str {
+    return f.about + if f.way == Values { (if f.about == "" { "" } else { " " }) + "(may be given again)" } else { "" }
+}

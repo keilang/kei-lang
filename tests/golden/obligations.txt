@@ -115,36 +115,108 @@ fn countdown
 fn main
   integer overflow in negation 38:21
 == examples/du
+fn __nec<std/cli.Way>
+  postcondition 0:0
+fn __eqc<std/cli.Way>
+  postcondition 0:0
 fn add
-  integer overflow 20:60
-  integer overflow 20:77
-  integer overflow 21:56
+  integer overflow 34:60
+  integer overflow 34:77
+  integer overflow 35:56
 fn merge
-  integer overflow 27:67
-  integer overflow 27:87
-  integer overflow 28:67
-  integer overflow 28:87
+  integer overflow 41:67
+  integer overflow 41:87
+  integer overflow 42:67
+  integer overflow 42:87
 fn when
-  precondition of `std/time.format` 35:16
+  precondition of `std/time.format` 49:16
 fn walk
-  loop invariant on entry 51:29
-  loop measure (decreases) is non-negative 52:38
-  array index in bounds 54:33
-  integer overflow 56:52
-  string index in bounds 56:41
-  integer overflow 58:64
-  precondition of `walk` 58:46
-  termination: `decreases` of `walk` gets smaller 58:46
-  integer overflow 72:23
-  loop invariant preserved 51:29
-  loop measure (decreases) strictly decreases 52:38
+  loop invariant on entry 65:29
+  loop measure (decreases) is non-negative 66:38
+  array index in bounds 68:33
+  integer overflow 70:52
+  string index in bounds 70:41
+  integer overflow 72:64
+  precondition of `walk` 72:46
+  termination: `decreases` of `walk` gets smaller 72:46
+  integer overflow 86:23
+  loop invariant preserved 65:29
+  loop measure (decreases) strictly decreases 66:38
 fn main
-  precondition of `std/os.exit` 87:9
-  array index in bounds 90:27
-  array index in bounds 91:36
-  precondition of `std/os.exit` 92:9
-  array index in bounds 95:26
-  precondition of `walk` 95:13
+  `args` satisfies its type 98:5
+  `args` satisfies its type 98:5
+  `args` satisfies its type 98:5
+  `args` satisfies its type 98:5
+  `args` satisfies its type 98:5
+  `args` satisfies its type 98:5
+  `args` satisfies its type 98:5
+  `args` satisfies its type 98:5
+  precondition of `std/os.exit` 103:17
+  argument `o` of `std/core.unwrap_or<Depth>` satisfies its type 106:37
+  argument `o` of `std/core.unwrap_or<Depth>` satisfies its type 106:37
+  argument `d` of `std/core.unwrap_or<Depth>` satisfies its type 106:37
+  argument `d` of `std/core.unwrap_or<Depth>` satisfies its type 106:37
+  precondition of `walk` 106:21
+fn Args$json
+  array length is non-negative 19:1
+  argument `x` of `std/json.with_option<Depth>` satisfies its type 19:1
+  argument `x` of `std/json.with_option<Depth>` satisfies its type 19:1
+fn Args$of_json
+  `$f_depth` satisfies its type 19:1
+  `$f_depth` satisfies its type 19:1
+  field `depth` satisfies its type 19:1
+  field `depth` satisfies its type 19:1
+  argument of `std/core.Ok<Args,std/json.JsonError>` satisfies its type 19:1
+  argument of `std/core.Ok<Args,std/json.JsonError>` satisfies its type 19:1
+  argument of `std/core.Ok<Args,std/json.JsonError>` satisfies its type 19:1
+  argument of `std/core.Ok<Args,std/json.JsonError>` satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+  return value satisfies its type 19:1
+fn Args$schema
+  array length is non-negative 19:1
 == examples/hello.kei
 fn main
 == examples/ledger.kei

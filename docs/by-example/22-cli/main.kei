@@ -1,0 +1,74 @@
+// Kei by Example: command-line arguments
+//
+// The arguments of a program are a struct: a field is given by position, an
+// `Option` or a `Bool` as `--name`. The comments are the text of `--help`,
+// and what `cli.parse` returns satisfies the `where` of its types. A real
+// program passes `os.args(io)` and ends with `cli.stop(io, s)`.
+
+import "std/cli"
+import "std/core"
+import "std/json"
+import "std/os"
+
+type Count = Int where 1 <= self && self <= 100
+
+// Repeats a word.
+struct Args: Json {
+    // The word to repeat
+    word: Str,
+    // How often (2 if left out)
+    times: Option<Count>,
+    // With an exclamation mark
+    loud: Bool,
+}
+
+fn repeated(word: Str, n: Count) -> Str {
+    var out = word
+    for i in 1..n {
+        out = out + " " + word
+    }
+    return out
+}
+
+fn try(io: Io, words: [Str]) {
+    let args: Result<Args, cli.Stop> = cli.parse("repeat", words)
+    match args {
+        Ok(a) => {
+            println(io, repeated(a.word, core.unwrap_or(a.times, 2)) + if a.loud { "!" } else { "" })
+        }
+        Err(s) => {
+            match s {
+                cli.Help(text) => {
+                    os.print(io, text)
+                }
+                cli.Wrong(text) => {
+                    os.print(io, text)
+                }
+            }
+        }
+    }
+}
+
+fn main(io: Io) {
+    try(io, ["hey"])
+    try(io, ["hey", "--times", "3", "--loud"])
+    try(io, ["hey", "--times=0"])
+    try(io, ["--help"])
+}
+
+// Output:
+// hey hey
+// hey hey hey!
+// repeat: --times: the value is not a valid `Count` (at least 1 and at most 100)
+// Try `repeat --help`.
+// usage: repeat [options] WORD
+//
+// Repeats a word.
+//
+// arguments:
+//   WORD  The word to repeat
+//
+// options:
+//   --times COUNT  How often (2 if left out)
+//   --loud         With an exclamation mark
+//   --help         Show this help

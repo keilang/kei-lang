@@ -5236,6 +5236,18 @@ fn infer(inout c: Ck, tps: [Str], ptys: [Str], args: [Int], ret: Str, want: Str,
     var binds = array(len(tps), "")
     if want != "" && !args_first {
         unify(ret, base(c.prog, want), tps, &binds, small(len(ret)) + 1)
+        let r = mono.index_of(tps, ret)
+        if 0 <= r && r < len(tps) && r < len(binds) && binds[r] != "" {
+            let t = binds[r]
+            for i in 0..len(ptys)
+                invariant r < len(binds)
+            {
+                if i < len(args) && binds[r] == t && held_in(ptys[i], tps[r]) {
+                    let own = probe(&c, args[i], md, g)
+                    binds[r] = held_type(c, tps, ptys[i], own, r, t)
+                }
+            }
+        }
     }
     var i = 0
     while i < len(ptys) && i < len(args)
@@ -5255,6 +5267,22 @@ fn infer(inout c: Ck, tps: [Str], ptys: [Str], args: [Int], ret: Str, want: Str,
         unify(ret, base(c.prog, want), tps, &binds, small(len(ret)) + 1)
     }
     return binds
+}
+
+// Whether a type parameter tp in the type pt has to be the very type that an
+// argument holds: `Option<T>`, not `T`.
+fn held_in(pt: Str, tp: Str) -> Bool {
+    return pt != tp && !is_fn_type(pt) && mono.mentions_any(pt, [tp])
+}
+
+// The type for the parameter r of tps, which is the type of the result: t, or
+// the type with a `where` that an argument of type a for pt holds values of.
+// In `let n: Int = unwrap_or(x, 0)` with an `Option<Port>` x it is `Port`: x
+// is no `Option<Int>`, and a `Port` is an `Int`.
+fn held_type(c: Ck, tps: [Str], pt: Str, a: Str, r: Int, t: Str) -> Str {
+    var own = array(len(tps), "")
+    unify(pt, a, tps, &own, small(len(pt)) + 1)
+    return if 0 <= r && r < len(own) && own[r] != "" && base(c.prog, own[r]) == t { own[r] } else { t }
 }
 
 fn all_bound(inout c: Ck, k: Int, tps: [Str], binds: [Str], what: Str) -> Bool {
@@ -5438,7 +5466,7 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
         return t
     }
     if name == "array" {
-        let t = call_array(&c, k, args, md, g)
+        let t = call_array(&c, k, args, want, md, g)
         return t
     }
     if fixed_fn(name) != 0 {
@@ -5952,7 +5980,9 @@ fn call_f64(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
     return "F64"
 }
 
-fn call_array(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
+// `array(n, x)`, where the type that is wanted says what a `None` or an `[]`
+// for x holds.
+fn call_array(inout c: Ck, k: Int, args: [Int], want: Str, md: Int, g: Int) -> Str
     requires g >= 0
     decreases g * 8 + 9
 {
@@ -5961,6 +5991,7 @@ fn call_array(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
         return ""
     }
     expect_ty(&c, args[0], "Int", md, g)
+    c.want = if is_array(want) && len(want) >= 2 { substr(want, 1, len(want) - 1) } else { "" }
     let t = expr(&c, args[1], md, g)
     if t == "" {
         return ""

@@ -1,0 +1,44 @@
+// The arguments of a program as a struct (roadmap S13, ADR 0135).
+import "std/cli"
+import "std/json"
+import "std/os"
+
+type Count = Int where 1 <= self && self <= 1000
+
+enum Order: Json { Up "up", Down "down" }
+
+// Shows the largest rows of a CSV file.
+struct Args: Json {
+    // The file to read
+    file: Str,
+    // Rows to show (10 if left out)
+    rows: Option<Count>,
+    // Print every column
+    all_columns: Bool,
+    order: Option<Order>,
+    // Show rows above this
+    above: Option<F64>,
+    // Hide a column
+    hide: [Str],
+    // How rows are coloured
+    style: Option<json.Json>,
+    // More files
+    others: [Str],
+}
+
+fn main(io: Io) {
+    let args: Result<Args, cli.Stop> = cli.parse("top", os.args(io))
+    match args {
+        Ok(a) => {
+            match json.encode(a) {
+                Ok(t) => {
+                    println(io, t)
+                }
+                Err(_) => {}
+            }
+        }
+        Err(s) => {
+            cli.stop(io, s)
+        }
+    }
+}

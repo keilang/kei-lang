@@ -1,13 +1,27 @@
 // du: the total size of the files under each directory, and the newest
 // change in it (std/fs, std/path, std/time).
-// Run with: kei build examples/du -o du && ./du docs
+// Run with: kei run examples/du -- docs --depth 3
 //
 // Every failure (an unreadable directory, a file removed while walking) is an
 // `fs.Error` value: it is reported and the walk goes on.
+import "std/cli"
+import "std/json"
 import "std/os"
 import "std/fs"
 import "std/path"
 import "std/time"
+import "std/core"
+
+type Depth = Int where 0 <= self && self <= 1000
+
+// Adds up the size of the files under each directory, and shows the newest
+// change in it.
+struct Args: Json {
+    // The directory to start from
+    dir: Str,
+    // How many levels to go down (64 if left out)
+    depth: Option<Depth>,
+}
 
 // What was found under one directory.
 struct Total {
@@ -81,16 +95,18 @@ fn walk(io: Io, dir: Str, depth: Int) -> Total
 }
 
 fn main(io: Io) {
-    let argv = os.args(io)
-    if len(argv) != 1 {
-        os.eprint(io, "usage: du DIR\n")
-        os.exit(io, 2)
-        return
+    let args: Result<Args, cli.Stop> = cli.parse("du", os.args(io))
+    match args {
+        Ok(a) => {
+            if !fs.is_dir(io, a.dir) {
+                os.eprint(io, "du: " + a.dir + ": not a directory\n")
+                os.exit(io, 1)
+                return
+            }
+            let t = walk(io, a.dir, core.unwrap_or(a.depth, 64))
+        }
+        Err(s) => {
+            cli.stop(io, s)
+        }
     }
-    if !fs.is_dir(io, argv[0]) {
-        os.eprint(io, "du: " + argv[0] + ": not a directory\n")
-        os.exit(io, 1)
-        return
-    }
-    let t = walk(io, argv[0], 64)
 }
