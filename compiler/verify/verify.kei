@@ -222,6 +222,9 @@ pub struct Prog {
     e_ref: [Bool],
     s_port: [Bool],
     e_port: [Bool],
+    // and what `has_where` says of each
+    s_where: [Bool],
+    e_where: [Bool],
     // the stability measurement's perturbation (roadmap V1, `kei verify
     // --stability`): nonzero sets Z3's random seeds and reorders the facts
     // of the fast pass; 0 for an ordinary proof
@@ -327,7 +330,7 @@ pub fn program_of(units: [load.Unit]) -> Prog {
         enums: array(0, EDecl { name: "", smt: "", vars: array(0, VDecl { name: "", fields: array(0, "") }) }), eix: ix_new(), grp: array(0, 0), runs: array(0, no_runs()),
         rec_types: array(0, ""), rec_specs: false, nan_equal: false,
         steps: array(0, Step { fname: "", act: "", view: "", label: "", proto: "" }),
-        s_ref: array(0, false), e_ref: array(0, false), s_port: array(0, false), e_port: array(0, false), seed: 0 }
+        s_ref: array(0, false), e_ref: array(0, false), s_port: array(0, false), e_port: array(0, false), s_where: array(0, false), e_where: array(0, false), seed: 0 }
     var actors = array(0, UK { u: 0, k: 0 })
     var protocols = array(0, UK { u: 0, k: 0 })
     var trefs = array(0, TRefs { name: "", refs: array(0, ""), data: false })
@@ -430,32 +433,28 @@ pub fn program_of(units: [load.Unit]) -> Prog {
         }
         f = f + 1
     }
-    var sr = array(len(g.structs), false)
-    var sp = array(len(g.structs), false)
-    var si = 0
-    while si < len(g.structs)
-        invariant 0 <= si && si <= len(g.structs) && len(sr) == len(g.structs) && len(sp) == len(g.structs)
-        decreases len(g.structs) - si
-    {
-        sr[si] = refined_n(g, g.structs[si].name, 64)
-        sp[si] = ported_n(g, g.structs[si].name, 64)
-        si = si + 1
+    var sr = array(0, false)
+    var sp = array(0, false)
+    var sw = array(0, false)
+    for i in 0..len(g.structs) {
+        sr = push(sr, refined_n(g, g.structs[i].name, 64))
+        sp = push(sp, ported_n(g, g.structs[i].name, 64))
+        sw = push(sw, has_where(g, g.structs[i].name))
     }
-    var er = array(len(g.enums), false)
-    var ep = array(len(g.enums), false)
-    var ei = 0
-    while ei < len(g.enums)
-        invariant 0 <= ei && ei <= len(g.enums) && len(er) == len(g.enums) && len(ep) == len(g.enums)
-        decreases len(g.enums) - ei
-    {
-        er[ei] = refined_n(g, g.enums[ei].name, 64)
-        ep[ei] = ported_n(g, g.enums[ei].name, 64)
-        ei = ei + 1
+    var er = array(0, false)
+    var ep = array(0, false)
+    var ew = array(0, false)
+    for i in 0..len(g.enums) {
+        er = push(er, refined_n(g, g.enums[i].name, 64))
+        ep = push(ep, ported_n(g, g.enums[i].name, 64))
+        ew = push(ew, has_where(g, g.enums[i].name))
     }
     g.s_ref = sr
     g.s_port = sp
+    g.s_where = sw
     g.e_ref = er
     g.e_port = ep
+    g.e_where = ew
     return g
 }
 
@@ -1130,8 +1129,10 @@ fn base(g: Prog, t: Str, fuel: Int) -> Str
     return t
 }
 
+// (No type of a program is nested or renamed 10,000 times; the limit ends the
+// search in a table whose aliases go round, which the checker rejects.)
 fn tbase(g: Prog, t: Str) -> Str {
-    return base(g, t, 1000000)
+    return base(g, t, 10000)
 }
 
 fn is_arr(t: Str) -> Bool {
@@ -1144,6 +1145,21 @@ fn arr_elem(t: Str) -> Str {
         return substr(t, 1, len(t) - 1)
     }
     return "Int"
+}
+
+// What the arrays of the array type t hold in the end: E for `[[E]]`, and any
+// other type itself.
+fn innermost(t: Str) -> Str {
+    var a = 0
+    var b = len(t)
+    while b - a >= 2 && t[a] == '[' && t[b - 1] == ']'
+        invariant 0 <= a && a <= b && b <= len(t)
+        decreases b - a
+    {
+        a = a + 1
+        b = b - 1
+    }
+    return substr(t, a, b)
 }
 
 // The array type that t is or refines, its element type as written.
@@ -1392,7 +1408,8 @@ fn refined_n(g: Prog, t: Str, fuel: Int) -> Bool
     return false
 }
 
-// Whether t has a refinement anywhere.
+// Whether `push_type_facts_ex` has to say more of a value of type t than the
+// ranges of the built-in types: a part of t has a `where`, or t is recursive.
 fn refined(g: Prog, t: Str) -> Bool {
     return refined_n(g, t, 64)
 }
@@ -1445,6 +1462,15 @@ fn parts(g: Prog, t: Str) -> [Str] {
 // (`refined` also holds of every recursive type.) If there are too many parts
 // to look at, assume so.
 fn has_where(g: Prog, t: Str) -> Bool {
+    let e = innermost(t)
+    let si = struct_of(g, e)
+    if 0 <= si && si < len(g.s_where) {
+        return g.s_where[si]
+    }
+    let ei = enum_of(g, e)
+    if 0 <= ei && ei < len(g.e_where) {
+        return g.e_where[ei]
+    }
     let ps = parts(g, t)
     for i in 0..len(ps) {
         if is_refinement(g, ps[i]) {
@@ -3349,7 +3375,7 @@ fn check_refinement(inout g: G, want: Str, term: Str, what: Str, line: Int, col:
         unported(&g, "nesting too deep")
         return
     }
-    if refined(g.prog, want) {
+    if has_where(g.prog, want) {
         let facts = type_facts_strings(&g, want, term, fuel - 1)
         var i = 0
         while i < len(facts)

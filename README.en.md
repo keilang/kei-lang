@@ -459,6 +459,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **X15** an AI agent summarizes the `kei review` items, and a person approves on a confirmation card (`kei review --summary` checks that the summary cites every item)
 - [x] **V20** an obligation that the solver leaves open is asked again in other ways, so that finding a proof depends less on luck (264 programs written by AIs are proved in a seventh of the time)
 - [x] **V17** a row of `if`s or `match`es no longer multiplies the proof obligations (with seven `match`es of three arms, from 8,747 to 17)
+- [x] **V22** that a value satisfies its type is to be proved only where a `where` says something of it (passing on a recursive value, such as JSON, no longer adds an obligation that always holds; `compiler/cli` has half as many)
 - [x] **V18** the solver is given only the definitions and types that an obligation names (a wrong contract gets its counterexample within a second even when its package has trees and lists)
 - [x] **V16** CI finds the packages to prove under `std/` and `compiler/` by itself and fails when any certificate is missing (exceptions are listed with a reason)
 - [x] **V14** The update expression `b with { accounts[i].balance = v }` replaces parts of a value, in contracts and in code, so one `ensures` says what changes and that nothing else does

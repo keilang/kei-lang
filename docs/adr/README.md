@@ -122,6 +122,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0119](0119-running-models-on-the-benchmark.md) | AI ベンチは Claude Code の CLI でモデルを動かし、道具は証明器だけを渡す | 採用 |
 | [0122](0122-ask-in-other-ways.md) | 解けない義務は、探し方を変えて短く聞き直す | 採用 |
 | [0123](0123-facts-for-the-goals-own-values.md) | ゴールの値について、前提の `forall` が言うことを書き出す | 採用 |
+| [0124](0124-only-a-where-is-to-prove.md) | 値の型について証明するのは、`where` が言うことだけにする | 採用 |
 
 ## 書き方
 

@@ -4,6 +4,8 @@
   {"name": "a generic recursive enum and spec", "args": ["run", "tests/recursive/list.kei", "--strict"], "exit": 0, "stdout": "2\n1\n"},
   {"name": "recursion through an array of the recursive type, bounded by fuel", "args": ["run", "tests/recursive/arrays.kei", "--strict"], "exit": 0, "stdout": "3\n"},
   {"name": "recursive definitions that need the types of their parameters", "args": ["run", "tests/recursive/domain.kei", "--strict"], "exit": 0, "stdout": "10\n4\n3\n"},
+  {"name": "values of recursive types that are built and read", "args": ["run", "tests/recursive/built.kei", "--strict"], "exit": 0, "stdout": "1\n74\n"},
+  {"name": "only a `where` makes an obligation of a value's type", "args": ["verify", "tests/recursive/built.kei", "--json"], "env": {"KEI_NO_CACHE": "1"}, "exit": 0, "json": {"diagnostics": [], "functions": {"$all": [{"$some": {"name": "grow", "status": "proved", "obligations": 0}}, {"$some": {"name": "plant", "status": "proved", "obligations": 0}}, {"$some": {"name": "sprout", "status": "proved", "obligations": 0}}, {"$some": {"name": "write", "status": "proved"}}, {"$some": {"name": "round", "status": "proved"}}]}}},
   {"name": "the harness builds recursive values: bst", "args": ["test", "tests/recursive/bst.kei", "--strict"], "exit": 0, "stderr_has": ["(1000 cases"], "stderr_lacks": ["no cases"]},
   {"name": "the harness builds recursive values: shapes", "args": ["test", "tests/recursive/shapes.kei", "--strict"], "exit": 0, "stderr_has": ["(1000 cases"], "stderr_lacks": ["no cases"]},
   {"name": "the harness builds recursive values: list", "args": ["test", "tests/recursive/list.kei", "--strict"], "exit": 0, "stderr_has": ["(1000 cases"], "stderr_lacks": ["no cases"]},

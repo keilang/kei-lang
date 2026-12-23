@@ -391,16 +391,8 @@ fn example.com/todo/api.new_app
   postcondition 25:13
   postcondition 25:55
 fn example.com/todo/api.member
-  field `value` satisfies its type 33:41
-  return value satisfies its type 33:5
 fn example.com/todo/api.todo_json
-  argument `v` of `example.com/todo/api.member` satisfies its type 37:22
-  argument `v` of `example.com/todo/api.member` satisfies its type 37:52
-  argument `v` of `example.com/todo/api.member` satisfies its type 37:89
-  argument of `std/json.Obj` satisfies its type 37:21
-  return value satisfies its type 37:5
 fn example.com/todo/api.reply_json
-  argument `v` of `std/json.encode` satisfies its type 43:13
   argument `status` of `std/http.json` satisfies its type 46:20
   argument `status` of `std/http.json` satisfies its type 46:20
   return value satisfies its type 46:13
@@ -424,11 +416,8 @@ fn example.com/todo/api.reply_json
   return value satisfies its type 49:13
   return value satisfies its type 49:13
 fn example.com/todo/api.error
-  argument `v` of `example.com/todo/api.member` satisfies its type 55:41
-  argument of `std/json.Obj` satisfies its type 55:40
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 55:12
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 55:12
-  argument `v` of `example.com/todo/api.reply_json` satisfies its type 55:12
   return value satisfies its type 55:5
   return value satisfies its type 55:5
   return value satisfies its type 55:5
@@ -439,17 +428,10 @@ fn example.com/todo/api.error
   return value satisfies its type 55:5
   return value satisfies its type 55:5
 fn example.com/todo/api.input_field
-  argument `v` of `std/json.as_str` satisfies its type 66:17
-  argument `v` of `std/json.as_bool` satisfies its type 82:17
 fn example.com/todo/api.read_input
-  `p` satisfies its type 102:5
-  `p` satisfies its type 102:5
-  `p` satisfies its type 102:5
-  `p` satisfies its type 102:5
   loop invariant on entry 110:42
   loop measure (decreases) is non-negative 111:43
   array index in bounds 113:52
-  argument `m` of `example.com/todo/api.input_field` satisfies its type 113:33
   integer overflow 122:31
   loop invariant preserved 110:42
   loop measure (decreases) strictly decreases 111:43
@@ -472,20 +454,15 @@ fn example.com/todo/api.is_json
 fn example.com/todo/api.list
   specification reads within bounds 168:14
   array length is non-negative 170:30
-  `items` satisfies its type 170:5
   loop invariant on entry 173:26
   precondition of `std/intmap.size<example.com/todo/api.Todo>` 172:15
   loop measure (decreases) is non-negative 174:31
   precondition of `std/intmap.value_at<example.com/todo/api.Todo>` 176:39
-  pushed element satisfies its type 176:29
-  `items` satisfies its type 176:9
   integer overflow 177:15
   loop invariant preserved 173:26
   loop measure (decreases) strictly decreases 174:31
-  argument of `std/json.Arr` satisfies its type 179:37
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 179:12
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 179:12
-  argument `v` of `example.com/todo/api.reply_json` satisfies its type 179:12
   return value satisfies its type 179:5
   return value satisfies its type 179:5
   return value satisfies its type 179:5
@@ -532,7 +509,6 @@ fn example.com/todo/api.create
   integer overflow 197:39
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 198:32
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 198:32
-  argument `v` of `example.com/todo/api.reply_json` satisfies its type 198:32
   argument `r` of `example.com/todo/api.with_header` satisfies its type 198:20
   argument `r` of `example.com/todo/api.with_header` satisfies its type 198:20
   argument `r` of `example.com/todo/api.with_header` satisfies its type 198:20
@@ -578,7 +554,6 @@ fn example.com/todo/api.show
   precondition of `std/intmap.get<example.com/todo/api.Todo>` 209:13
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 212:20
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 212:20
-  argument `v` of `example.com/todo/api.reply_json` satisfies its type 212:20
   return value satisfies its type 212:13
   return value satisfies its type 212:13
   return value satisfies its type 212:13
@@ -612,7 +587,6 @@ fn example.com/todo/api.update
   precondition of `example.com/todo/api.store` 253:21
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 254:28
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 254:28
-  argument `v` of `example.com/todo/api.reply_json` satisfies its type 254:28
   return value satisfies its type 254:21
   return value satisfies its type 254:21
   return value satisfies its type 254:21
@@ -1004,11 +978,8 @@ fn handle
   postcondition 45:13
   postcondition 45:54
   postcondition 45:84
-  argument `v` of `example.com/todo/api.member` satisfies its type 52:46
-  argument of `std/json.Obj` satisfies its type 52:45
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 52:16
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 52:16
-  argument `v` of `example.com/todo/api.reply_json` satisfies its type 52:16
   return value satisfies its type 52:9
   return value satisfies its type 52:9
   return value satisfies its type 52:9

@@ -1,0 +1,64 @@
+// What makes a value of a recursive type one of that type is proved where its
+// parts are made: a `where` where the value is, a range where the number is
+// calculated. The `wrong_` functions make a value that does not exist.
+
+type Digit = Int where 0 <= self && self <= 9
+
+enum Digits { End, More(Digit, Digits) }
+
+struct Held { at: Int, digits: Digits }
+
+enum Series { Stop, Real(F64, Series), Whole(Int, Series) }
+
+fn digit(d: Digit) -> Digits {
+    return More(d, End)
+}
+
+fn wrong_digit(n: Int) -> Digits {
+    return More(n, End)
+}
+
+fn wrong_digit_further_in(n: Int) -> Digits {
+    return More(1, More(n, End))
+}
+
+fn wrong_digit_in_a_field(n: Int) -> Held {
+    return Held { at: n, digits: More(n, End) }
+}
+
+fn wrong_digit_in_an_array(n: Int) -> [Digits] {
+    return [digit(3), More(n, End)]
+}
+
+fn wrong_digit_pushed(xs: [Held], n: Int) -> [Held] {
+    return push(xs, Held { at: 0, digits: More(n, End) })
+}
+
+fn wrong_digit_replaced(h: Held, n: Int) -> Held {
+    var g = h
+    g.digits = More(n, g.digits)
+    return g
+}
+
+fn wrong_digit_in_a_branch(d: Digits, n: Int) -> Digits {
+    var out = d
+    match d {
+        More(k, rest) => { out = More(n, rest) }
+        End => {}
+    }
+    return out
+}
+
+fn wrong_real(x: F64) -> Series {
+    return Real(x * x, Stop)
+}
+
+fn wrong_whole(n: Int) -> Series {
+    return Whole(n + 1, Stop)
+}
+
+fn wrong_whole_in_a_field(s: [Series], n: Int) -> [Series] {
+    return push(s, Whole(-n, Stop))
+}
+
+fn main() {}
