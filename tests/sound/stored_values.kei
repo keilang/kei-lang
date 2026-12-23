@@ -1,0 +1,29 @@
+// A value that is stored in an element, a field or an `Option` satisfies the
+// type it is given, however it gets there: `[Nat]` holds no negative number.
+
+type Nat = Int where self >= 0
+type Digit = Nat where self <= 9
+
+struct B { xs: [Nat], n: Nat, o: Option<Nat> }
+
+fn wrong_index(inout xs: [Nat]) requires len(xs) > 0 { xs[0] = -1 }
+fn wrong_push(inout xs: [Nat]) { xs = push(xs, -1) }
+fn wrong_field_index(inout b: B) requires len(b.xs) > 0 { b.xs[0] = -1 }
+fn wrong_field_push(inout b: B) { b.xs = push(b.xs, -1) }
+fn wrong_field(inout b: B) { b.n = -1 }
+fn wrong_option(inout b: B) { b.o = Some(-1) }
+fn wrong_nested(inout bs: [B]) requires len(bs) > 0 { bs[0].n = -1 }
+fn wrong_nested_index(inout bs: [B]) requires len(bs) > 0 && len(bs[0].xs) > 0 { bs[0].xs[0] = -1 }
+fn wrong_with(b: B) -> B { return b with { n = -1 } }
+fn wrong_with_index(b: B) -> B requires len(b.xs) > 0 { return b with { xs[0] = -1 } }
+fn wrong_with_array(xs: [Nat]) -> [Nat] requires len(xs) > 0 { return xs with { [0] = -1 } }
+fn wrong_lit() -> [Nat] { return [1, -1] }
+fn wrong_fill(n: Int) -> [Nat] requires n > 0 { return array(n, -1) }
+fn wrong_let() -> Int { let xs: [Nat] = [-1] return xs[0] }
+fn wrong_let_lit() -> B { return B { xs: [-1], n: 0, o: None } }
+fn wrong_bump(inout x: Nat) { x = x - 1 }
+fn dec(inout x: Int) ensures x == old(x) - 1 requires x > -5 { x = x - 1 }
+fn wrong_if(c: Bool) -> [Nat] { return if c { [-1] } else { [1] } }
+fn wrong_match(o: Option<Int>) -> Nat { return match o { Some(x) => x, None => 0 } }
+fn wrong_for(inout xs: [Nat]) { for i in 0..len(xs) { xs[i] = i - 1 } }
+fn wrong_digit(inout xs: [Digit]) requires len(xs) > 0 { xs[0] = 10 }

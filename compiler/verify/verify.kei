@@ -6527,7 +6527,7 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             unported(&g, "values of type " + at)
             return t2("0", "Int")
         }
-        let elem = arr_elem(bt)
+        let elem = arr_elem(top_array(g.prog, at, 1000000))
         if !inspec {
             let a_snap = assume
             let vn = parse.node(p, n.kids[1])
@@ -8233,7 +8233,8 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
             unported(&g, "values of type " + ty)
             return one(st)
         }
-        let elem = arr_elem(bt)
+        // as written: `bt` says `[Int]` for `[Nat]`
+        let elem = arr_elem(top_array(g.prog, ty, 1000000))
         let an = arr_name(g.prog, elem)
         let a_snap = st.assume
         vc(&g, "array index in bounds", s.line, s.col, a_snap, "(and (<= 0 " + xi.t + ") (< " + xi.t + " (ln_" + an + " " + ta + ")))")
