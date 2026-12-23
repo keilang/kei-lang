@@ -34,11 +34,14 @@
 /* KEI_ONE is for what the parts and the libraries have one of together:
    chunk 0 defines it. Every variable of the runtime that is written to is
    one of those, KEI_STATE(variable, initial value). A program that is linked
-   with another one keeps its own (KEI_OWN: `kei test --erased`). */
+   with another one keeps its own (KEI_OWN: `kei test --erased`). KEI_ONE_ASM
+   says the same of a symbol that is defined in assembly. */
 #if (defined(KEI_PARTS) || defined(KEI_LIBRARY) || defined(KEI_APART)) && !defined(KEI_OWN)
 #define KEI_ONE KEI_HIDDEN
+#define KEI_ONE_ASM(symbol) ".globl " symbol "\n"
 #else
 #define KEI_ONE static
+#define KEI_ONE_ASM(symbol) ""
 #endif
 #if KEI_CHUNK(0)
 #define KEI_STATE(variable, ...) KEI_ONE variable = __VA_ARGS__
