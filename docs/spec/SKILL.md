@@ -14,7 +14,7 @@ Before writing or changing Kei, run `kei spec` once and read all of its output. 
 1. Save a baseline: `kei cert PATH > /tmp/old.json` when changing existing code.
 2. Write the signature and the contract first, then the body.
 3. `kei check PATH --json` until there are no diagnostics. `kei fix PATH` applies the suggested fixes.
-4. `kei verify PATH --strict --json`. For each `K0301`, read `replay.status`: `reproduced` means the code is wrong (fix the code); `not_reproduced` means the proof lacks a fact (strengthen a loop invariant, add an `assert`, or split the function); `fails_elsewhere` means the run failed at another line first (fix that one, then verify again).
+4. `kei verify PATH --strict --json`. For each `K0301` and `K0302`, read `replay.status`: `reproduced` means the code is wrong (fix the code); `not_reproduced` means the proof lacks a fact (strengthen a loop invariant, add an `assert`, or split the function); `fails_elsewhere` means the run failed at another line first (fix that one, then verify again).
 5. `kei verify PATH --spec-check --json` and strengthen weak contracts (`K0305`, `K0306`); fix contradictory ones (`K0304`).
 6. `kei test PATH --strict`, then `kei build PATH --strict`.
 7. `kei fmt PATH`.

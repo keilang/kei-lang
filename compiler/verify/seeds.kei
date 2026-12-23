@@ -356,10 +356,44 @@ pub struct FnInfo {
     col: Int,
     params: [Str],
     types: [Str],
+    // where its `ensures` clauses are
+    posts: [Lines],
+}
+
+// The first and the last line of a clause.
+pub struct Lines { first: Int, last: Int }
+
+// The lines of the parts of the expression k: an operator stands where its
+// sign is, which need be neither the first line nor the last one.
+fn lines_at(u: load.Unit, k: Int) -> Lines {
+    let ns = u.p.nodes
+    var r = Lines { first: 0, last: 0 }
+    var todo = [k]
+    var i = 0
+    while i < len(todo) && i < 1000000
+        invariant 0 <= i
+        decreases 1000000 - i
+    {
+        let at = todo[i]
+        if 0 <= at && at < len(ns) {
+            let l = ns[at].line
+            if l > 0 && (r.first == 0 || l < r.first) {
+                r.first = l
+            }
+            if l > r.last {
+                r.last = l
+            }
+            for j in 0..len(ns[at].kids) {
+                todo = push(todo, ns[at].kids[j])
+            }
+        }
+        i = i + 1
+    }
+    return r
 }
 
 pub fn fn_infos(prog: Prog) -> [FnInfo] {
-    var out = array(0, FnInfo { name: "", kind: "", file: "", line: 0, col: 0, params: array(0, ""), types: array(0, "") })
+    var out = array(0, FnInfo { name: "", kind: "", file: "", line: 0, col: 0, params: array(0, ""), types: array(0, ""), posts: array(0, Lines { first: 0, last: 0 }) })
     out = []
     var i = 0
     while i < len(prog.fns)
@@ -374,12 +408,16 @@ pub fn fn_infos(prog: Prog) -> [FnInfo] {
         var file = ""
         var line = 0
         var col = 0
+        var posts = array(0, Lines { first: 0, last: 0 })
         if 0 <= f.unit && f.unit < len(prog.units) {
             file = prog.units[f.unit].file
             let ns = prog.units[f.unit].p.nodes
             if 0 <= f.node && f.node < len(ns) {
                 line = ns[f.node].line
                 col = ns[f.node].col
+            }
+            for c in 0..len(f.posts) {
+                posts = push(posts, lines_at(prog.units[f.unit], f.posts[c]))
             }
         }
         var ps = array(0, "")
@@ -393,7 +431,7 @@ pub fn fn_infos(prog: Prog) -> [FnInfo] {
             ts = push(ts, base(prog, f.params[j].ty, 100))
             j = j + 1
         }
-        out = push(out, FnInfo { name: f.name, kind: kind, file: file, line: line, col: col, params: ps, types: ts })
+        out = push(out, FnInfo { name: f.name, kind: kind, file: file, line: line, col: col, params: ps, types: ts, posts: posts })
         i = i + 1
     }
     return out

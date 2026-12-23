@@ -234,7 +234,9 @@ fn with_detail(n0: Note, tag: Str, rest: Str, func: Str) -> Note {
                 n.proof.cex = push(n.proof.cex, pair)
             }
         } else {
-            n.proof.has_inputs = true
+            // the values for which the solver only suspects a failure are
+            // run (`undecided`), but not shown
+            n.proof.has_inputs = n.d.code == "K0301"
             n.proof.inputs = push(n.proof.inputs, pair)
         }
     } else {
@@ -479,6 +481,7 @@ fn finish(io: Io, pk: Pkg, texts: [Str], fl: Flags) -> Int {
     if !fl.no_replay {
         let rp = replay(io, f.units, infos, ns, fl.n, fl.seed)
         ns = rp.notes
+        reps = with_failures(reps, ns)
         traces = loop_traces(io, f.units, ts, targets, fl.n, fl.seed)
         if fl.save && len(rp.confirmed) > 0 {
             let sv = save_regressions(io, path, rp.confirmed)
@@ -597,6 +600,26 @@ fn print_report(io: Io, ns: [Note], reps: [Rep], ok: Bool, as_json: Bool, saved:
     os.eprint(io, o)
 }
 
+// The reports, where a run has broken an obligation that the solver did not
+// decide: the function failed.
+fn with_failures(reps: [Rep], ns: [Note]) -> [Rep] {
+    var failed = array(0, "")
+    for i in 0..len(ns) {
+        if ns[i].d.code == "K0301" && ns[i].severity == "error" {
+            failed = push(failed, fn_of(ns[i].d.msg))
+        }
+    }
+    var out = reps
+    for i in 0..len(reps)
+        invariant len(out) == len(reps)
+    {
+        if out[i].status == "unknown" && has_text(failed, out[i].name) {
+            out[i].status = "failed"
+        }
+    }
+    return out
+}
+
 // ---- running the counterexamples (roadmap X2)
 
 // The notes with what running their counterexamples showed, and the
@@ -610,7 +633,9 @@ struct Replayed {
 // one in checked mode, first on the counterexample's inputs and then on
 // generated inputs, and record on every `K0301` whether a run really
 // breaks the contract (`reproduced`) or not (`not_reproduced`: the proof
-// may be missing a fact, often a loop invariant).
+// may be missing a fact, often a loop invariant). A function with an
+// obligation that the solver did not decide (`K0302`) is run as well: is the
+// code wrong, or does the proof lack a fact (ADR 0125)?
 fn replay(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n: Int, seed_text: Str) -> Replayed {
     var r = replay_run(io, units, infos, ns, n, seed_text)
     r.notes = not_testable(units, infos, r.notes)
@@ -618,8 +643,8 @@ fn replay(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n: Int
 }
 
 // A function that takes a capability, a channel or an `inout` parameter is
-// not a test entry, so its counterexamples are not run: say so, rather than
-// leave the reader to guess (roadmap D9).
+// not a test entry, so it is not run: say so, rather than leave the reader to
+// guess (roadmap D9).
 fn not_testable(units: [load.Unit], infos: [verify.FnInfo], ns: [Note]) -> [Note] {
     let ts = gen.testees(units)
     var out = ns
@@ -631,13 +656,14 @@ fn not_testable(units: [load.Unit], infos: [verify.FnInfo], ns: [Note]) -> [Note
         var nt = out[i]
         let name = fn_of(nt.d.msg)
         let fi = info_index(infos, name)
-        if nt.d.code == "K0301" && nt.severity == "error" && !nt.proof.has_replay && name != ""
+        if wants_run(nt) && !nt.proof.has_replay && name != ""
             && 0 <= fi && fi < len(infos) && infos[fi].kind == "function" && testee_of(ts, name) < 0
         {
             let why = "`" + name + "` takes a capability, a channel or an `inout` parameter, so it cannot be run as a test"
+            let on = if nt.d.code == "K0301" { "on the counterexample " } else { "" }
             nt.proof.has_replay = true
             nt.proof.replay = obj3("status", text("not_run"), "reason", text(why), "note",
-                text("not run: " + why + "; read the body on the counterexample to tell a bug in the code from a missing fact in the proof"))
+                text("not run: " + why + "; read the body " + on + "to tell a bug in the code from a missing fact in the proof"))
             nt.proof.replay_note = member_text(nt.proof.replay, "note")
             out[i] = nt
         }
@@ -687,6 +713,7 @@ fn replay_run(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n:
     }
     var confirmed = array(0, json.Null)
     confirmed = []
+    var told = array(0, "")
     var out = ns
     i = 0
     while i < len(out) && i < len(w.seed_of)
@@ -705,11 +732,53 @@ fn replay_run(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n:
             nt.proof.has_replay = true
             nt.proof.replay = v.rp
             nt.proof.replay_note = member_text(v.rp, "note")
+            let st = member_text(v.rp, "status")
+            if nt.d.code == "K0302" && st == "reproduced" {
+                nt = broken(nt)
+            } else if nt.d.code == "K0302" {
+                // what the runs say of the whole function is told once
+                if has_text(told, nt.proof.replay_note) {
+                    nt.proof.replay_note = ""
+                } else {
+                    told = push(told, nt.proof.replay_note)
+                }
+                if st == "fails_elsewhere" {
+                    // a proof is not what is missing
+                    nt.d.hint = ""
+                    nt.proof.has_lean = false
+                }
+            }
             out[i] = nt
         }
         i = i + 1
     }
     return Replayed { notes: out, confirmed: confirmed }
+}
+
+// Whether a function is run for this diagnostic: the solver found a
+// counterexample to the obligation, or did not decide it.
+fn wants_run(nt: Note) -> Bool {
+    return (nt.d.code == "K0301" || nt.d.code == "K0302") && nt.severity == "error"
+}
+
+// The diagnostic of an obligation that the solver did not decide, now that a
+// run has broken it: a counterexample like those of the solver.
+fn broken(nt0: Note) -> Note {
+    var nt = nt0
+    let about = cut(nt.d.msg, ": could not decide ")
+    let what = cut_last(about.after, " (solver: ").before
+    nt.d.code = "K0301"
+    nt.d.msg = about.before + ": cannot prove " + what
+    // a run tells the clause, but not which part of it is false
+    let broke = if starts(what, "postcondition") { "this `ensures` clause" } else { "it" }
+    nt.d.hint = "this input breaks " + broke + ": correct the code, or the contract if that asks for the wrong thing"
+    let args = shown_values(value_of(nt.proof.replay, "input"))
+    nt.proof.has_cex = true
+    nt.proof.cex = args
+    nt.proof.has_inputs = true
+    nt.proof.inputs = args
+    nt.proof.has_lean = false
+    return nt
 }
 
 // The functions whose counterexamples are run, and the inputs to run them
@@ -742,7 +811,7 @@ fn wanted(ts: [gen.Testee], infos: [verify.FnInfo], ns: [Note]) -> Wanted {
         let name = fn_of(nt.d.msg)
         let fi = info_index(infos, name)
         let t = testee_of(ts, name)
-        if nt.d.code == "K0301" && nt.severity == "error" && 0 <= fi && fi < len(infos) && t >= 0
+        if wants_run(nt) && 0 <= fi && fi < len(infos) && t >= 0
             && (infos[fi].kind == "function" || infos[fi].kind == "example")
         {
             let f = infos[fi]
@@ -829,6 +898,9 @@ struct Verdict {
 }
 
 fn replay_verdict(nt: Note, name: Str, run: Ran, res: [json.Json], seed: Int, obj: Str, infos: [verify.FnInfo], confirmed0: [json.Json]) -> Verdict {
+    if nt.d.code == "K0302" {
+        return undecided(nt, name, run, res, seed, obj, infos, confirmed0)
+    }
     var confirmed = confirmed0
     var rp = json.Null
     if !run.ok {
@@ -840,27 +912,12 @@ fn replay_verdict(nt: Note, name: Str, run: Ran, res: [json.Json], seed: Int, ob
             text("the counterexample was not run: the test harness could not be built"))
         return Verdict { rp: rp, confirmed: confirmed }
     }
-    var own = -1
-    if seed >= 0 {
-        own = result_of(res, name, seed)
-    }
-    // an input the harness could not read was not run
-    if own >= 0 && own < len(res) && member_text(res[own], "status") == "unreadable" {
-        own = -1
-    }
+    let own = own_run(res, name, seed)
     let pbt = result_of(res, name, -1)
     let inputs = nt.proof.inputs
     let shown = pairs_text(inputs)
     let dline = to_str(nt.d.line)
-    var input = inputs_json(inputs)
-    if obj != "" {
-        match json.parse(obj) {
-            Ok(v) => {
-                input = v
-            }
-            Err(e) => {}
-        }
-    }
+    let input = own_input(nt, obj)
     var own_st = ""
     if own >= 0 && own < len(res) {
         own_st = member_text(res[own], "status")
@@ -967,6 +1024,83 @@ fn replay_verdict(nt: Note, name: Str, run: Ran, res: [json.Json], seed: Int, ob
     return Verdict { rp: rp, confirmed: confirmed }
 }
 
+// The result of running function `name` on a diagnostic's own input, its
+// `seed`-th, or -1 if that was not run.
+fn own_run(res: [json.Json], name: Str, seed: Int) -> Int {
+    let own = if seed >= 0 { result_of(res, name, seed) } else { -1 }
+    // an input the harness could not read was not run
+    if own >= 0 && own < len(res) && member_text(res[own], "status") == "unreadable" {
+        return -1
+    }
+    return own
+}
+
+// A diagnostic's own input: `obj`, or its scalar arguments.
+fn own_input(nt: Note, obj: Str) -> json.Json {
+    if obj != "" {
+        match json.parse(obj) {
+            Ok(v) => {
+                return v
+            }
+            Err(e) => {}
+        }
+    }
+    return inputs_json(nt.proof.inputs)
+}
+
+// `replay_verdict` for an obligation that the solver did not decide: its own
+// input is what the solver suspects to break it, if it suspects any.
+fn undecided(nt: Note, name: Str, run: Ran, res: [json.Json], seed: Int, obj: Str, infos: [verify.FnInfo], confirmed: [json.Json]) -> Verdict {
+    if !run.ok {
+        return Verdict { rp: obj3("status", text("not_run"), "reason", text(first_line(run.err)), "note", text("not run: the test harness could not be built")), confirmed: confirmed }
+    }
+    let own = own_run(res, name, seed)
+    let tested = result_of(res, name, -1)
+    let dline = to_str(nt.d.line)
+    // a run that breaks this obligation, or else one that fails before it
+    var at = -1
+    var here = false
+    for i in 0..2 {
+        let k = if i == 0 { own } else { tested }
+        if 0 <= k && k < len(res) && member_text(res[k], "status") == "fail" {
+            let same = same_check(res[k], dline, false)
+                || (contains(nt.d.msg, "could not decide postcondition") && same_clause(infos, name, res[k], nt.d.line))
+            if at < 0 || (same && !here) {
+                at = k
+                here = same
+            }
+        }
+    }
+    if 0 <= at && at < len(res) {
+        let r = res[at]
+        let by = if at == own { "counterexample" } else { "testing" }
+        let input = if at == own { own_input(nt, obj) } else { value_of(r, "input") }
+        let call = "`" + name + "(" + input_text(input) + ")`"
+        let found = confirm(confirmed, name, input, r)
+        if !here {
+            return Verdict { rp: elsewhere(by, input, r, call, dline), confirmed: found }
+        }
+        let note = "found by running it: " + call + " fails at line " + field_shown(r, "line") + ": " + member_text(r, "message")
+        return Verdict { rp: json.Obj([
+            member("status", text("reproduced")),
+            member("by", text(by)),
+            member("input", input),
+            member("line", value_of(r, "line")),
+            member("message", value_of(r, "message")),
+            member("note", text(note)),
+        ]), confirmed: found }
+    }
+    let cases = if 0 <= tested && tested < len(res) { counted(res[tested], "tests") } else { 0 }
+    if cases <= 0 {
+        let why = "no generated input met the `requires` of `" + name + "`"
+        return Verdict { rp: obj3("status", text("not_run"), "reason", text(why), "note", text("not run: " + why)), confirmed: confirmed }
+    }
+    let few = cases < 100
+    let ran = "`" + name + "` ran on " + (if few { "only " } else { "" }) + many(cases, "generated input") + " without breaking its contract"
+    let note = if few { ran + ": few meet its `requires`" } else { ran + ": the code is probably right, and the proof lacks a fact" }
+    return Verdict { rp: obj3("status", text("not_reproduced"), "tests", json.int(cases), "note", text(note)), confirmed: confirmed }
+}
+
 // What the counterexample did when the harness ran it on its own (`r`).
 fn when_run(r: json.Json) -> Str {
     let st = member_text(r, "status")
@@ -996,6 +1130,23 @@ fn when_run(r: json.Json) -> Str {
 // the run names), at any postcondition.
 fn same_check(r: json.Json, dline: Str, post: Bool) -> Bool {
     return field_shown(r, "line") == dline || (post && starts(member_text(r, "message"), "postcondition"))
+}
+
+// Whether a run r of function `name` failed at the `ensures` clause that has a
+// part on `line`: a run names the line of the clause's outermost operator.
+fn same_clause(infos: [verify.FnInfo], name: Str, r: json.Json, line: Int) -> Bool {
+    let fi = info_index(infos, name)
+    if !starts(member_text(r, "message"), "postcondition") || fi < 0 || fi >= len(infos) {
+        return false
+    }
+    let at = counted(r, "line")
+    for i in 0..len(infos[fi].posts) {
+        let c = infos[fi].posts[i]
+        if c.first <= line && line <= c.last && c.first <= at && at <= c.last {
+            return true
+        }
+    }
+    return false
 }
 
 // A run that failed at another line than the diagnostic's: the code is wrong
@@ -1304,6 +1455,20 @@ fn input_text(v: json.Json) -> Str {
             return compact(v)
         }
     }
+}
+
+// `{"x": 1, "y": true}` as a counterexample shows it.
+fn shown_values(v: json.Json) -> [Shown] {
+    var out = array(0, Shown { name: "", value: "" })
+    match v {
+        json.Obj(ms) => {
+            for i in 0..len(ms) {
+                out = push(out, Shown { name: ms[i].key, value: compact(ms[i].value) })
+            }
+        }
+        _ => {}
+    }
+    return out
 }
 
 // Add a confirmed failing input, once.
