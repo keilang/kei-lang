@@ -250,9 +250,10 @@ fn tried_all(out: Str) -> Bool {
 }
 
 // How far a query has come: what the solver wrote for it, whether it is
-// likely to have a counterexample that the solver cannot confirm, and whether
-// it was asked only briefly because another one of its function failed.
-struct Answer { out: Str, doubtful: Bool, brief: Bool }
+// likely to have a counterexample that the solver cannot confirm, the values
+// that this one would have, and whether the query was asked only briefly
+// because another one of its function failed.
+struct Answer { out: Str, doubtful: Bool, suspect: Str, brief: Bool }
 
 // Which of the jobs cannot be proved any more: one of the queries for it has
 // an answer other than a proof, or none and likely a counterexample.
@@ -281,7 +282,7 @@ fn failing(jobs: [Job], qs: [Query], answers: [Answer]) -> [Bool]
 // counterexample, so its other queries are not searched for long either.
 fn exact_answers(proc: Proc, inout solver: Solver, jobs: [Job], qs: [Query], timeout: Int) -> [Answer] {
     let ws = ways()
-    var answers = array(len(qs), Answer { out: "", doubtful: false, brief: false })
+    var answers = array(len(qs), Answer { out: "", doubtful: false, suspect: "", brief: false })
     for w in 0..len(ws) {
         let way = ws[w]
         let failed = failing(jobs, qs, answers)
@@ -305,6 +306,9 @@ fn exact_answers(proc: Proc, inout solver: Solver, jobs: [Job], qs: [Query], tim
             for k in 0..len(segs) {
                 if k < len(answers) && segs[k] != "" {
                     if way.by == Models && tried_all(segs[k]) {
+                        if !answers[k].doubtful {
+                            answers[k].suspect = values_text(segs[k])
+                        }
                         answers[k].doubtful = true
                     }
                     // without some of the facts, only a proof says anything
@@ -717,7 +721,9 @@ fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, answer: Answer, contradicts: B
         if st != "" {
             lean = "(lean " + escape_newlines(st) + ")\n"
         }
-        return "(diag K0302 " + at + "in `" + name + "`: could not decide " + vc.kind + " (solver: " + why + "))\n(hint " + hint + ")\n" + lean
+        // `kei verify` runs the function on the values that the solver suspects
+        let suspect = if answer.suspect == "" { "" } else { input_lines(g, vc, parse_values(answer.suspect)) }
+        return "(diag K0302 " + at + "in `" + name + "`: could not decide " + vc.kind + " (solver: " + why + "))\n(hint " + hint + ")\n" + lean + suspect
     }
     return counterexample(g, vc, name, kind, contradicts, values_text(answer.out), at, ohint)
 }
@@ -783,30 +789,21 @@ fn counterexample(g: G, vc: Vc, name: Str, kind: Str, contradicts: Bool, vals: S
     if hint == "" {
         hint = hint_for(vc.kind, vc.in_loop)
     }
-    var inputs = ""
-    if len(vc.vars) == 0 {
-        k = 0
-        while k < len(sv)
-            invariant 0 <= k && k <= len(sv)
-            decreases len(sv) - k
-        {
-            inputs = inputs + "(input " + sv[k].user + " " + value_at(g.prog, vs, 0, k, sv[k].ty) + ")\n"
-                + replay_line(sv[k].user, input_at(g.prog, vs, 0, k, sv[k].ty))
-            k = k + 1
-        }
-    } else {
-        k = 0
-        while k < len(g.params)
-            invariant 0 <= k && k <= len(g.params)
-            decreases len(g.params) - k
-        {
-            let pv = g.params[k]
-            inputs = inputs + "(input " + pv.user + " " + value_at(g.prog, vs, len(sv), k, pv.ty) + ")\n"
-                + replay_line(pv.user, input_at(g.prog, vs, len(sv), k, pv.ty))
-            k = k + 1
-        }
+    return "(diag K0301 " + at + msg + ")\n(hint " + hint + ")\n" + shows + input_lines(g, vc, vs)
+}
+
+// The arguments of g's function among the values vs that the solver gave for
+// the obligation vc, for a person (`(input NAME VALUE)`) and for the test
+// harness (`replay_line`). They come after the variables that vc shows, unless
+// those are the arguments (`value_terms`).
+fn input_lines(g: G, vc: Vc, vs: Values) -> Str {
+    var out = ""
+    for k in 0..len(g.params) {
+        let a = g.params[k]
+        let shown = value_at(g.prog, vs, len(vc.vars), k, a.ty)
+        out = out + "(input " + a.user + " " + shown + ")\n" + replay_line(a.user, input_at(g.prog, vs, len(vc.vars), k, a.ty))
     }
-    return "(diag K0301 " + at + msg + ")\n(hint " + hint + ")\n" + shows + inputs
+    return out
 }
 
 // `(replay NAME JSON)`: an input as the test harness reads it (roadmap

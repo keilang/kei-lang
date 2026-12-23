@@ -125,6 +125,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0122](0122-ask-in-other-ways.md) | 解けない義務は、探し方を変えて短く聞き直す | 採用 |
 | [0123](0123-facts-for-the-goals-own-values.md) | ゴールの値について、前提の `forall` が言うことを書き出す | 採用 |
 | [0124](0124-only-a-where-is-to-prove.md) | 値の型について証明するのは、`where` が言うことだけにする | 採用 |
+| [0125](0125-run-what-the-solver-leaves-open.md) | ソルバーが決められない関数も、動かして調べる | 採用 |
 
 ## 書き方
 

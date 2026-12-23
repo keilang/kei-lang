@@ -1,0 +1,60 @@
+// What running a function says of an obligation that the solver leaves open:
+// is the code wrong, or does the proof lack a fact (ADR 0125)? The test uses a
+// solver that decides nothing, and suspects 123457 to be every number.
+
+// The code is right.
+pub fn larger(a: Int, b: Int) -> Int
+    ensures result >= a && result >= b
+{
+    return if a > b { a } else { b }
+}
+
+// A negative number has a negative last digit.
+pub fn last_digit(n: Int) -> Int
+    ensures 0 <= result
+    ensures result <= 9
+{
+    return n % 10
+}
+
+// Only the second part of the clause is false.
+pub fn closer(a: Int, b: Int) -> Int
+    ensures (result == a || result == b)
+        && result <= a
+{
+    return b
+}
+
+// Only the solver suspects this number.
+pub fn same(n: Int) -> Int
+    ensures result == n
+{
+    return if n == 123457 { 0 } else { n }
+}
+
+// It stops at the assertion, so nothing is known of what follows.
+pub fn halves(n: Int) -> Int
+    ensures result == n
+{
+    let half = n / 2
+    assert half + half == n
+    return half + half
+}
+
+// A test cannot call it.
+pub fn clear(inout xs: [Int])
+    ensures len(xs) == 0
+{
+    xs = []
+}
+
+// Hardly any input is allowed.
+pub fn narrow(a: Int, b: Int) -> Bool
+    requires b > 1000
+    requires a == b * 1000003
+    ensures result
+{
+    return a > b
+}
+
+fn main() {}
