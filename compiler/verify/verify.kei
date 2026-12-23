@@ -1517,8 +1517,6 @@ struct G {
     qdepth: Int,
     // declared constants: the id of decls[i] is i (decls[0] is not one)
     decls: [Decl],
-    // whether the type of decls[i] has a refinement (an alias)
-    drefs: [Bool],
     facts: [Fact],
     // interned facts without a definition or selectors, keyed by text directly
     cache: Ix,
@@ -1544,6 +1542,8 @@ struct G {
     forget_args: Bool,
     // whether the statement being verified is in a loop body
     in_loop: Bool,
+    // in how many states it is verified (see `join`)
+    paths: Int,
     // the line of the `return` (or the body's end) whose postconditions
     // are being checked, 0 elsewhere
     ret_line: Int,
@@ -1629,8 +1629,8 @@ struct TaskF { t: Str, facts: [Int] }
 struct SlitF { cid: Int, lenf: Int, full: Int }
 
 fn new_gen(prog: Prog) -> G {
-    return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), drefs: array(1, false), facts: array(0, Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
-        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "", defining: false, ghost: false, math: false, whole: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
+    return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), facts: array(0, Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
+        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, paths: 1, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "", defining: false, ghost: false, math: false, whole: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
         pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, in_def: false, def_lits: [], rec_defs: "", rec_defs_proof: "", fits_sels: [],
         told_all: array(0, ""), revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }), open: false }), reveal_facts: array(0, 0),
         spawn_facts: array(0, 0), tasks: array(0, TaskF { t: "", facts: array(0, 0) }), skip: "", vunit: 0 }
@@ -1747,7 +1747,6 @@ fn fresh_const(inout g: G, base_name: Str, ty: Str) -> Str {
     }
     let n = short + "@" + to_str(len(g.decls))
     g.decls = push(g.decls, Decl { name: n, sort: sort(g.prog, ty), ty: ty })
-    g.drefs = push(g.drefs, refined(g.prog, ty))
     return n
 }
 
@@ -5638,8 +5637,14 @@ fn prune_vc(g: G, v: Vc, goal: Str) -> Pruned {
                 if any_flag(needed, g.facts[fid].syms) && sel_bounds_needed(needed_sels, g.facts[fid].tsels) {
                     keep[idx] = true
                 }
-            } else if g.facts[fid].tf && len(g.facts[fid].sels) > 0 && any_flag(dat_needed, g.facts[fid].syms) && all_in(needed_sels, g.facts[fid].sels) {
-                keep[idx] = true
+            } else if g.facts[fid].tf && len(g.facts[fid].sels) > 0 && all_in(needed_sels, g.facts[fid].sels) {
+                var dh = any_flag(dat_needed, g.facts[fid].syms)
+                if len(g.facts[fid].dat) > 0 {
+                    dh = any_flag(dat_needed, g.facts[fid].dat)
+                }
+                if dh {
+                    keep[idx] = true
+                }
             }
         }
         idx = idx + 1
@@ -7686,12 +7691,14 @@ fn exec(inout g: G, f: FDecl, blk: Int, states: [State], fuel: Int) -> [State]
     }
     let p = unit_p(g.prog, f.unit)
     let b = parse.node(p, blk)
+    let outer = g.paths
     var cur = states
     var i = 0
     while i < len(b.kids)
         invariant 0 <= i && i <= len(b.kids)
         decreases len(b.kids) - i
     {
+        g.paths = paths_in(outer, cur)
         var next = array(0, State { env: array(0, Bind { name: "", t: "", ty: "" }), assume: array(0, 0), returned: false })
         var j = 0
         while j < len(cur)
@@ -7716,28 +7723,36 @@ fn exec(inout g: G, f: FDecl, blk: Int, states: [State], fuel: Int) -> [State]
         cur = next
         i = i + 1
     }
+    g.paths = outer
     return cur
+}
+
+// How many of `states` are live, times `outer`. From 8 on the number does not
+// matter.
+fn paths_in(outer: Int, states: [State]) -> Int {
+    var n = 0
+    for i in 0..len(states)
+        invariant 0 <= n && n <= i
+    {
+        if !states[i].returned {
+            n = n + 1
+        }
+    }
+    return if n >= 8 || outer >= 8 || outer < 0 { 8 } else { n * outer }
 }
 
 fn one(st: State) -> [State] {
     return [st]
 }
 
-// The state before an `if` branches.
-struct Base { assume_len: Int, const_id: Int, decls_len: Int, env: [Bind] }
+// One way through a statement that branches, such as an arm of a `match`: the
+// condition that takes it, or "" if nothing is known of it; how many facts its
+// states start with; and the states it ends in.
+struct Arm { cond: Str, start: Int, out: [State] }
 
-fn append_states(xs: [State], ys: [State]) -> [State] {
-    var out = xs
-    var i = 0
-    while i < len(ys)
-        invariant 0 <= i && i <= len(ys)
-        decreases len(ys) - i
-    {
-        out = push(out, ys[i])
-        i = i + 1
-    }
-    return out
-}
+// An arm that ends in one live state: its condition, the facts it learned and
+// the variables after it.
+struct Path { cond: Str, facts: [Int], env: [Bind] }
 
 fn no_states() -> [State] {
     return array(0, State { env: array(0, Bind { name: "", t: "", ty: "" }), assume: array(0, 0), returned: false })
@@ -7810,160 +7825,246 @@ fn sorted_names(env: [Bind]) -> [Str] {
     return out
 }
 
-// The two branches of an `if` as one state, when each leaves exactly one
-// live state and adds no quantified fact and no constant of a refined type
-//: facts of a branch hold under its condition,
-// and a variable the branches set differently is an `ite`. Empty if the
-// branches stay apart.
-fn try_merge_if(inout g: G, c: Str, base: Base, then_start: Int, else_start: Int, then_out: [State], else_out: [State]) -> [State] {
-    let lt = live(then_out)
-    let le = live(else_out)
-    if lt < 0 || le < 0 {
-        return no_states()
+// The sorted set of what is in `xs` or in `ys`; `xs` is sorted.
+fn union_ints(xs: [Int], ys: [Int]) -> [Int] {
+    var out = xs
+    for i in 0..len(ys) {
+        insert_int_in(&out, ys[i])
     }
-    let s1 = then_out[lt]
-    let s2 = else_out[le]
-    if len(s1.assume) < then_start || len(s2.assume) < else_start || base.assume_len > len(s1.assume) || base.assume_len < 0 {
-        return no_states()
+    return out
+}
+
+// The type fact `fid` of one branch of an `if`, now under the condition
+// `guard` of that branch. What the fact is about stays the same, so the
+// condition alone never makes it relevant to a goal, and it is not `br`: an
+// `if` around this one guards it again.
+fn guard_type_fact(inout g: G, inout assume: [Int], guard: Str, guard_syms: [Int], fid: Int) {
+    if fid < 0 || fid >= len(g.facts) {
+        return
     }
-    var i = base.decls_len
-    if i < 0 {
-        i = 0
+    let ftxt = "(=> " + guard + " " + g.facts[fid].text + ")"
+    if len(g.facts[fid].sels) > 0 {
+        let syms = union_ints(g.facts[fid].syms, guard_syms)
+        let sels = g.facts[fid].sels
+        let dat = g.facts[fid].dat
+        push_forall_with(&g, &assume, ftxt, false, syms, sels, dat)
+        return
     }
-    while i < len(g.drefs)
-        invariant 0 <= i
-        decreases len(g.drefs) - i
-    {
-        if g.drefs[i] {
-            return no_states()
+    if g.facts[fid].sb {
+        let syms = union_ints(g.facts[fid].syms, guard_syms)
+        let tsels = g.facts[fid].tsels
+        let dat = g.facts[fid].dat
+        let id = len(g.facts)
+        g.facts = push(g.facts, Fact { text: ftxt, th: str_hash(ftxt), lhs: -1, tf: true, br: false, sb: true, sels: array(0, ""), syms: syms, tsels: tsels, imp: true, dat: dat, gated: false })
+        push_unless_last(&assume, id)
+        return
+    }
+    let id = intern(&g, ftxt, -1, true, false, array(0, ""))
+    push_unless_last(&assume, id)
+}
+
+// The ranges that the type `ty` of `t` gives its numbers and lengths. What
+// it says about every element of an array is left out: for a variable merged
+// from two branches that follows from the branches, and a quantifier for
+// each merge slows every later proof down.
+fn push_range_facts(inout g: G, inout assume: [Int], ty: Str, t: Str, fuel: Int)
+    requires fuel >= 0
+{
+    var facts = array(0, 0)
+    push_type_facts(&g, &facts, ty, t, fuel)
+    for i in 0..len(facts) {
+        let fid = facts[i]
+        if 0 <= fid && fid < len(g.facts) && !contains(g.facts[fid].text, "(forall ") {
+            push_unless_last(&assume, fid)
         }
-        i = i + 1
     }
-    let b1 = slice_ints(s1.assume, then_start, len(s1.assume))
-    let b2 = slice_ints(s2.assume, else_start, len(s2.assume))
-    let both = append(b1, b2)
-    var defined = array(0, 0)
-    i = 0
-    while i < len(both)
-        invariant 0 <= i && i <= len(both)
-        decreases len(both) - i
-    {
-        let fid = both[i]
-        if 0 <= fid && fid < len(g.facts) && g.facts[fid].lhs >= 0 {
-            if g.facts[fid].lhs < base.const_id {
-                return no_states()
-            }
-            defined = push(defined, g.facts[fid].lhs)
+}
+
+// The variables of env that `before` has too: the others ended with their
+// block, and other variables may have their names from now on.
+fn within(before: [Bind], env: [Bind]) -> [Bind] {
+    var out = array(0, Bind { name: "", t: "", ty: "" })
+    for i in 0..len(before) {
+        let k = env_get(env, before[i].name)
+        if k >= 0 {
+            out = push(out, env[k])
         }
-        i = i + 1
     }
-    i = 0
-    while i < len(both)
-        invariant 0 <= i && i <= len(both)
-        decreases len(both) - i
-    {
-        let fid = both[i]
+    return out
+}
+
+// Whether the facts that an arm learned can be told under its condition. The
+// constants from `first` on are the arm's own: it can define no other. A
+// `forall` from an `ensures` or an invariant is only told so if `any` is set:
+// under a condition the solver may not find where to use it. Those about types
+// have few shapes, which do work.
+fn tellable(g: G, facts: [Int], first: Int, any: Bool) -> Bool {
+    for i in 0..len(facts) {
+        let fid = facts[i]
         if 0 <= fid && fid < len(g.facts) {
-            if g.facts[fid].lhs < 0 && (contains(g.facts[fid].text, "(forall ") || contains(g.facts[fid].text, "(exists ")) && !unguarded_at(g, fid, base.const_id, defined) {
-                return no_states()
-            }
-        }
-        i = i + 1
-    }
-    var sa = slice_ints(s1.assume, 0, base.assume_len)
-    var guard_t = c
-    if len(c) > 24 || has_byte(c, ' ') {
-        let id = next_id(g)
-        let cb = fresh_const(&g, "br", "Bool")
-        push_def(&g, &sa, id, "(= " + cb + " " + c + ")")
-        guard_t = cb
-    }
-    let guard_e = "(not " + guard_t + ")"
-    var br = 0
-    while br < 2
-        invariant 0 <= br
-        decreases 2 - br
-    {
-        var facts = b1
-        var guard = guard_t
-        if br == 1 {
-            facts = b2
-            guard = guard_e
-        }
-        var j = 0
-        while j < len(facts)
-            invariant 0 <= j && j <= len(facts)
-            decreases len(facts) - j
-        {
-            let fid = facts[j]
-            if 0 <= fid && fid < len(g.facts) {
-                if g.facts[fid].lhs >= 0 || unguarded_at(g, fid, base.const_id, defined) {
-                    sa = push(sa, fid)
-                } else {
-                    let ft = g.facts[fid].text
-                    push_fact(&g, &sa, "(=> " + guard + " " + ft + ")")
+            let x = g.facts[fid]
+            if x.lhs >= 0 {
+                if x.lhs < first {
+                    return false
                 }
+            } else if !any && !x.tf && (contains(x.text, "(forall ") || contains(x.text, "(exists ")) {
+                return false
             }
-            j = j + 1
         }
-        br = br + 1
     }
-    var env = array(0, Bind { name: "", t: "", ty: "" })
-    let names = sorted_names(base.env)
-    i = 0
-    while i < len(names)
-        invariant 0 <= i && i <= len(names)
-        decreases len(names) - i
+    return true
+}
+
+// The states after a statement that branches, such as an `if` or a `match`,
+// from the state `before` it, when the constants from `first` on did not
+// exist. The arms that end in one live state become one state: a fact of an
+// arm holds under its condition, and a variable that the arms set differently
+// is an `ite`.
+//
+// What follows is proved once for every state. An arm that learned a `forall`
+// stays apart, so the states double with every such statement. Where there are
+// eight of them, these arms are joined too.
+fn join(inout g: G, before: State, first: Int, arms: [Arm], fuel: Int) -> [State]
+    requires fuel >= 0
+{
+    var one_state = array(0, false)
+    var n = 0
+    for i in 0..len(arms)
+        invariant len(one_state) == i && 0 <= n && n <= i
     {
-        let name = names[i]
-        let bi = env_get(base.env, name)
-        var ty = ""
-        if bi >= 0 {
-            ty = base.env[bi].ty
+        let k = live(arms[i].out)
+        var ok = false
+        if k >= 0 {
+            let a = arms[i].out[k].assume
+            ok = tellable(g, slice_ints(a, arms[i].start, len(a)), first, g.paths >= 8)
         }
-        var t1 = ""
-        let i1 = env_get(s1.env, name)
-        if i1 >= 0 {
-            t1 = s1.env[i1].t
+        one_state = push(one_state, ok)
+        if ok {
+            n = n + 1
         }
-        var t2 = ""
-        let i2 = env_get(s2.env, name)
-        if i2 >= 0 {
-            t2 = s2.env[i2].t
-        }
-        if t1 == t2 {
-            env_set(&env, name, t1, ty)
-        } else {
-            let id = next_id(g)
-            let m = fresh_const(&g, name, ty)
-            push_def(&g, &sa, id, "(= " + m + " (ite " + guard_t + " " + t1 + " " + t2 + "))")
-            env_set(&env, name, m, ty)
-        }
-        i = i + 1
     }
     var out = no_states()
-    i = 0
-    while i < len(then_out)
-        invariant 0 <= i && i <= len(then_out)
-        decreases len(then_out) - i
-    {
-        if then_out[i].returned {
-            out = push(out, then_out[i])
+    var ps = array(0, Path { cond: "", facts: array(0, 0), env: array(0, Bind { name: "", t: "", ty: "" }) })
+    for i in 0..len(arms) {
+        let a = arms[i]
+        for j in 0..len(a.out) {
+            let s = a.out[j]
+            if s.returned {
+                out = push(out, s)
+            } else if n >= 2 && one_state[i] {
+                ps = push(ps, Path { cond: a.cond, facts: slice_ints(s.assume, a.start, len(s.assume)), env: s.env })
+            } else {
+                out = push(out, State { env: within(before.env, s.env), assume: s.assume, returned: false })
+            }
         }
-        i = i + 1
     }
-    i = 0
-    while i < len(else_out)
-        invariant 0 <= i && i <= len(else_out)
-        decreases len(else_out) - i
-    {
-        if else_out[i].returned {
-            out = push(out, else_out[i])
-        }
-        i = i + 1
+    if n >= 2 {
+        let s = joined(&g, before, first, ps, n == len(arms), fuel)
+        out = push(out, s)
     }
-    out = push(out, State { env: env, assume: sa, returned: false })
     return out
+}
+
+// The condition c, or a constant that stands for it if it is long.
+fn guard_of(inout g: G, inout assume: [Int], c: Str) -> Str {
+    if c != "" && len(c) <= 24 && !has_byte(c, ' ') {
+        return c
+    }
+    let id = next_id(g)
+    let b = fresh_const(&g, "br", "Bool")
+    if c != "" {
+        push_def(&g, &assume, id, "(= " + b + " " + c + ")")
+    }
+    return b
+}
+
+fn any_of(cs: [Str]) -> Str {
+    if len(cs) == 1 {
+        return cs[0]
+    }
+    var t = "(or"
+    for i in 0..len(cs) {
+        t = t + " " + cs[i]
+    }
+    return t + ")"
+}
+
+// The state in which the paths ps end together (see `join`). `all` tells that
+// they are all the ways through the statement, so that the last one is taken
+// when no other is.
+fn joined(inout g: G, before: State, first: Int, ps: [Path], all: Bool, fuel: Int) -> State
+    requires fuel >= 0
+{
+    var assume = before.assume
+    var guards = array(0, "")
+    for i in 0..len(ps)
+        invariant len(guards) == i
+    {
+        var c = ""
+        if all && i > 0 && i == len(ps) - 1 {
+            c = "(not " + any_of(guards) + ")"
+        } else {
+            c = guard_of(&g, &assume, ps[i].cond)
+        }
+        guards = push(guards, c)
+    }
+    if !all {
+        push_fact(&g, &assume, any_of(guards))
+    }
+    var defined = array(0, 0)
+    for i in 0..len(ps) {
+        for j in 0..len(ps[i].facts) {
+            let fid = ps[i].facts[j]
+            if 0 <= fid && fid < len(g.facts) && g.facts[fid].lhs >= 0 {
+                defined = push(defined, g.facts[fid].lhs)
+            }
+        }
+    }
+    for i in 0..len(ps) {
+        let syms = extract(guards[i], len(g.decls), false).syms
+        for j in 0..len(ps[i].facts) {
+            let fid = ps[i].facts[j]
+            if 0 <= fid && fid < len(g.facts) {
+                if g.facts[fid].lhs >= 0 || unguarded_at(g, fid, first, defined) {
+                    assume = push(assume, fid)
+                } else if g.facts[fid].tf {
+                    guard_type_fact(&g, &assume, guards[i], syms, fid)
+                } else {
+                    let ft = g.facts[fid].text
+                    push_fact(&g, &assume, "(=> " + guards[i] + " " + ft + ")")
+                }
+            }
+        }
+    }
+    var env = array(0, Bind { name: "", t: "", ty: "" })
+    let names = sorted_names(before.env)
+    for n in 0..len(names) {
+        let b = env_get(before.env, names[n])
+        let ty = if b >= 0 { before.env[b].ty } else { "" }
+        // the value on the last path, or that on each path before it
+        var t = ""
+        var same = true
+        for k in 0..len(ps) {
+            let i = len(ps) - 1 - k
+            let e = env_get(ps[i].env, names[n])
+            let v = if e >= 0 { ps[i].env[e].t } else { "" }
+            if k == 0 {
+                t = v
+            } else if v != t {
+                t = "(ite " + guards[i] + " " + v + " " + t + ")"
+                same = false
+            }
+        }
+        if !same {
+            let id = next_id(g)
+            let c = fresh_const(&g, names[n], ty)
+            push_def(&g, &assume, id, "(= " + c + " " + t + ")")
+            push_range_facts(&g, &assume, ty, c, fuel)
+            t = c
+        }
+        env_set(&env, names[n], t, ty)
+    }
+    return State { env: env, assume: assume, returned: false }
 }
 
 fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
@@ -8105,7 +8206,7 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         var a = st.assume
         let c = value(&g, u, kid(s, 0), st.env, &a, fuel - 1)
         st.assume = a
-        let base = Base { assume_len: len(st.assume), const_id: next_id(g), decls_len: len(g.decls), env: st.env }
+        let first = next_id(g)
         var ts = st
         var ta = ts.assume
         push_fact(&g, &ta, c.t)
@@ -8118,20 +8219,9 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         let else_start = len(ea)
         let out = exec(&g, f, kid(s, 1), one(ts), fuel - 1)
         let out2 = exec(&g, f, kid(s, 2), one(es), fuel - 1)
-        let merged = try_merge_if(&g, c.t, base, then_start, else_start, out, out2)
-        if len(merged) > 0 {
-            return merged
-        }
-        var all = out
-        var m = 0
-        while m < len(out2)
-            invariant 0 <= m && m <= len(out2)
-            decreases len(out2) - m
-        {
-            all = push(all, out2[m])
-            m = m + 1
-        }
-        return all
+        let arms = [Arm { cond: c.t, start: then_start, out: out }, Arm { cond: "(not " + c.t + ")", start: else_start, out: out2 }]
+        let after = join(&g, st, first, arms, fuel - 1)
+        return after
     }
     if s.kind == "reveal" {
         let d = decl_name(s.text)
@@ -8174,7 +8264,8 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
             settle(&g, u, kid(s, 0), st.env, sx.ty, sx, "the value of this `match` satisfies its type", s.line, s.col, st.assume, fuel - 1)
         }
         let e = enum_of(g.prog, tbase(g.prog, sx.ty))
-        var out = no_states()
+        let first = next_id(g)
+        var arms = array(0, Arm { cond: "", start: 0, out: no_states() })
         var prior = array(0, "")
         var j = 1
         while j < len(s.kids)
@@ -8185,14 +8276,14 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
             let pt = bind_pattern(g.prog, e, p, kid(arm_n, 0), sx.t, st.env, prior)
             if !pt.ok {
                 unported(&g, "an unknown variant")
-                return out
+                return one(st)
             }
             var arm = st
             var aa = arm.assume
             push_fact(&g, &aa, pt.cond)
             arm.assume = aa
-            // pattern variables are bound to constants; a name an earlier
-            // match left in scope is bound anew
+            let start = len(aa)
+            // pattern variables are bound to constants
             var m = 0
             while m < len(pt.binds)
                 invariant 0 <= m && m <= len(pt.binds)
@@ -8206,10 +8297,11 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
             }
             prior = push(prior, pt.cond)
             let r = exec(&g, f, kid(arm_n, 1), one(arm), fuel - 1)
-            out = append_states(out, r)
+            arms = push(arms, Arm { cond: pt.cond, start: start, out: r })
             j = j + 1
         }
-        return out
+        let after = join(&g, st, first, arms, fuel - 1)
+        return after
     }
     if s.kind == "while" {
         let out = while_stmt(&g, f, s, st, fuel - 1)
@@ -8310,7 +8402,10 @@ fn select_stmt(inout g: G, f: FDecl, s: parse.Node, st0: State, fuel: Int) -> [S
         vc(&g, "waiting time is not negative", mn.line, mn.col, st.assume, "(>= " + ms.t + " 0)")
         apply_pending(&g, &st, fuel - 1)
     }
-    var out = no_states()
+    // nothing tells which arm runs
+    let first = next_id(g)
+    let start = len(st.assume)
+    var arms = array(0, Arm { cond: "", start: 0, out: no_states() })
     i = 0
     while i < len(s.kids)
         invariant 0 <= i && i <= len(s.kids)
@@ -8320,14 +8415,15 @@ fn select_stmt(inout g: G, f: FDecl, s: parse.Node, st0: State, fuel: Int) -> [S
             let arm = parse.node(p, s.kids[i])
             let hs = stmt(&g, f, kid(arm, 0), st, fuel - 1)
             let r = exec(&g, f, kid(arm, 1), hs, fuel - 1)
-            out = append_states(out, r)
+            arms = push(arms, Arm { cond: "", start: start, out: r })
         }
         i = i + 1
     }
     if after >= 0 {
         let r = exec(&g, f, kid(parse.node(p, after), 1), one(st), fuel - 1)
-        out = append_states(out, r)
+        arms = push(arms, Arm { cond: "", start: start, out: r })
     }
+    let out = join(&g, st, first, arms, fuel - 1)
     return out
 }
 

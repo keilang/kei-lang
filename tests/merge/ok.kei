@@ -1,0 +1,425 @@
+// Seven branches in a row, each of which calls a function that returns a
+// string, an array or a struct. What the type of the result says of every byte
+// or element holds under the branch's condition, so each `if` still ends in
+// one state: an obligation after the seven is asked once, not 128 times.
+struct Item {
+    kind: Str,
+    note: Str,
+}
+
+fn item(kind: Str, note: Str) -> Item {
+    return Item { kind: kind, note: note }
+}
+
+fn word(k: Int) -> Str {
+    return "w"
+}
+
+fn nums(k: Int) -> [Int] {
+    return [k]
+}
+
+fn need(k: Int) -> Int
+    requires 0 <= k
+{
+    return k
+}
+
+pub fn strings(c0: Bool, c1: Bool, c2: Bool, c3: Bool, c4: Bool, c5: Bool, c6: Bool) -> Int {
+    var s = ""
+    if c0 {
+        s = word(1)
+    }
+    if c1 {
+        s = word(1)
+    }
+    if c2 {
+        s = word(1)
+    }
+    if c3 {
+        s = word(1)
+    }
+    if c4 {
+        s = word(1)
+    }
+    if c5 {
+        s = word(1)
+    }
+    if c6 {
+        s = word(1)
+    }
+    return need(len(s))
+}
+
+pub fn arrays(c0: Bool, c1: Bool, c2: Bool, c3: Bool, c4: Bool, c5: Bool, c6: Bool) -> Int {
+    var xs: [Int] = []
+    if c0 {
+        xs = nums(1)
+    }
+    if c1 {
+        xs = nums(1)
+    }
+    if c2 {
+        xs = nums(1)
+    }
+    if c3 {
+        xs = nums(1)
+    }
+    if c4 {
+        xs = nums(1)
+    }
+    if c5 {
+        xs = nums(1)
+    }
+    if c6 {
+        xs = nums(1)
+    }
+    return need(len(xs))
+}
+
+pub fn structs(c0: Bool, c1: Bool, c2: Bool, c3: Bool, c4: Bool, c5: Bool, c6: Bool) -> Int {
+    var it = item("", "")
+    if c0 {
+        it = item("a", "b")
+    }
+    if c1 {
+        it = item("a", "b")
+    }
+    if c2 {
+        it = item("a", "b")
+    }
+    if c3 {
+        it = item("a", "b")
+    }
+    if c4 {
+        it = item("a", "b")
+    }
+    if c5 {
+        it = item("a", "b")
+    }
+    if c6 {
+        it = item("a", "b")
+    }
+    return need(len(it.kind))
+}
+
+pub fn pushed(c0: Bool, c1: Bool, c2: Bool, c3: Bool, c4: Bool, c5: Bool, c6: Bool) -> Int {
+    var out: [Item] = []
+    if c0 {
+        out = push(out, item("a", word(1)))
+    }
+    if c1 {
+        out = push(out, item("a", word(1)))
+    }
+    if c2 {
+        out = push(out, item("a", word(1)))
+    }
+    if c3 {
+        out = push(out, item("a", word(1)))
+    }
+    if c4 {
+        out = push(out, item("a", word(1)))
+    }
+    if c5 {
+        out = push(out, item("a", word(1)))
+    }
+    if c6 {
+        out = push(out, item("a", word(1)))
+    }
+    return need(len(out))
+}
+
+pub fn local(c0: Bool, c1: Bool, c2: Bool, c3: Bool, c4: Bool, c5: Bool, c6: Bool) -> Int {
+    var n = 0
+    if c0 {
+        let s = word(1)
+        n = len(s)
+    }
+    if c1 {
+        let s = word(1)
+        n = len(s)
+    }
+    if c2 {
+        let s = word(1)
+        n = len(s)
+    }
+    if c3 {
+        let s = word(1)
+        n = len(s)
+    }
+    if c4 {
+        let s = word(1)
+        n = len(s)
+    }
+    if c5 {
+        let s = word(1)
+        n = len(s)
+    }
+    if c6 {
+        let s = word(1)
+        n = len(s)
+    }
+    return need(n)
+}
+
+fn pair(k: Int) -> [Int]
+    ensures len(result) == 2
+    ensures forall i in 0..len(result): result[i] == k
+{
+    return [k, k]
+}
+
+fn prefix(k: Int) -> Str
+    requires 0 <= k && k <= 3
+    ensures len(result) == k
+{
+    return substr("abc", 0, k)
+}
+
+// What each branch promises is still known after the `if`, under its
+// condition.
+pub fn both(c: Bool, d: Bool) -> [Int]
+    ensures len(result) == 2
+    ensures forall i in 0..len(result): result[i] == 1 || result[i] == 2
+    ensures c ==> forall i in 0..len(result): result[i] == 1
+{
+    var xs: [Int] = []
+    var s = ""
+    if c {
+        xs = pair(1)
+    } else {
+        xs = pair(2)
+    }
+    if d {
+        s = prefix(2)
+    }
+    assert len(s) == 0 || len(s) == 2
+    assert d ==> len(s) == 2
+    return xs
+}
+
+enum Mark { Up, Down(Int), Stay }
+
+// The arms of a `match` end in one state too. One state for each arm would be
+// 3 to the power of 7 of them.
+pub fn matches(m0: Mark, m1: Mark, m2: Mark, m3: Mark, m4: Mark, m5: Mark, m6: Mark) -> Int
+    ensures 0 <= result && result <= 7
+{
+    var n = 0
+    match m0 {
+        Up => {
+            n = n + 1
+        }
+        Down(by) => {
+            if by > 0 && n > 0 {
+                n = n - 1
+            }
+        }
+        Stay => {}
+    }
+    match m1 {
+        Up => {
+            n = n + 1
+        }
+        Down(by) => {
+            if by > 0 && n > 0 {
+                n = n - 1
+            }
+        }
+        Stay => {}
+    }
+    match m2 {
+        Up => {
+            n = n + 1
+        }
+        Down(by) => {
+            if by > 0 && n > 0 {
+                n = n - 1
+            }
+        }
+        Stay => {}
+    }
+    match m3 {
+        Up => {
+            n = n + 1
+        }
+        Down(by) => {
+            if by > 0 && n > 0 {
+                n = n - 1
+            }
+        }
+        Stay => {}
+    }
+    match m4 {
+        Up => {
+            n = n + 1
+        }
+        Down(by) => {
+            if by > 0 && n > 0 {
+                n = n - 1
+            }
+        }
+        Stay => {}
+    }
+    match m5 {
+        Up => {
+            n = n + 1
+        }
+        Down(by) => {
+            if by > 0 && n > 0 {
+                n = n - 1
+            }
+        }
+        Stay => {}
+    }
+    match m6 {
+        Up => {
+            n = n + 1
+        }
+        Down(by) => {
+            if by > 0 && n > 0 {
+                n = n - 1
+            }
+        }
+        Stay => {}
+    }
+    return need(n)
+}
+
+fn found(k: Int) -> Option<Int>
+    ensures match result { Some(n) => n == k, None => k < 0 }
+{
+    return if k < 0 { None } else { Some(k) }
+}
+
+// An arm that returns is not among those that go on, and which of the others
+// ran is still known.
+pub fn arms(m: Mark, k: Int) -> Int
+    ensures match m { Up => result == -1, Down(by) => result == 2, Stay => k > 5 ==> result == k }
+{
+    var n = 0
+    match m {
+        Up => {
+            return -1
+        }
+        Down(by) => {
+            n = 2
+        }
+        Stay => {
+            match found(k) {
+                Some(at) => {
+                    n = at
+                }
+                None => {}
+            }
+        }
+    }
+    return n
+}
+
+// Any arm of a `select` may have run.
+pub fn selected(c: Clock) -> Int
+    ensures 1 <= result && result <= 2
+{
+    var n = 0
+    scope s {
+        let ch: Chan<Int> = s.channel(1)
+        select {
+            let v = ch.recv() => {
+                n = 1
+            }
+            after_millis(c, 0) => {
+                n = 2
+            }
+        }
+    }
+    return n
+}
+
+type Digit = Int where 0 <= self && self <= 9
+
+fn digit(k: Int) -> Digit {
+    return if 0 <= k && k <= 9 { k } else { 0 }
+}
+
+// The `where` of a type holds under the condition of the branch as well.
+pub fn digits(c0: Bool, c1: Bool, c2: Bool, c3: Bool, c4: Bool, c5: Bool, c6: Bool) -> Int {
+    var n = 0
+    if c0 {
+        n = digit(0)
+    }
+    if c1 {
+        n = digit(1)
+    }
+    if c2 {
+        n = digit(2)
+    }
+    if c3 {
+        n = digit(3)
+    }
+    if c4 {
+        n = digit(4)
+    }
+    if c5 {
+        n = digit(5)
+    }
+    if c6 {
+        n = digit(6)
+    }
+    return need(n)
+}
+
+// Branches that learned something of every element stay apart, but no longer
+// than until there are eight states.
+pub fn pairs(c0: Bool, c1: Bool, c2: Bool, c3: Bool, c4: Bool, c5: Bool, c6: Bool) -> [Int]
+    ensures len(result) == 2
+    ensures forall i in 0..len(result): 0 <= result[i] && result[i] <= 7
+{
+    var xs = [7, 7]
+    if c0 {
+        xs = pair(0)
+    }
+    if c1 {
+        xs = pair(1)
+    }
+    if c2 {
+        xs = pair(2)
+    }
+    if c3 {
+        xs = pair(3)
+    }
+    if c4 {
+        xs = pair(4)
+    }
+    if c5 {
+        xs = pair(5)
+    }
+    if c6 {
+        xs = pair(6)
+    }
+    return xs
+}
+
+// The name `v` is free again after the arm that has it, for a value of any
+// type.
+pub fn reused(o: Option<Int>, c: Bool) -> Int
+    ensures result == 0 || result == 1 || result == 3
+{
+    var n = 0
+    match o {
+        Some(v) => {
+            if v == 1 {
+                n = v
+            }
+        }
+        None => {}
+    }
+    if c {
+        let v = "abc"
+        n = len(v)
+    }
+    return n
+}
+
+fn main() {
+}

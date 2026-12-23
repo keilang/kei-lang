@@ -1,0 +1,23 @@
+// Soundness: what a call promises in a branch that cannot run, here about every
+// element of an array, must not hold after the `if`.
+fn boom(k: Int) -> [Int]
+    requires k < 0 && k > 0
+    ensures len(result) == 3
+    ensures forall i in 0..len(result): result[i] > 0 && result[i] < 0
+{
+    return []
+}
+
+fn f(k: Int) -> Int
+    ensures result == 5
+{
+    var xs: [Int] = []
+    if k < 0 && k > 0 {
+        xs = boom(k)
+    }
+    return len(xs)
+}
+
+fn main() {
+    let r = f(1)
+}

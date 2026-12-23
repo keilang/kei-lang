@@ -1,0 +1,22 @@
+// Soundness: what a call promises in a branch that cannot run, here about the
+// length of a string, must not hold after the `if`.
+fn boom(k: Int) -> Str
+    requires k < 0 && k > 0
+    ensures len(result) > 3 && len(result) < 2
+{
+    return ""
+}
+
+fn f(k: Int) -> Int
+    ensures result == 5
+{
+    var x = ""
+    if k < 0 && k > 0 {
+        x = boom(k)
+    }
+    return len(x)
+}
+
+fn main() {
+    let r = f(1)
+}
