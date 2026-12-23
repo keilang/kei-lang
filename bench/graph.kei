@@ -1,0 +1,89 @@
+// Breadth-first search from many starting points: one graph, held as nodes
+// with an array of edges each, is shared by all of them, and every search
+// fills its own arrays.
+struct Node { out: [Int] }
+struct Graph { nodes: [Node] }
+
+// n nodes in a ring, with d more edges each to nodes far away.
+fn build(n: Int, d: Int) -> Graph
+    requires 1 <= n && n <= 1000000 && 0 <= d && d <= 100
+    ensures len(result.nodes) == n
+{
+    var nodes: [Node] = []
+    for u in 0..n
+        invariant len(nodes) == u
+    {
+        var out = [(u + 1) % n]
+        for k in 0..d {
+            out = push(out, (u * 7919 + k * 104729 + 17) % n)
+        }
+        nodes = push(nodes, Node { out: out })
+    }
+    return Graph { nodes: nodes }
+}
+
+struct Search { dist: [Int], seen: Int, far: Int }
+
+fn search(g: Graph, from: Int) -> Search
+    requires 0 <= from && from < len(g.nodes)
+    ensures len(result.dist) == len(g.nodes)
+{
+    let n = len(g.nodes)
+    var dist = array(n, -1)
+    var queue = array(n, 0)
+    dist[from] = 0
+    queue[0] = from
+    var head = 0
+    var tail = 1
+    var far = 0
+    while head < tail
+        invariant head <= tail && tail <= n
+        decreases n - head
+    {
+        let u = queue[head]
+        head = head + 1
+        if u < 0 || u >= n {
+            continue
+        }
+        let d = dist[u]
+        if d >= n {
+            continue
+        }
+        far = d
+        for v in g.nodes[u].out
+            invariant head <= tail && tail <= n
+        {
+            if 0 <= v && v < n && dist[v] < 0 && tail < n {
+                dist[v] = d + 1
+                queue[tail] = v
+                tail = tail + 1
+            }
+        }
+    }
+    return Search { dist: dist, seen: tail, far: far }
+}
+
+fn capped(a: Int, b: Int) -> Int {
+    if 0 <= a && a < 1000000000000 && 0 <= b && b < 1000000000000 {
+        return a + b
+    }
+    return a
+}
+
+fn main(io: Io) {
+    let g = build(20000, 4)
+    var best = search(g, 0)
+    var seen = 0
+    for i in 1..400
+        invariant len(best.dist) == 20000
+    {
+        let s = search(g, i * 37 % 20000)
+        if s.far > best.far {
+            best = s
+        }
+        seen = capped(seen, s.seen)
+    }
+    println(io, seen)
+    println(io, best.far)
+    println(io, best.dist[19999])
+}

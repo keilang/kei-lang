@@ -1,0 +1,52 @@
+// Structs that hold arrays of structs that hold arrays: update one number
+// deep inside a value 2,000,000 times.
+struct Person { id: Int, pay: Int }
+struct Team { people: [Person], raises: Int }
+struct Company { teams: [Team], raises: Int }
+
+fn hire(teams: Int, people: Int) -> Company
+    requires 1 <= teams && 1 <= people
+    ensures len(result.teams) == teams
+        && forall t in 0..teams: len(result.teams[t].people) == people
+{
+    var staff: [Person] = []
+    for i in 0..people
+        invariant len(staff) == i
+    {
+        staff = push(staff, Person { id: i, pay: 1000 })
+    }
+    return Company { teams: array(teams, Team { people: staff, raises: 0 }), raises: 0 }
+}
+
+fn capped(a: Int, b: Int) -> Int {
+    if -1000000000000 < a && a < 1000000000000 && -1000000000000 < b && b < 1000000000000 {
+        return a + b
+    }
+    return a
+}
+
+fn payroll(c: Company) -> Int {
+    var sum = 0
+    for team in c.teams {
+        for p in team.people {
+            sum = capped(sum, p.pay)
+        }
+        sum = capped(sum, team.raises)
+    }
+    return sum
+}
+
+fn main(io: Io) {
+    var c = hire(50, 1000)
+    for i in 0..2000000
+        invariant len(c.teams) == 50 && forall t in 0..50: len(c.teams[t].people) == 1000
+    {
+        let t = i % 50
+        let p = i / 50 % 1000
+        c.teams[t].people[p].pay = capped(c.teams[t].people[p].pay, i % 7)
+        c.teams[t].raises = capped(c.teams[t].raises, 1)
+        c.raises = capped(c.raises, 1)
+    }
+    println(io, payroll(c))
+    println(io, c.raises)
+}

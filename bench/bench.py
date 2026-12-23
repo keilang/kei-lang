@@ -22,6 +22,7 @@ import concurrent.futures
 import filecmp
 import json
 import os
+import re
 import shutil
 import statistics
 import subprocess
@@ -42,6 +43,10 @@ BENCHES = {
     "collatz": "integer arithmetic (Collatz chains)",
     "json": "parsing and encoding JSON (std/json)",
     "http": "parsing requests and writing responses (std/http)",
+    "undo": "editing a document while keeping its last 100 versions",
+    "graph": "searches that share one graph (breadth-first)",
+    "versions": "a search tree that keeps every version",
+    "nested": "updating one number deep inside nested structs",
 }
 # the same, in Japanese (shown on the Japanese project page)
 BENCHES_JA = {
@@ -55,6 +60,10 @@ BENCHES_JA = {
     "collatz": "整数演算（コラッツ数列）",
     "json": "JSON の解析と出力（std/json）",
     "http": "リクエストの解析とレスポンスの書き出し（std/http）",
+    "undo": "直前の 100 版を残しながらの文書の編集",
+    "graph": "1 つのグラフを共有する幅優先探索",
+    "versions": "すべての版を残す探索木",
+    "nested": "入れ子の構造体の奥にある数の書き換え",
 }
 README_BEGIN = "<!-- bench:results:begin -->"
 README_END = "<!-- bench:results:end -->"
@@ -179,6 +188,25 @@ def build_refs(out):
     return res
 
 
+def count_copies(kei, out):
+    """How many shared buffers each benchmark copies before it writes to them,
+    from a build with the runtime's counters (KEI_RC_STATS)."""
+    env = dict(COLD_ENV, KEI_CC="cc -DKEI_RC_STATS")
+
+    def count(b):
+        exe = os.path.join(out, f"{b}-counted")
+        for cmd in ([kei, "build", f"bench/{b}.kei", "-o", exe], [exe]):
+            p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, env=env)
+            if p.returncode != 0:
+                sys.exit(f"command failed: {' '.join(cmd)}\n{p.stdout}{p.stderr}")
+        m = re.search(r"^kei-rc: .* copy=(\d+)$", p.stderr, re.M)
+        return int(m.group(1)) if m else 0  # nothing is counted without arrays
+
+    # one on each core: these builds are not timed
+    with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+        return dict(zip(BENCHES, pool.map(count, BENCHES)))
+
+
 def measure_bench(items, runs, once=()):
     """Run one benchmark's executables interleaved with alternating order.
 
@@ -249,19 +277,20 @@ def measure_verify_warm(kei):
 def readme_table(rows, langs, runs):
     """The results table for bench/README.md: Kei and every reference, in seconds."""
     names = {"c": "C", "go": "Go", "rust": "Rust", "zig": "Zig"}
-    head = ["bench", "what it measures", "Kei"] + [names.get(lang, lang) for lang in langs] + ["Kei binary (bytes)"]
+    head = ["bench", "what it measures", "Kei"] + [names.get(lang, lang) for lang in langs]
+    head += ["Kei copies", "Kei binary (bytes)"]
     lines = ["| " + " | ".join(head) + " |", "|---|---|" + "---:|" * (len(head) - 2)]
     for r in rows:
         c = [r["bench"], BENCHES[r["bench"]], f"{r['run_s']:.2f} s"]
         c += [f"{r['refs'][lang]:.2f} s" if lang in r["refs"] else "—" for lang in langs]
-        c += [str(r["size"])]
+        c += [f"{r['copies']:,}", str(r["size"])]
         lines.append("| " + " | ".join(c) + " |")
     where = "a GitHub Actions `ubuntu-latest` runner" if os.environ.get("GITHUB_ACTIONS") else "this machine"
     commit = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     tail = f"Run time, median of {runs} interleaved runs on {where}"
     if commit:
         tail += f", at commit `{commit}`"
-    return "\n".join(lines) + "\n\n" + tail + ". A dash means there is no reference in that language.\n"
+    return "\n".join(lines) + "\n\n" + tail + ". A dash means there is no reference in that language. \"Kei copies\" counts the shared arrays and strings that were copied before a write.\n"
 
 
 def write_readme(path, rows, langs, runs):
@@ -425,6 +454,7 @@ def main():
                 problems.append(f"{b}: output of {who} ({o!r}) differs from kei ({outs[('new', b)]!r})")
 
         vt = measure_verify(kei, base_kei, notes) if a.verify else {}
+        copies = count_copies(kei, tmp) if a.readme else {}
 
     rows = []
     warnings = []
@@ -436,6 +466,8 @@ def main():
             "build_s": new[b][1],
             "refs": {lang: med[(lang, b)] for (bb, lang) in refs if bb == b},
         }
+        if b in copies:
+            r["copies"] = copies[b]
         if base and b in base:
             r.update(base_run_s=med[("base", b)], base_size=base[b][2], base_build_s=base[b][1])
             if r["run_s"] > r["base_run_s"] * (1 + RUN_REL) and r["run_s"] - r["base_run_s"] > RUN_ABS:

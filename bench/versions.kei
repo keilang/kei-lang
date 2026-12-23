@@ -1,0 +1,55 @@
+// A sorted set that keeps every version: a search tree whose insert copies
+// only the path to the new value and shares the rest with the old tree.
+enum Tree { Leaf, Node(Tree, Int, Tree) }
+
+fn insert(t: Tree, v: Int) -> Tree
+    decreases t
+{
+    match t {
+        Leaf => { return Node(Leaf, v, Leaf) }
+        Node(l, x, r) => {
+            if v < x {
+                return Node(insert(l, v), x, r)
+            }
+            if v > x {
+                return Node(l, x, insert(r, v))
+            }
+            return t
+        }
+    }
+}
+
+fn has(t: Tree, v: Int) -> Bool
+    decreases t
+{
+    match t {
+        Leaf => { return false }
+        Node(l, x, r) => {
+            if v < x {
+                return has(l, v)
+            }
+            return v == x || has(r, v)
+        }
+    }
+}
+
+struct Version { set: Tree }
+
+fn main(io: Io) {
+    var versions: [Version] = [Version { set: Leaf }]
+    for i in 0..50000
+        invariant len(versions) == i + 1
+    {
+        let t = insert(versions[i].set, i * 7919 % 50021)
+        versions = push(versions, Version { set: t })
+    }
+    var hits = 0
+    for i in 0..300000
+        invariant len(versions) == 50001
+    {
+        if has(versions[i * 31 % 50001].set, i * 17 % 50021) {
+            hits = hits + 1
+        }
+    }
+    println(io, hits)
+}
