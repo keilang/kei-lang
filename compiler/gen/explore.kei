@@ -511,12 +511,13 @@ fn actor_tests(g: Prog, ai: Int, act: Actor, protos: [Proto]) -> Out {
     o = o + "/* ---- actor " + act.name + " implements " + pr.name + " */\n"
     o = o + "typedef struct { int act; int64_t args[" + maxp + "]; } " + p + "_step;\n"
     o = o + "/* 1 when the view of c is s, 0 when not, -1 when the view cannot be\n"
-    o = o + "   computed (a failing operation or an overflow in the `refines`) */\n"
+    o = o + "   computed, since an operation in the `refines` fails, or -2 since it\n"
+    o = o + "   needs a number that does not fit in 64 bits */\n"
     o = o + "static int " + p + "_view_eq(const " + ast + " *c, const " + pst + " *s) {\n"
     o = o + "    " + pst + " v;\n"
-    o = o + "    if (setjmp(kei_jb)) { kei_testing = 0; return -1; }\n"
-    o = o + "    kei_spec_ovf = 0; kei_testing = 1; v = k_" + act.view + "(" + avals + "); kei_testing = 0;\n"
-    o = o + "    if (kei_spec_ovf) return -1;\n"
+    o = o + "    if (setjmp(kei_jb)) { kei_testing = 0; return kei_fail_lost ? -2 : -1; }\n"
+    o = o + "    kei_testing = 1; v = KTEST_SPEC(k_" + act.view + "(" + avals + ")); kei_testing = 0;\n"
+    o = o + "    if (kei_spec_ovf) return -2;\n"
     o = o + "    kx_buf x = {0, 0, 0}, y = {0, 0, 0};\n"
     o = o + "    kh_" + tid(g, pr.state) + "(&x, v); kh_" + tid(g, pr.state) + "(&y, *s);\n"
     o = o + "    int eq = x.n == y.n && memcmp(x.b, y.b, x.n) == 0;\n"
@@ -526,12 +527,13 @@ fn actor_tests(g: Prog, ai: Int, act: Actor, protos: [Proto]) -> Out {
     o = o + "static void " + p + "_print_view(const " + ast + " *c) {\n"
     o = o + "    " + pst + " v;\n"
     o = o + "    if (setjmp(kei_jb)) { kei_testing = 0; printf(\"null\"); return; }\n"
-    o = o + "    kei_spec_ovf = 0; kei_testing = 1; v = k_" + act.view + "(" + avals + "); kei_testing = 0;\n"
+    o = o + "    kei_testing = 1; v = KTEST_SPEC(k_" + act.view + "(" + avals + ")); kei_testing = 0;\n"
     o = o + "    if (kei_spec_ovf) printf(\"null\"); else kp_" + gname(g, pr.state) + "(v);\n"
     o = o + "}\n"
     // one step: 0 done, 1 not allowed by the protocol, 2 the actor's action
     // failed, 3 the views differ, 4 the protocol's action failed, 7 the view
-    // cannot be computed
+    // cannot be computed, 8 a check needs a number that does not fit in 64
+    // bits (ADR 0120): the steps after it are not tried
     var cases = ""
     var gens = ""
     var labels = array(0, "")
@@ -568,11 +570,10 @@ fn actor_tests(g: Prog, ai: Int, act: Actor, protos: [Proto]) -> Out {
         let hcall = join(concat_strs(each_field(afields, "&c->"), args), ", ")
         let his = to_str(hi)
         cases = cases + "    case " + his + ": {\n"
-        cases = cases + "        kei_spec_ovf = 0;\n"
-        cases = cases + "        if (!kpre_" + pa.func + "(" + pre_s + ") || kei_spec_ovf) return 1;\n"
-        cases = cases + "        if (setjmp(kei_jb)) { kei_testing = 0; return 4; }\n"
+        cases = cases + "        if (!KTEST_HOLDS(kpre_" + pa.func + "(" + pre_s + "))) return 1;\n"
+        cases = cases + "        if (setjmp(kei_jb)) { kei_testing = 0; return kei_fail_lost ? 8 : 4; }\n"
         cases = cases + "        kei_testing = 1; k_" + pa.func + "(" + pcall + "); kei_testing = 0;\n"
-        cases = cases + "        if (setjmp(kei_jb)) { kei_testing = 0; return 2; }\n"
+        cases = cases + "        if (setjmp(kei_jb)) { kei_testing = 0; return kei_fail_lost ? 8 : 2; }\n"
         cases = cases + "        kei_testing = 1; k_" + h.func + "(" + hcall + "); kei_testing = 0;\n"
         cases = cases + "        break;\n"
         cases = cases + "    }\n"
@@ -588,8 +589,8 @@ fn actor_tests(g: Prog, ai: Int, act: Actor, protos: [Proto]) -> Out {
         {
             if d.ds[k].lo != "" {
                 let prev = join(concat_strs(each_field(pfields, "s->"), arg_exprs(g, own, k)), ", ")
-                gn = gn + "        { kei_spec_ovf = 0; int64_t lo = k_" + d.ds[k].lo + "(" + prev + "), hi = k_" + d.ds[k].hi + "(" + prev
-                    + "); if (kei_spec_ovf || hi <= lo) return 0; a[" + to_str(k) + "] = (int64_t)((uint64_t)lo + kx_below((uint64_t)hi - (uint64_t)lo)); }\n"
+                gn = gn + "        { int64_t lo = KTEST_SPEC(k_" + d.ds[k].lo + "(" + prev + ")); if (kei_spec_ovf) return 0; int64_t hi = KTEST_SPEC(k_" + d.ds[k].hi + "(" + prev
+                    + ")); if (kei_spec_ovf || hi <= lo) return 0; a[" + to_str(k) + "] = (int64_t)((uint64_t)lo + kx_below((uint64_t)hi - (uint64_t)lo)); }\n"
             } else {
                 gn = gn + "        a[" + to_str(k) + "] = (int64_t)kx_below(" + to_str(d.ds[k].n) + ");\n"
             }
@@ -621,7 +622,7 @@ fn actor_tests(g: Prog, ai: Int, act: Actor, protos: [Proto]) -> Out {
     o = o + "    switch (st->act) {\n"
     o = o + cases + "    }\n"
     o = o + "    int e = " + p + "_view_eq(c, s);\n"
-    o = o + "    return e < 0 ? 7 : e ? 0 : 3;\n"
+    o = o + "    return e == -2 ? 8 : e < 0 ? 7 : e ? 0 : 3;\n"
     o = o + "}\n"
     o = o + "/* a random action of the actor with random arguments in the protocol's\n"
     o = o + "   ranges; 0 when the protocol has no value for a range */\n"
@@ -647,7 +648,7 @@ fn actor_tests(g: Prog, ai: Int, act: Actor, protos: [Proto]) -> Out {
     o = o + "    if (e <= 0) { if (print) printf(\"]\"); return e < 0 ? 7 : 6; }\n"
     o = o + "    for (int64_t i = 0; i < n; i++) {\n"
     o = o + "        int r = " + p + "_do(&s, &c, &steps[i]);\n"
-    o = o + "        if (r == 1) { if (print) printf(\"]\"); return 1; }\n"
+    o = o + "        if (r == 1 || r == 8) { if (print) printf(\"]\"); return 1; }\n"
     o = o + "        if (print) {\n"
     o = o + "            int pa = " + p + "_pacts[steps[i].act];\n"
     o = o + "            printf(\",{\\\"action\\\":\\\"%s\\\",\\\"args\\\":{\", " + p + "_acts[steps[i].act]); kx" + pi_s + "_print_args(pa, steps[i].args); printf(\"},\\\"state\\\":\");\n"
@@ -673,7 +674,7 @@ fn actor_tests(g: Prog, ai: Int, act: Actor, protos: [Proto]) -> Out {
     o = o + "            for (int tries = 0; r == 1 && tries < 64; tries++) {\n"
     o = o + "                if (" + p + "_gen(&steps[n], &s)) r = " + p + "_do(&s, &c, &steps[n]);\n"
     o = o + "            }\n"
-    o = o + "            if (r == 1) break;\n"
+    o = o + "            if (r == 1 || r == 8) break;\n"
     o = o + "            " + p + "_counts[steps[n].act]++;\n"
     o = o + "            n++;\n"
     o = o + "            if (r != 0) { code = r; break; }\n"
@@ -782,7 +783,7 @@ fn one(g: Prog, pi: Int, pr: Proto) -> Out {
         invariant 0 <= ii
         decreases len(pr.invs) - ii
     {
-        o = o + "    { kei_spec_ovf = 0; bool ok = k_" + pr.invs[ii].func + "(" + svals + "); if (!ok || kei_spec_ovf) return " + to_str(ii) + "; }\n"
+        o = o + "    { bool ok = KTEST_SPEC(k_" + pr.invs[ii].func + "(" + svals + ")); if (!ok && !kei_spec_ovf) return " + to_str(ii) + "; }\n"
         ii = ii + 1
     }
     o = o + "    return -1;\n}\n"
@@ -899,8 +900,8 @@ fn one(g: Prog, pi: Int, pr: Proto) -> Out {
             let ks = to_str(k)
             if d.ds[k].lo != "" {
                 let prev = join(concat_strs(each_field(fields, "cur."), arg_exprs(g, own, k)), ", ")
-                loops = loops + "    { kei_spec_ovf = 0; int64_t lo" + ks + " = k_" + d.ds[k].lo + "(" + prev + "); int64_t hi" + ks + " = k_" + d.ds[k].hi + "(" + prev
-                    + "); if (kei_spec_ovf) return 0;\n    for (a[" + ks + "] = lo" + ks + "; a[" + ks + "] < hi" + ks + "; a[" + ks + "]++) {\n"
+                loops = loops + "    { int64_t lo" + ks + " = KTEST_SPEC(k_" + d.ds[k].lo + "(" + prev + ")); if (kei_spec_ovf) return 0; int64_t hi" + ks + " = KTEST_SPEC(k_" + d.ds[k].hi + "(" + prev
+                    + ")); if (kei_spec_ovf) return 0;\n    for (a[" + ks + "] = lo" + ks + "; a[" + ks + "] < hi" + ks + "; a[" + ks + "]++) {\n"
             } else {
                 loops = loops + "    { for (a[" + ks + "] = 0; a[" + ks + "] < " + to_str(d.ds[k].n) + "; a[" + ks + "]++) {\n"
             }
@@ -916,13 +917,13 @@ fn one(g: Prog, pi: Int, pr: Proto) -> Out {
         o = o + "        " + st + " t = " + share_cur + ";\n"
         o = o + "        if (setjmp(kei_jb)) {\n"
         o = o + "            kei_testing = 0;\n"
+        o = o + "            if (kei_fail_lost) continue;\n"
         o = o + "            " + p + "_node x; memset(&x, 0, sizeof x); x.s = t; x.parent = from; x.act = " + ais + "; memcpy(x.args, a, sizeof a); x.depth = depth;\n"
         o = o + "            " + p + "_key(&x); int64_t k = " + p + "_add(&x); " + p + "_counts[" + ais + "]++;\n"
         o = o + "            return " + p + "_violation(\"action\", \"" + a.label + "\", kei_fail_msg, kei_fail_line, k, depth);\n"
         o = o + "        }\n"
         o = o + "        if (mutant != " + ais + ") {\n"
-        o = o + "            kei_spec_ovf = 0;\n"
-        o = o + "            if (!kpre_" + a.func + "(" + pre_s + ") || kei_spec_ovf) { " + release_t + " continue; }\n"
+        o = o + "            if (!KTEST_HOLDS(kpre_" + a.func + "(" + pre_s + "))) { " + release_t + " continue; }\n"
         o = o + "            kei_testing = 1; k_" + a.func + "(" + call_s + "); kei_testing = 0;\n"
         o = o + "        } else {\n"
         o = o + "            kei_testing = 1; kbody_" + a.func + "(" + call_s + "); kei_testing = 0;\n"

@@ -1,0 +1,54 @@
+// A case that runs out of stack, memory or time says nothing about the
+// contract: the tests go on after it, unless most cases end so.
+fn count_down(n: Int) -> Int
+    ensures n > 0 || result == 0
+    decreases n
+{
+    if n <= 0 {
+        return 0
+    }
+    return (n % 2 + count_down(n - 1)) % 1000
+}
+
+fn zeros(n: Int) -> [Int]
+    ensures n < 0 || len(result) == n
+{
+    if n < 0 {
+        return []
+    }
+    return array(n, 0)
+}
+
+fn wait(n: Int) -> Int
+    ensures result == 0
+{
+    var i = 0
+    while i < n && n > 100000
+        invariant 0 <= i
+        decreases n - i
+    {
+        i = i + 1
+    }
+    return 0
+}
+
+fn deep(n: Int) -> Int
+    ensures result == 0
+    decreases n
+{
+    return deep(n)
+}
+
+// false from 1000 on, and the smaller inputs do not end
+fn stuck(n: Int) -> Int
+    ensures result == 0
+    decreases n
+{
+    if n >= 1000 {
+        return 1
+    }
+    if n > 0 {
+        return stuck(n)
+    }
+    return 0
+}

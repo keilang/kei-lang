@@ -239,7 +239,7 @@ static void kei_timer_set(kei_fiber *f, int64_t at) {
     if (s->nheap == s->capheap) {
         int n = s->capheap ? s->capheap * 2 : 64;
         kei_fiber **h = (kei_fiber **)realloc(s->heap, (size_t)n * sizeof *h);
-        if (!h) { fputs("kei: out of memory\n", stderr); exit(102); }
+        if (!h) kei_no_memory();
         s->heap = h; s->capheap = n;
     }
     f->wake_at = at;
@@ -273,7 +273,7 @@ static void kei_rq_push(kei_sched *s, kei_fiber *f) {
     if (s->nsimq == s->capsimq) {
         int n = s->capsimq ? s->capsimq * 2 : 64;
         kei_fiber **q = (kei_fiber **)realloc(s->simq, (size_t)n * sizeof *q);
-        if (!q) { fputs("kei: out of memory\n", stderr); exit(102); }
+        if (!q) kei_no_memory();
         s->simq = q; s->capsimq = n;
     }
     s->simq[s->nsimq++] = f;
@@ -425,7 +425,7 @@ static kei_fdw *kei_fdw_at(int fd) {
         int n = kei_nfdws ? kei_nfdws : 1024;
         while (n <= fd) n *= 2;
         kei_fdw *p = (kei_fdw *)realloc(kei_fdws, (size_t)n * sizeof *p);
-        if (!p) { fputs("kei: out of memory\n", stderr); exit(102); }
+        if (!p) kei_no_memory();
         memset(p + kei_nfdws, 0, (size_t)(n - kei_nfdws) * sizeof *p);
         kei_fdws = p; kei_nfdws = n;
     }
@@ -684,7 +684,7 @@ static void kei_scheds_init(void) {
 #ifdef KEI_SIM
     /* one scheduler, run by kei_sim_run on the main thread */
     kei_scheds = (kei_sched *)calloc(1, sizeof(kei_sched));
-    if (!kei_scheds) { fputs("kei: out of memory\n", stderr); exit(102); }
+    if (!kei_scheds) kei_no_memory();
     pthread_mutex_init(&kei_scheds[0].mu, 0);
     kei_scheds[0].q = -1;
     kei_scheds[0].wake_r = kei_scheds[0].wake_w = -1;
@@ -703,7 +703,7 @@ static void kei_scheds_init(void) {
     if (n < 1) n = 1;
     if (n > 256) n = 256;
     kei_scheds = (kei_sched *)calloc((size_t)n, sizeof(kei_sched));
-    if (!kei_scheds) { fputs("kei: out of memory\n", stderr); exit(102); }
+    if (!kei_scheds) kei_no_memory();
     for (long i = 0; i < n; i++) {
         kei_sched *s = &kei_scheds[i];
         pthread_mutex_init(&s->mu, 0);
@@ -745,7 +745,7 @@ static void kei_fiber_start(kei_task *t) {
     unsigned i = __atomic_fetch_add(&kei_sched_next, 1, __ATOMIC_RELAXED) % (unsigned)kei_nscheds;
     kei_sched *s = &kei_scheds[i];
     kei_fiber *f = (kei_fiber *)calloc(1, sizeof *f);
-    if (!f) { fputs("kei: out of memory\n", stderr); exit(102); }
+    if (!f) kei_no_memory();
     unsigned char *st = 0;
     pthread_mutex_lock(&s->mu);
     if (s->nspare > 0) st = s->spare[--s->nspare];
@@ -998,12 +998,9 @@ static void kei_chan_init(kei_chan *c, int64_t cap, int64_t esz, void (*drop)(vo
     c->esz = esz;
     /* a capacity whose buffer size overflows is as impossible as one that
        does not fit in memory */
-    if (cap < 1 || esz < 1 || cap > INT64_MAX / esz || (uint64_t)(cap * esz) > (uint64_t)SIZE_MAX) {
-        fputs("kei: out of memory\n", stderr);
-        exit(102);
-    }
+    if (cap < 1 || esz < 1 || cap > INT64_MAX / esz || (uint64_t)(cap * esz) > (uint64_t)SIZE_MAX) kei_no_memory();
     c->buf = (unsigned char *)malloc((size_t)(cap * esz));
-    if (!c->buf) { fputs("kei: out of memory\n", stderr); exit(102); }
+    if (!c->buf) kei_no_memory();
     c->senders = 1; /* until the body has started its sending tasks */
     c->body_send = 1;
     c->receivers = 1; /* the scope body */
@@ -1333,7 +1330,7 @@ static int kei_task_join_own(kei_task *t) {
    a scope's such tasks. */
 static void *kei_task_alloc(size_t n) {
     void *p = malloc(n);
-    if (!p) { fputs("kei: out of memory\n", stderr); exit(102); }
+    if (!p) kei_no_memory();
     return p;
 }
 static void kei_task_start(kei_task *t) {

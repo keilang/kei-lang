@@ -1053,8 +1053,7 @@ fn cap_edges(units: [Unit], ds: [CapDecl], main_from: Int) -> CapEdges {
 }
 
 // reach[i * n + j]: declaration j is reached from declaration i through one
-// or more members (n declarations). Each round composes the relation with
-// itself, doubling the length of the paths followed, until it covers n steps.
+// or more members (n declarations).
 fn cap_reach(es: CapEdges, n: Int) -> [Bool]
     requires 0 <= n && n <= 1000000
     ensures len(result) == n * n
@@ -1072,38 +1071,32 @@ fn cap_reach(es: CapEdges, n: Int) -> [Bool]
         }
         k = k + 1
     }
-    var span = 1
-    while span < n
-        invariant 1 <= span && len(r) == n * n
-        decreases n - span
+    // Warshall's algorithm: after round b, r holds the paths by way of 0..b
+    var b = 0
+    while b < n
+        invariant 0 <= b && len(r) == n * n
+        decreases n - b
     {
         var a = 0
         while a < n
-            invariant 0 <= a && a <= n && len(r) == n * n
+            invariant 0 <= a && a <= n && 0 <= b && b < n && len(r) == n * n
             decreases n - a
         {
-            var b = 0
-            while b < n
-                invariant 0 <= b && b <= n && 0 <= a && a < n && len(r) == n * n
-                decreases n - b
-            {
-                if r[a * n + b] {
-                    var c = 0
-                    while c < n
-                        invariant 0 <= c && c <= n && 0 <= a && a < n && 0 <= b && b < n && len(r) == n * n
-                        decreases n - c
-                    {
-                        if r[b * n + c] {
-                            r[a * n + c] = true
-                        }
-                        c = c + 1
+            if r[a * n + b] {
+                var c = 0
+                while c < n
+                    invariant 0 <= c && c <= n && 0 <= a && a < n && 0 <= b && b < n && len(r) == n * n
+                    decreases n - c
+                {
+                    if r[b * n + c] {
+                        r[a * n + c] = true
                     }
+                    c = c + 1
                 }
-                b = b + 1
             }
             a = a + 1
         }
-        span = span * 2
+        b = b + 1
     }
     return r
 }

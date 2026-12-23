@@ -1,0 +1,35 @@
+// Counterexamples that running the function neither confirms nor refutes.
+
+// The postcondition needs a number that does not fit in 64 bits.
+fn beyond(x: Int) -> Int
+    ensures result < 4611686018427387904 || result * 4 == 0
+{
+    return x
+}
+
+// The run recurses until the stack ends.
+fn count_down(n: Int) -> Int
+    requires 0 <= n
+    ensures result == n
+    decreases n
+{
+    if n == 0 {
+        return 0
+    }
+    return count_down(n - 1) + 1
+}
+
+fn deep(n: Int) -> Int
+    requires 1000000000 <= n && n <= 1000000010
+    ensures result != 1000000005
+{
+    return count_down(n)
+}
+
+// The precondition divides by zero, of which a proof knows nothing.
+fn by_zero(a: Int, b: Int) -> Int
+    requires a / b == 7
+    ensures result != 0
+{
+    return b
+}

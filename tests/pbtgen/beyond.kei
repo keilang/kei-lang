@@ -1,0 +1,53 @@
+// Contracts have no largest number, but a test computes them in 64 bits. A
+// check that needs a larger number says nothing: these functions are proved,
+// and none of them may fail.
+spec fn power2(e: Int) -> Int
+    decreases e
+{
+    return if e <= 0 { 1 } else { 2 * power2(e - 1) }
+}
+
+lemma fn power2_positive(e: Int)
+    requires e <= 1000
+    ensures power2(e) > 0
+    decreases e
+{
+    if e > 0 {
+        power2_positive(e - 1)
+    }
+}
+
+fn exponent(e: Int) -> Int
+    requires 0 <= e && e <= 1000
+    ensures power2(result) > 0
+{
+    power2_positive(e)
+    return e
+}
+
+fn same(x: Int) -> Int
+    requires x * 2 != 14
+    ensures result * 3 + 1 == x * 3 + 1
+{
+    return x
+}
+
+// the check of `same` inside the contract of `twice` is one of its own
+fn twice(x: Int) -> Int
+    requires x != 7 && -1000 <= x && x <= 1000
+    ensures result - same(x) == x
+{
+    return x * 2
+}
+
+// By zero, a proof knows nothing about the quotient, and this holds anyway.
+fn ratio(a: Int, b: Int) -> Int
+    ensures b != 0 || result == 0
+    ensures (a / b) * 0 == 0
+    ensures (a % b) - (a % b) == 0
+{
+    if b == 0 || b == -1 {
+        return 0
+    }
+    return a / b
+}

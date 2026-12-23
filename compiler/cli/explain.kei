@@ -179,7 +179,7 @@ pub fn explanation(code: Str) -> Str {
         return "Simulation failed (`kei test --simulate`, roadmap C4): with the seed shown, the package's `main`, run on the deterministic scheduler (one thread, tasks interleaved by a seeded generator, a virtual clock, an in-memory network), did not exit with status 0: a runtime check failed, the tasks deadlocked, the run did not finish, or the program exited with an error. The same seed replays the same interleaving: run the `reproduce` command, add output, and fix the race."
     }
     if code == "K0501" {
-        return "C compiler failed."
+        return "The C compiler failed, or a program that kei generated from the contracts to test them could not be run to its end."
     }
     if code == "K0601" {
         return "Escape hatch refused by --strict (or KEI_STRICT=1): --no-verify, --allow-tested and a solver timeout above the default lower the guarantee, so strict mode does not accept them. Prove the code instead, or drop --strict where weaker evidence is acceptable."

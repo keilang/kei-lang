@@ -3,13 +3,26 @@ static int64_t kg_int(void) { return ktest_int(); }
 static bool kg_bool(void) { return ktest_enum ? ktest_below(2) != 0 : (ktest_next() & 1) != 0; }
 static void kp_int(int64_t v) { printf("%lld", (long long)v); }
 static void kp_bool(bool v) { printf(v ? "true" : "false"); }
+/* an unsigned number of 64 bits, which an Int holds: the top half is negative */
+static int64_t ktest_u64(void) { int64_t v = ktest_int(); return ktest_tame && v < 0 ? -v : v; }
+/* a number of a fixed-width type (ADR 0017), the ends of its range included */
+static int64_t ktest_fixed(int64_t lo, int64_t hi) {
+    const int64_t ends[] = { lo, lo + 1, hi - 1, hi, 0, 1 };
+    if (ktest_enum) { const int64_t s[] = { 0, 1, hi, lo }; return s[ktest_below(lo ? 4 : 3)]; }
+    uint64_t c = ktest_next() % 4;
+    const int64_t most = ktest_tame > 1 ? 10 : 1000;
+    if (ktest_tame) return (int64_t)(ktest_next() % ((uint64_t)(hi < most ? hi : most) + 1));
+    if (c == 0) return ends[ktest_next() % 6];
+    if (c == 1) { int64_t v = (int64_t)(ktest_next() % 21) - 10; if (v >= lo) return v; }
+    return lo + (int64_t)(ktest_next() % (uint64_t)(hi - lo + 1));
+}
+/* Towards 0: all the way, half of it, a quarter and so on down to 1; and by 2,
+   for a type of even numbers. */
 static int ksh_int(int64_t v, int k, int64_t *out) {
-    int64_t c[3] = { 0, v / 2, v > 0 ? v - 1 : v + 1 }; int n = 0;
-    for (int i = 0; i < 3; i++) {
-        if (c[i] == v) continue;
-        if (v < 0 ? c[i] < v : c[i] > v) continue;
-        if (n++ == k) { *out = c[i]; return 1; }
-    }
+    if (v == 0) return 0;
+    if (k-- == 0) { *out = 0; return 1; }
+    for (int64_t d = v / 2; d != 0; d /= 2) if (k-- == 0) { *out = v - d; return 1; }
+    if (k == 0 && (v > 2 || v < -2)) { *out = v > 0 ? v - 2 : v + 2; return 1; }
     return 0;
 }
 static int ksh_bool(bool v, int k, bool *out) { if (v && k == 0) { *out = false; return 1; } return 0; }
@@ -18,7 +31,7 @@ static double kg_f64(void) {
     static const double e[] = { 0.0, -0.0, 1.0, -1.0, 0.5, 0.1, 2.0, 1.7976931348623157e308, -1.7976931348623157e308,
         2.2250738585072014e-308, 4.9406564584124654e-324, -4.9406564584124654e-324, 9007199254740992.0, 1e16, 3.0 };
     if (ktest_enum) { static const double s[] = { 0.0, 1.0, -1.0 }; return s[ktest_below(3)]; }
-    uint64_t c = ktest_next() % 4;
+    uint64_t c = ktest_tame ? 1 : ktest_next() % 4;
     if (c == 0) return e[ktest_next() % (sizeof e / sizeof e[0])];
     if (c == 1) return (double)((int64_t)(ktest_next() % 2001) - 1000) / (double)(1 + ktest_next() % 16);
     for (;;) {

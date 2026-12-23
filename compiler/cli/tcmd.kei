@@ -11,6 +11,7 @@ import "std/json"
 import "std/encoding"
 import "std/rand"
 import "std/crypto"
+import "std/strings"
 import "github.com/keilang/kei-lang/compiler/load"
 import "github.com/keilang/kei-lang/compiler/gen"
 import "github.com/keilang/kei-lang/compiler/verify"
@@ -213,7 +214,7 @@ fn tested(io: Io, path: Str, units: [load.Unit], n: Int, seed_text: Str) -> Test
                 decreases len(regs.fns) - k
             {
                 if regs.fns[k] == te.kname && k < len(regs.rows) {
-                    seeds = seeds + seed_line(te.name, regs.rows[k].vs)
+                    seeds = seeds + seed_line(te.name + "!", regs.rows[k].vs)
                     r = r + 1
                 }
                 k = k + 1
@@ -242,7 +243,7 @@ fn tested(io: Io, path: Str, units: [load.Unit], n: Int, seed_text: Str) -> Test
         t = t + 1
     }
     let p = gen.generate_harness(units, n, seed_bits(seed_text), gen.parse_seeds(seeds), array(0, ""), true)
-    let run = run_harness(io, p, n, sharing_of(len(p.c), names, cpu_count(io)), false, array(0, ""), handed)
+    let run = run_harness(io, p, n, HarnessUse { by: sharing_of(len(p.c), names, cpu_count(io)), replay: false, slow: 2, skip: array(0, ""), inputs: handed })
     var res = array(0, json.Null)
     res = []
     if !run.ok {
@@ -818,32 +819,37 @@ fn compile_library(io: Io, tx: Send<Compiled>, cc: CcCommand, c: Str, dir: Str, 
     let sent = tx.send(made)
 }
 
+// How a harness is run: shared out as `by` says. With `replay` it first runs
+// each first input of a function on its own (`kei verify`, roadmap X2). The
+// tests of a function go on after `slow` cases that take too long, but no
+// more. The functions of `skip` (C names) are not tested. `inputs` goes to the
+// harness's standard input (inputs that it reads as text, roadmap X10).
+struct HarnessUse {
+    by: Sharing,
+    replay: Bool,
+    slow: Int,
+    skip: [Str],
+    inputs: Str,
+}
+
 // What the programs of a harness share: its files, all in `dir`, and how to
 // run them.
 struct Harness {
     dir: Str,
     files: HarnessFiles,
-    by: Sharing,
-    replay: Bool,
-    skip: [Str],
-    inputs: Str,
+    how: HarnessUse,
 }
 
-// Compile the harness `p` of n cases per function and run it, shared out as
-// `by` says, until every function has a result: a case that runs too long,
-// or out of stack, ends its run with 124 after reporting "timeout" for its
-// function, and the next one skips the functions that already have a result,
-// and those of `skip` (C names). With `replay`, the harness first runs each
-// seed on its own (`kei verify`, roadmap X2). `inputs` goes to the harness's
-// standard input (counterexamples it reads as text, roadmap X10).
-fn run_harness(io: Io, p: gen.CProgram, n: Int, by: Sharing, replay: Bool, skip: [Str], inputs: Str) -> Ran {
+// Compiles the harness `p` of n cases per function, and runs it until every
+// function has a result (`run_share`).
+fn run_harness(io: Io, p: gen.CProgram, n: Int, how: HarnessUse) -> Ran {
     // the system's directory for temporary files, as Rust's temp_dir
     var tmp = os.env(io, "TMPDIR")
     if tmp == "" {
         tmp = "/tmp"
     }
     let dir = path_join(tmp, "kei-test-" + encoding.hex_encode(rand.bytes(io, 8)))
-    let h = Harness { dir: dir, files: harness_files(io, dir, p, n), by: by, replay: replay, skip: skip, inputs: inputs }
+    let h = Harness { dir: dir, files: harness_files(io, dir, p, n), how: how }
     var err = h.files.err
     if err == "" {
         err = harness_programs(io, h)
@@ -906,11 +912,11 @@ fn harness_exe(h: Harness, k: Int) -> Str {
 fn harness_programs(io: Io, h: Harness) -> Str {
     var err = ""
     scope s {
-        let done: Chan<Str> = s.channel(capacity(h.by.parts))
-        for k in 0..h.by.parts {
+        let done: Chan<Str> = s.channel(capacity(h.how.by.parts))
+        for k in 0..h.how.by.parts {
             s.spawn(harness_program, io, done, h, k)
         }
-        for k in 0..h.by.parts {
+        for k in 0..h.how.by.parts {
             match done.recv() {
                 Some(e) => {
                     if err == "" {
@@ -926,8 +932,8 @@ fn harness_programs(io: Io, h: Harness) -> Str {
 
 fn harness_program(io: Io, tx: Send<Str>, h: Harness, k: Int) {
     var flags = h.files.flags
-    if h.by.parts > 1 {
-        flags = push(flags, "-DKR_TEST(i)=((i)%" + to_str(h.by.parts) + "==" + to_str(k) + ")")
+    if h.how.by.parts > 1 {
+        flags = push(flags, "-DKR_TEST(i)=((i)%" + to_str(h.how.by.parts) + "==" + to_str(k) + ")")
     }
     let exe = harness_exe(h, k)
     let sent = tx.send(cc_error(cc_run(io, h.files.cc, flags, h.files.c, exe, exe + ".err")))
@@ -941,7 +947,7 @@ struct ShareRun {
 
 // What each run of the harness gave.
 fn run_shares(io: Io, h: Harness) -> [Ran] {
-    let n = h.by.parts * h.by.each
+    let n = h.how.by.parts * h.how.by.each
     var runs = array(n, ran_err("a part of the test harness did not run"))
     var all = array(0, 0)
     for r in 0..n {
@@ -950,7 +956,7 @@ fn run_shares(io: Io, h: Harness) -> [Ran] {
     scope s {
         let todo: Chan<Int> = s.channel(capacity(n))
         let done: Chan<ShareRun> = s.channel(capacity(n))
-        for k in 0..min(h.by.jobs, n) {
+        for k in 0..min(h.how.by.jobs, n) {
             s.spawn(run_some, io, todo, done, h)
         }
         s.spawn(send_ints, todo, all)
@@ -972,7 +978,7 @@ fn run_shares(io: Io, h: Harness) -> [Ran] {
 
 // Does the runs it is given, until there are none.
 fn run_some(io: Io, todo: Recv<Int>, done: Send<ShareRun>, h: Harness) {
-    var left = h.by.parts * h.by.each
+    var left = h.how.by.parts * h.how.by.each
     while left > 0
         decreases left
     {
@@ -999,68 +1005,136 @@ fn others(by: Sharing, r: Int) -> [Str] {
     return out
 }
 
-// Run r of the harness: the results of the functions that are its share.
+// What a program of the harness has reported so far: its results, the
+// functions that have one (C names) and the place of the last of them in
+// `res`; the function at work, the first of its inputs that the tests pass
+// over since it does not end, and where they go on ("NAME=.."); and whether
+// the last run brought a result or such a place.
+struct Reported {
+    res: [json.Json],
+    done: [Str],
+    last: Int,
+    at: Str,
+    passed: Option<json.Json>,
+    onward: Str,
+    moved: Bool,
+}
+
+// `r0` with the lines `ls` of the harness's output.
+fn read_report(r0: Reported, ls: [Str]) -> Reported {
+    var r = r0
+    r.moved = false
+    var i = 0
+    while i < len(ls)
+        invariant 0 <= i
+        decreases len(ls) - i
+    {
+        match json.parse(ls[i]) {
+            Ok(v) => {
+                r = with_row(r, v)
+            }
+            Err(e) => {}
+        }
+        i = i + 1
+    }
+    return r
+}
+
+// `r0` with one more row of the report (runtime/harness_main.c lists them).
+fn with_row(r0: Reported, v: json.Json) -> Reported {
+    var r = r0
+    let at = member_text(v, "at")
+    if at != "" {
+        r.at = at
+        return r
+    }
+    let name = member_text(v, "fn")
+    if name == "" || has_key(v, "replay") {
+        r.res = push(r.res, v)
+        return r
+    }
+    if has_key(v, "passed_over") {
+        match r.passed {
+            Some(_) => {}
+            None => {
+                r.passed = json.get(v, "passed_over")
+            }
+        }
+        return r
+    }
+    r.moved = true
+    r.onward = ""
+    let resume = member_text(v, "resume")
+    if resume != "" {
+        r.onward = name + "=" + resume
+        return r
+    }
+    if has_text(r.done, name) && 0 <= r.last && r.last < len(r.res) {
+        // the input that failed, made smaller
+        r.res[r.last] = v
+        return r
+    }
+    r.last = len(r.res)
+    match r.passed {
+        Some(a) => {
+            r.res = push(r.res, with_member(v, "stopped_input", a))
+        }
+        None => {
+            r.res = push(r.res, v)
+        }
+    }
+    r.done = push(r.done, name)
+    r.passed = None
+    return r
+}
+
+// Run r of the harness: the results of the functions that are its share. A
+// case that runs out of time, stack or memory ends the program with 124: it
+// is run again, without the functions that have a result, and goes on after
+// that case, or with the next function if the case has ended the tests of its
+// own.
 fn run_share(io: Io, h: Harness, r: Int) -> Ran {
-    let exe = harness_exe(h, r % h.by.parts)
-    let skip = append(h.skip, others(h.by, r))
-    var res = array(0, json.Null)
-    res = []
+    let exe = harness_exe(h, r % h.how.by.parts)
+    var script = "unset KEI_REPLAY KEI_INPUTS; export KEI_SLOW_CASES=" + to_str(h.how.slow) + "; "
+    if h.how.replay {
+        script = script + "export KEI_REPLAY=1; "
+    }
+    if h.how.inputs != "" {
+        script = script + "export KEI_INPUTS=1; "
+    }
+    // stderr is dropped
+    script = script + "\"$0\" \"$@\" 2>/dev/null"
+    var none = array(0, json.Null)
+    none = []
+    var got = Reported { res: none, done: append(h.how.skip, others(h.how.by, r)), last: -1, at: "", passed: None, onward: "", moved: true }
     var rounds = 0
-    while rounds < 100000
+    while rounds < 100000 && got.moved
         invariant 0 <= rounds
         decreases 100000 - rounds
     {
-        // stderr is dropped
-        var script = "unset KEI_REPLAY; \"$0\" \"$@\" 2>/dev/null"
-        if h.replay {
-            script = "KEI_REPLAY=1 \"$0\" \"$@\" 2>/dev/null"
+        var argv = append(["sh", "-c", script, exe], got.done)
+        if got.onward != "" {
+            argv = push(argv, got.onward)
         }
-        if h.inputs != "" {
-            script = "export KEI_INPUTS=1; " + script
-        } else {
-            script = "unset KEI_INPUTS; " + script
-        }
-        var argv = ["sh", "-c", script, exe]
-        var k = 0
-        while k < len(res)
-            invariant 0 <= k
-            decreases len(res) - k
-        {
-            let name = member_text(res[k], "fn")
-            if name != "" && !has_key(res[k], "replay") {
-                argv = push(argv, name)
-            }
-            k = k + 1
-        }
-        let o = os.run_io(io, append(argv, skip), h.inputs)
-        let before = finished(res)
-        let ls = lines(o.out)
-        var j = 0
-        while j < len(ls)
-            invariant 0 <= j
-            decreases len(ls) - j
-        {
-            match json.parse(ls[j]) {
-                Ok(v) => {
-                    res = push(res, v)
-                }
-                Err(e) => {}
-            }
-            j = j + 1
+        let o = os.run_io(io, argv, h.how.inputs)
+        got = read_report(got, lines(o.out))
+        if o.status == 0 || o.status == 1 {
+            return Ran { ok: true, err: "", res: got.res }
         }
         // a crash (a signal, or an exit status other than 0 for all
-        // passed, 1 for a failure and 124 for a timeout, such as the runtime
-        // giving up on an allocation) must not read as "all passed"
-        if o.status != 0 && o.status != 1 && o.status != 124 {
-            return ran_err("the property-based test harness crashed (" + exit_text(o.status) + ") after " + to_str(len(res))
-                + " result(s); not every function was tested")
-        }
-        if o.status != 124 || finished(res) == before {
-            return Ran { ok: true, err: "", res: res }
+        // passed, 1 for a failure and 124 for a case that did not end) must
+        // not read as "all passed"; but a function whose failing input was
+        // being made smaller has its result
+        if o.status != 124 && !has_text(got.done, got.at) {
+            var during = "before the first test"
+            if got.at != "" {
+                during = "in the tests of `" + gen.kei_ident(got.at) + "`"
+            }
+            return ran_err("the property-based test harness crashed (" + exit_text(o.status) + ") " + during + "; not every function was tested")
         }
         rounds = rounds + 1
     }
-    return Ran { ok: true, err: "", res: res }
+    return Ran { ok: true, err: "", res: got.res }
 }
 
 // How Rust shows an exit status (a status above 128 from the shell is a
@@ -1089,21 +1163,6 @@ fn exit_text(st: Int) -> Str {
         return "signal: " + to_str(s) + name
     }
     return "exit status: " + to_str(st)
-}
-
-fn finished(res: [json.Json]) -> Int {
-    var n = 0
-    var i = 0
-    while i < len(res)
-        invariant 0 <= i && 0 <= n && n <= i
-        decreases len(res) - i
-    {
-        if has_key(res[i], "fn") {
-            n = n + 1
-        }
-        i = i + 1
-    }
-    return n
 }
 
 fn has_key(v: json.Json, key: Str) -> Bool {
@@ -1694,29 +1753,57 @@ fn zeros(k: Int) -> Str
     return o
 }
 
-// How many of a result's cases were small inputs tried in order (roadmap X11).
-fn small_shown(v: json.Json) -> Str {
-    match json.get(v, "enumerated") {
+// A count of a result, 0 when it does not give one.
+fn counted(v: json.Json, key: Str) -> Int
+    ensures 0 <= result
+{
+    match json.get(v, key) {
         Some(x) => {
             match json.as_int(x) {
                 Some(k) => {
-                    return to_str(k) + " small inputs in order, "
+                    if k >= 0 {
+                        return k
+                    }
                 }
                 None => {}
             }
         }
         None => {}
     }
-    return ""
+    return 0
 }
 
-// The inputs the precondition turned away, so that they do not read as a
-// part of the cases.
-fn rejected(n: Str) -> Str {
-    if n == "1" {
-        return "1 more input did not meet `requires`"
+// The inputs that are not among the cases of a result, by reason.
+fn left_out(v: json.Json) -> Str {
+    let open = counted(v, "unchecked")
+    let unmade = counted(v, "unmade")
+    let stopped = counted(v, "stopped")
+    let turned = counted(v, "discarded")
+    var o = array(0, "")
+    if turned > 0 || open == 0 && unmade == 0 && stopped == 0 {
+        o = push(o, more_inputs(turned, "did not meet `requires`"))
     }
-    return n + " more inputs did not meet `requires`"
+    if open > 0 {
+        o = push(o, more_inputs(open, "could not be checked, as a contract needs a number that does not fit in 64 bits"))
+    }
+    if unmade > 0 {
+        o = push(o, more_inputs(unmade, "could not be made, as no value tried satisfies the `where` of a type"))
+    }
+    if stopped > 0 {
+        o = push(o, more_inputs(stopped, "ran out of time, stack or memory, such as " + cut_to(field_shown(v, "stopped_input"), 80)))
+    }
+    return strings.join(o, "; ")
+}
+
+fn more_inputs(n: Int, what: Str) -> Str {
+    return many(n, "more input") + " " + what
+}
+
+fn many(n: Int, what: Str) -> Str {
+    if n == 1 {
+        return "1 " + what
+    }
+    return to_str(n) + " " + what + "s"
 }
 
 // One result as the Rust command shows it on standard error.
@@ -1724,31 +1811,19 @@ fn result_line(v: json.Json, infos: [verify.FnInfo], path: Str, seed: Str) -> St
     let kind = member_text(v, "kind")
     let name = member_text(v, "fn")
     let st = member_text(v, "status")
-    let tests = field_shown(v, "tests")
-    let discarded = field_shown(v, "discarded")
+    var cases = many(counted(v, "tests"), "case")
+    if st != "timeout" && has_key(v, "seconds") {
+        cases = cases + " in " + field_shown(v, "seconds") + " s"
+    }
     if st == "pass" && kind == "example" {
         return "  pass    example `" + name + "`"
     }
     if st == "pass" {
-        var s = 0
-        match json.get(v, "smt_seeds") {
-            Some(x) => {
-                match json.as_int(x) {
-                    Some(k) => {
-                        if k >= 0 {
-                            s = k
-                        }
-                    }
-                    None => {}
-                }
-            }
-            None => {}
-        }
-        return "  pass    " + kind + " `" + name + "` (" + tests + " cases: " + small_shown(v) + to_str(s) + " SMT seeds; " + rejected(discarded) + ")"
+        return "  pass    " + kind + " `" + name + "` (" + cases + ": " + to_str(counted(v, "enumerated")) + " small inputs in order, "
+            + to_str(counted(v, "smt_seeds")) + " SMT seeds; " + left_out(v) + ")"
     }
     if st == "weak" {
-        return "  weak    " + kind + " `" + name + "` (" + tests + " cases: " + small_shown(v) + rejected(discarded)
-            + "; the precondition rejects most random inputs)"
+        return "  weak    " + kind + " `" + name + "` (only " + cases + "; " + left_out(v) + ")"
     }
     if st == "timeout" {
         var what = "ran longer than " + field_shown(v, "seconds") + " s"
@@ -1756,14 +1831,21 @@ fn result_line(v: json.Json, infos: [verify.FnInfo], path: Str, seed: Str) -> St
         if has_key(v, "stack") {
             what = "recursed until the stack ran out"
             end = "stays shallow"
+        } else if has_key(v, "memory") {
+            what = "ran out of memory"
+            end = "stays small"
         }
-        return "  warning " + kind + " `" + name + "`: testing stopped after " + tests + " cases: the next input " + what
+        var input = ""
+        if has_key(v, "input") {
+            input = "\n    input: " + cut_to(field_shown(v, "input"), 200)
+        }
+        return "  warning " + kind + " `" + name + "`: testing stopped after " + cases + ": the next input " + what
             + " (reproduce: kei test " + path + " --seed " + seed
-            + ")\n    hint: bound the inputs with `requires` (e.g. a fuel or size limit) so every case " + end
+            + ")" + input + "\n    hint: bound the inputs with `requires` (e.g. a fuel or size limit) so every case " + end
     }
     if st == "gave_up" {
-        return "  warning " + kind + " `" + name + "`: not tested, only " + tests + " random inputs satisfied the precondition ("
-            + discarded + " discarded)\n    hint: add a property with simpler inputs, or loosen the precondition"
+        let hint = if has_key(v, "seconds") { "add a property with smaller inputs, as these take long" } else { "add a property with simpler inputs, or loosen the precondition" }
+        return "  warning " + kind + " `" + name + "`: not tested (only " + cases + "; " + left_out(v) + ")\n    hint: " + hint
     }
     var file = ""
     var i = 0

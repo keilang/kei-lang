@@ -54,9 +54,6 @@ pub struct Cg {
     tmp: Int,
     temps: Frame,
     owned: [Frame],
-    no_hoist: Int,
-    // compiling a precondition: arithmetic that overflows int64_t makes it false
-    in_pre: Bool,
     // the unit whose nodes are being emitted
     cur: Int,
     // array variables hoisted to unique (rc == 1) for an enclosing while loop
@@ -812,6 +809,37 @@ fn release_list(inout g: Cg, ind: Int, f: Frame) {
     }
 }
 
+// The C that declares some temporaries, and the C that releases them.
+struct Temps { decls: Str, drops: Str }
+
+// Takes the temporaries of an expression out of g, for C that computes it more
+// than once, or only at times, and puts back those from before it. A contract
+// may be computed a million times, and a definition may call itself as often,
+// so none may be left to the end of the statement, let alone be forgotten.
+fn close_temps(inout g: Cg, before: Frame) -> Temps {
+    let temps = g.temps
+    g.temps = before
+    var decls = ""
+    var drops = ""
+    for i in 0..len(temps.names) {
+        if i < len(temps.tys) {
+            decls = decls + cty(g.prog, temps.tys[i]) + " " + temps.names[i] + " = {0}; "
+            drops = drops + release(g.prog, temps.names[i], temps.tys[i]) + " "
+        }
+    }
+    return Temps { decls: decls, drops: drops }
+}
+
+// The body of a C function that returns the value of `code`, of the C type
+// `ct`: an expression that has just been generated.
+fn returns(inout g: Cg, ct: Str, code: Str) -> Str {
+    let temps = close_temps(&g, frame())
+    if temps.decls == "" {
+        return "return " + code + ";"
+    }
+    return temps.decls + ct + " kl_ret = " + code + "; " + temps.drops + "return kl_ret;"
+}
+
 fn own_local(inout g: Cg, name: Str, t: Str) {
     if has_rc(g.prog, t) && len(g.owned) > 0 {
         let last = len(g.owned) - 1
@@ -839,7 +867,7 @@ fn borrow(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
 {
     let r = expr(&g, k, inspec, fuel)
     let n = nd(g, k)
-    if g.no_hoist > 0 || is_place(n) || !has_rc(g.prog, r.t) || n.kind == "var" || n.kind == "inout" || n.kind == "str" {
+    if is_place(n) || !has_rc(g.prog, r.t) || n.kind == "var" || n.kind == "inout" || n.kind == "str" {
         return r
     }
     let name = fresh(&g, "kl_t")
@@ -988,15 +1016,21 @@ fn last_move(g: Cg, b: parse.Node, i: Int, fuel: Int) -> Str
     return v.text
 }
 
-// Arithmetic in a precondition: an overflow sets `kei_spec_ovf`.
-fn pre_binop_c(op: Str, a: Str, b: Str) -> Str {
-    var f = "kei_sp_mul("
-    if op == "+" {
-        f = "kei_sp_add("
+// Arithmetic in a specification: the runtime notes a value that does not fit
+// in 64 bits, and the check says nothing then (ADR 0120).
+fn spec_binop_c(op: Str, a: Str, b: Str) -> Str {
+    let f = if op == "+" {
+        "add"
     } else if op == "-" {
-        f = "kei_sp_sub("
+        "sub"
+    } else if op == "*" {
+        "mul"
+    } else if op == "/" {
+        "div"
+    } else {
+        "mod"
     }
-    return f + a + ", " + b + ")"
+    return "kei_sp_" + f + "(" + a + ", " + b + ")"
 }
 
 fn binop_c(op: Str, a: Str, b: Str, checked: Bool, ln: Int) -> Str {
@@ -1066,7 +1100,10 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         if base(g.prog, a.t) == "F64" {
             return ce("(-" + a.c + ")", "F64")
         }
-        if inspec || !g.checked {
+        if inspec {
+            return ce(spec_binop_c("-", "0", a.c), "Int")
+        }
+        if !g.checked {
             return ce("(-" + a.c + ")", "Int")
         }
         return ce("kei_ck_neg(" + a.c + ", " + to_str(ln) + ")", "Int")
@@ -1087,13 +1124,10 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
             }
         }
         if base(g.prog, a.t) == "F64" {
-            // IEEE 754 arithmetic; a result that is not finite fails the
-            // run-time check (ADR 0033)
+            // IEEE 754 arithmetic; in code, a result that is not finite fails
+            // the run-time check (ADR 0033)
             let raw = "(" + a.c + " " + op + " " + b.c + ")"
             if op == "+" || op == "-" || op == "*" || op == "/" {
-                if inspec && g.in_pre {
-                    return ce("kei_sp_f(" + raw + ")", "F64")
-                }
                 if !inspec && g.checked {
                     return ce("kei_ck_f(" + raw + ", " + to_str(ln) + ")", "F64")
                 }
@@ -1105,8 +1139,8 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         if op == "+" || op == "-" || op == "*" || op == "/" || op == "%" {
             t = "Int"
         }
-        if inspec && g.in_pre && (op == "+" || op == "-" || op == "*") {
-            return ce(pre_binop_c(op, a.c, b.c), t)
+        if inspec && t == "Int" {
+            return ce(spec_binop_c(op, a.c, b.c), t)
         }
         return ce(binop_c(op, a.c, b.c, !inspec && g.checked, ln), t)
     }
@@ -1118,15 +1152,22 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         let hi = expr(&g, kid(n, 1), true, f)
         let v = n.text
         push_scope(&g, add(frame(), v, "Int"))
-        g.no_hoist = deeper(g.no_hoist, 1)
+        let before = g.temps
+        g.temps = frame()
         let body = expr(&g, kid(n, 2), true, f)
-        g.no_hoist = shallower(g.no_hoist)
+        let temps = close_temps(&g, before)
         pop_scope(&g)
         // the bounds are outside the scope of the variable, which may have
         // the name of one that they read
         let all = n.kind == "forall"
+        var holds = body.c
+        var first = ""
+        if temps.decls != "" {
+            holds = fresh(&g, "kl_h")
+            first = temps.decls + "bool " + holds + " = " + body.c + "; " + temps.drops
+        }
         let loop = "for (int64_t " + at + " = " + lo.c + ", " + end + " = " + hi.c + "; " + (if all { "" } else { "!" }) + ok + " && " + at + " < " + end + "; " + at
-            + "++) { int64_t v_" + v + " = " + at + "; if (" + (if all { "!" } else { "" }) + body.c + ") " + ok + " = " + (if all { "false" } else { "true" }) + "; } "
+            + "++) { int64_t v_" + v + " = " + at + "; " + first + "if (" + (if all { "!" } else { "" }) + holds + ") " + ok + " = " + (if all { "false" } else { "true" }) + "; } "
         return ce("({ bool " + ok + " = " + (if all { "true" } else { "false" }) + "; " + loop + ok + "; })", "Bool")
     }
     if n.kind == "array" {
@@ -1277,7 +1318,15 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
             let arm = nd(g, n.kids[i])
             let pat = pattern(g, ei, kid(arm, 0), m)
             push_scope(&g, pat.binds)
+            let before = g.temps
+            if inspec {
+                g.temps = frame()
+            }
             let b = owned(&g, kid(arm, 1), inspec, f)
+            var temps = Temps { decls: "", drops: "" }
+            if inspec {
+                temps = close_temps(&g, before)
+            }
             pop_scope(&g)
             out_t = b.t
             var decls = ""
@@ -1290,7 +1339,7 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
                 j = j + 1
             }
             conds = push(conds, pat.cond)
-            bodies = push(bodies, "{ " + decls + r + " = " + b.c + "; }")
+            bodies = push(bodies, "{ " + decls + temps.decls + r + " = " + b.c + "; " + temps.drops + "}")
             i = i + 1
         }
         var o = "({ " + cty(g.prog, s.t) + " " + m + " = " + s.c + "; " + cty(g.prog, out_t) + " " + r + "; "
@@ -1640,6 +1689,9 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
         if name == "f64_to_int" && checked {
             return ce("kei_f64_to_int(" + x.c + ", " + ln + ")", "Int")
         }
+        if name == "f64_to_int" && inspec {
+            return ce("kei_sp_f64_to_int(" + x.c + ")", "Int")
+        }
         if name == "f64_to_int" {
             return ce("((int64_t)(" + x.c + "))", "Int")
         }
@@ -1806,7 +1858,18 @@ fn kid_of(xs: [Int], i: Int) -> Int {
 
 // ---- statements
 
+// Checks a specification, whose C is `cond`.
 fn check(inout g: Cg, ind: Int, cond: Str, what: Str, ln: Int) {
+    emit(&g, ind, check_c(cond, what, to_str(ln)))
+}
+
+// The C statements of `check`; `ln` is C too.
+fn check_c(cond: Str, what: Str, ln: Str) -> Str {
+    return "kei_spec_begin(); kei_spec_end((" + cond + "), " + c_str(what) + ", " + ln + ");"
+}
+
+// Checks a condition that the program computes itself.
+fn code_check(inout g: Cg, ind: Int, cond: Str, what: Str, ln: Int) {
     emit(&g, ind, "if (!(" + cond + ")) kei_fail(" + c_str(what) + ", " + to_str(ln) + ");")
 }
 
@@ -1882,7 +1945,7 @@ fn expr_with(inout g: Cg, n: parse.Node, inspec: Bool, f: Int) -> CE
             s = s + cty(g.prog, ty) + " " + tv + " = " + v.c + "; "
             let rc = refinement_check(g.prog, ty)
             if g.checked && rc != "" {
-                s = s + "if (!(" + rc + "(" + tv + "))) kei_fail(" + c_str("the replaced part satisfies its type") + ", " + ln + "); "
+                s = s + check_c(rc + "(" + tv + ")", "the replaced part satisfies its type", ln) + " "
             }
             let r = release(g.prog, lv, ty)
             if r != "" {
@@ -2183,7 +2246,7 @@ fn push_code(inout g: Cg, place: Str, e: Str, arg: Int, ln: Int, fuel: Int) -> S
     var chk = ""
     let rf = refinement_check(g.prog, e)
     if rf != "" && g.checked {
-        chk = "if (!" + rf + "(" + tv + ")) kei_fail(\"pushed element satisfies its type\", " + to_str(ln) + "); "
+        chk = check_c(rf + "(" + tv + ")", "pushed element satisfies its type", to_str(ln)) + " "
     }
     return "{ " + cty(g.prog, e) + " " + tv + " = " + v.c + "; " + chk + "kei_push(&" + place + ", &" + tv + ", " + se + ", " + to_str(ln) + "); }"
 }
@@ -3237,13 +3300,12 @@ fn function(inout g: Cg, fi: Int) {
     if f.kind == "spec" {
         g.out = g.out + ret + " k_" + f.name + "(" + params + ") {\n"
         push_scope(&g, sc)
-        g.no_hoist = deeper(g.no_hoist, 1)
         let body = nd(g, f.body)
         let rs = nd(g, kid(body, 0))
-        let c = expr(&g, kid(rs, 0), true, fuel)
-        g.no_hoist = shallower(g.no_hoist)
+        let c = owned(&g, kid(rs, 0), true, fuel)
         pop_scope(&g)
-        line(&g, 1, "return " + c.c + ";")
+        let code = returns(&g, ret, c.c)
+        line(&g, 1, code)
         g.out = g.out + "}\n\n"
         return
     }
@@ -3252,7 +3314,8 @@ fn function(inout g: Cg, fi: Int) {
         if conds == "" {
             conds = "true"
         }
-        g.out = g.out + "static bool kpre_" + f.name + "(" + pre_params_c(g.prog, f) + ") { kei_spec_ovf = 0; bool ok = " + conds + "; return ok && !kei_spec_ovf; }\n"
+        let code = returns(&g, "bool", conds)
+        g.out = g.out + "static bool kpre_" + f.name + "(" + pre_params_c(g.prog, f) + ") { " + code + " }\n"
         g.out = g.out + "static " + ret + " kbody_" + f.name + "(" + params + ") {\n"
         inout_entry(&g, f)
         push_scope(&g, sc)
@@ -3293,8 +3356,6 @@ fn pre_conds(inout g: Cg, f: FDecl, sc: Frame, fuel: Int) -> Str
         }
         i = i + 1
     }
-    g.no_hoist = deeper(g.no_hoist, 1)
-    g.in_pre = true
     var j = 0
     while j < len(f.pres)
         invariant 0 <= j
@@ -3307,8 +3368,6 @@ fn pre_conds(inout g: Cg, f: FDecl, sc: Frame, fuel: Int) -> Str
         conds = conds + c.c
         j = j + 1
     }
-    g.in_pre = false
-    g.no_hoist = shallower(g.no_hoist)
     pop_scope(&g)
     return conds
 }
@@ -4209,7 +4268,7 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
     let need = needs(prog, reach)
     // a program that calls no C library is one file, all of it static
     let apart = how.apart && need.crypto
-    var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), no_hoist: 0, in_pre: false, cur: 0, unique_vars: array(0, ""), taken: array(0, ""),
+    var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), cur: 0, unique_vars: array(0, ""), taken: array(0, ""),
         tasks: frame(), scope_body: "", marks_after: frame(), marks_start: frame(), chan_out: "", chan_done: array(0, ""), trace: trace, moving: "", taking: "", stale: array(0, "") }
     // functions that run as tasks (roadmap C1): only programs with tasks or
     // channels are built for threads, the rest compile exactly as before
@@ -4310,16 +4369,15 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
         g.cur = t.unit
         let bt = cty(g.prog, t.base)
         push_scope(&g, add(frame(), "self", t.base))
-        g.no_hoist = deeper(g.no_hoist, 1)
         let a2257_2 = fuel_of(g)
         let p = expr(&g, t.pred, true, a2257_2)
-        g.no_hoist = shallower(g.no_hoist)
         pop_scope(&g)
         var parent = ""
         if !is_array(t.base) && t.base != "Int" && t.base != "F64" && t.base != "Bool" && t.base != "Str" && !is_cap(t.base) && t.base != "()" {
             parent = "kok_" + t.base + "(v_self) && "
         }
-        g.out = g.out + "static bool kok_" + t.name + "(" + bt + " v_self) { return " + parent + p.c + "; }\n"
+        let code = returns(&g, "bool", parent + p.c)
+        g.out = g.out + "static bool kok_" + t.name + "(" + bt + " v_self) { " + code + " }\n"
         i = i + 1
     }
     let after = g.out
@@ -4863,8 +4921,8 @@ fn chan_check_fn(inout g: Cg, f: Str, e: Str) -> Str {
     if !has_str(g.chan_done, n) {
         g.chan_done = push(g.chan_done, n)
         let ct = cty(g.prog, e)
-        g.chan_out = g.chan_out + "static " + ct + " " + n + "(" + ct + " v, int line) { if (!" + f
-            + "(v)) kei_fail(\"sent value satisfies its type\", line); return v; }\n"
+        g.chan_out = g.chan_out + "static " + ct + " " + n + "(" + ct + " v, int line) { "
+            + check_c(f + "(v)", "sent value satisfies its type", "line") + " return v; }\n"
     }
     return n
 }
@@ -4994,7 +5052,7 @@ fn chan_let(inout g: Cg, ind: Int, s: parse.Node, f: Int)
     if g.checked {
         let k = fresh(&g, "kl_cap")
         emit(&g, ind, "int64_t " + k + " = " + n.c + ";")
-        check(&g, ind, k + " >= 1", "channel capacity is at least 1", s.line)
+        code_check(&g, ind, k + " >= 1", "channel capacity is at least 1", s.line)
         line(&g, ind, "kei_chan " + st + "; kei_chan_init(&" + st + ", " + k + ", sizeof(" + ec + "), " + drop + ");")
     } else {
         emit(&g, ind, "kei_chan " + st + "; kei_chan_init(&" + st + ", " + n.c + ", sizeof(" + ec + "), " + drop + ");")
@@ -5129,7 +5187,7 @@ fn stmt_select(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
         let k = fresh(&g, "kl_ms")
         emit(&g, deeper(ind, 1), "int64_t " + k + " = " + m.c + ";")
         if g.checked {
-            check(&g, deeper(ind, 1), k + " >= 0", "waiting time is not negative", s.line)
+            code_check(&g, deeper(ind, 1), k + " >= 0", "waiting time is not negative", s.line)
         }
         ms = k
     }
@@ -5497,14 +5555,6 @@ fn deeper(ind: Int, n: Int) -> Int
         return ind
     }
     return ind + n
-}
-
-// One level shallower (saturating).
-fn shallower(n: Int) -> Int {
-    if n < -1000000000 {
-        return n
-    }
-    return n - 1
 }
 
 // A count clamped to a range where adding small constants cannot overflow.
