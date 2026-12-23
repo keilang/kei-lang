@@ -162,13 +162,53 @@ jobs:
         if: matrix.shard == 'compiler'
         run: ./target/kei fmt --check .
 
+  # The base of a pull request that is stacked on another one: no push to main
+  # has certified it, so it is certified here, beside the certificates of the
+  # pull request and in the same shards, with its own kei
+  # (docs/adr/0117-certify-a-stacked-base-in-shards.md)
+  assurance-base:
+    if: github.event_name == 'pull_request' && github.base_ref != 'main'
+    runs-on: ubuntu-latest
+    permissions: *read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [cli, compiler, std]
+    steps:
+      # The checkout is GitHub's merge of the pull request into the base
+      # branch: its first parent is the base.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - *assurance-python
+      - *assurance-tools
+      - name: Build the kei of the base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # kei embeds std. A head binary cannot certify the base.
+          git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+          sh .github/actions/tools/tools.sh kei "$RUNNER_TEMP/base"
+      - name: Certify packages and collect imported proofs
+        run: |
+          python3 tools/assurance.py --root "$RUNNER_TEMP/base" --kei "$RUNNER_TEMP/base/target/kei" \
+            --shard ${{ matrix.shard }} --certs "$RUNNER_TEMP/part"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: assurance-base-${{ matrix.shard }}
+          path: ${{ runner.temp }}/part/${{ matrix.shard }}.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 2
+
   # A proof that holds only by luck fails later, in someone else's pull
   # request. So each function whose proof this pull request may affect is
   # proved five times, with other seeds and with its facts in another order
   # (docs/adr/0112-stability-of-what-changed.md). kei sums up in a key all
   # the sources a proof depends on; the functions whose keys the base does not
   # have are few enough for one part. When the pull request changes how
-  # functions are proved, every function is measured, a third in each part.
+  # functions are proved, every function is measured, half of them in each part.
   assurance-stability:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -176,7 +216,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1/3, 2/3, 3/3]
+        part: [1/2, 2/2]
     steps:
       # The checkout is GitHub's merge of the pull request into the base
       # branch: its first parent is the commit to compare with.
@@ -188,7 +228,7 @@ jobs:
         run: |
           if git diff --quiet HEAD^1 HEAD -- .github/actions/tools compiler/cli/prover.kei compiler/cli/vkey.kei \
              compiler/lex compiler/parse compiler/load compiler/migrate compiler/check compiler/mono compiler/verify; then
-            echo "MEASURE=$([ "$PART" = 1/3 ] && echo affected || echo nothing)" >> "$GITHUB_ENV"
+            echo "MEASURE=$([ "$PART" = 1/2 ] && echo affected || echo nothing)" >> "$GITHUB_ENV"
           else
             echo "MEASURE=all" >> "$GITHUB_ENV"
           fi
@@ -328,7 +368,7 @@ jobs:
             mv "$RUNNER_TEMP/download.json" "$RUNNER_TEMP/base-certs/all.json"
           fi
       - name: Certify the base with its own kei on a miss
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
         run: |
           certs="$RUNNER_TEMP/base-certs"
           if [ ! -s "$certs/all.json" ]; then
@@ -337,16 +377,41 @@ jobs:
               python3 tools/assurance.py --kei target/kei --certs "$certs")
             python3 tools/assurance.py --root "$RUNNER_TEMP/base" --check-base "$certs/all.json"
           fi
+      # assurance-base certifies the base of a stacked pull request; this is
+      # to check that its shards used the same kei
+      - name: Build the kei of a stacked base
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh .github/actions/tools/tools.sh kei "$RUNNER_TEMP/base"
       - name: Wait for the shards
         env:
           GH_TOKEN: ${{ github.token }}
           SEED: ${{ github.event_name == 'pull_request' && 'seed' || '' }}
-        run: sh .github/await-jobs.sh "assurance-cert (cli)" "assurance-cert (compiler)" "assurance-cert (std)" $SEED
+          STACKED: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' }}
+        run: |
+          set -- "assurance-cert (cli)" "assurance-cert (compiler)" "assurance-cert (std)" $SEED
+          if [ "$STACKED" = true ]; then
+            set -- "$@" "assurance-base (cli)" "assurance-base (compiler)" "assurance-base (std)"
+          fi
+          sh .github/await-jobs.sh "$@"
       - uses: actions/download-artifact@v4
         with:
           pattern: assurance-part-*
           path: ${{ runner.temp }}/parts
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        with:
+          pattern: assurance-base-*
+          path: ${{ runner.temp }}/base-parts
+          merge-multiple: true
+      - name: Check the certificates of a stacked base
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        run: |
+          python3 tools/assurance.py --root "$RUNNER_TEMP/base" --kei "$RUNNER_TEMP/base/target/kei" \
+            --collect "$RUNNER_TEMP/base-parts" --certs "$RUNNER_TEMP/base-certs"
+          python3 tools/assurance.py --root "$RUNNER_TEMP/base" --check-base "$RUNNER_TEMP/base-certs/all.json"
       - name: Check all packages and proofs through importers
         run: python3 tools/assurance.py --kei target/kei --collect "$RUNNER_TEMP/parts" --certs "$RUNNER_TEMP/head-certs" --summary "$GITHUB_STEP_SUMMARY"
       - name: Name the certificates
