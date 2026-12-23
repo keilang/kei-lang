@@ -1,21 +1,20 @@
 // Kei by Example: Maps
 //
 // `std/strmap` maps `Str` keys to values (`std/intmap` does the same for
-// `Int` keys). Every operation requires and keeps the map's invariant
-// `ok(m)`, so a loop that changes a map must state it as a loop invariant.
+// `Int` keys). What keeps a map in order is part of its type,
+// so a loop that changes one needs no invariant about it.
 // `get` returns an `Option`: a missing key is a value, not a crash.
 
 import "std/strings"
 import "std/strmap"
 
 fn word_counts(text: Str) -> strmap.Map<Int>
-    ensures strmap.ok(result)
 {
     let words = strings.fields(text)
     var m: strmap.Map<Int> = strmap.new()
     var i = 0
     while i < len(words)
-        invariant 0 <= i && i <= len(words) && strmap.ok(m)
+        invariant 0 <= i && i <= len(words)
         decreases len(words) - i
     {
         match strmap.get(m, words[i]) {
@@ -32,7 +31,6 @@ fn word_counts(text: Str) -> strmap.Map<Int>
 }
 
 fn count_of(m: strmap.Map<Int>, w: Str) -> Int
-    requires strmap.ok(m)
 {
     return match strmap.get(m, w) {
         Some(n) => n,

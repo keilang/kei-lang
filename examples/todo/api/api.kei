@@ -22,7 +22,7 @@ pub fn max_title() -> Int {
 }
 
 pub fn new_app() -> App
-    ensures intmap.ok(result.todos) && result.next_id == 1
+    ensures result.next_id == 1
 {
     return App { todos: intmap.new(), next_id: 1 }
 }
@@ -165,7 +165,6 @@ fn is_json(req: http.Request) -> Bool {
 // ---- the API
 
 fn list(app: App) -> http.Response
-    requires intmap.ok(app.todos)
 {
     var items: [json.Json] = []
     var i = 0
@@ -180,8 +179,8 @@ fn list(app: App) -> http.Response
 }
 
 fn create(inout app: App, req: http.Request) -> http.Response
-    requires intmap.ok(app.todos) && 1 <= app.next_id && app.next_id <= 4611686018427387903
-    ensures intmap.ok(app.todos) && old(app).next_id <= app.next_id && app.next_id <= old(app).next_id + 1
+    requires 1 <= app.next_id && app.next_id <= 4611686018427387903
+    ensures old(app).next_id <= app.next_id && app.next_id <= old(app).next_id + 1
 {
     let r = read_input(req)
     match r {
@@ -204,7 +203,6 @@ fn create(inout app: App, req: http.Request) -> http.Response
 }
 
 fn show(app: App, id: Int) -> http.Response
-    requires intmap.ok(app.todos)
 {
     let t = intmap.get(app.todos, id)
     match t {
@@ -231,8 +229,7 @@ fn patched(t: Todo, inp: Input) -> Todo {
 
 // Stores an item under its id (split out to keep the proofs small).
 fn store(inout app: App, t: Todo)
-    requires intmap.ok(app.todos)
-    ensures intmap.ok(app.todos) && app.next_id == old(app).next_id
+    ensures app.next_id == old(app).next_id
 {
     var todos = app.todos
     intmap.put(&todos, t.id, t)
@@ -240,8 +237,7 @@ fn store(inout app: App, t: Todo)
 }
 
 fn update(inout app: App, id: Int, req: http.Request) -> http.Response
-    requires intmap.ok(app.todos)
-    ensures intmap.ok(app.todos) && app.next_id == old(app).next_id
+    ensures app.next_id == old(app).next_id
 {
     let found = intmap.get(app.todos, id)
     let r = read_input(req)
@@ -265,8 +261,7 @@ fn update(inout app: App, id: Int, req: http.Request) -> http.Response
 }
 
 fn delete(inout app: App, id: Int) -> http.Response
-    requires intmap.ok(app.todos)
-    ensures intmap.ok(app.todos) && app.next_id == old(app).next_id
+    ensures app.next_id == old(app).next_id
 {
     var todos = app.todos
     let gone = intmap.remove(&todos, id)
@@ -326,8 +321,8 @@ fn routes() -> [http.Route<Endpoint>] {
 
 // Everything under /api/.
 pub fn api(inout app: App, req: http.Request) -> http.Response
-    requires intmap.ok(app.todos) && 1 <= app.next_id && app.next_id <= 4611686018427387903
-    ensures intmap.ok(app.todos) && old(app).next_id <= app.next_id && app.next_id <= old(app).next_id + 1
+    requires 1 <= app.next_id && app.next_id <= 4611686018427387903
+    ensures old(app).next_id <= app.next_id && app.next_id <= old(app).next_id + 1
 {
     let found = http.match_route(routes(), req)
     match found {
@@ -345,8 +340,8 @@ pub fn api(inout app: App, req: http.Request) -> http.Response
 }
 
 fn endpoint(inout app: App, e: Endpoint, caps: [Str], req: http.Request) -> http.Response
-    requires intmap.ok(app.todos) && 1 <= app.next_id && app.next_id <= 4611686018427387903
-    ensures intmap.ok(app.todos) && old(app).next_id <= app.next_id && app.next_id <= old(app).next_id + 1
+    requires 1 <= app.next_id && app.next_id <= 4611686018427387903
+    ensures old(app).next_id <= app.next_id && app.next_id <= old(app).next_id + 1
 {
     match e {
         ListTodos => {

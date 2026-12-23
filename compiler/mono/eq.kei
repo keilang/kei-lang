@@ -205,7 +205,7 @@ fn eq_body_s(inout g: Gen2, units: [load.Unit], t: Str, inout need: [Str], sfx: 
             decreases len(d.kids) - i
         {
             let f = parse.node(p, d.kids[i])
-            if len(f.kids) > 0 {
+            if f.kind == "fdecl" && len(f.kids) > 0 {
                 let va = var_n(&g, "a")
                 let fa = nd(&g, "field", f.text, [va])
                 let vb = var_n(&g, "b")

@@ -7,9 +7,9 @@
 // changes the position of one entry. A `Set` is a `Map<Bool>` behind
 // functions named `set_*`.
 //
-// Every operation requires `ok(m)` and keeps it. Build maps with `new()`,
-// change them only through this package, and carry `ok(m)` in the
-// invariants of loops that change a map.
+// What makes a `Map` one is the `where` of its type: every map satisfies it, so
+// neither a contract nor a loop has to say so. Build maps with `new()`, and
+// change them only through this package.
 
 // The hash of the first i bytes of s.
 pub spec fn hash_upto(s: Str, i: Int) -> Int decreases i {
@@ -44,7 +44,7 @@ pub struct Map<V> {
     slots: [Int],
     cap: Int,
     used: Int,
-}
+} where shaped(self) && distinct(self) && hashed(self) && homed(self) && placed(self) && probed(self) && slotted(self)
 
 // The map's invariant. Entries 0..n are live: their keys are distinct, hs
 // holds their hashes and hm their home slots (hs[e] % cap), and entry e sits
@@ -105,14 +105,13 @@ pub spec fn has<V>(m: Map<V>, k: Str) -> Bool {
 
 // An empty map.
 pub fn new<V>() -> Map<V>
-    ensures ok(result) && result.n == 0
+    ensures result.n == 0
 {
     return Map { n: 0, keys: [], vals: [], hs: [], hm: [], pos: [], slots: array(8, -1), cap: 8, used: 0 }
 }
 
 // The number of entries.
 pub fn size<V>(m: Map<V>) -> Int
-    requires ok(m)
     ensures result == m.n && 0 <= result
 {
     return m.n
@@ -120,7 +119,7 @@ pub fn size<V>(m: Map<V>) -> Int
 
 // The key of entry i (0 <= i < size(m)), in insertion order.
 pub fn key_at<V>(m: Map<V>, i: Int) -> Str
-    requires ok(m) && 0 <= i && i < m.n
+    requires 0 <= i && i < m.n
     ensures result == m.keys[i]
 {
     return m.keys[i]
@@ -128,7 +127,7 @@ pub fn key_at<V>(m: Map<V>, i: Int) -> Str
 
 // The value of entry i (0 <= i < size(m)).
 pub fn value_at<V>(m: Map<V>, i: Int) -> V
-    requires ok(m) && 0 <= i && i < m.n
+    requires 0 <= i && i < m.n
     ensures result == m.vals[i]
 {
     return m.vals[i]
@@ -166,7 +165,6 @@ fn find<V>(m: Map<V>, k: Str, hf: Int, h: Int) -> Int
 
 // k is a key of m.
 pub fn contains<V>(m: Map<V>, k: Str) -> Bool
-    requires ok(m)
     ensures result == has(m, k)
 {
     let h = str_hash(k)
@@ -176,7 +174,6 @@ pub fn contains<V>(m: Map<V>, k: Str) -> Bool
 
 // The value for k, or None.
 pub fn get<V>(m: Map<V>, k: Str) -> Option<V>
-    requires ok(m)
     ensures match result { Some(v) => exists e in 0..m.n: m.keys[e] == k && m.vals[e] == v, None => !has(m, k) }
 {
     let h = str_hash(k)
@@ -221,8 +218,7 @@ fn free_slot(slots: [Int], h: Int) -> Int
 
 // Set or add the value for k.
 pub fn put<V>(inout m: Map<V>, k: Str, v: V)
-    requires ok(m)
-    ensures ok(m) && has(m, k)
+    ensures has(m, k)
     ensures (m.n == old(m).n) == has(old(m), k)
     ensures m.n == old(m).n || (m.n == old(m).n + 1 && m.keys[old(m).n] == k && m.vals[old(m).n] == v)
     ensures forall f in 0..old(m).n: m.keys[f] == old(m).keys[f] && (m.vals[f] == old(m).vals[f] || (m.keys[f] == k && m.vals[f] == v))
@@ -242,8 +238,8 @@ pub fn put<V>(inout m: Map<V>, k: Str, v: V)
 
 // Replace the value of entry e.
 fn set_value<V>(inout m: Map<V>, e: Int, v: V)
-    requires ok(m) && 0 <= e && e < m.n
-    ensures ok(m) && m.n == old(m).n
+    requires 0 <= e && e < m.n
+    ensures m.n == old(m).n
     ensures forall f in 0..len(m.keys): m.keys[f] == old(m).keys[f]
     ensures m.vals[e] == v
     ensures forall f in 0..m.n: f != e ==> m.vals[f] == old(m).vals[f]
@@ -271,14 +267,7 @@ fn add_hashed(inout keys: [Str], inout hs: [Int], n: Int, k: Str, h: Int)
 
 // Add k (not yet a key, with hash h) as entry n.
 fn insert_new<V>(inout m: Map<V>, k: Str, v: V, h: Int)
-    requires ok(m) && !has(m, k) && h == hash_upto(k, len(k)) && 0 <= h
-    ensures shaped(m)
-    ensures distinct(m)
-    ensures hashed(m)
-    ensures homed(m)
-    ensures placed(m)
-    ensures probed(m)
-    ensures slotted(m)
+    requires !has(m, k) && h == hash_upto(k, len(k)) && 0 <= h
     ensures m.n == old(m).n + 1
     ensures m.keys[old(m).n] == k && m.vals[old(m).n] == v
     ensures forall f in 0..old(m).n: m.keys[f] == old(m).keys[f] && m.vals[f] == old(m).vals[f]
@@ -318,8 +307,7 @@ fn insert_new<V>(inout m: Map<V>, k: Str, v: V, h: Int)
 // Rebuild the index with a capacity for more entries, dropping removed
 // slots and stale entries.
 fn grow<V>(inout m: Map<V>)
-    requires ok(m)
-    ensures ok(m) && m.n == old(m).n
+    ensures m.n == old(m).n
     ensures forall f in 0..m.n: m.keys[f] == old(m).keys[f] && m.vals[f] == old(m).vals[f]
 {
     var c = m.n
@@ -330,14 +318,7 @@ fn grow<V>(inout m: Map<V>)
 }
 
 fn rebuild<V>(inout m: Map<V>, c: Int)
-    requires ok(m) && 1 <= c
-    ensures shaped(m)
-    ensures distinct(m)
-    ensures hashed(m)
-    ensures homed(m)
-    ensures placed(m)
-    ensures probed(m)
-    ensures slotted(m)
+    requires 1 <= c
     ensures m.n == old(m).n
     ensures forall f in 0..m.n: m.keys[f] == old(m).keys[f] && m.vals[f] == old(m).vals[f]
 {
@@ -440,8 +421,7 @@ fn link(inout slots: [Int], inout hm: [Int], inout pos: [Int], h: Int)
 
 // Remove k. The last entry moves into its place. Returns whether k was a key.
 pub fn remove<V>(inout m: Map<V>, k: Str) -> Bool
-    requires ok(m)
-    ensures ok(m) && !has(m, k)
+    ensures !has(m, k)
     ensures result == has(old(m), k)
     ensures result ==> m.n == old(m).n - 1
     ensures !result ==> m.n == old(m).n
@@ -458,14 +438,7 @@ pub fn remove<V>(inout m: Map<V>, k: Str) -> Bool
 
 // Remove entry e, moving the last entry into its place.
 fn drop_entry<V>(inout m: Map<V>, e: Int)
-    requires ok(m) && 0 <= e && e < m.n
-    ensures shaped(m)
-    ensures distinct(m)
-    ensures hashed(m)
-    ensures homed(m)
-    ensures placed(m)
-    ensures probed(m)
-    ensures slotted(m)
+    requires 0 <= e && e < m.n
     ensures m.n == old(m).n - 1
     ensures forall f in 0..m.n: f != e ==> m.keys[f] == old(m).keys[f] && m.vals[f] == old(m).vals[f]
     ensures e < m.n ==> m.keys[e] == old(m).keys[m.n] && m.vals[e] == old(m).vals[m.n]
@@ -520,14 +493,13 @@ pub spec fn set_holds(s: Set, k: Str) -> Bool {
 
 // An empty set.
 pub fn new_set() -> Set
-    ensures set_ok(result) && set_size(result) == 0
+    ensures set_size(result) == 0
 {
     return Set { m: new() }
 }
 
 // The number of elements.
 pub fn set_size(s: Set) -> Int
-    requires set_ok(s)
     ensures result == s.m.n && 0 <= result
 {
     return size(s.m)
@@ -535,7 +507,6 @@ pub fn set_size(s: Set) -> Int
 
 // Is k in s?
 pub fn set_has(s: Set, k: Str) -> Bool
-    requires set_ok(s)
     ensures result == set_holds(s, k)
 {
     let r = contains(s.m, k)
@@ -544,8 +515,7 @@ pub fn set_has(s: Set, k: Str) -> Bool
 
 // Add k. Returns whether it was new.
 pub fn set_add(inout s: Set, k: Str) -> Bool
-    requires set_ok(s)
-    ensures set_ok(s) && set_holds(s, k)
+    ensures set_holds(s, k)
     ensures result == !set_holds(old(s), k)
     ensures forall f in 0..old(s).m.n: s.m.keys[f] == old(s).m.keys[f]
 {
@@ -558,8 +528,7 @@ pub fn set_add(inout s: Set, k: Str) -> Bool
 
 // Remove k. Returns whether it was in s.
 pub fn set_remove(inout s: Set, k: Str) -> Bool
-    requires set_ok(s)
-    ensures set_ok(s) && !set_holds(s, k)
+    ensures !set_holds(s, k)
     ensures result == set_holds(old(s), k)
 {
     var m = s.m
@@ -570,7 +539,7 @@ pub fn set_remove(inout s: Set, k: Str) -> Bool
 
 // Element i (0 <= i < set_size(s)), in insertion order.
 pub fn set_at(s: Set, i: Int) -> Str
-    requires set_ok(s) && 0 <= i && i < s.m.n
+    requires 0 <= i && i < s.m.n
     ensures result == s.m.keys[i]
 {
     return key_at(s.m, i)

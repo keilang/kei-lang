@@ -9,9 +9,9 @@ open addressing index. `remove` moves the last entry into the hole, so it
 changes the position of one entry. A `Set` is a `Map<Bool>` behind
 functions named `set_*`.
 
-Every operation requires `ok(m)` and keeps it. Build maps with `new()`,
-change them only through this package, and carry `ok(m)` in the
-invariants of loops that change a map.
+What makes a `Map` one is the `where` of its type: every map satisfies it, so
+neither a contract nor a loop has to say so. Build maps with `new()`, and
+change them only through this package.
 
 ## Contents
 
@@ -53,7 +53,7 @@ pub struct Map<V> {
     slots: [Int],
     cap: Int,
     used: Int,
-}
+} where shaped(self) && distinct(self) && hashed(self) && homed(self) && placed(self) && probed(self) && slotted(self)
 ```
 
 ### `Set`
@@ -134,7 +134,7 @@ The hash of s, as `hash_upto` defines it.
 
 ```kei
 pub fn new<V>() -> Map<V>
-    ensures ok(result) && result.n == 0
+    ensures result.n == 0
 {
     return Map { n: 0, keys: [], vals: [], hs: [], hm: [], pos: [], slots: array(8, -1), cap: 8, used: 0 }
 }
@@ -146,7 +146,6 @@ An empty map.
 
 ```kei
 pub fn size<V>(m: Map<V>) -> Int
-    requires ok(m)
     ensures result == m.n && 0 <= result
 {
     return m.n
@@ -159,7 +158,7 @@ The number of entries.
 
 ```kei
 pub fn key_at<V>(m: Map<V>, i: Int) -> Str
-    requires ok(m) && 0 <= i && i < m.n
+    requires 0 <= i && i < m.n
     ensures result == m.keys[i]
 {
     return m.keys[i]
@@ -172,7 +171,7 @@ The key of entry i (0 <= i < size(m)), in insertion order.
 
 ```kei
 pub fn value_at<V>(m: Map<V>, i: Int) -> V
-    requires ok(m) && 0 <= i && i < m.n
+    requires 0 <= i && i < m.n
     ensures result == m.vals[i]
 {
     return m.vals[i]
@@ -185,7 +184,6 @@ The value of entry i (0 <= i < size(m)).
 
 ```kei
 pub fn contains<V>(m: Map<V>, k: Str) -> Bool
-    requires ok(m)
     ensures result == has(m, k)
 ```
 
@@ -195,7 +193,6 @@ k is a key of m.
 
 ```kei
 pub fn get<V>(m: Map<V>, k: Str) -> Option<V>
-    requires ok(m)
     ensures match result { Some(v) => exists e in 0..m.n: m.keys[e] == k && m.vals[e] == v, None => !has(m, k) }
 ```
 
@@ -205,8 +202,7 @@ The value for k, or None.
 
 ```kei
 pub fn put<V>(inout m: Map<V>, k: Str, v: V)
-    requires ok(m)
-    ensures ok(m) && has(m, k)
+    ensures has(m, k)
     ensures (m.n == old(m).n) == has(old(m), k)
     ensures m.n == old(m).n || (m.n == old(m).n + 1 && m.keys[old(m).n] == k && m.vals[old(m).n] == v)
     ensures forall f in 0..old(m).n: m.keys[f] == old(m).keys[f] && (m.vals[f] == old(m).vals[f] || (m.keys[f] == k && m.vals[f] == v))
@@ -219,8 +215,7 @@ Set or add the value for k.
 
 ```kei
 pub fn remove<V>(inout m: Map<V>, k: Str) -> Bool
-    requires ok(m)
-    ensures ok(m) && !has(m, k)
+    ensures !has(m, k)
     ensures result == has(old(m), k)
     ensures result ==> m.n == old(m).n - 1
     ensures !result ==> m.n == old(m).n
@@ -233,7 +228,7 @@ Remove k. The last entry moves into its place. Returns whether k was a key.
 
 ```kei
 pub fn new_set() -> Set
-    ensures set_ok(result) && set_size(result) == 0
+    ensures set_size(result) == 0
 {
     return Set { m: new() }
 }
@@ -245,7 +240,6 @@ An empty set.
 
 ```kei
 pub fn set_size(s: Set) -> Int
-    requires set_ok(s)
     ensures result == s.m.n && 0 <= result
 {
     return size(s.m)
@@ -258,7 +252,6 @@ The number of elements.
 
 ```kei
 pub fn set_has(s: Set, k: Str) -> Bool
-    requires set_ok(s)
     ensures result == set_holds(s, k)
 ```
 
@@ -268,8 +261,7 @@ Is k in s?
 
 ```kei
 pub fn set_add(inout s: Set, k: Str) -> Bool
-    requires set_ok(s)
-    ensures set_ok(s) && set_holds(s, k)
+    ensures set_holds(s, k)
     ensures result == !set_holds(old(s), k)
     ensures forall f in 0..old(s).m.n: s.m.keys[f] == old(s).m.keys[f]
 ```
@@ -280,8 +272,7 @@ Add k. Returns whether it was new.
 
 ```kei
 pub fn set_remove(inout s: Set, k: Str) -> Bool
-    requires set_ok(s)
-    ensures set_ok(s) && !set_holds(s, k)
+    ensures !set_holds(s, k)
     ensures result == set_holds(old(s), k)
 ```
 
@@ -291,7 +282,7 @@ Remove k. Returns whether it was in s.
 
 ```kei
 pub fn set_at(s: Set, i: Int) -> Str
-    requires set_ok(s) && 0 <= i && i < s.m.n
+    requires 0 <= i && i < s.m.n
     ensures result == s.m.keys[i]
 {
     return key_at(s.m, i)

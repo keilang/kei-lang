@@ -1,15 +1,10 @@
-// A loop that changes a map must carry `ok(m)` in its invariant.
+// The fields of a map are plain, but its type keeps them right: a map that
+// lost its order cannot be used.
 import "std/strmap"
 
 fn main(io: Io) {
     var m: strmap.Map<Int> = strmap.new()
-    var i = 0
-    while i < 10
-        invariant 0 <= i && i <= 10
-        decreases 10 - i
-    {
-        strmap.put(&m, "k", i)
-        i = i + 1
-    }
+    strmap.put(&m, "k", 1)
+    m.slots = []
     println(io, strmap.size(m))
 }

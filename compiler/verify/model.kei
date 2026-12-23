@@ -5,6 +5,8 @@
 // as literals, arrays of up to 64 elements, structs, enum variants and F64
 // values (the shortest decimal that reads back as the same double).
 
+import "github.com/keilang/kei-lang/compiler/mono"
+
 // An s-expression, in an arena: an atom, or a list of other nodes.
 struct SN { atom: Bool, text: Str, kids: [Int] }
 
@@ -702,7 +704,7 @@ fn render(g: Prog, ns: [SN], i: Int, t: Str, fuel: Int) -> Str
 // `example.com/app/geo.Dot<Int>`, `Some` for `std/core.Some<Int>`, as `std/core`
 // needs no import.
 fn source_name(n: Str) -> Str {
-    let w = written_name(n)
+    let w = mono.whole_type(written_name(n))
     let core = "std/core."
     return if starts(n, core) && len(w) > 5 { substr(w, 5, len(w)) } else { w }
 }

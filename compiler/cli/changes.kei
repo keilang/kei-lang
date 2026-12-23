@@ -18,7 +18,6 @@
 import "std/fs"
 import "std/json"
 import "std/strings"
-import "std/strmap"
 import "github.com/keilang/kei-lang/compiler/decls"
 
 // A declaration that is not the same in both versions.
@@ -122,7 +121,6 @@ fn file_decls(io: Io, path: Str, file: Str) -> [decls.Decl] {
 }
 
 fn entries_of(m: JMap, ds: [decls.Decl]) -> Entries
-    requires strmap.ok(m.idx)
     ensures aligned(result)
 {
     let names = sorted_names(m)
@@ -302,7 +300,6 @@ spec fn whole_graph(g: Graph) -> Bool {
 // What changed between two versions of a package, from their sources and
 // the functions of their certificates.
 fn sources(olds0: [decls.Decl], news0: [decls.Decl], ofns: JMap, nfns: JMap) -> Sources
-    requires strmap.ok(ofns.idx) && strmap.ok(nfns.idx)
     ensures complete(result)
 {
     let before = entries_of(ofns, olds0)

@@ -2659,6 +2659,20 @@ fn struct_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     if p.failed {
         return -1
     }
+    // `struct S { .. } where P`: what holds of every value of the type
+    let wt = toks[p.pos]
+    if is_sym(toks, p.pos, "where") {
+        expect(toks, &p, "where", "`where`")
+        if p.failed {
+            return -1
+        }
+        let pred = expr(toks, &p)
+        if p.failed {
+            return -1
+        }
+        let wk = add(&p, mk("where", "", wt.line, wt.col, [pred]))
+        fields = push(fields, wk)
+    }
     var n = mk("struct", name, t.line, t.col, fields)
     n.num = public
     n.aux = derives
@@ -4624,16 +4638,21 @@ fn show_decl(p: P, k: Int, n: Node, fuel: Int) -> Str
     }
     if n.kind == "struct" {
         var o = "(struct " + pw + " " + decl_name(p, k, n) + " (fields"
+        var cond = ""
         var i = 0
         while i < len(n.kids)
             invariant 0 <= i && i <= len(n.kids)
             decreases len(n.kids) - i
         {
             let fd = node(p, n.kids[i])
-            o = o + " (" + fd.text + " " + show_ty(p, kid(fd, 0), fuel) + ")"
+            if fd.kind == "where" {
+                cond = " (where " + show_expr(p, kid(fd, 0), fuel) + ")"
+            } else {
+                o = o + " (" + fd.text + " " + show_ty(p, kid(fd, 0), fuel) + ")"
+            }
             i = i + 1
         }
-        return o + ") " + a + ")\n"
+        return o + ")" + cond + " " + a + ")\n"
     }
     if n.kind == "enum" {
         var o = "(enum " + pw + " " + decl_name(p, k, n) + " (variants"

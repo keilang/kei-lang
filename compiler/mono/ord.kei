@@ -253,7 +253,7 @@ fn hash_body(inout g: Gen2, units: [load.Unit], t: Str, sfx: Str, inout need: [S
             decreases len(d.kids) - i
         {
             let f = parse.node(p, d.kids[i])
-            if len(f.kids) > 0 {
+            if f.kind == "fdecl" && len(f.kids) > 0 {
                 tys = push(tys, ty_of(p, f.kids[0]))
                 xs = push(xs, "a." + f.text)
             }
@@ -438,7 +438,7 @@ fn show_body(inout g: Gen2, units: [load.Unit], t: Str, inout need: [Str]) -> In
             decreases len(d.kids) - i
         {
             let f = parse.node(p, d.kids[i])
-            if len(f.kids) > 0 {
+            if f.kind == "fdecl" && len(f.kids) > 0 {
                 labels = push(labels, f.text + ": ")
                 tys = push(tys, ty_of(p, f.kids[0]))
                 xs = push(xs, "a." + f.text)
@@ -668,7 +668,7 @@ fn le_body(inout g: Gen2, units: [load.Unit], t: Str, sfx: Str, inout need: [Str
             decreases len(d.kids) - i
         {
             let f = parse.node(p, d.kids[i])
-            if len(f.kids) > 0 {
+            if f.kind == "fdecl" && len(f.kids) > 0 {
                 tys = push(tys, ty_of(p, f.kids[0]))
                 xs = push(xs, "a." + f.text)
                 ys = push(ys, "b." + f.text)

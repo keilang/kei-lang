@@ -55,7 +55,7 @@ fn zero_n(inout g: Gen2, units: [load.Unit], t0: Str, fuel: Int) -> Int
             decreases len(d.kids) - i
         {
             let f = parse.node(p, d.kids[i])
-            if len(f.kids) > 0 {
+            if f.kind == "fdecl" && len(f.kids) > 0 {
                 let z = zero_n(&g, units, ty_of(p, f.kids[0]), fuel - 1)
                 if z < 0 {
                     return -1

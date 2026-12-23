@@ -28,7 +28,6 @@
 
 import "example.com/todo/api"
 import "std/http"
-import "std/intmap"
 import "std/json"
 import "std/os"
 import "std/strconv"
@@ -41,8 +40,8 @@ fn starts(s: Str, p: Str) -> Bool {
 }
 
 fn handle(io: Io, inout app: api.App, req: http.Request) -> http.Response
-    requires intmap.ok(app.todos) && 1 <= app.next_id && app.next_id <= 4611686018427387903
-    ensures intmap.ok(app.todos) && old(app).next_id <= app.next_id && app.next_id <= old(app).next_id + 1
+    requires 1 <= app.next_id && app.next_id <= 4611686018427387903
+    ensures old(app).next_id <= app.next_id && app.next_id <= old(app).next_id + 1
 {
     if starts(req.path, "/api/") {
         let r = api.api(&app, req)
@@ -94,7 +93,7 @@ fn main(io: Io) {
     }
     var app = api.new_app()
     while http.running(srv)
-        invariant intmap.ok(app.todos) && 1 <= app.next_id && app.next_id <= 4611686018427387904
+        invariant 1 <= app.next_id && app.next_id <= 4611686018427387904
         decreases *
     {
         let ev = http.next(io, &srv)

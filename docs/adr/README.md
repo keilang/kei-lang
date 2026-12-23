@@ -132,6 +132,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0128](0128-erased-code-gives-the-same-results.md) | 検査を消したコードも、同じ入力で動かして結果を比べる | 採用 |
 | [0129](0129-arguments-after-two-dashes.md) | `kei run` は、`--` の後ろだけをプログラムに渡す | 採用 |
 | [0130](0130-break-and-continue.md) | `break` と `continue` を入れる | 採用 |
+| [0131](0131-where-on-structs.md) | 構造体に `where` を付けられるようにする | 採用 |
 
 ## 書き方
 

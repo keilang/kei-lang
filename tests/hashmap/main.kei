@@ -20,12 +20,11 @@ enum Color {
 }
 
 fn count_words(words: [Str]) -> hashmap.Map<Str, Int>
-    ensures hashmap.ok(result)
 {
     var m: hashmap.Map<Str, Int> = hashmap.new()
     var i = 0
     while i < len(words)
-        invariant 0 <= i && i <= len(words) && hashmap.ok(m)
+        invariant 0 <= i && i <= len(words)
         decreases len(words) - i
     {
         let c = hashmap.get(m, words[i])

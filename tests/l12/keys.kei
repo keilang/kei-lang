@@ -1,0 +1,8 @@
+// What a condition needs of a type parameter is asked of its argument.
+struct Keyed<K> { k: K, h: Int } where self.h == hash_of(self.k)
+
+fn good(k: Str) -> Keyed<Str> { return Keyed { k: k, h: hash_of(k) } }
+
+fn bad(m: Keyed<[Int]>) -> Int { return m.h }
+
+fn main() {}

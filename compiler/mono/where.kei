@@ -1,0 +1,339 @@
+// ---- structs with a condition (ADR 0131)
+//
+// `struct S { .. } where P` says that P holds of every value of S. After this
+// pass there are only the declarations that the later stages know:
+//
+//   struct S$bare { .. }
+//   type S = S$bare where P
+//
+// A struct literal makes an S$bare: that it is an S is shown where the value
+// is given to something of type S, as for every `where`. A `spec fn` takes and
+// returns S$bare in place of S, since it is mathematics about any value of the
+// fields: P itself is made of such functions. A part of the argument, such as
+// an element of `[S]`, still is an S.
+
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/parse"
+
+// The name of the struct without its condition: `m.Map<Int>` is
+// `m.Map$bare<Int>`.
+fn bare(t: Str) -> Str {
+    let h = head(t)
+    if len(h) >= len(t) {
+        return t + "$bare"
+    }
+    return h + "$bare" + substr(t, len(h), len(t))
+}
+
+// t with every `$bare` left out, to show it to a person.
+pub fn whole_type(t: Str) -> Str {
+    var out = ""
+    var i = 0
+    while i < len(t)
+        invariant 0 <= i && i <= len(t)
+        decreases len(t) - i
+    {
+        if t[i] == '$' && i <= len(t) - 5 && substr(t, i, i + 5) == "$bare" {
+            i = i + 5
+        } else {
+            out = out + from_byte(t[i])
+            i = i + 1
+        }
+    }
+    return out
+}
+
+// The `where` node of declaration n, or -1.
+fn where_of(p: parse.P, n: parse.Node) -> Int {
+    if n.kind == "struct" && len(n.kids) > 0 {
+        let k = n.kids[len(n.kids) - 1]
+        if parse.node(p, k).kind == "where" {
+            return k
+        }
+    }
+    return -1
+}
+
+// The declared types that the parts of declaration k have, also as elements of
+// arrays.
+fn part_types(p: parse.P, k: Int) -> [Str] {
+    let n = parse.node(p, k)
+    var out = array(0, "")
+    for i in 0..len(n.kids) {
+        let m = parse.node(p, n.kids[i])
+        if m.kind != "where" {
+            for j in 0..len(m.kids) {
+                out = push(out, element(ty_of(p, m.kids[j])))
+            }
+        }
+    }
+    return out
+}
+
+// T of `[T]`, else t.
+fn element(t: Str) -> Str {
+    if is_array(t) && len(t) >= 2 {
+        return substr(t, 1, len(t) - 1)
+    }
+    return t
+}
+
+// Which of the declarations tds hold what: an edge for each part.
+fn part_edges(units: [load.Unit], tds: [TD], names: [Str]) -> [Edges] {
+    var adj = array(0, Edges { to: array(0, 0) })
+    for i in 0..len(tds) {
+        var to = array(0, 0)
+        let u = tds[i].unit
+        if 0 <= u && u < len(units) {
+            let ts = part_types(units[u].p, tds[i].node)
+            for j in 0..len(ts) {
+                let t = index_of(names, ts[j])
+                if t >= 0 {
+                    to = push(to, t)
+                }
+            }
+        }
+        adj = push(adj, Edges { to: to })
+    }
+    return adj
+}
+
+fn is_spec(n: parse.Node) -> Bool {
+    return n.kind == "fn" && (n.aux == "spec" || n.aux == "opaque")
+}
+
+// A `spec fn`: its name, its place and the types of its parameters and result.
+struct SpecFn { name: Str, unit: Int, node: Int, types: [Str] }
+
+fn spec_fns(units: [load.Unit]) -> [SpecFn] {
+    var out = array(0, SpecFn { name: "", unit: 0, node: 0, types: array(0, "") })
+    for u in 0..len(units) {
+        let p = units[u].p
+        for i in 0..len(p.decls) {
+            let n = parse.node(p, p.decls[i])
+            if is_spec(n) && len(n.kids) > 1 {
+                var ts = array(0, "")
+                let ps = parse.node(p, n.kids[0]).kids
+                for j in 0..len(ps) {
+                    let q = parse.node(p, ps[j])
+                    if len(q.kids) > 0 {
+                        ts = push(ts, ty_of(p, q.kids[0]))
+                    }
+                }
+                ts = push(ts, ty_of(p, n.kids[1]))
+                out = push(out, SpecFn { name: n.text, unit: u, node: p.decls[i], types: ts })
+            }
+        }
+    }
+    return out
+}
+
+// The names of the functions called below node k.
+fn calls_below(p: parse.P, k: Int) -> [Str] {
+    let inside = subtrees(p, [k])
+    var out = array(0, "")
+    var i = 0
+    while i < len(inside)
+        invariant 0 <= i
+        decreases len(inside) - i
+    {
+        if inside[i] {
+            let n = parse.node(p, i)
+            if n.kind == "call" && index_of(out, n.text) < 0 {
+                out = push(out, n.text)
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// The functions fs[..] that the condition at node k of unit u is made of.
+fn made_of(units: [load.Unit], fs: [SpecFn], names: [Str], u: Int, k: Int) -> [Int] {
+    var out = array(0, 0)
+    if u < 0 || u >= len(units) {
+        return out
+    }
+    var calls = calls_below(units[u].p, k)
+    var i = 0
+    while i < len(calls) && i < 1000000
+        invariant 0 <= i
+        decreases 1000000 - i
+    {
+        let j = index_of(names, calls[i])
+        if 0 <= j && j < len(fs) {
+            out = push(out, j)
+            let v = fs[j].unit
+            if 0 <= v && v < len(units) {
+                let more = calls_below(units[v].p, fs[j].node)
+                for m in 0..len(more) {
+                    if index_of(calls, more[m]) < 0 {
+                        calls = push(calls, more[m])
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// What a condition cannot be about: a value of its own type. That such a value
+// satisfies the condition would be told by the condition itself.
+fn check_where(units: [load.Unit], inout ds: [load.Diag]) {
+    let tds = type_decl_list(units)
+    var names = array(0, "")
+    var any = false
+    for i in 0..len(tds) {
+        names = push(names, tds[i].name)
+        let u = tds[i].unit
+        if 0 <= u && u < len(units) {
+            let p = units[u].p
+            any = any || where_of(p, parse.node(p, tds[i].node)) >= 0
+        }
+    }
+    if !any {
+        return
+    }
+    let adj = part_edges(units, tds, names)
+    let fs = spec_fns(units)
+    var fnames = array(0, "")
+    for i in 0..len(fs) {
+        fnames = push(fnames, fs[i].name)
+    }
+    for i in 0..len(tds) {
+        let u = tds[i].unit
+        if 0 <= u && u < len(units) {
+            let p = units[u].p
+            let wk = where_of(p, parse.node(p, tds[i].node))
+            if wk >= 0 {
+                let w = parse.node(p, wk)
+                let s = tds[i].name
+                if reaches(adj, i, i) {
+                    ds = push(ds, diag(units[u].file, w, "K0244", "`" + s + "` holds values of its own type, so it cannot have a `where`"))
+                } else {
+                    let used = made_of(units, fs, fnames, u, wk)
+                    for j in 0..len(used) {
+                        let f = used[j]
+                        if 0 <= f && f < len(fs) {
+                            let t = holder(adj, names, i, fs[f].types)
+                            if t != "" {
+                                ds = push(ds, diag(units[u].file, w, "K0244",
+                                    "the `where` of `" + s + "` uses `" + fs[f].name + "`, which is about `" + t + "`: that holds values of `" + s + "`"))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The first of the types ts whose values hold a value of declaration i, but
+// are none themselves, or "".
+fn holder(adj: [Edges], names: [Str], i: Int, ts: [Str]) -> Str {
+    for j in 0..len(ts) {
+        let k = index_of(names, element(ts[j]))
+        if k >= 0 && (reaches(adj, k, i) || (k == i && is_array(ts[j]))) {
+            return ts[j]
+        }
+    }
+    return ""
+}
+
+// The structs with a condition.
+fn conditioned(units: [load.Unit]) -> [Str] {
+    var out = array(0, "")
+    for u in 0..len(units) {
+        let p = units[u].p
+        for i in 0..len(p.decls) {
+            let n = parse.node(p, p.decls[i])
+            if where_of(p, n) >= 0 {
+                out = push(out, n.text)
+            }
+        }
+    }
+    return out
+}
+
+// Makes the type at child j of node k `S$bare` if it is one of the types `named`.
+fn set_bare(inout nodes: [parse.Node], k: Int, j: Int, named: [Str]) {
+    if k < 0 || k >= len(nodes) {
+        return
+    }
+    var n = nodes[k]
+    if j < 0 || j >= len(n.kids) {
+        return
+    }
+    let c = n.kids[j]
+    if c < 0 || c >= len(nodes) {
+        return
+    }
+    let t = nodes[c]
+    if t.kind == "ty" && index_of(named, t.text) >= 0 {
+        // other nodes may share this one
+        let b = add_node(&nodes, mk_node("ty", bare(t.text), t.line, t.col, array(0, 0)))
+        n.kids[j] = b
+        if 0 <= k && k < len(nodes) {
+            nodes[k] = n
+        }
+    }
+}
+
+fn split_unit(p0: parse.P, named: [Str]) -> parse.P {
+    var p = p0
+    var nodes = p.nodes
+    let count = len(nodes)
+    for k in 0..count {
+        if k < len(nodes) && nodes[k].kind == "lit" && index_of(named, nodes[k].text) >= 0 {
+            var n = nodes[k]
+            n.text = bare(n.text)
+            nodes[k] = n
+        }
+    }
+    let decls = p.decls
+    for i in 0..len(decls) {
+        let k = decls[i]
+        let n = parse.node(p, k)
+        let w = where_of(p, n)
+        if is_spec(n) && len(n.kids) > 1 {
+            let ps = parse.node(p, n.kids[0]).kids
+            for j in 0..len(ps) {
+                set_bare(&nodes, ps[j], 0, named)
+            }
+            set_bare(&nodes, k, 1, named)
+        } else if w >= 0 && 0 <= k && k < len(nodes) {
+            var s = n
+            s.text = bare(n.text)
+            s.kids = pop(n.kids)
+            nodes[k] = s
+            let wn = parse.node(p, w)
+            if len(wn.kids) > 0 {
+                let base = add_node(&nodes, mk_node("ty", s.text, wn.line, wn.col, array(0, 0)))
+                var t = mk_node("type", n.text, n.line, n.col, [base, wn.kids[0]])
+                t.num = n.num
+                let d = add_node(&nodes, t)
+                p.decls = push(p.decls, d)
+            }
+        }
+    }
+    p.nodes = nodes
+    return p
+}
+
+fn split_where(inout units: [load.Unit]) {
+    let named = conditioned(units)
+    if len(named) == 0 {
+        return
+    }
+    var u = 0
+    while u < len(units)
+        invariant 0 <= u && u <= len(units)
+        decreases len(units) - u
+    {
+        var x = units[u]
+        x.p = split_unit(x.p, named)
+        units[u] = x
+        u = u + 1
+    }
+}

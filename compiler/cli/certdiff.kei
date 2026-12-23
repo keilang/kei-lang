@@ -348,21 +348,20 @@ struct Index {
 }
 
 fn index_of_certs(certs: [json.Json]) -> Index
-    ensures strmap.ok(result.fns.idx)
 {
     var fns = jmap()
     var escapes = array(0, "")
     var externs = array(0, "")
     var c = 0
     while c < len(certs)
-        invariant 0 <= c && strmap.ok(fns.idx)
+        invariant 0 <= c
         decreases len(certs) - c
     {
         let path = member_text(certs[c], "path")
         let fs_ = items(certs[c], "functions")
         var i = 0
         while i < len(fs_)
-            invariant 0 <= i && strmap.ok(fns.idx)
+            invariant 0 <= i
             decreases len(fs_) - i
         {
             jput(&fns, path + "::" + member_text(fs_[i], "name"), fs_[i])
@@ -493,7 +492,7 @@ fn cert_changes(old: [json.Json], new: [json.Json]) -> [json.Json] {
     var old_externs: strmap.Map<Bool> = strmap.new()
     i = 0
     while i < len(o.externs)
-        invariant 0 <= i && strmap.ok(old_externs)
+        invariant 0 <= i
         decreases len(o.externs) - i
     {
         strmap.put(&old_externs, after_colons(o.externs[i]), true)
@@ -541,7 +540,6 @@ fn after_colons(s: Str) -> Str {
 }
 
 fn function_changes(ofns: JMap, nfns: JMap) -> [json.Json]
-    requires strmap.ok(ofns.idx) && strmap.ok(nfns.idx)
 {
     var out = array(0, json.Null)
     out = []
@@ -596,15 +594,12 @@ struct Rest {
 }
 
 fn what_is_left(ofns: JMap, nfns: JMap) -> Rest
-    requires strmap.ok(ofns.idx) && strmap.ok(nfns.idx)
-    ensures strmap.ok(result.instantiated)
 {
     var instantiated: strmap.Map<Bool> = strmap.new()
     var weakest = ""
     var level = "proved"
     let ks = keys_of(nfns)
     for i in 0..len(ks)
-        invariant strmap.ok(instantiated)
     {
         match jget(nfns, ks[i]) {
             Some(f) => {
@@ -637,7 +632,6 @@ fn proof_rank(level: Str) -> Int {
 
 // Whether the old certificates list no function k, or one with another body.
 fn is_rewritten(ofns: JMap, k: Str, f: json.Json) -> Bool
-    requires strmap.ok(ofns.idx)
 {
     let h = value_of(f, "body_hash")
     match jget(ofns, k) {
@@ -656,7 +650,6 @@ fn is_rewritten(ofns: JMap, k: Str, f: json.Json) -> Bool
 // may have moved, though: it fails when something new or rewritten is
 // proved less than the function was.
 fn removed(k: Str, f: json.Json, rest: Rest) -> json.Json
-    requires strmap.ok(rest.instantiated)
 {
     let level = value_of(f, "level")
     let kind = member_text(f, "kind")
@@ -791,12 +784,11 @@ fn lock_changes(old: [json.Json], new: [json.Json]) -> [json.Json] {
 }
 
 fn locks(certs: [json.Json]) -> JMap
-    ensures strmap.ok(result.idx)
 {
     var m = jmap()
     var c = 0
     while c < len(certs)
-        invariant 0 <= c && strmap.ok(m.idx)
+        invariant 0 <= c
         decreases len(certs) - c
     {
         let l = value_of(certs[c], "spec_lock")
@@ -840,19 +832,18 @@ fn definition_changes(old: [json.Json], new: [json.Json]) -> [json.Json] {
 }
 
 fn definition_hashes(certs: [json.Json]) -> JMap
-    ensures strmap.ok(result.idx)
 {
     var m = jmap()
     var c = 0
     while c < len(certs)
-        invariant 0 <= c && strmap.ok(m.idx)
+        invariant 0 <= c
         decreases len(certs) - c
     {
         let path = member_text(certs[c], "path")
         let ds = items(certs[c], "definitions")
         var i = 0
         while i < len(ds)
-            invariant 0 <= i && strmap.ok(m.idx)
+            invariant 0 <= i
             decreases len(ds) - i
         {
             jput(&m, path + "::" + member_text(ds[i], "name"), value_of(ds[i], "hash"))
@@ -887,19 +878,18 @@ fn protocol_changes(old: [json.Json], new: [json.Json]) -> [json.Json] {
 }
 
 fn protocol_assurance(certs: [json.Json]) -> JMap
-    ensures strmap.ok(result.idx)
 {
     var m = jmap()
     var c = 0
     while c < len(certs)
-        invariant 0 <= c && strmap.ok(m.idx)
+        invariant 0 <= c
         decreases len(certs) - c
     {
         let path = member_text(certs[c], "path")
         let ps = items(certs[c], "protocols")
         var i = 0
         while i < len(ps)
-            invariant 0 <= i && strmap.ok(m.idx)
+            invariant 0 <= i
             decreases len(ps) - i
         {
             match json.as_str(value_of(ps[i], "assurance")) {
@@ -917,7 +907,6 @@ fn protocol_assurance(certs: [json.Json]) -> JMap
 
 // The text stored under k, or "".
 fn text_at(m: JMap, k: Str) -> Str
-    requires strmap.ok(m.idx)
 {
     match jget(m, k) {
         Some(v) => {
@@ -966,18 +955,17 @@ fn evidence_changes(old: [json.Json], new: [json.Json]) -> [json.Json] {
 }
 
 fn extern_evidence(certs: [json.Json]) -> JMap
-    ensures strmap.ok(result.idx)
 {
     var m = jmap()
     var c = 0
     while c < len(certs)
-        invariant 0 <= c && strmap.ok(m.idx)
+        invariant 0 <= c
         decreases len(certs) - c
     {
         let xs = items(certs[c], "trusted_externs")
         var i = 0
         while i < len(xs)
-            invariant 0 <= i && strmap.ok(m.idx)
+            invariant 0 <= i
             decreases len(xs) - i
         {
             match json.as_str(value_of(xs[i], "evidence")) {
@@ -996,7 +984,6 @@ fn extern_evidence(certs: [json.Json]) -> JMap
 // ---- keys in order
 
 fn keys_of(m: JMap) -> [Str]
-    requires strmap.ok(m.idx)
 {
     var out = array(0, "")
     var i = 0
@@ -1017,15 +1004,12 @@ struct JMap {
 }
 
 fn jmap() -> JMap
-    ensures strmap.ok(result.idx)
 {
     return JMap { idx: strmap.new(), vals: [] }
 }
 
 // Put v under k (a later value replaces an earlier one).
 fn jput(inout m: JMap, k: Str, v: json.Json)
-    requires strmap.ok(m.idx)
-    ensures strmap.ok(m.idx)
 {
     var idx = m.idx
     m.idx = strmap.new()
@@ -1047,7 +1031,6 @@ fn jput(inout m: JMap, k: Str, v: json.Json)
 }
 
 fn jget(m: JMap, k: Str) -> Option<json.Json>
-    requires strmap.ok(m.idx)
 {
     match strmap.get(m.idx, k) {
         Some(j) => {
@@ -1061,14 +1044,12 @@ fn jget(m: JMap, k: Str) -> Option<json.Json>
 }
 
 fn jhas(m: JMap, k: Str) -> Bool
-    requires strmap.ok(m.idx)
 {
     return strmap.contains(m.idx, k)
 }
 
 // The keys of both maps, sorted, without repeats.
 fn sorted_keys(a: JMap, b: JMap) -> [Str]
-    requires strmap.ok(a.idx) && strmap.ok(b.idx)
 {
     var ks = keys_of(a)
     let kb = keys_of(b)

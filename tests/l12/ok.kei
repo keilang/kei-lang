@@ -1,0 +1,188 @@
+// A condition on the fields of a struct holds of every value of it (ADR 0131).
+
+import "std/arrays"
+import "std/hashmap"
+import "std/strmap"
+
+struct Span: Ord + Show { lo: Int, hi: Int } where self.lo <= self.hi
+
+spec fn wide(s: Span) -> Bool {
+    return s.lo + 2 <= s.hi
+}
+
+// A condition may use a definition, and be about a part that has one.
+struct Named { s: Span, name: Str } where wide(self.s) && len(self.name) > 0
+
+struct Row { spans: [Span], last: Option<Span> }
+
+// Each instance of a generic struct has the condition.
+struct Few<T> { xs: [T] } where len(self.xs) <= 3
+
+fn size(s: Span) -> Int
+    requires -1000 < s.lo && s.hi < 1000
+    ensures result >= 0
+{
+    return s.hi - s.lo
+}
+
+// Between the two assignments `s` need not be a Span.
+fn shift(inout s: Span)
+    requires -1000 < s.lo && s.hi < 1000
+    ensures s.lo == old(s).lo + 10 && s.hi == old(s).hi + 10
+{
+    s.lo = s.lo + 10
+    s.hi = s.hi + 10
+}
+
+fn swapped(a: Int, b: Int) -> Span
+    ensures (result.lo == a && result.hi == b) || (result.lo == b && result.hi == a)
+{
+    var s = Span { lo: a, hi: a }
+    s.hi = b
+    if s.hi < s.lo {
+        s.hi = s.lo
+        s.lo = b
+    }
+    return s
+}
+
+// The loop does not say that `s` stays a Span.
+fn cover(xs: [Int]) -> Span
+    requires len(xs) > 0
+    ensures forall i in 0..len(xs): result.lo <= xs[i] && xs[i] <= result.hi
+{
+    var s = Span { lo: xs[0], hi: xs[0] }
+    for i in 0..len(xs)
+        invariant forall j in 0..i: s.lo <= xs[j] && xs[j] <= s.hi
+    {
+        if xs[i] < s.lo {
+            s.lo = xs[i]
+            continue
+        }
+        if s.hi < xs[i] { s.hi = xs[i] }
+    }
+    return s
+}
+
+// A `break` may leave the variable as it is; the value is mended after it.
+fn stretch(s: Span, steps: Int) -> Span
+{
+    var t = s
+    for i in 0..steps {
+        if i == 3 {
+            t.hi = t.lo
+            t.lo = 7
+            break
+        }
+        if t.hi < 1000 { t.hi = t.hi + 1 }
+    }
+    if t.lo > t.hi { t.hi = t.lo }
+    return t
+}
+
+fn pick(xs: [Span], i: Int) -> Int
+    requires 0 <= i && i < len(xs)
+    ensures xs[i].lo <= result
+{
+    return xs[i].hi
+}
+
+fn from(n: Named) -> Int
+    ensures result > n.s.lo
+{
+    return n.s.hi
+}
+
+fn renamed(n: Named, name: Str) -> Named
+    requires len(name) > 0
+{
+    return n with { name = name, s.hi = if n.s.hi < 100 { n.s.hi + 1 } else { n.s.hi } }
+}
+
+fn add(inout r: Row, s: Span)
+    ensures len(r.spans) == len(old(r).spans) + 1
+{
+    r.spans = push(r.spans, s)
+    r.last = Some(s)
+}
+
+fn last_size(r: Row) -> Int
+{
+    return match r.last {
+        Some(s) => if -1000 < s.lo && s.hi < 1000 { size(s) } else { -1 },
+        None => 0,
+    }
+}
+
+fn add_few<T>(inout f: Few<T>, x: T) -> Bool
+    ensures len(f.xs) >= len(old(f).xs)
+{
+    if len(f.xs) >= 3 { return false }
+    f.xs = push(f.xs, x)
+    return true
+}
+
+lemma fn wide_apart(s: Span, t: Span)
+    requires wide(s) && s.hi <= t.lo
+    ensures s.lo + 2 <= t.hi
+{}
+
+fn apart(s: Named, t: Span) -> Int
+    requires s.s.hi <= t.lo && -1000 < s.s.lo && t.hi < 1000
+    ensures result >= 2
+{
+    wide_apart(s.s, t)
+    return t.hi - s.s.lo
+}
+
+fn totals(xs: [Span]) -> strmap.Map<Span>
+{
+    var m: strmap.Map<Span> = strmap.new()
+    for i in 0..len(xs) {
+        strmap.put(&m, to_str(xs[i].lo), xs[i])
+    }
+    return m
+}
+
+fn both(s: Span, t: Span) -> Int
+    requires -1000 < s.lo && s.hi < 1000 && -1000 < t.lo && t.hi < 1000
+{
+    var n = 0
+    scope c {
+        let a = c.spawn(size, s)
+        let b = c.spawn(size, t)
+        n = a.await
+        if n < 100000 && n >= 0 {
+            let m = b.await
+            if m < 100000 && m >= 0 { n = n + m }
+        }
+    }
+    return n
+}
+
+fn main(io: Io) {
+    var s = swapped(9, 4)
+    println(io, to_str(s))
+    shift(&s)
+    println(io, to_str(s) + " " + to_str(cover([3, -1, 8])) + " " + to_str(stretch(s, 9)) + " " + to_str(stretch(s, 2)))
+    let n = renamed(Named { s: Span { lo: 1, hi: 5 }, name: "a" }, "bc")
+    println(io, to_str(from(n)) + n.name)
+    var r = Row { spans: [], last: None }
+    add(&r, s)
+    add(&r, n.s)
+    println(io, to_str(r.spans[1]) + " " + to_str(last_size(r)))
+    var f: Few<Span> = Few { xs: [s] }
+    let a = add_few(&f, s)
+    let b = add_few(&f, n.s)
+    let c = add_few(&f, n.s)
+    println(io, to_str(a) + " " + to_str(b) + " " + to_str(c) + " " + to_str(len(f.xs)))
+    let sorted = arrays.sort(f.xs)
+    println(io, to_str(s == f.xs[0]) + " " + to_str(n.s < s) + " " + to_str(sorted[0]))
+    println(io, to_str(strmap.get(totals(r.spans), "14")))
+    println(io, to_str(both(Span { lo: 1, hi: 5 }, Span { lo: 1, hi: 8 })))
+    var seen: hashmap.Set<Span> = hashmap.new_set()
+    let first = hashmap.set_add(&seen, s)
+    println(io, to_str(first) + " " + to_str(hashmap.set_has(seen, s)))
+    if n.s.hi <= 14 { println(io, to_str(apart(n, Span { lo: 14, hi: 19 }))) }
+    println(io, to_str(pick([s], 0)))
+}

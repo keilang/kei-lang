@@ -13,6 +13,7 @@
 import "github.com/keilang/kei-lang/compiler/load"
 import "github.com/keilang/kei-lang/compiler/parse"
 import "github.com/keilang/kei-lang/compiler/check"
+import "github.com/keilang/kei-lang/compiler/mono"
 
 // ---- an index from strings to ints (first entry wins)
 
@@ -1537,6 +1538,31 @@ fn is_refinement(g: Prog, t: Str) -> Bool {
     return ix_get(g.tix, t) >= 0
 }
 
+// `struct S { .. } where P` is `type S = S$bare where P` here (ADR 0131).
+// S$bare if t is such an S, else "".
+fn bare_of(g: Prog, t: Str) -> Str {
+    let i = ix_get(g.tix, t)
+    if 0 <= i && i < len(g.types) && struct_of(g, g.types[i].base) >= 0 {
+        return g.types[i].base
+    }
+    return ""
+}
+
+// What the `where` of a says of `self`. The condition of a struct is told, and
+// shown, one part of its `&&` at a time: it can be long.
+fn conditions(g: Prog, a: TDecl) -> [Int] {
+    if struct_of(g, a.base) >= 0 {
+        return conjuncts(unit_p(g, a.unit), a.pred)
+    }
+    return [a.pred]
+}
+
+// Whether every value of type t is one of type `want`: it is that type, or
+// `want` is the bare struct of t.
+fn is_also(g: Prog, t: Str, want: Str) -> Bool {
+    return t == want || (t != "" && bare_of(g, t) == want)
+}
+
 // ---- the generator
 
 // A fact: `lhs` is the constant a definition defines (-1 if none), `tf` marks
@@ -2897,8 +2923,11 @@ fn type_facts_strings(inout g: G, ty: Str, t: Str, fuel: Int) -> [Str]
                 out = push(out, w)
             }
         }
-        let pr = eval(&g, a.unit, a.pred, env, &scratch, true, fuel - 1)
-        out = push(out, pr.t)
+        let cs = conditions(g.prog, a)
+        for c in 0..len(cs) {
+            let pr = eval(&g, a.unit, cs[c], env, &scratch, true, fuel - 1)
+            out = push(out, pr.t)
+        }
         return out
     }
     let si = struct_of(g.prog, ty)
@@ -3239,8 +3268,11 @@ fn push_type_facts_ex(inout g: G, inout assume: [Int], ty: Str, t: Str, syms: [I
         var env = array(0, Bind { name: "", t: "", ty: "" })
         env = push(env, Bind { name: "self", t: t, ty: a.base })
         var scratch = array(0, 0)
-        let pr = eval(&g, a.unit, a.pred, env, &scratch, true, fuel - 1)
-        push_type_fact(&g, &assume, pr.t)
+        let cs = conditions(g.prog, a)
+        for c in 0..len(cs) {
+            let pr = eval(&g, a.unit, cs[c], env, &scratch, true, fuel - 1)
+            push_type_fact(&g, &assume, pr.t)
+        }
         return
     }
     let si = struct_of(g.prog, ty)
@@ -4276,7 +4308,7 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             if !inspec {
                 let a_snap = assume
                 let xn = parse.node(p, x)
-                check_refinement(&g, sd.fields[j].ty, v.t, "field `" + sd.fields[j].name + "` satisfies its type", xn.line, xn.col, a_snap, fuel - 1)
+                check_code(&g, u, x, env, sd.fields[j].ty, v.t, "field `" + sd.fields[j].name + "` satisfies its type", xn.line, xn.col, a_snap, fuel - 1)
             }
             vals = vals + " " + v.t
             j = j + 1
@@ -6256,7 +6288,7 @@ fn fitting(g: G, f: FDecl, u: Int, args: [Int], env: [Bind], targs: [T2], fuel: 
         let pt = f.params[i].ty
         let t = targs[i].t
         let made = known_type(g, t)
-        var fits = made == pt || has_t2(g.valid, t, pt)
+        var fits = is_also(g.prog, made, pt) || has_t2(g.valid, t, pt)
         if !fits && !is_cap(pt) && !has_where(g.prog, pt) {
             fits = made != ""
             if !fits && fuel > 0 {
@@ -6533,7 +6565,7 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         if !inspec {
             let a_snap = assume
             let vn = parse.node(p, n.kids[1])
-            check_refinement(&g, elem, targs[1].t, "pushed element satisfies its type", vn.line, vn.col, a_snap, fuel - 1)
+            check_code(&g, u, n.kids[1], env, elem, targs[1].t, "pushed element satisfies its type", vn.line, vn.col, a_snap, fuel - 1)
         }
         let an = arr_name(g.prog, elem)
         let t = "(mk_" + an + " (store (dat_" + an + " " + xs + ") (ln_" + an + " " + xs + ") " + targs[1].t + ") (+ (ln_" + an + " " + xs + ") 1))"
@@ -6605,7 +6637,7 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
                 decreases len(targs) - j
             {
                 let an = parse.node(p, n.kids[j])
-                check_refinement(&g, vd.fields[j], targs[j].t, "argument of `" + name + "` satisfies its type", an.line, an.col, a_snap, fuel - 1)
+                check_code(&g, u, kid(n, j), env, vd.fields[j], targs[j].t, "argument of `" + name + "` satisfies its type", an.line, an.col, a_snap, fuel - 1)
                 j = j + 1
             }
         }
@@ -6738,7 +6770,7 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             decreases len(f.params) - j
         {
             if !is_cap(f.params[j].ty) {
-                check_refinement(&g, f.params[j].ty, targs[j].t, "argument `" + f.params[j].name + "` of `" + name + "` satisfies its type", n.line, n.col, a_snap, fuel - 1)
+                check_code(&g, u, kid(n, j), env, f.params[j].ty, targs[j].t, "argument `" + f.params[j].name + "` of `" + name + "` satisfies its type", n.line, n.col, a_snap, fuel - 1)
             }
             j = j + 1
         }
@@ -7018,7 +7050,7 @@ fn check_place(inout g: G, u: Int, k: Int, env: [Bind], ty: Str, x: T2, what: St
     } else if g.ghost {
         settle(&g, u, k, env, ty, x, what, line, col, assume, fuel - 1)
     } else {
-        check_refinement(&g, ty, x.t, what, line, col, assume, fuel - 1)
+        check_code(&g, u, k, env, ty, x.t, what, line, col, assume, fuel - 1)
     }
 }
 
@@ -7034,7 +7066,9 @@ fn settle(inout g: G, u: Int, k: Int, env: [Bind], ty: Str, x: T2, what: Str, li
         unported(&g, "nesting too deep")
         return
     }
-    if x.ty == ty && names_value(g, unit_p(g.prog, u), k, env, fuel - 1) {
+    let p = unit_p(g.prog, u)
+    let open = parse.node(p, k).kind == "var" && is_open(g, x.t, ty)
+    if is_also(g.prog, x.ty, ty) && !open && names_value(g, p, k, env, fuel - 1) {
         return
     }
     if !has_where(g.prog, ty) && !has(parts(g.prog, ty), "F64") {
@@ -7056,6 +7090,109 @@ fn settle(inout g: G, u: Int, k: Int, env: [Bind], ty: Str, x: T2, what: Str, li
     for i in 0..len(facts) {
         vc(&g, what, line, col, a, facts[i])
     }
+}
+
+// A variable of type `struct S { .. } where P` is open after `x.f = v`: P need
+// not hold of it until it is used as an S. Its constant is an S$bare then,
+// which nobody takes for an S; its fields satisfy their types all the same.
+fn is_open(g: G, t: Str, ty: Str) -> Bool {
+    let c = tok_at_id(t, 0, len(t))
+    let bare = bare_of(g.prog, ty)
+    return bare != "" && !(c >= 1 && c < len(g.decls) && g.decls[c].name == t && g.decls[c].ty == ty)
+}
+
+// The obligation that the variable x, if it is open, is one of its type.
+fn close(inout g: G, x: Bind, what: Str, line: Int, col: Int, assume: [Int], fuel: Int)
+    requires fuel >= 0
+{
+    if is_open(g, x.t, x.ty) {
+        check_conditions(&g, x.ty, x.t, "`" + x.name + "` satisfies its type" + what, line, col, assume, fuel)
+    }
+}
+
+// The obligation that t, the value of node k of the code, is one of type want.
+// The fields of a struct literal and those of a variable are shown to satisfy
+// their types where they are given: what is left is the `where` of the struct.
+fn check_code(inout g: G, u: Int, k: Int, env: [Bind], want: Str, t: Str, what: Str, line: Int, col: Int, assume: [Int], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return
+    }
+    if !g.ghost && conditional(g.prog, want) {
+        let p = unit_p(g.prog, u)
+        let n = parse.node(p, k)
+        let i = env_get(env, n.text)
+        // `x` or `&x`
+        let named = (n.kind == "var" || n.kind == "inout") && i >= 0 && env[i].t == t
+        let open = named && is_open(g, t, want)
+        if bare_of(g.prog, want) != "" && (n.kind == "lit" || open) {
+            check_conditions(&g, want, t, what, line, col, assume, fuel - 1)
+            return
+        }
+        if !open && (names_value(g, p, k, env, fuel - 1) || (named && known_type(g, t) == want) || made_as(g.prog, n, want)) {
+            return
+        }
+    }
+    check_refinement(&g, want, t, what, line, col, assume, fuel - 1)
+}
+
+// Whether node n of the code only gives values of type want: a call of a
+// function that returns one has it from there, and the fields of a literal were
+// shown to satisfy their types (what a `where` of its own says is asked apart).
+fn made_as(g: Prog, n: parse.Node, want: Str) -> Bool {
+    if n.kind == "lit" {
+        return n.text == want
+    }
+    let f = if n.kind == "call" { find_fn(g, n.text) } else { -1 }
+    return f >= 0 && f < len(g.fns) && g.fns[f].kind == "function" && g.fns[f].ret == want
+}
+
+// The obligations of the `where` of the struct type want for t, one for each
+// part, which may use the parts before it.
+fn check_conditions(inout g: G, want: Str, t: Str, what: Str, line: Int, col: Int, assume: [Int], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    let i = ix_get(g.prog.tix, want)
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return
+    }
+    if i < 0 || i >= len(g.prog.types) {
+        return
+    }
+    let a = g.prog.types[i]
+    let env = [Bind { name: "self", t: t, ty: a.base }]
+    let cs = conditions(g.prog, a)
+    var known = assume
+    for c in 0..len(cs) {
+        var scratch = array(0, 0)
+        let part = if len(cs) > 1 { what + " (part " + to_str(c + 1) + " of its `where`)" } else { what }
+        let w = spec_wf(&g, a.unit, cs[c], env, &scratch, array(0, ""), fuel - 1)
+        if w != "true" {
+            vc(&g, part, line, col, known, w)
+        }
+        let pr = eval(&g, a.unit, cs[c], env, &scratch, true, fuel - 1)
+        vc(&g, part, line, col, known, pr.t)
+        push_fact(&g, &known, pr.t)
+    }
+}
+
+// Whether a value of type t is or holds a struct with a `where`.
+fn conditional(g: Prog, t: Str) -> Bool {
+    if !has_where(g, t) {
+        return false
+    }
+    let ps = parts(g, t)
+    for i in 0..len(ps) {
+        if bare_of(g, ps[i]) != "" {
+            return true
+        }
+    }
+    return false
 }
 
 // Whether node k is a variable of the function being verified or a part of
@@ -7245,7 +7382,7 @@ fn proper_call(g: G, u: Int, n: parse.Node, env: [Bind], top: Bool, astray: Bool
         var names = env
         var runs = no_runs()
         let t = value_type(g.prog, unit_p(g.prog, u), k, &names, &runs, fuel - 1)
-        let whose = if t == pt && !astray { part_of(g, unit_p(g.prog, u), k, env, fuel - 1) } else { "" }
+        let whose = if is_also(g.prog, t, pt) && !astray { part_of(g, unit_p(g.prog, u), k, env, fuel - 1) } else { "" }
         lost = lost || (whose == "" && has(g.wide, wide_name(f, i)))
         inner = push(inner, Bind { name: f.params[i].name, t: whose, ty: pt })
         seen = seen + if whose == "" { " -" } else { " +" }
@@ -7314,8 +7451,9 @@ fn bind(inout g: G, inout st: State, name: Str, ty: Str, term: Str, fuel: Int)
     st.env = env
 }
 
+// at: the node of the value `res` that is returned, or -1
 // at_return: the path ends at a `return` on `line` (else at the body's end)
-fn check_ensures(inout g: G, f: FDecl, st: State, res: Str, has_result: Bool, at_return: Bool, line: Int, col: Int, fuel: Int)
+fn check_ensures(inout g: G, f: FDecl, st: State, at: Int, res: Str, has_result: Bool, at_return: Bool, line: Int, col: Int, fuel: Int)
     requires fuel >= 0
     decreases fuel
 {
@@ -7326,13 +7464,19 @@ fn check_ensures(inout g: G, f: FDecl, st: State, res: Str, has_result: Bool, at
     var env = st.env
     if has_result {
         env_set(&env, "result", res, f.ret)
-        check_refinement(&g, f.ret, res, "return value satisfies its type", line, col, st.assume, fuel - 1)
+        check_code(&g, f.unit, at, st.env, f.ret, res, "return value satisfies its type", line, col, st.assume, fuel - 1)
     }
     // the obligations name the statement that ends this path
     let outer = g.ret_line
     g.ret_line = 0
     if at_return {
         g.ret_line = line
+    }
+    for j in 0..len(f.params) {
+        let e = env_get(st.env, f.params[j].name)
+        if f.params[j].byref && e >= 0 {
+            close(&g, st.env[e], " at the end", line, col, st.assume, fuel - 1)
+        }
     }
     var i = 0
     while i < len(f.posts)
@@ -8118,10 +8262,12 @@ fn joined(inout g: G, before: State, first: Int, ps: [Path], all: Bool, fuel: In
         // the value on the last path, or that on each path before it
         var t = ""
         var same = true
+        var open = false
         for k in 0..len(ps) {
             let i = len(ps) - 1 - k
             let e = env_get(ps[i].env, names[n])
             let v = if e >= 0 { ps[i].env[e].t } else { "" }
+            open = open || is_open(g, v, ty)
             if k == 0 {
                 t = v
             } else if v != t {
@@ -8131,9 +8277,11 @@ fn joined(inout g: G, before: State, first: Int, ps: [Path], all: Bool, fuel: In
         }
         if !same {
             let id = next_id(g)
-            let c = fresh_const(&g, names[n], ty)
+            // a variable is open if it is on one of the paths
+            let cty = if open { bare_of(g.prog, ty) } else { ty }
+            let c = fresh_const(&g, names[n], cty)
             push_def(&g, &assume, id, "(= " + c + " " + t + ")")
-            push_range_facts(&g, &assume, ty, c, fuel)
+            push_range_facts(&g, &assume, cty, c, fuel)
             t = c
         }
         env_set(&env, names[n], t, ty)
@@ -8160,7 +8308,8 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         st.assume = a
         let task = parse.node(p, kid(s, 1)).kind == "spawn"
         apply_pending(&g, &st, fuel - 1)
-        var ty = x.ty
+        // `S { .. }` makes an S$bare, and the variable is an S
+        var ty = mono.whole_type(x.ty)
         if kid(s, 0) >= 0 {
             ty = tstr(p, kid(s, 0))
         }
@@ -8209,7 +8358,10 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
             m = m + 1
         }
         let cid = next_id(g)
-        let c = fresh_const(&g, s.text, ty)
+        // a struct with a `where` is open from here on
+        let bare = bare_of(g.prog, ty)
+        let cty = if bare != "" { bare } else { ty }
+        let c = fresh_const(&g, s.text, cty)
         // the selectors of the new value only: the fields passed through
         // do not need their element facts
         let ev = extract(xv.t, len(g.decls), true)
@@ -8228,7 +8380,7 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         g.facts = push(g.facts, Fact { text: ftxt, th: str_hash(ftxt), lhs: cid, tf: false, br: false, sb: false, sels: array(0, ""), syms: syms, tsels: ev.sels, imp: false, dat: ev.dat, gated: false })
         var sa = push(st.assume, fid)
         if g.ghost {
-            push_type_facts(&g, &sa, ty, c, fuel - 1)
+            push_type_facts(&g, &sa, cty, c, fuel - 1)
         }
         st.assume = sa
         var env = st.env
@@ -8391,7 +8543,7 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
             st.assume = a
             r = x.t
         }
-        check_ensures(&g, f, st, r, has_r, true, s.line, s.col, fuel - 1)
+        check_ensures(&g, f, st, kid(s, 0), r, has_r, true, s.line, s.col, fuel - 1)
         st.left = "return"
         return one(st)
     }
@@ -8538,6 +8690,12 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
     }
     var modified = array(0, "")
     assigned_vars(p, kid(s, 3), &modified, len(p.nodes))
+    for m in 0..len(modified) {
+        let j = env_get(st.env, modified[m])
+        if j >= 0 {
+            close(&g, st.env[j], " where the loop starts", s.line, s.col, st.assume, fuel - 1)
+        }
+    }
     var h = st
     i = 0
     while i < len(modified)
@@ -8624,6 +8782,12 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
                 let n = parse.node(p, invs[i])
                 vc(&g, "loop invariant preserved", n.line, n.col, a, x.t)
                 i = i + 1
+            }
+            for m in 0..len(modified) {
+                let j = env_get(end.env, modified[m])
+                if j >= 0 && env_get(st.env, modified[m]) >= 0 {
+                    close(&g, end.env[j], " where the loop goes on", s.line, s.col, end.assume, fuel - 1)
+                }
             }
             if d >= 0 {
                 var scratch = array(0, 0)
@@ -9561,7 +9725,7 @@ fn obligations(inout g: G, fi: Int, probe: Str, k: Int, fuel: Int)
         {
             if ends[i].left == "" {
                 let fnode = parse.node(unit_p(prog, f.unit), f.node)
-                check_ensures(&g, f, ends[i], "", false, false, fnode.line, fnode.col, fuel)
+                check_ensures(&g, f, ends[i], -1, "", false, false, fnode.line, fnode.col, fuel)
             }
             i = i + 1
         }

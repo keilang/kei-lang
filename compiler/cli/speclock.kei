@@ -14,6 +14,7 @@ import "std/fs"
 import "std/json"
 import "std/strmap"
 import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/mono"
 import "github.com/keilang/kei-lang/compiler/verify"
 
 pub fn version() -> Int {
@@ -674,7 +675,8 @@ fn short_hash(s: Str) -> Str {
 // where something is (`lambda_12_7`, `$lo_3_5`) or counts through the file
 // (`x$box3`, `$idx1`), so it changes when unrelated code moves. A name of
 // the program stays: it has no `$`, and a function that the user called
-// `lambda_12_7` is not a lifted one.
+// `lambda_12_7` is not a lifted one. `S$bare`, the fields of a
+// `struct S .. where`, is written S.
 fn canon(g: Prog, raw: Str) -> Str {
     var made = array(0, "")
     var out = ""
@@ -699,7 +701,7 @@ fn canon(g: Prog, raw: Str) -> Str {
             j = word_end(raw, i + 1)
             let name = substr(raw, i, j)
             var word = steady_word(name)
-            if word == "" {
+            if word == "" && name != "$bare" {
                 if index_of(made, name) < 0 {
                     made = push(made, name)
                 }
@@ -791,10 +793,29 @@ fn type_dump(g: Prog, d: Decl) -> TypeDump {
     let k = d.node
     let name = sx_word(c, k, 2)
     if d.what == "type" {
-        let dump = "type " + pub_flag(d.public) + " " + sx_word(c, k, 3) + " " + sx_text(c, sx_kid(c, k, 4))
-        let text = pub_prefix(d.public) + "type " + name + " = " + short(sx_word(c, k, 3)) + " where " + expr(c, sx_kid(c, k, 4))
+        let base = sx_word(c, k, 3)
+        let holds = sx_text(c, sx_kid(c, k, 4))
+        let shown = " where " + expr(c, sx_kid(c, k, 4))
+        if mono.whole_type(base) == name && name != base {
+            // `struct S .. where P`, whose fields are those of S$bare
+            let b = find_type(g, base)
+            if b >= 0 {
+                let f = parts_dump(g, g.decls[b])
+                return TypeDump { kind: f.kind, dump: f.dump + strip_positions(" where " + holds), text: f.text + shown }
+            }
+        }
+        let dump = "type " + pub_flag(d.public) + " " + base + " " + holds
+        let text = pub_prefix(d.public) + "type " + name + " = " + short(base) + shown
         return TypeDump { kind: "type", dump: strip_positions(dump), text: text }
     }
+    return parts_dump(g, d)
+}
+
+// The fields of a struct, or the variants of an enum.
+fn parts_dump(g: Prog, d: Decl) -> TypeDump {
+    let c = g.c
+    let k = d.node
+    let name = sx_word(c, k, 2)
     let list = sx_at(c, sx_kid(c, k, 3))
     var dump = ""
     var shown = ""
@@ -931,7 +952,7 @@ pub fn entries(g: Prog, io: Fs) -> [Entry] {
     var todo = array(0, "")
     var i = 0
     while i < len(g.decls)
-        invariant 0 <= i && strmap.ok(index) && strmap.ok(types) && strmap.ok(variants)
+        invariant 0 <= i
         decreases len(g.decls) - i
     {
         let d = g.decls[i]
@@ -956,7 +977,7 @@ pub fn entries(g: Prog, io: Fs) -> [Entry] {
                 let list = sx_at(g.c, sx_kid(g.c, d.node, 3))
                 var v = 1
                 while v < len(list.kids)
-                    invariant 1 <= v && strmap.ok(variants)
+                    invariant 1 <= v
                     decreases len(list.kids) - v
                 {
                     let key = sx_word(g.c, list.kids[v], 0)
@@ -999,7 +1020,7 @@ pub fn entries(g: Prog, io: Fs) -> [Entry] {
     var steps = 0
     var top = len(todo)
     while 0 < top && top <= len(todo) && steps < big()
-        invariant 0 <= steps && strmap.set_ok(seen)
+        invariant 0 <= steps
         decreases big() - steps
     {
         steps = steps + 1
@@ -1035,9 +1056,15 @@ pub fn entries(g: Prog, io: Fs) -> [Entry] {
                                 let d = g.decls[k]
                                 let t = type_dump(g, d)
                                 refs = idents(t.dump)
-                                out = push(out,
-                                    Entry { group: "types", name: canon(g, n), kind: t.kind, text: [canon(g, t.text)], hash: short_hash(canon(g, t.dump)), file: d.file,
-                                        line: d.line, col: d.col, unstable: has_byte(n, '<') })
+                                let whole = mono.whole_type(n)
+                                if d.what == "struct" && whole != n {
+                                    // the fields of `struct S .. where` are in the entry of S
+                                    refs = push(refs, whole)
+                                } else {
+                                    out = push(out,
+                                        Entry { group: "types", name: canon(g, n), kind: t.kind, text: [canon(g, t.text)], hash: short_hash(canon(g, t.dump)),
+                                            file: d.file, line: d.line, col: d.col, unstable: has_byte(n, '<') })
+                                }
                                 found = true
                             }
                         }
@@ -1556,7 +1583,7 @@ pub fn check(io: Fs, path: Str, g: Prog) -> [load.Diag] {
     var names = strmap.new_set()
     var i = 0
     while i < len(now)
-        invariant 0 <= i && strmap.set_ok(names)
+        invariant 0 <= i
         decreases len(now) - i
     {
         let e = now[i]

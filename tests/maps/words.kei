@@ -3,13 +3,12 @@ import "std/strings"
 import "std/strmap"
 
 fn count_words(text: Str) -> strmap.Map<Int>
-    ensures strmap.ok(result)
 {
     let words = strings.fields(text)
     var m: strmap.Map<Int> = strmap.new()
     var i = 0
     while i < len(words)
-        invariant 0 <= i && i <= len(words) && strmap.ok(m)
+        invariant 0 <= i && i <= len(words)
         decreases len(words) - i
     {
         let w = words[i]
@@ -42,7 +41,7 @@ fn main(io: Io) {
     println(io, strmap.size(m))
     var i = 0
     while i < strmap.size(m)
-        invariant 0 <= i && strmap.ok(m)
+        invariant 0 <= i
         decreases strmap.size(m) - i
     {
         println(io, strmap.key_at(m, i))
