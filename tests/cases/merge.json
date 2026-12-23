@@ -1,0 +1,105 @@
+[
+ {
+  "name": "the ways through an `if`, a `match` or a `select` end in one state",
+  "args": [
+   "verify",
+   "tests/merge/ok.kei",
+   "--json"
+  ],
+  "env": {
+   "KEI_NO_CACHE": "1"
+  },
+  "exit": 0,
+  "json": {
+   "diagnostics": [],
+   "functions": {
+    "$all": [
+     {
+      "$some": {
+       "name": "strings",
+       "status": "proved",
+       "obligations": 1
+      }
+     },
+     {
+      "$some": {
+       "name": "arrays",
+       "status": "proved",
+       "obligations": 2
+      }
+     },
+     {
+      "$some": {
+       "name": "structs",
+       "status": "proved",
+       "obligations": 1
+      }
+     },
+     {
+      "$some": {
+       "name": "pushed",
+       "status": "proved",
+       "obligations": 2
+      }
+     },
+     {
+      "$some": {
+       "name": "local",
+       "status": "proved",
+       "obligations": 1
+      }
+     },
+     {
+      "$some": {
+       "name": "both",
+       "status": "proved",
+       "obligations": 13
+      }
+     },
+     {
+      "$some": {
+       "name": "matches",
+       "status": "proved",
+       "obligations": 17
+      }
+     },
+     {
+      "$some": {
+       "name": "arms",
+       "status": "proved",
+       "obligations": 3
+      }
+     },
+     {
+      "$some": {
+       "name": "selected",
+       "status": "proved",
+       "obligations": 4
+      }
+     },
+     {
+      "$some": {
+       "name": "digits",
+       "status": "proved",
+       "obligations": 1
+      }
+     },
+     {
+      "$some": {
+       "name": "pairs",
+       "status": "proved",
+       "obligations": 16
+      }
+     },
+     {
+      "$some": {
+       "name": "reused",
+       "status": "proved",
+       "obligations": 1
+      }
+     }
+    ]
+   }
+  }
+ }
+]

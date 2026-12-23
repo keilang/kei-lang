@@ -1,0 +1,26 @@
+// Soundness: n * 92233720368547758 is an Int only where the branch runs; that
+// the field of `item` is one must not bound n elsewhere.
+struct Item {
+    name: Str,
+    n: Int,
+}
+
+fn item(name: Str, n: Int) -> Item
+    requires 0 <= n && n < 100
+{
+    return Item { name: name, n: n * 92233720368547758 }
+}
+
+fn f(n: Int) -> Int
+    ensures result < 101
+{
+    var it = Item { name: "", n: 0 }
+    if 0 <= n && n < 100 {
+        it = item("a", n)
+    }
+    return n
+}
+
+fn main() {
+    let r = f(1)
+}

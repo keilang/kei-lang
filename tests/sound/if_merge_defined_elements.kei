@@ -1,0 +1,24 @@
+// Soundness: the result of `one` is defined by its argument, and only where the
+// branch runs is it an array of `Small`. If its type were assumed after the
+// `if` without the condition, every k would be a `Small`.
+type Small = Int where 0 <= self && self <= 9
+
+fn one(k: Int) -> [Small]
+    requires 0 <= k && k <= 9
+{
+    return [k]
+}
+
+fn f(k: Int) -> Int
+    ensures 0 <= result && result <= 9
+{
+    var xs: [Small] = []
+    if 0 <= k && k <= 9 {
+        xs = one(k)
+    }
+    return k
+}
+
+fn main() {
+    let r = f(1)
+}

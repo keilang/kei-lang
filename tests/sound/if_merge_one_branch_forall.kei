@@ -1,0 +1,22 @@
+// Soundness: what one branch knows of every element of an array holds after
+// the `if` only where that branch ran.
+fn nums(k: Int) -> [Int]
+    ensures len(result) == 2
+    ensures forall i in 0..len(result): result[i] == k
+{
+    return [k, k]
+}
+
+fn f(c: Bool) -> [Int]
+    ensures forall i in 0..len(result): result[i] == 1
+{
+    var xs: [Int] = [5]
+    if c {
+        xs = nums(1)
+    }
+    return xs
+}
+
+fn main() {
+    let r = f(true)
+}

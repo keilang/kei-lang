@@ -104,6 +104,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0099](0099-harness-in-parts.md) | 大きなテストハーネスを、いくつかのプログラムに分けて同時にコンパイルする | 採用 |
 | [0100](0100-one-c-library-per-target.md) | zig の C ライブラリを、対象と CPU の水準ごとに 1 回だけ作る | 採用 |
 | [0101](0101-functions-that-are-gone.md) | 消えた関数は、保証が失われるときだけ失敗にする | 採用 |
+| [0102](0102-one-state-after-branches.md) | 分岐のあとの状態を 1 つにまとめる | 採用 |
 | [0103](0103-names-of-the-compiler.md) | コンパイラが作る名前は、利用者が書けない名前にする | 採用 |
 | [0104](0104-axioms-hold-of-every-value.md) | 検証器の公理は、ソルバーの中にしかない値についても成り立つように書く | 採用 |
 | [0105](0105-proved-facts-where-they-were-proved.md) | 関数について証明したことは、証明した範囲でだけ使う | 採用 |

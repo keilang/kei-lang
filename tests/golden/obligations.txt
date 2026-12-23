@@ -136,12 +136,6 @@ fn walk
   precondition of `walk` 58:46
   termination: `decreases` of `walk` gets smaller 58:46
   integer overflow 72:23
-  integer overflow 72:23
-  integer overflow 72:23
-  loop invariant preserved 51:29
-  loop measure (decreases) strictly decreases 52:38
-  loop invariant preserved 51:29
-  loop measure (decreases) strictly decreases 52:38
   loop invariant preserved 51:29
   loop measure (decreases) strictly decreases 52:38
 fn main
@@ -165,26 +159,6 @@ fn apply
   integer overflow 29:55
   field `balance` satisfies its type 29:33
   field `balance` satisfies its type 29:33
-  return value satisfies its type 33:5
-  return value satisfies its type 33:5
-  return value satisfies its type 33:5
-  postcondition 15:23
-  postcondition 16:13
-  return value satisfies its type 33:5
-  return value satisfies its type 33:5
-  return value satisfies its type 33:5
-  postcondition 15:23
-  postcondition 16:13
-  return value satisfies its type 33:5
-  return value satisfies its type 33:5
-  return value satisfies its type 33:5
-  postcondition 15:23
-  postcondition 16:13
-  return value satisfies its type 33:5
-  return value satisfies its type 33:5
-  return value satisfies its type 33:5
-  postcondition 15:23
-  postcondition 16:13
   return value satisfies its type 33:5
   return value satisfies its type 33:5
   return value satisfies its type 33:5
@@ -368,10 +342,6 @@ fn reverse_preserves_length
 fn main
   precondition of `binary_search` 86:11
   precondition of `binary_search` 90:11
-  precondition of `binary_search` 90:11
-  precondition of `max_of` 94:17
-  precondition of `max_of` 94:17
-  precondition of `max_of` 94:17
   precondition of `max_of` 94:17
 == examples/strings.kei
 fn is_digit
@@ -1179,52 +1149,6 @@ fn main
   loop invariant preserved 97:60
   loop invariant preserved 97:60
   loop invariant preserved 97:60
-  loop invariant on entry 97:60
-  specification reads within bounds 97:60
-  precondition of `handle` 107:28
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  precondition of `handle` 107:28
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  integer overflow 109:52
-  integer overflow 109:52
-  loop invariant preserved 97:60
-  loop invariant preserved 97:60
-  loop invariant preserved 97:60
-  precondition of `std/os.exit` 117:9
   precondition of `std/os.exit` 117:9
 == examples/twophase.kei
 fn TwoPhase@init
@@ -1650,8 +1574,4 @@ fn main
   array index in bounds 134:64
   precondition of `std/os.exit` 138:17
   precondition of `std/http.listen` 143:15
-  precondition of `std/http.listen` 143:15
-  precondition of `std/os.exit` 162:9
-  precondition of `std/os.exit` 162:9
-  precondition of `std/os.exit` 162:9
   precondition of `std/os.exit` 162:9

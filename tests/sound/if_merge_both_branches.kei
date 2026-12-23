@@ -1,0 +1,36 @@
+// Soundness: the two branches say different things about the same variable;
+// neither holds of it after the `if` without the condition.
+type Small = Int where 0 <= self && self <= 9
+
+fn low(k: Int) -> [Small]
+    ensures len(result) == 1
+{
+    return [1]
+}
+
+fn word(k: Int) -> Str
+    ensures len(result) == k
+    requires 0 <= k && k <= 3
+{
+    return substr("abc", 0, k)
+}
+
+fn f(c: Bool, d: Bool) -> Int
+    ensures result == 3
+{
+    var s = "abc"
+    var xs: [Int] = [20]
+    if c {
+        s = word(1)
+    } else {
+        s = word(3)
+    }
+    if d {
+        xs = low(1)
+    }
+    return len(s)
+}
+
+fn main() {
+    let r = f(true, true)
+}

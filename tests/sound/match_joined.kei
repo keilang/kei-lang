@@ -1,0 +1,228 @@
+// After a statement that branches, what one arm learned holds only where that
+// arm ran. The contracts of the `wrong_` functions are false: each of them
+// would follow if the verifier told something of one arm in another, or took
+// the value that one arm gave a variable for that of another.
+
+enum Shape { Dot, Line(Int), Box(Int, Int) }
+
+type Never = Int where self > 0 && self < 0
+
+type Digit = Int where 0 <= self && self <= 9
+
+fn never() -> Never
+    requires false
+{
+    return 0
+}
+
+fn digit(n: Int) -> Digit
+    requires 0 <= n && n <= 9
+{
+    return n
+}
+
+fn twice(k: Int) -> [Int]
+    ensures len(result) == 2
+    ensures forall i in 0..len(result): result[i] == k
+{
+    return [k, k]
+}
+
+fn spin(c: Clock) -> Never {
+    while true
+        decreases *
+    {
+    }
+    return 1
+}
+
+fn wrong_value_of_the_last_arm(s: Shape) -> Int
+    ensures result == 3
+{
+    var n = 0
+    match s {
+        Dot => { n = 1 }
+        Line(w) => { n = 2 }
+        Box(w, h) => { n = 3 }
+    }
+    return n
+}
+
+fn wrong_value_of_the_first_arm(s: Shape) -> Int
+    ensures result != 2
+{
+    var n = 0
+    match s {
+        Dot => { n = 1 }
+        Line(w) => { n = 2 }
+        Box(w, h) => { n = 3 }
+    }
+    return n
+}
+
+fn wrong_values_swapped(s: Shape) -> Int
+    ensures match s { Dot => result == 2, Line(w) => result == 1, _ => result == 3 }
+{
+    var n = 0
+    match s {
+        Dot => { n = 1 }
+        Line(w) => { n = 2 }
+        _ => { n = 3 }
+    }
+    return n
+}
+
+// The arm that never runs calls a function whose result cannot exist.
+fn wrong_dead_arm(s: Shape, n: Int) -> Int
+    ensures result == 1
+{
+    match s {
+        Line(w) => {
+            if n > 0 && n < 0 {
+                let e = never()
+            }
+        }
+        _ => {}
+    }
+    return 0
+}
+
+// Only the arm that never ends can be left out afterwards.
+fn wrong_arm_that_never_ends(c: Clock, s: Shape) -> Int
+    ensures result == 1
+{
+    var n = 0
+    match s {
+        Line(w) => { let e = spin(c) }
+        Dot => { n = 1 }
+        _ => {}
+    }
+    return n
+}
+
+// `digit` is told to return 0 to 9 only where its argument is one.
+fn wrong_type_of_another_arm(s: Shape) -> Int
+    ensures match s { Line(w) => 0 <= w && w <= 9, _ => true }
+{
+    var n = 0
+    match s {
+        Line(w) => {
+            if 0 <= w && w <= 9 {
+                n = digit(w)
+            }
+        }
+        _ => {}
+    }
+    return n
+}
+
+// The two arms that go on say nothing of the one that returned.
+fn wrong_after_a_return(s: Shape) -> Int
+    ensures match s { Dot => result == 0, _ => result == 7 }
+{
+    var n = 0
+    match s {
+        Dot => { return 0 }
+        Line(w) => { n = 7 }
+        Box(w, h) => { n = 8 }
+    }
+    return n
+}
+
+// The first arm that matches runs, so the second one never does.
+fn wrong_after_every_shape(s: Shape) -> Int
+    ensures result == 2
+{
+    var n = 0
+    match s {
+        _ => { n = 1 }
+        Dot => { n = 2 }
+    }
+    return n
+}
+
+fn wrong_truth_value(b: Bool) -> Int
+    ensures b ==> result == 2
+{
+    var n = 0
+    match b {
+        true => { n = 1 }
+        false => { n = 2 }
+    }
+    return n
+}
+
+// Nothing tells which arm of a `select` ran.
+fn wrong_selected_arm(c: Clock) -> Int
+    ensures result == 1
+{
+    var n = 0
+    scope s {
+        let ch: Chan<Int> = s.channel(1)
+        select {
+            let v = ch.recv() => { n = 1 }
+            after_millis(c, 0) => { n = 2 }
+        }
+    }
+    return n
+}
+
+fn wrong_selected_facts(c: Clock) -> Int
+    ensures result == 1
+{
+    var n = 0
+    scope s {
+        let ch: Chan<Int> = s.channel(1)
+        select {
+            let v = ch.recv() => { let e = spin(c) }
+            after_millis(c, 0) => { n = 2 }
+        }
+    }
+    return n
+}
+
+// From the fourth `if` on, the branches are joined although `twice` tells
+// something of every element.
+fn wrong_elements(xs: [Int], a: Bool, b: Bool, c: Bool, d: Bool, e: Bool) -> [Int]
+    ensures forall i in 0..len(result): result[i] == 5
+{
+    var ys: [Int] = [4]
+    if a {
+        ys = twice(5)
+    }
+    if b {
+        ys = twice(5)
+    }
+    if c {
+        ys = twice(5)
+    }
+    if d {
+        ys = twice(5)
+    }
+    if e {
+        ys = twice(5)
+    }
+    return ys
+}
+
+// The name `v` belongs to a number in one arm and to a text after it.
+fn wrong_name_used_again(o: Option<Int>, b: Bool) -> Int
+    ensures result <= 2
+{
+    var n = 0
+    match o {
+        Some(v) => {
+            if v == 1 {
+                n = v
+            }
+        }
+        None => {}
+    }
+    if b {
+        let v = "abc"
+        n = len(v)
+    }
+    return n
+}
+
+fn main() {}
