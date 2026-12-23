@@ -1,0 +1,41 @@
+// A program whose log level and format come from its arguments. Its tasks log
+// at the same time.
+import "std/cli"
+import "std/core"
+import "std/json"
+import "std/log"
+import "std/os"
+
+// Answers a number of requests.
+struct Args: Json {
+    // How many
+    requests: Int,
+    // The least important events to log (info if left out)
+    log_level: Option<log.Level>,
+    // How to write them (text if left out)
+    log_format: Option<log.Format>,
+}
+
+fn answer(out: log.Output, l: log.Logger, n: Int) {
+    let r = log.with_fields(l, [log.field("request", n)])
+    log.debug(out, r, "begin", [])
+    log.info(out, r, "done", [log.field("path", "/a b")])
+}
+
+fn main(io: Io) {
+    let args: Result<Args, cli.Stop> = cli.parse("serve", os.args(io))
+    match args {
+        Ok(a) => {
+            let l = log.new(core.unwrap_or(a.log_level, log.Info), core.unwrap_or(a.log_format, log.Text))
+            log.warn(io, l, "from " + from_byte(255) + " outside", [])
+            scope s {
+                for i in 0..a.requests {
+                    s.spawn(answer, io, l, i)
+                }
+            }
+        }
+        Err(s) => {
+            cli.stop(io, s)
+        }
+    }
+}

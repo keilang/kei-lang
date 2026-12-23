@@ -1,0 +1,15 @@
+// A line break stays in the line.
+{
+    var o = ""
+    var run = 0
+    for i in 0..len(s)
+        invariant 0 <= run && run <= i && one_line(o)
+        invariant forall k in run..i: s[k] >= 32
+    {
+        if s[i] < 32 && s[i] != '\n' {
+            o = o + substr(s, run, i) + " "
+            run = i + 1
+        }
+    }
+    return o + substr(s, run, len(s))
+}

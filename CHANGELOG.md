@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- ログを書く `std/log` を加えた（ロードマップ S14、ADR 0136）: `log.info(io, l, "listening", [log.field("port", p)])` が、名前つきの値を 1 行（logfmt か JSON）で標準エラーに書く。値に改行が混ざっていても行は分かれず、`Secret` の値は渡せない。
 - コマンドの引数を構造体に読む `std/cli` を加えた（ロードマップ S13、ADR 0135）: `Json` を宣言した構造体を書き、`cli.parse("top", os.args(io))` で読む。`Option` と `Bool` のフィールドは `--name` で、ほかは位置で渡す。値を持つ列挙型は `todo add` のようなコマンドになる。`--help` の文は型とコメントから作る。`core.unwrap_or(ポート番号の Option, 80)` と `array(n, None)` の型引数も、注釈なしで決まるようにした。
 - 型から JSON Schema を作る `json.schema` を加えた（ロードマップ L14、ADR 0134）: `let s: json.Schema<Config> = json.schema()` の `s.value` を `json.encode` で書き出すと、AI のモデルに渡す道具の定義や OpenAPI 文書に使える。型・フィールド・バリアントの上のコメントが `description` に、`where` の範囲が `minimum`・`exclusiveMaximum`・`maxLength` などになる。
 - 自分の型を JSON と相互に変換できるようにした（ロードマップ L13、ADR 0133）: `struct Config: Json { name: Str, port: Port }` と宣言すると、`let c: Config = json.decode(text)?` で読み、`json.encode(c)` で書ける。読んだ値は型の `where` をすべて満たし、エラーは `db.pool: expected an integer, found a string` のように場所を言う。JSON での名前は `kind "type": Str` のように変えられる。`std/json` の `JsonError` に `path`、`Options` に `unknown_keys` を加えた。`json.Options { .. }` を自分で組み立てているプログラムには `unknown_keys: true` を足す

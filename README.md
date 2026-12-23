@@ -483,6 +483,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **L13** `struct Config: Json { name: Str, port: Port }` と宣言した型は、JSON と相互に変換できる。読んだ値は型の `where` を満たし、エラーは `db.pool: expected an integer, found a string` のように場所を言う
 - [x] **L14** `json.schema()` で、型から JSON Schema を作れる。コメントが説明に、`where` が範囲になるので、AI のモデルに渡す道具の定義を手で書かなくてよい
 - [x] **S13** `std/cli`: 引数を表す構造体を書くと、`cli.parse` がその値を返す。`--help` の文は型とコメントから作り、返した値は型の `where` を満たす
+- [x] **S14** `std/log`: 名前つきの値を持つログ（logfmt か JSON）。どんな値でも 1 つの出来事が 1 行になることを証明し、`Secret` の値は渡せない
 - [x] **R7** 証明の外にある部分を確かめる: `kei test --erased` は、実行時の検査を消したコードも同じ入力で動かして結果を比べる。CI は、gcc・clang・zig で作った 3 つの `kei` が同じ seed を書き出すことを確かめる
 - [x] **D13** 試用で残った 3 点: `kei fix` が `main` の結果型と `con.println(x)` も直す、後ろの `ensures` の反例を実行して前の `ensures` で止まったら、そう示す、`install.sh` が最新版を調べられないときに `KEI_VERSION` の指定を案内する
 - [x] **D12** 組み込みと同じ名前の関数（`push` など）には、その旨を伝えるエラーを 1 つだけ出す
@@ -535,7 +536,7 @@ kei build tests/fuzz -o target/fuzz && target/fuzz run --kei kei 1 1000 target/f
 ```
 
 ```
-std/                            同梱の標準ライブラリ（Kei 製。std/core・std/math・std/arrays・std/strings・std/strconv・std/fmt・std/strmap・std/intmap・std/hashmap・std/json・std/cli・std/encoding・std/http・std/tls・std/x509 は証明済み、std/os・std/net・std/crypto は信頼基盤の extern を含む）
+std/                            同梱の標準ライブラリ（Kei 製。std/core・std/math・std/arrays・std/strings・std/strconv・std/fmt・std/strmap・std/intmap・std/hashmap・std/json・std/cli・std/log・std/encoding・std/http・std/tls・std/x509 は証明済み、std/os・std/net・std/crypto は信頼基盤の extern を含む）
 compiler/                       Kei で書いた Kei のコンパイラ（すべて証明済み）
 compiler/seed/keifront.c        keifront が自分自身から生成した C（tools/bootstrap.sh がこれから kei をビルドする）
 runtime/                        生成するプログラムの C ランタイム
