@@ -13,13 +13,10 @@ fn sum(xs: [Int], lo: Int, hi: Int) -> Int
     ensures 0 <= result && result <= (hi - lo) * 1000
 {
     var t = 0
-    var i = lo
-    while i < hi
-        invariant lo <= i && i <= hi && 0 <= t && t <= (i - lo) * 1000
-        decreases hi - i
+    for i in lo..hi
+        invariant 0 <= t && t <= (i - lo) * 1000
     {
         t = t + xs[i]
-        i = i + 1
     }
     return t
 }

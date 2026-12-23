@@ -1093,9 +1093,9 @@ fn rec_hint() -> Str {
 // invariant that says too little about a variable the loop changes
 fn hint_for(kind: Str, in_loop: Bool) -> Str {
     if in_loop && contains(kind, "overflow") {
-        return "in a loop, the proof knows of a variable the loop changes only what the loop invariants say: add one that bounds it (for a counter that grows by one each iteration, `n <= i`), or a `requires` bounding the inputs it is built from"
+        return "in a loop, the proof knows of a variable that changes by more than a constant only what the loop invariants say: add one that bounds it (such as `s <= 100 * i`), or a `requires` bounding the inputs it is built from"
     } else if in_loop && contains(kind, "precondition") {
-        return "in a loop, the proof knows of a variable the loop changes only what the loop invariants say: if the callee's `requires` is about such a variable, add a loop invariant that keeps it true; otherwise add a check or a `requires` to the caller"
+        return "in a loop, the proof knows of a variable that changes by more than a constant only what the loop invariants say: if the callee's `requires` is about such a variable, add a loop invariant that keeps it true; otherwise add a check or a `requires` to the caller"
     } else if in_loop && contains(kind, "index") {
         return "prove `0 <= i && i < len(a)` first: in a loop, add it to the invariant (often `0 <= i && i <= len(a)` with the loop condition `i < len(a)`), or add an `if` guard"
     } else if contains(kind, "overflow") {
@@ -1108,6 +1108,8 @@ fn hint_for(kind: Str, in_loop: Bool) -> Str {
         return "the loop invariant is too weak or wrong; it must hold before the loop and after every iteration"
     } else if starts(kind, "termination: `decreases` of") {
         return "the function's `decreases` measure must be >= 0 on entry and strictly smaller at each recursive call"
+    } else if starts(kind, "loop measure from the condition") {
+        return "no `decreases` was written, so the difference of the two sides of the loop's comparison was tried: change the loop so that it shrinks in every iteration, or write a `decreases` with what does"
     } else if contains(kind, "decreases") {
         return "choose a measure that is >= 0 inside the loop and shrinks every iteration"
     } else if contains(kind, "precondition") {

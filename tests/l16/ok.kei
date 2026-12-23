@@ -1,0 +1,141 @@
+// Loops whose invariants and measures need not be written, because they show
+// at a glance.
+
+fn count(xs: [Int]) -> Int
+    ensures 0 <= result && result <= len(xs)
+{
+    var n = 0
+    for x in xs {
+        if x > 0 {
+            n = n + 1
+        }
+    }
+    return n
+}
+
+fn twice(xs: [Int]) -> Int
+    requires len(xs) <= 1000000
+    ensures 0 - len(xs) <= result && result <= 2 * len(xs)
+{
+    var n = 0
+    for x in xs {
+        if x > 0 {
+            n = n + 1
+        } else if x < 0 {
+            n = n - 1
+            continue
+        }
+        n = n + 1
+    }
+    return n
+}
+
+fn cleared(xs: [Int]) -> [Int]
+    ensures len(result) == len(xs)
+{
+    var out = xs
+    for i in 0..len(xs) {
+        out[i] = 0
+    }
+    return out
+}
+
+fn swapped(xs: [Int]) -> [Int]
+    ensures len(result) == len(xs)
+{
+    var out = xs
+    var i = 0
+    var j = len(xs) - 1
+    while i < j {
+        let t = out[i]
+        out[i] = out[j]
+        out[j] = t
+        i = i + 1
+        j = j - 1
+    }
+    return out
+}
+
+fn find(s: Str, c: Int) -> Int
+    ensures 0 <= result && result <= len(s)
+{
+    var i = 0
+    while i < len(s) && s[i] != c {
+        i = i + 1
+    }
+    return if i > len(s) { len(s) } else { i }
+}
+
+fn pairs(xs: [Int]) -> Int
+    ensures 0 <= result
+{
+    var n = 0
+    for x in xs {
+        for y in xs {
+            if x < y && n < 1000 {
+                n = n + 1
+            }
+        }
+    }
+    return n
+}
+
+fn countdown(n: Int) -> Int
+    ensures result <= n
+{
+    var i = n
+    while i > 0 {
+        i = i - 1
+    }
+    return i
+}
+
+fn positives(xs: [Int]) -> [Int]
+    ensures len(result) <= len(xs)
+{
+    var out: [Int] = []
+    for x in xs {
+        if x > 0 {
+            out = push(out, x)
+        }
+    }
+    return out
+}
+
+fn padded(xs: [Int], n: Int) -> [Int]
+    requires len(xs) <= n && n <= 1000000
+    ensures len(result) == n
+{
+    var out = xs
+    while len(out) < n {
+        out = push(out, 0)
+    }
+    return out
+}
+
+// Two variables that change in every round say how far the other is.
+fn sum_of_pairs(xs: [Int]) -> Int
+    requires len(xs) % 2 == 0
+    ensures result == len(xs) / 2
+{
+    var i = 0
+    var pairs = 0
+    while i < len(xs) {
+        i = i + 2
+        pairs = pairs + 1
+    }
+    return pairs
+}
+
+fn main(io: Io) {
+    println(io, count([1, -1, 2]))
+    println(io, twice([1, -1, 0]))
+    println(io, cleared([1, 2]))
+    println(io, swapped([1, 2, 3]))
+    println(io, find("kei", 'i'))
+    println(io, pairs([1, 2, 3]))
+    println(io, countdown(5))
+    println(io, positives([1, -1, 2]))
+    println(io, padded([7], 3))
+    println(io, sum_of_pairs([1, 2, 3, 4]))
+}

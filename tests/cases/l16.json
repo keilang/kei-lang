@@ -1,0 +1,8 @@
+[
+  {"name": "loops that need no invariants and no measure", "args": ["run", "--strict", "tests/l16/ok.kei"], "exit": 0, "stdout": "2\n2\n[0, 0]\n[3, 2, 1]\n2\n3\n0\n[1, 2]\n[7, 0, 0]\n2\n"},
+  {"name": "the same without the proof", "args": ["run", "--no-verify", "tests/l16/ok.kei"], "exit": 0, "stdout": "2\n2\n[0, 0]\n[3, 2, 1]\n2\n3\n0\n[1, 2]\n[7, 0, 0]\n2\n"},
+  {"name": "a condition that gives no measure", "args": ["check", "tests/l16/needs.kei"], "exit": 1, "stderr_has": ["needs.kei:8:5: error[K0210]: this `while` loop needs a `decreases` clause", "needs.kei:18:5: error[K0210]", "only a condition such as `i < n` on integers gives one by itself"]},
+  {"name": "a loop that does not get on is an error", "sh": "cat > $T/stuck.kei <<'E'\nfn f(n: Int) -> Int {\n    var i = 0\n    while i < n {\n        if i > 3 {\n            i = i + 1\n        }\n    }\n    return i\n}\n\nfn main(io: Io) {\n    println(io, f(3))\n}\nE\n$KEI verify $T/stuck.kei", "exit": 1, "stderr_has": ["cannot prove loop measure from the condition strictly decreases"]},
+  {"name": "a suggested invariant can be put into a loop without a measure", "sh": "cat > $T/top.kei <<'E'\nfn under(n: Int) -> Int\n    requires 0 <= n && n <= 1000\n    ensures result <= n\n{\n    var i = 0\n    var top = 0\n    while i < n {\n        top = i\n        i = i + 1\n    }\n    return top\n}\n\nfn main(io: Io) {\n    println(io, under(3))\n}\nE\n$KEI verify --json $T/top.kei 2> /dev/null", "exit": 1, "json": {"diagnostics": {"$some": {"code": "K0301", "fix": {"edits": [{"line": 7, "text": "\n        invariant top <= i\n    {"}]}}}}},
+  {"name": "kei explain K0210", "args": ["explain", "K0210"], "exit": 0, "stdout_has": ["A loop whose condition compares integers (`i < n`) has one by itself"]}
+]

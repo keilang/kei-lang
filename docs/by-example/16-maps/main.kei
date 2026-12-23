@@ -10,22 +10,16 @@ import "std/strmap"
 
 fn word_counts(text: Str) -> strmap.Map<Int>
 {
-    let words = strings.fields(text)
     var m: strmap.Map<Int> = strmap.new()
-    var i = 0
-    while i < len(words)
-        invariant 0 <= i && i <= len(words)
-        decreases len(words) - i
-    {
-        match strmap.get(m, words[i]) {
+    for word in strings.fields(text) {
+        match strmap.get(m, word) {
             Some(n) => {
                 if n < 1000000 {
-                    strmap.put(&m, words[i], n + 1)
+                    strmap.put(&m, word, n + 1)
                 }
             }
-            None => { strmap.put(&m, words[i], 1) }
+            None => { strmap.put(&m, word, 1) }
         }
-        i = i + 1
     }
     return m
 }

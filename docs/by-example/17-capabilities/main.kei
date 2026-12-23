@@ -15,13 +15,8 @@ fn greeting(names: [Str]) -> Str {
         return "hello, world"
     }
     var out = "hello"
-    var i = 0
-    while i < len(names)
-        invariant 0 <= i
-        decreases len(names) - i
-    {
-        out = out + ", " + names[i]
-        i = i + 1
+    for name in names {
+        out = out + ", " + name
     }
     return out
 }

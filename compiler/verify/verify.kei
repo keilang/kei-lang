@@ -8752,6 +8752,11 @@ fn select_stmt(inout g: G, f: FDecl, s: parse.Node, st0: State, fuel: Int) -> [S
     return out
 }
 
+// What the obligations about the measure of the loop s are called.
+fn measure_name(s: parse.Node) -> Str {
+    return if s.text == "guessed" { "loop measure from the condition" } else { "loop measure (decreases)" }
+}
+
 fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [State]
     requires fuel >= 0
     decreases fuel
@@ -8801,6 +8806,9 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
         }
         i = i + 1
     }
+    var shown = h.assume
+    assume_shown(&g, u, s, st.env, h.env, &shown)
+    h.assume = shown
     i = 0
     while i < len(invs)
         invariant 0 <= i && i <= len(invs)
@@ -8834,7 +8842,7 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
     }
     g.cur_vars = snapshot(f, b.env)
     if d >= 0 {
-        vc(&g, "loop measure (decreases) is non-negative", dn.line, dn.col, b.assume, "(>= " + d0 + " 0)")
+        vc(&g, measure_name(s) + " is non-negative", dn.line, dn.col, b.assume, "(>= " + d0 + " 0)")
     }
     var out = array(0, State { env: array(0, Bind { name: "", t: "", ty: "" }), assume: array(0, 0), left: "" })
     // the ways out of the loop by a `break`
@@ -8878,7 +8886,7 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
             if d >= 0 {
                 var scratch = array(0, 0)
                 let x = eval(&g, u, d, end.env, &scratch, true, fuel - 1)
-                vc(&g, "loop measure (decreases) strictly decreases", dn.line, dn.col, end.assume, "(< " + x.t + " " + d0 + ")")
+                vc(&g, measure_name(s) + " strictly decreases", dn.line, dn.col, end.assume, "(< " + x.t + " " + d0 + ")")
             }
         }
         e = e + 1

@@ -5,7 +5,7 @@ fn main(io: Io) {
         invariant 0 <= i && i <= 10
         decreases 10 - i
     {
-        n = n + 1
+        n = n + i % 2
         println(io, n)
         i = i + 1
     }

@@ -11,17 +11,13 @@ fn max_of(xs: [Int]) -> Int
     ensures exists i in 0..len(xs): xs[i] == result
 {
     var best = xs[0]
-    var i = 1
-    while i < len(xs)
-        invariant 1 <= i && i <= len(xs)
+    for i, x in xs
         invariant forall j in 0..i: xs[j] <= best
-        invariant exists j in 0..i: xs[j] == best
-        decreases len(xs) - i
+        invariant exists j in 0..len(xs): xs[j] == best
     {
-        if xs[i] > best {
-            best = xs[i]
+        if x > best {
+            best = x
         }
-        i = i + 1
     }
     return best
 }
@@ -32,13 +28,8 @@ fn squares(n: Int) -> [Int]
     ensures len(result) == n
 {
     var out: [Int] = []
-    var i = 0
-    while i < n
-        invariant 0 <= i && i <= n && len(out) == i
-        decreases n - i
-    {
+    for i in 0..n {
         out = push(out, i * i)
-        i = i + 1
     }
     return out
 }
