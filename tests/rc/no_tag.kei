@@ -1,0 +1,102 @@
+// Enums whose variant without fields is told apart by a null pointer in the
+// other one, with either variant first, in every place that makes or reads
+// one: literals, `match`, `is`, results of tasks, channels and copies.
+enum Stack { Item(Int, Stack), Empty }
+enum Text { Nothing, Words(Int, [Str], Str) }
+
+fn stack(n: Int) -> Stack
+    requires 0 <= n && n <= 1000
+    decreases n
+{
+    if n == 0 {
+        return Empty
+    }
+    return Item(n, stack(n - 1))
+}
+
+fn depth(s: Stack) -> Int
+    ensures 0 <= result && result <= 1000000
+    decreases s
+{
+    match s {
+        Empty => { return 0 }
+        Item(_, rest) => {
+            let n = depth(rest)
+            if n < 1000000 {
+                return n + 1
+            }
+            return n
+        }
+    }
+}
+
+fn named(n: Int) -> Option<Str> {
+    if n % 2 == 0 {
+        return None
+    }
+    return Some("n" + to_str(n))
+}
+
+fn show(o: Option<Str>) -> Str {
+    return match o {
+        Some(s) => s,
+        None => "-"
+    }
+}
+
+fn say(t: Text) -> Str {
+    return match t {
+        Nothing => "nothing",
+        Words(n, xs, s) => to_str(n) + to_str(len(xs)) + s
+    }
+}
+
+fn send_all(tx: Send<Option<Str>>, n: Int) {
+    for i in 0..n {
+        let _ = tx.send(named(i))
+    }
+}
+
+fn main(io: Io) {
+    let s = stack(3)
+    println(io, depth(Item(7, s)) + depth(s))
+    println(io, depth(Empty))
+    var ts = [Nothing, Words(1, [], ""), Words(2, ["a", "b"], "c")]
+    let before = ts
+    ts[0] = ts[2]
+    ts[2] = Nothing
+    for t in ts {
+        println(io, say(t))
+    }
+    println(io, say(before[0]) + say(before[2]))
+    var os: [Option<Str>] = array(3, None)
+    os[1] = named(1)
+    os[2] = Some("")
+    var line = ""
+    for o in os {
+        if o is Some {
+            line = line + "some "
+        }
+        line = line + show(o) + ","
+    }
+    println(io, line)
+    scope sc {
+        let ch: Chan<Option<Str>> = sc.channel(2)
+        sc.spawn(send_all, ch, 4)
+        let t = sc.spawn(named, 5)
+        var got = ""
+        while true
+            decreases *
+        {
+            match ch.recv() {
+                Some(o) => {
+                    got = got + show(o) + ","
+                }
+                None => {
+                    break
+                }
+            }
+        }
+        println(io, got + show(t.await))
+    }
+}

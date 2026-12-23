@@ -1206,7 +1206,8 @@ static void kei_own_init(void) {
        thread does */
     for (int b = 0; b < 256; b++) kei_byte_str((unsigned char)b);
 }
-/* The buffers this thread kept for reuse: freed when it ends. */
+/* The buffers this thread kept for reuse: freed when it ends, or for boxes,
+   which are parts of chunks, given to the other threads. */
 static void kei_pool_drain(void) {
     for (int c = 0; c < KEI_POOL_CLASSES; c++) {
         while (kei_pool[c]) {
@@ -1216,14 +1217,7 @@ static void kei_pool_drain(void) {
         }
         kei_pool_n[c] = 0;
     }
-    for (int c = 0; c < KEI_BOX_CLASSES; c++) {
-        while (kei_box_pool[c]) {
-            kei_box *b = kei_box_pool[c];
-            kei_box_pool[c] = b->next;
-            free(b);
-        }
-        kei_box_n[c] = 0;
-    }
+    kei_box_drain();
 }
 /* Tasks with a channel end run on threads of their own. A thread whose task
    has finished waits for the next such task (up to KEI_OWN_IDLE idle

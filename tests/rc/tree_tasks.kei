@@ -1,0 +1,72 @@
+// Trees made by some tasks and dropped by others: the boxes that one thread
+// frees go back to the threads that make them (runtime/core.c, kei_box_give).
+enum Tree { Leaf, Node(Tree, Int, Tree) }
+
+fn make(d: Int, v: Int) -> Tree
+    requires 0 <= d && d <= 30
+    decreases d
+{
+    if d == 0 {
+        return Leaf
+    }
+    return Node(make(d - 1, v), v, make(d - 1, v))
+}
+
+fn count(t: Tree) -> Int
+    ensures 0 <= result && result <= 1000000000
+    decreases t
+{
+    match t {
+        Leaf => { return 0 }
+        Node(l, _, r) => {
+            let n = 1 + count(l) + count(r)
+            if n > 1000000000 {
+                return 1000000000
+            }
+            return n
+        }
+    }
+}
+
+fn plant(tx: Send<Tree>, n: Int) {
+    for i in 0..n {
+        let _ = tx.send(make(10, i))
+    }
+}
+
+fn fell(rx: Recv<Tree>) -> Int
+    ensures 0 <= result && result < 1000000007
+{
+    var total = 0
+    while true
+        invariant 0 <= total && total < 1000000007
+        decreases *
+    {
+        match rx.recv() {
+            Some(t) => {
+                total = (total + count(t)) % 1000000007
+            }
+            None => {
+                break
+            }
+        }
+    }
+    return total
+}
+
+fn main(io: Io) {
+    var total = 0
+    for _ in 0..30
+        invariant 0 <= total && total < 1000000007
+    {
+        scope s {
+            let ch: Chan<Tree> = s.channel(4)
+            s.spawn(plant, ch, 300)
+            s.spawn(plant, ch, 300)
+            let a = s.spawn(fell, ch)
+            let b = s.spawn(fell, ch)
+            total = (total + a.await + b.await) % 1000000007
+        }
+    }
+    println(io, total)
+}

@@ -331,24 +331,98 @@ static inline void kei_release(kei_arr *a, void (*release_elem)(void *)) {
 }
 /* A box: the payload of a recursive type (ADR 0010), one value behind a
    reference count and nothing else (ADR 0079). Boxes are never written
-   after they are made, so they need no copy on write. Free boxes are kept
-   in lists by size, in steps of 16 bytes up to 256, each up to
-   KEI_POOL_KEEP bytes. */
+   after they are made, so they need no copy on write. Boxes of up to 256
+   bytes are cut from chunks, one after the other with nothing in between,
+   which keeps the nodes of a tree close together (ADR 0144). A free one goes
+   to the list of its size, in steps of 8 bytes, and stays there. */
 typedef struct kei_box { union { int64_t rc; struct kei_box *next; }; _Alignas(8) unsigned char data[]; } kei_box;
 #define KEI_CONST_BOX(T, ...) ({ static struct { union { int64_t rc; kei_box *next; }; T data; } kei_cb_ = { { KEI_IMMORTAL_RC }, __VA_ARGS__ }; (kei_box *)&kei_cb_; })
-#define KEI_BOX_CLASSES 16
+#define KEI_BOX_CLASSES 32
+#define KEI_BOX_CHUNK (INT64_C(64) << 10)
 KEI_STATE(KEI_TLS kei_box *kei_box_pool[KEI_BOX_CLASSES], {0});
+/* the part of the newest chunk that is not cut yet */
+KEI_STATE(KEI_TLS char *kei_box_cut, 0);
+KEI_STATE(KEI_TLS int64_t kei_box_left, 0);
+static inline int64_t kei_box_cls(int64_t esz) { return ((int64_t)sizeof(kei_box) + esz + 7) / 8 - 1; }
+#ifdef KEI_THREADS
+/* A thread that frees what others make would collect boxes for ever: when
+   its list of a size holds KEI_POOL_KEEP bytes, it gives the list away, and a
+   thread without boxes of that size takes the lists that were given. A given
+   list is linked to the next one through the data of its first box. The
+   last entry has what was left of the chunks of threads that ended, with the
+   number of bytes in place of the reference count. */
 KEI_STATE(KEI_TLS int64_t kei_box_n[KEI_BOX_CLASSES], {0});
-static inline int64_t kei_box_cls(int64_t esz) { return ((int64_t)sizeof(kei_box) + esz + 15) / 16 - 1; }
+KEI_STATE(kei_box *kei_box_given[KEI_BOX_CLASSES + 1], {0});
+static void kei_box_give(int64_t cls, kei_box *first) {
+    kei_box **link = (kei_box **)(void *)first->data;
+    *link = __atomic_load_n(&kei_box_given[cls], __ATOMIC_RELAXED);
+    while (!__atomic_compare_exchange_n(&kei_box_given[cls], link, first, 1, __ATOMIC_RELEASE, __ATOMIC_RELAXED)) {}
+}
+static kei_box *kei_box_take(int64_t cls) {
+    if (!__atomic_load_n(&kei_box_given[cls], __ATOMIC_RELAXED)) return 0;
+    kei_box *mine = __atomic_exchange_n(&kei_box_given[cls], (kei_box *)0, __ATOMIC_ACQUIRE);
+    if (!mine) return 0;
+    for (kei_box *l = *(kei_box **)(void *)mine->data; l;) {
+        kei_box *next = *(kei_box **)(void *)l->data;
+        kei_box_give(cls, l);
+        l = next;
+    }
+    return mine;
+}
+/* What this thread kept for reuse, given away when it ends. */
+static void kei_box_drain(void) {
+    for (int64_t c = 0; c < KEI_BOX_CLASSES; c++) {
+        if (kei_box_pool[c]) kei_box_give(c, kei_box_pool[c]);
+        kei_box_pool[c] = 0;
+        kei_box_n[c] = 0;
+    }
+    if (kei_box_left >= KEI_BOX_CLASSES * 8) {
+        kei_box *rest = (kei_box *)(void *)kei_box_cut;
+        rest->rc = kei_box_left;
+        kei_box_give(KEI_BOX_CLASSES, rest);
+    }
+    kei_box_left = 0;
+}
+#endif
+/* A box of a class whose list is empty. */
+static KEI_NOINLINE kei_box *kei_box_more(int64_t cls) {
+#ifdef KEI_THREADS
+    /* what a taken list holds is not counted: at worst this thread gives its
+       list away when it is twice as long */
+    kei_box_n[cls] = 0;
+    kei_box *t = kei_box_take(cls);
+    if (t) { kei_box_pool[cls] = t->next; return t; }
+#endif
+    int64_t size = (cls + 1) * 8;
+    if (kei_box_left < size) {
+        kei_box *rest = 0;
+#ifdef KEI_THREADS
+        rest = kei_box_take(KEI_BOX_CLASSES);
+#endif
+        kei_box_left = rest ? rest->rc : KEI_BOX_CHUNK;
+        kei_box_cut = rest ? (char *)rest : (char *)malloc((size_t)KEI_BOX_CHUNK);
+        if (!kei_box_cut) kei_no_memory();
+    }
+    kei_box *b = (kei_box *)(void *)kei_box_cut;
+    kei_box_cut += size;
+    kei_box_left -= size;
+    return b;
+}
 static inline kei_box *kei_box_alloc(int64_t esz) {
     int64_t cls = kei_box_cls(esz);
     kei_box *b;
-    if (KEI_LIKELY(cls < KEI_BOX_CLASSES && kei_box_pool[cls] != 0)) {
+    if (KEI_LIKELY(cls < KEI_BOX_CLASSES)) {
         b = kei_box_pool[cls];
-        kei_box_pool[cls] = b->next;
-        kei_box_n[cls]--;
+        if (KEI_LIKELY(b != 0)) {
+            kei_box_pool[cls] = b->next;
+#ifdef KEI_THREADS
+            kei_box_n[cls]--;
+#endif
+        } else {
+            b = kei_box_more(cls);
+        }
     } else {
-        b = (kei_box *)malloc(cls < KEI_BOX_CLASSES ? (size_t)(cls + 1) * 16 : sizeof(kei_box) + (size_t)esz);
+        b = (kei_box *)malloc(sizeof(kei_box) + (size_t)esz);
         if (!b) kei_no_memory();
     }
     b->rc = 1;
@@ -371,13 +445,16 @@ static KEI_NOINLINE void kei_box_free(kei_box *b, int64_t esz, void (*release_el
     if (release_elem) release_elem(b->data);
     KEI_FREED();
     int64_t cls = kei_box_cls(esz);
-    if (cls < KEI_BOX_CLASSES && kei_box_n[cls] < KEI_POOL_KEEP / ((cls + 1) * 16)) {
-        b->next = kei_box_pool[cls];
-        kei_box_pool[cls] = b;
-        kei_box_n[cls]++;
-        return;
+    if (cls >= KEI_BOX_CLASSES) { free(b); return; }
+    b->next = kei_box_pool[cls];
+    kei_box_pool[cls] = b;
+#ifdef KEI_THREADS
+    if (++kei_box_n[cls] >= KEI_POOL_KEEP / ((cls + 1) * 8)) {
+        kei_box_pool[cls] = 0;
+        kei_box_n[cls] = 0;
+        kei_box_give(cls, b);
     }
-    free(b);
+#endif
 }
 static inline void kei_box_release(kei_box *b, int64_t esz, void (*release_elem)(void *)) {
     if (!KEI_RC_DROPS(b)) return;
