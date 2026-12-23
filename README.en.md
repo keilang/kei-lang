@@ -462,6 +462,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **V22** that a value satisfies its type is to be proved only where a `where` says something of it (passing on a recursive value, such as JSON, no longer adds an obligation that always holds; `compiler/cli` has half as many)
 - [x] **V18** the solver is given only the definitions and types that an obligation names (a wrong contract gets its counterexample within a second even when its package has trees and lists)
 - [x] **V19** `==` on lists and trees is the equality of the prover (`b == a` and `size(a) == size(b)` follow from `a == b` without a lemma)
+- [x] **V23** the result type of a `spec fn` is proved, and known wherever the function is used (the size or the height of a tree can be a `Nat`, and no lemma has to say that it is not negative)
 - [x] **V21** a function that the solver cannot decide is run as well, to tell wrong code from a proof that lacks a fact (of 101 programs broken in one place, 100 now get an input that breaks the contract)
 - [x] **V16** CI finds the packages to prove under `std/` and `compiler/` by itself and fails when any certificate is missing (exceptions are listed with a reason)
 - [x] **V14** The update expression `b with { accounts[i].balance = v }` replaces parts of a value, in contracts and in code, so one `ensures` says what changes and that nothing else does

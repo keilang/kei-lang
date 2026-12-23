@@ -532,6 +532,24 @@ spec fn sorted(xs: [Int]) -> Bool {
 }
 ```
 
+結果の型が `where` 付きの型のときは、引数がそれぞれの型を満たすかぎり、定義がその型の値を返すことを証明します。証明した型は、その関数を使うすべての証明で使えます。大きさ・深さ・個数のように負にならない値を `Int` ではなく `Nat` で返すと、「0 以上」を言うための補題が要りません。配列や構造体を返すときは、部品の型の `where` については証明せず、使うこともできません（[ADR 0126](adr/0126-what-the-type-of-a-definition-promises.md)）。
+
+```kei
+type Nat = Int where self >= 0
+
+enum Tree { Leaf, Node(Tree, Int, Tree) }
+
+spec fn size(t: Tree) -> Nat
+    decreases t
+{
+    return match t { Leaf => 0, Node(l, v, r) => 1 + size(l) + size(r) }
+}
+```
+
+- 再帰する定義では、帰納法で証明します。`decreases` が許す引数での呼び出しは、結果が型を満たすと仮定できます。
+- 使えるのは、定義が呼ぶ関数の型だけです。引数の型の `where` に現れるだけの `spec fn` については、結果の型を仮定しません。2 つの定義が、互いの型を根拠にできてしまうからです。
+- 引数と結果の関係（`size(l) < size(t)` など）は、型では書けません。`lemma fn` で述べます。
+
 ### property
 
 ```kei fragment
@@ -677,6 +695,7 @@ fn first_is_smallest(xs: [Int]) -> Int
 
 - opaque な関数は再帰できません（K0215）。`reveal` に書けるのは opaque な関数の名前だけです（それ以外は K0202）。
 - 隠した定義のせいで証明できなかった場合は、診断のヒントにどの `reveal` を足せばよいかが出ます。
+- 結果の型の `where` は、`reveal` しなくても使えます。
 
 ### lemma fn
 

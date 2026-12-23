@@ -1,0 +1,126 @@
+// The type of a `spec fn`'s result is proved of its definition, and known in
+// every proof that uses the function (ADR 0126). Without it, each fact below
+// that something is not negative needs a lemma of its own.
+
+type Nat = Int where self >= 0
+
+type Digit = Int where 0 <= self && self <= 9
+
+enum Tree { Leaf, Node(Tree, Int, Tree) }
+
+struct Shape { size: Nat, height: Nat }
+
+spec fn size(t: Tree) -> Nat
+    decreases t
+{
+    return match t { Leaf => 0, Node(l, v, r) => 1 + size(l) + size(r) }
+}
+
+spec fn larger(a: Int, b: Int) -> Int {
+    return if a > b { a } else { b }
+}
+
+spec fn height(t: Tree) -> Nat
+    decreases t
+{
+    return match t { Leaf => 0, Node(l, v, r) => 1 + larger(height(l), height(r)) }
+}
+
+// the subtrees are not smaller than nothing, and not higher than large
+fn measure(t: Tree) -> Int
+    requires size(t) <= 1000000
+    ensures result == height(t)
+    ensures 0 <= result && result <= size(t)
+    decreases t
+{
+    match t {
+        Leaf => { return 0 }
+        Node(l, v, r) => {
+            let a = measure(l)
+            let b = measure(r)
+            return 1 + (if a > b { a } else { b })
+        }
+    }
+}
+
+// two functions that call each other keep their promises together
+spec fn steps_up(n: Nat) -> Nat
+    decreases n
+{
+    return if n == 0 { 0 } else { 2 + steps_down(n - 1) }
+}
+
+spec fn steps_down(n: Nat) -> Nat
+    decreases n
+{
+    return if n == 0 { 1 } else { steps_up(n - 1) }
+}
+
+lemma fn both_ways(n: Nat)
+    ensures steps_up(n) + steps_down(n) >= 0
+{
+}
+
+// the fields of a struct that a definition makes of others
+spec fn shape(t: Tree) -> Shape {
+    return Shape { size: size(t), height: height(t) }
+}
+
+lemma fn not_negative(t: Tree)
+    ensures shape(t).size + shape(t).height >= 0
+{
+}
+
+// a type with two bounds
+spec fn first_digit(n: Nat) -> Digit
+    decreases n
+{
+    return if n < 10 { n } else { first_digit(n / 10) }
+}
+
+lemma fn small(n: Nat)
+    ensures first_digit(n) < 10
+{
+}
+
+// an array of such a type promises nothing: this is only a definition
+spec fn digits(n: Int) -> [Digit]
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n < 10 { [n] } else { push(digits(n / 10), n % 10) }
+}
+
+// a definition that is hidden: the type is all that is known of it
+opaque spec fn cost(n: Nat) -> Nat {
+    return n * n * n + 7
+}
+
+fn cheapest(n: Nat, m: Nat, c: Int) -> Int
+    requires c <= cost(n) && c <= cost(m)
+    ensures result <= cost(n) && result <= cost(m)
+    ensures result <= 0
+{
+    return if c < 0 { c } else { 0 }
+}
+
+// a definition that is unfolded
+spec fn area(w: Nat, h: Nat) -> Nat {
+    return w * h
+}
+
+fn fits(w: Nat, h: Nat, space: Int) -> Bool
+    requires w <= 1000 && h <= 1000
+    ensures result ==> space >= 0
+    ensures result == (area(w, h) <= space)
+{
+    return w * h <= space
+}
+
+fn main(io: Io) {
+    let t = Node(Node(Leaf, 1, Leaf), 2, Node(Leaf, 3, Node(Leaf, 4, Leaf)))
+    // the `requires` of `measure` speaks of a definition: unfold it here
+    assert size(t) == 4
+    println(io, measure(t))
+    println(io, cheapest(2, 3, 0))
+    println(io, fits(3, 4, 12))
+}
