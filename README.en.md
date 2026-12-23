@@ -474,6 +474,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **D15** `kei test` never fails a correct function over an input that it can say nothing about (its contract needs more than 64 bits, it breaks a `where`, or it does not end); it counts such inputs by reason and goes on
 - [x] **D16** a `spec fn` can simply `return None` or `[]`, `_` can stand for any number of values that are not needed, and a counterexample writes enum values as a program does: `Some(3)`
 - [x] **D17** `kei run app -- a.csv` gives the program its arguments, `kei verify` lists only the functions of the package itself, and a call such as `min(..)` of a standard function gets a fix that adds the `import`
+- [x] **L11** `break` and `continue`; what holds after a loop is proved for the ways out by a `break` as well
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D12** a function named like a built-in (`push` and the like) gets one error that says so

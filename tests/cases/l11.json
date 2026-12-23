@@ -1,0 +1,9 @@
+[
+  {"name": "loops with break and continue are proved and run", "args": ["run", "tests/l11/ok.kei", "--strict"], "exit": 0, "stdout": "1\n-1\n2\n3\n1024\n[1, 2]\n[]\n[]\n[4, 5]\na<0> long b<3> bye<4>/2\na<0> /1\nc,b,END!\nnot 3\n49\n5\n"},
+  {"name": "their functions are tested, and the unchecked code gives the same results", "args": ["test", "tests/l11/ok.kei", "--erased", "-n", "300"], "exit": 0},
+  {"name": "every false claim about them gets a counterexample", "args": ["verify", "tests/l11/wrong.kei", "--no-replay", "--no-suggest"], "exit": 1, "stderr_has": ["in `wrong_after`: cannot prove postcondition", "in `wrong_at_break`: cannot prove postcondition", "in `wrong_kept`: cannot prove loop invariant preserved", "in `wrong_end`: cannot prove loop measure (decreases) strictly decreases", "in `wrong_loop`: cannot prove postcondition", "in `wrong_which`: cannot prove postcondition"], "stderr_lacks": ["  proved ", "UNKNOWN"]},
+  {"name": "outside of a loop they are errors, also in an arm of a match", "args": ["check", "tests/l11/outside.kei"], "exit": 1, "stderr_has": ["outside.kei:5:13: error[K0243]: `break` is not in a loop", "outside.kei:8:13: error[K0243]: `continue` is not in a loop"]},
+  {"name": "nothing can follow them in their block", "sh": "cp tests/l11/dead.broken $T/dead.kei\nexec $KEI check $T/dead.kei", "exit": 1, "stderr_has": ["dead.kei:7:9: error[K0110]: nothing can follow `break` in its block"]},
+  {"name": "what an iteration owns is released when it breaks or continues", "sh": "$KEI build tests/l11/memory.kei --strict -o $T/m 2> $T/err || { cat $T/err; exit 1; }\nulimit -v 60000\nexec $T/m", "exit": 0, "stdout": "42000000\n"},
+  {"name": "kei explain describes K0243", "args": ["explain", "K0243"], "exit": 0, "stdout_has": ["outside of a loop"]}
+]

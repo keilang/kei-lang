@@ -1206,6 +1206,12 @@ fn hstmt(g: KeyProg, inout h: H, k: Int, fuel: Int)
         } else {
             tag(&h, 0)
         }
+    } else if hd == "break" {
+        tag(&h, 15)
+    } else if hd == "continue" {
+        // (continue @pos STEP?)
+        tag(&h, 16)
+        hblock(g, &h, k, 2, n, f)
     } else if hd == "reveal" {
         tag(&h, 13)
         hstr(&h, sx_word(c, k, 1))

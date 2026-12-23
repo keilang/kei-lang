@@ -1,0 +1,12 @@
+// `break` and `continue` are for loops only.
+fn pick(n: Int) -> Int {
+    match n > 3 {
+        true => {
+            break
+        }
+        false => {
+            continue
+        }
+    }
+    return n
+}

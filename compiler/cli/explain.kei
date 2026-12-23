@@ -127,6 +127,9 @@ pub fn explanation(code: Str) -> Str {
     if code == "K0242" {
         return "An unused private declaration (`kei check`, `kei verify`, warning; roadmap D11, ADR 0086): a function or type that is not `pub` and that nothing in its package names. Nothing outside the package can name it either, so it is dead code: use it, or remove it. A type counts as used when a type annotation, a constructor or one of its variants names it. A single file without `main` is not checked, because it may be a library read on its own."
     }
+    if code == "K0243" {
+        return "`break` or `continue` outside of a loop (roadmap L11, ADR 0130). They end the innermost `while` or `for`, or its current iteration. An arm of a `match` or a `select` ends by itself and needs no `break`; `return` leaves the function."
+    }
     if code == "K0309" {
         return "An example that restates the contracts (spec check, warning; roadmap V15): its assertions are proved even when each call it makes is given any other input that its `requires` allows, so they follow from the `ensures` alone and say nothing about these arguments. Such an example adds no evidence and reads as a test while checking nothing new. Assert what the contracts leave open for these arguments, such as the exact result (`assert abs(-3) == 3` rather than `assert abs(-3) >= 0`)."
     }

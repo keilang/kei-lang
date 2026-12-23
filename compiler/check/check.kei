@@ -78,6 +78,8 @@ struct Ck {
     cur: Int,
     // the function being checked takes `Io` (and may loop forever)
     io_fn: Bool,
+    // how many loops the statement being checked is in
+    loops: Int,
     // type parameters in scope, and the constraints of each ("Ord+Eq", "")
     tvars: [Str],
     tbounds: [Str],
@@ -1059,7 +1061,7 @@ fn cur_p(c: Ck) -> parse.P {
 
 fn empty_p() -> parse.P {
     return parse.P { pos: 0, nodes: array(0, parse.Node { kind: "", text: "", aux: "", num: 0, line: 0, col: 0, kids: array(0, 0) }),
-        decls: array(0, 0), pre: array(0, 0), temps: 0, aliases: array(0, ""), failed: false, ecode: "", eline: 0, ecol: 0, emsg: "",
+        decls: array(0, 0), pre: array(0, 0), temps: 0, counter: "", aliases: array(0, ""), failed: false, ecode: "", eline: 0, ecol: 0, emsg: "",
         tvars: array(0, ""), gdecl: array(0, 0), gparams: array(0, ""), gbounds: array(0, "") }
 }
 
@@ -1310,32 +1312,47 @@ fn cyclic(adj: [Adj], s: Int) -> Bool {
     return false
 }
 
-// The names of all calls in the subtree at k.
-fn calls_in(p: parse.P, k: Int, fuel: Int, inout acc: [Str])
-    requires fuel >= 0
-    decreases fuel
-{
-    if k < 0 || fuel == 0 {
-        return
-    }
-    let n = parse.node(p, k)
-    if n.kind == "call" {
-        acc = push(acc, n.text)
-    }
-    if n.kind == "spawn" && len(n.kids) > 1 {
-        // `s.spawn(f, x)` calls f
-        let f = parse.node(p, n.kids[1])
-        if f.kind == "var" {
-            acc = push(acc, f.text)
-        }
-    }
-    var i = 0
-    while i < len(n.kids)
-        invariant 0 <= i && i <= len(n.kids)
-        decreases len(n.kids) - i
+// The names of all calls in the subtree at k, in order. The nodes are
+// visited from a stack, at most `fuel` of them: a tree has no more when that
+// is the number of its nodes, and a malformed one that shares nodes cannot
+// make the walk exponential.
+fn calls_in(p: parse.P, k: Int, fuel: Int, inout acc: [Str]) {
+    // stack[0..sp] are the nodes still to visit, the next one last
+    var stack = [k]
+    var sp = 1
+    var steps = 0
+    while sp > 0 && steps < fuel
+        invariant 0 <= steps && 0 <= sp && sp <= len(stack)
+        decreases fuel - steps
     {
-        calls_in(p, n.kids[i], fuel - 1, &acc)
-        i = i + 1
+        steps = steps + 1
+        sp = sp - 1
+        let n = parse.node(p, stack[sp])
+        if n.kind == "call" {
+            acc = push(acc, n.text)
+        }
+        if n.kind == "spawn" && len(n.kids) > 1 {
+            // `s.spawn(f, x)` calls f
+            let f = parse.node(p, n.kids[1])
+            if f.kind == "var" {
+                acc = push(acc, f.text)
+            }
+        }
+        var i = len(n.kids)
+        while i > 0
+            invariant i <= len(n.kids) && 0 <= sp && sp <= len(stack)
+            decreases i
+        {
+            i = i - 1
+            if n.kids[i] >= 0 {
+                if sp < len(stack) {
+                    stack[sp] = n.kids[i]
+                } else {
+                    stack = push(stack, n.kids[i])
+                }
+                sp = sp + 1
+            }
+        }
     }
 }
 
@@ -2505,6 +2522,8 @@ fn stmt(inout c: Ck, k: Int, ret: Str, h: Int)
         stmt_select(&c, k, s, ret, h)
     } else if s.kind == "return" {
         stmt_return(&c, k, s, ret, h)
+    } else if s.kind == "break" || s.kind == "continue" {
+        stmt_jump(&c, k, s, h)
     } else if s.kind == "assert" {
         c.ex_assert = true
         bool_expr(&c, kid(s, 0), 2, h)
@@ -3109,7 +3128,27 @@ fn stmt_while(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
     } else {
         expect_ty(&c, d, "Int", 1, h)
     }
+    let outer = c.loops
+    c.loops = if outer < 0 || outer > 1000000 { 1 } else { outer + 1 }
     block(&c, kid(s, 3), ret, h - 1)
+    c.loops = outer
+}
+
+// `break`, or `continue`, which in a `for` has the step to the next value.
+fn stmt_jump(inout c: Ck, k: Int, s: parse.Node, h: Int)
+    requires h >= 1
+    decreases h * 8 + 9
+{
+    if c.loops == 0 {
+        let hint = if s.kind == "break" { "`return` leaves the function; an arm of a `match` or a `select` ends by itself" } else { "`continue` goes on with the next iteration of a `while` or a `for`" }
+        errh(&c, "K0243", k, q(s.kind) + " is not in a loop", hint)
+        return
+    }
+    let step = kid(s, 0)
+    if step >= 0 {
+        let sn = nd(c, step)
+        stmt_assign(&c, step, sn, h)
+    }
 }
 
 fn arms_of(n: parse.Node) -> [Int] {
@@ -6086,7 +6125,7 @@ fn finite_type(g: Prog, t: Str) -> Bool {
 pub fn check_all(units: [load.Unit]) -> Checked {
     let g = program_of(units)
     var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }), vars: array(0, frame()),
-        result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, ghost: false, ex_assert: false, ex_call: false, in_ensures: false, cur: 0, io_fn: false,
+        result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, ghost: false, ex_assert: false, ex_call: false, in_ensures: false, cur: 0, io_fn: false, loops: 0,
         tvars: array(0, ""), tbounds: array(0, ""), want: "", ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "", pkg: "",
         arr_f: array(0, ""), arr_t: array(0, ""), gc_u: array(0, 0), gc_k: array(0, 0), gc_f: array(0, ""), gc_i: array(0, ""),
         fn_ret: "", try_ok: false, fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),

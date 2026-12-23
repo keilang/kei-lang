@@ -1672,7 +1672,9 @@ struct G {
     skip: Str,
 }
 
-struct State { env: [Bind], assume: [Int], returned: Bool }
+// `left` says how the code left the block it is in: "return", "break" or
+// "continue", or "" while it goes on.
+struct State { env: [Bind], assume: [Int], left: Str }
 // An application of an opaque spec fn not revealed yet.
 // `open`: a variable that a quantifier or a definition binds is among its
 // arguments.
@@ -2631,7 +2633,7 @@ fn unit_p(g: Prog, u: Int) -> parse.P {
 
 fn empty_p() -> parse.P {
     return parse.P { pos: 0, nodes: array(0, parse.Node { kind: "", text: "", aux: "", num: 0, line: 0, col: 0, kids: array(0, 0) }),
-        decls: array(0, 0), pre: array(0, 0), temps: 0, aliases: array(0, ""), failed: false, ecode: "", eline: 0, ecol: 0, emsg: "",
+        decls: array(0, 0), pre: array(0, 0), temps: 0, counter: "", aliases: array(0, ""), failed: false, ecode: "", eline: 0, ecol: 0, emsg: "",
         tvars: array(0, ""), gdecl: array(0, 0), gparams: array(0, ""), gbounds: array(0, "") }
 }
 
@@ -7521,7 +7523,7 @@ fn refinement(inout g: G, f: FDecl, st: State, step: Step, fuel: Int)
         }
         j = j + 1
     }
-    let ends = exec(&g, act, act.body, one(State { env: aenv, assume: a, returned: false }), fuel - 1)
+    let ends = exec(&g, act, act.body, one(State { env: aenv, assume: a, left: "" }), fuel - 1)
     var e = 0
     while e < len(ends)
         invariant 0 <= e && e <= len(ends)
@@ -7662,6 +7664,11 @@ fn assigned_vars(p: parse.P, k: Int, inout out: [Str], fuel: Int)
             assigned_vars(p, kid(s, 2), &out, fuel - 1)
         } else if s.kind == "while" {
             assigned_vars(p, kid(s, 3), &out, fuel - 1)
+        } else if s.kind == "continue" {
+            let step = parse.node(p, kid(s, 0))
+            if step.kind == "assign" && !has(out, step.text) {
+                out = push(out, step.text)
+            }
         } else if s.kind == "scope" {
             assigned_vars(p, kid(s, 0), &out, fuel - 1)
         } else if s.kind == "let" || s.kind == "var" {
@@ -7753,13 +7760,13 @@ fn exec(inout g: G, f: FDecl, blk: Int, states: [State], fuel: Int) -> [State]
         decreases len(b.kids) - i
     {
         g.paths = paths_in(outer, cur)
-        var next = array(0, State { env: array(0, Bind { name: "", t: "", ty: "" }), assume: array(0, 0), returned: false })
+        var next = array(0, State { env: array(0, Bind { name: "", t: "", ty: "" }), assume: array(0, 0), left: "" })
         var j = 0
         while j < len(cur)
             invariant 0 <= j && j <= len(cur)
             decreases len(cur) - j
         {
-            if cur[j].returned {
+            if cur[j].left != "" {
                 next = push(next, cur[j])
             } else {
                 let out = stmt(&g, f, b.kids[i], cur[j], fuel - 1)
@@ -7781,6 +7788,19 @@ fn exec(inout g: G, f: FDecl, blk: Int, states: [State], fuel: Int) -> [State]
     return cur
 }
 
+// `states`, where those that go on are at a `continue`.
+fn continuing(states: [State]) -> [State] {
+    var out = no_states()
+    for i in 0..len(states) {
+        var st = states[i]
+        if st.left == "" {
+            st.left = "continue"
+        }
+        out = push(out, st)
+    }
+    return out
+}
+
 // How many of `states` are live, times `outer`. From 8 on the number does not
 // matter.
 fn paths_in(outer: Int, states: [State]) -> Int {
@@ -7788,7 +7808,7 @@ fn paths_in(outer: Int, states: [State]) -> Int {
     for i in 0..len(states)
         invariant 0 <= n && n <= i
     {
-        if !states[i].returned {
+        if states[i].left == "" {
             n = n + 1
         }
     }
@@ -7809,10 +7829,10 @@ struct Arm { cond: Str, start: Int, out: [State] }
 struct Path { cond: Str, facts: [Int], env: [Bind] }
 
 fn no_states() -> [State] {
-    return array(0, State { env: array(0, Bind { name: "", t: "", ty: "" }), assume: array(0, 0), returned: false })
+    return array(0, State { env: array(0, Bind { name: "", t: "", ty: "" }), assume: array(0, 0), left: "" })
 }
 
-// The one state of `out` that has not returned, or -1 if there is not exactly one.
+// The one state of `out` that goes on, or -1 if there is not exactly one.
 fn live(out: [State]) -> Int
     ensures -1 <= result && result < len(out)
 {
@@ -7822,7 +7842,7 @@ fn live(out: [State]) -> Int
         invariant 0 <= i && i <= len(out) && -1 <= at && at < len(out)
         decreases len(out) - i
     {
-        if !out[i].returned {
+        if out[i].left == "" {
             if at >= 0 {
                 return -1
             }
@@ -8003,12 +8023,12 @@ fn join(inout g: G, before: State, first: Int, arms: [Arm], fuel: Int) -> [State
         let a = arms[i]
         for j in 0..len(a.out) {
             let s = a.out[j]
-            if s.returned {
+            if s.left != "" {
                 out = push(out, s)
             } else if n >= 2 && one_state[i] {
                 ps = push(ps, Path { cond: a.cond, facts: slice_ints(s.assume, a.start, len(s.assume)), env: s.env })
             } else {
-                out = push(out, State { env: within(before.env, s.env), assume: s.assume, returned: false })
+                out = push(out, State { env: within(before.env, s.env), assume: s.assume, left: "" })
             }
         }
     }
@@ -8118,7 +8138,7 @@ fn joined(inout g: G, before: State, first: Int, ps: [Path], all: Bool, fuel: In
         }
         env_set(&env, names[n], t, ty)
     }
-    return State { env: env, assume: assume, returned: false }
+    return State { env: env, assume: assume, left: "" }
 }
 
 fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
@@ -8372,8 +8392,20 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
             r = x.t
         }
         check_ensures(&g, f, st, r, has_r, true, s.line, s.col, fuel - 1)
-        st.returned = true
+        st.left = "return"
         return one(st)
+    }
+    if s.kind == "break" {
+        st.left = "break"
+        return one(st)
+    }
+    if s.kind == "continue" {
+        // in a `for`, first the step to the next value
+        if kid(s, 0) >= 0 {
+            let stepped = stmt(&g, f, kid(s, 0), st, fuel - 1)
+            return continuing(stepped)
+        }
+        return continuing(one(st))
     }
     if s.kind == "assert" {
         let e = kid(s, 0)
@@ -8560,7 +8592,10 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
     if d >= 0 {
         vc(&g, "loop measure (decreases) is non-negative", dn.line, dn.col, b.assume, "(>= " + d0 + " 0)")
     }
-    var out = array(0, State { env: array(0, Bind { name: "", t: "", ty: "" }), assume: array(0, 0), returned: false })
+    var out = array(0, State { env: array(0, Bind { name: "", t: "", ty: "" }), assume: array(0, 0), left: "" })
+    // the ways out of the loop by a `break`
+    var breaks = array(0, Arm { cond: "", start: 0, out: no_states() })
+    let first = next_id(g)
     let outer = g.in_loop
     g.in_loop = true
     let ends = exec(&g, f, kid(s, 3), one(b), fuel - 1)
@@ -8571,8 +8606,12 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
         decreases len(ends) - e
     {
         let end = ends[e]
-        if end.returned {
+        if end.left == "return" {
             out = push(out, end)
+        } else if end.left == "break" {
+            var went = end
+            went.left = ""
+            breaks = push(breaks, Arm { cond: "", start: len(h.assume), out: one(went) })
         } else {
             g.cur_vars = snapshot(f, end.env)
             i = 0
@@ -8594,10 +8633,24 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
         }
         e = e + 1
     }
+    var done = h
     var ha2 = h.assume
     push_fact(&g, &ha2, "(not " + c.t + ")")
-    h.assume = ha2
-    out = push(out, h)
+    done.assume = ha2
+    if len(breaks) == 0 {
+        out = push(out, done)
+        return out
+    }
+    // after a loop with a `break`, either the condition was false or a
+    // `break` ran, in the state that the last iteration began with; a loop
+    // on `true` ends only by a `break`
+    if c.t != "true" {
+        breaks = push(breaks, Arm { cond: "(not " + c.t + ")", start: len(h.assume), out: one(done) })
+    }
+    let after = join(&g, h, first, breaks, fuel - 1)
+    for j in 0..len(after) {
+        out = push(out, after[j])
+    }
     return out
 }
 
@@ -8653,7 +8706,7 @@ fn is_param(f: FDecl, n: Str) -> Bool {
 fn entry_state(inout g: G, f: FDecl, fuel: Int) -> State
     requires fuel >= 0
 {
-    var st = State { env: array(0, Bind { name: "", t: "", ty: "" }), assume: array(0, 0), returned: false }
+    var st = State { env: array(0, Bind { name: "", t: "", ty: "" }), assume: array(0, 0), left: "" }
     var i = 0
     while i < len(f.params)
         invariant 0 <= i && i <= len(f.params)
@@ -9506,7 +9559,7 @@ fn obligations(inout g: G, fi: Int, probe: Str, k: Int, fuel: Int)
             invariant 0 <= i && i <= len(ends)
             decreases len(ends) - i
         {
-            if !ends[i].returned {
+            if ends[i].left == "" {
                 let fnode = parse.node(unit_p(prog, f.unit), f.node)
                 check_ensures(&g, f, ends[i], "", false, false, fnode.line, fnode.col, fuel)
             }
