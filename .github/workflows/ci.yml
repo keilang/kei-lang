@@ -113,6 +113,22 @@ jobs:
           overwrite: true
           retention-days: 90
 
+  # roadmap R7 (ADR 0128): kei built from the seed with gcc, with clang and
+  # with zig must write the same seed. Only main asks: it takes no time from a
+  # pull request, whose jobs build kei with zig.
+  compilers:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions: *read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/tools
+      - name: Build kei with three C compilers and compare the seeds
+        run: sh tools/compilers.sh
+
   # Assurance gate (roadmap V10): strict verification of the standard library
   # and the self-hosted compiler, and on pull requests a certificate diff
   # against the base branch. A lowered assurance level, a removed function, a

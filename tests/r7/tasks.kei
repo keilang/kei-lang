@@ -1,0 +1,22 @@
+// The checked code and the code without checks each have a scheduler.
+fn double(n: Int) -> Int
+    requires 0 <= n && n < 1000
+    ensures result == 2 * n
+{
+    return 2 * n
+}
+
+fn both(n: Int) -> Int
+    requires 0 <= n && n < 1000
+{
+    var r = 0
+    scope s {
+        let a = s.spawn(double, n)
+        r = a.await
+    }
+    return r
+}
+
+fn main(io: Io) {
+    println(io, both(21))
+}

@@ -16,8 +16,10 @@ build and check:
                                               (--shard I/N: only part I of N of the functions)
   kei verify [path] --spec-check [--json]     check the contracts themselves: contradictory requires,
                                               ensures that ask nothing, body mutations that still verify
-  kei test   [path] [--json] [-n N] [--seed S]
-                                              property-based tests generated from contracts
+  kei test   [path] [--json] [-n N] [--seed S] [--erased]
+                                              property-based tests generated from contracts; with
+                                              --erased each result must also be what the program
+                                              gives without run-time checks, as `kei build` makes it
   kei test   [path] --simulate [-n N] [--seed S] [--json]
                                               run main N times (default 1000) on a deterministic
                                               scheduler: seeded task order, virtual clock, in-memory

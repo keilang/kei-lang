@@ -939,11 +939,37 @@ fn sorted_ints(xs: [Int]) -> [Int] {
     return out
 }
 
+// Whether `kei test --erased` compares what the testable function f gives. An
+// `example` gives nothing and is no part of a program; the test of an extern
+// calls the same C in both programs, which may give something else each time
+// (random bytes).
+fn is_compared(g: Prog, f: FDecl) -> Bool {
+    return f.kind == "function" && !is_extern_test(g, f)
+}
+
+// The functions of `testable` that are compared.
+fn compared(g: Prog) -> [Int] {
+    let all = testable(g)
+    var out = array(0, 0)
+    var i = 0
+    while i < len(all)
+        invariant 0 <= i
+        decreases len(all) - i
+    {
+        if 0 <= all[i] && all[i] < len(g.fns) && is_compared(g, g.fns[all[i]]) {
+            out = push(out, all[i])
+        }
+        i = i + 1
+    }
+    return out
+}
+
 // What the harness needs to test one function (struct ktest_fn in
 // runtime/harness_main.c): the record of its arguments, the functions that
 // make, read, print, shrink and run one, and its first inputs. It runs
-// `cases` inputs; with `outputs` it prints what the function returns.
-fn fn_harness(g: Prog, f: FDecl, seeds: Seeds, cases: Int, outputs: Bool) -> Str {
+// `cases` inputs; with `outputs` it prints what the function returns, and
+// with `erased` it compares that with what ke_X returns.
+fn fn_harness(g: Prog, f: FDecl, seeds: Seeds, cases: Int, outputs: Bool, erased: Bool) -> Str {
     let name = f.name
     var fields = ""
     var args = ""
@@ -1043,6 +1069,9 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds, cases: Int, outputs: Bool) -> Str
         // an input that does not come back leaves its row open
         o = o + "static void krun_" + name + "(const void *p) { " + from + "printf(\",\\\"input\\\":\"); kprint_" + name + "(p); fflush(stdout); ktest_row = KTEST_INPUT; " + r.keep
             + "k_" + name + "(" + args + "); ktest_disarm(); ktest_row = KTEST_OUTPUT; printf(\"\\t,\\\"out\\\":\"); " + r.show + " " + r.done + "}\n"
+    } else if erased && is_compared(g, f) {
+        o = o + erased_proto(g, f) + ";\nstatic void krun_" + name + "(const void *p) { " + from + "{ " + r.keep + "k_" + name + "(" + args + "); ktest_listen(0); " + r.show + " ktest_heard(); " + r.done
+            + "} { " + r.keep + "ke_" + name + "(" + args + "); ktest_listen(1); " + r.show + " ktest_heard(); " + r.done + "} ktest_compare(" + to_str(line_of(g, f)) + "); }\n"
     } else {
         o = o + "static void krun_" + name + "(const void *p) { " + from + r.keep + "k_" + name + "(" + args + "); " + r.done + "}\n"
     }
@@ -1068,15 +1097,16 @@ fn held_result(g: Prog, f: FDecl) -> Held {
 // The harness: the types' generators, what each testable function's test
 // needs, and `main`, which runs `iterations` cases of each from `seed`. What
 // tests function i of `testees` is inside `#if KR_TEST(i)`, so that a large
-// harness can be compiled in parts.
-pub fn harness(g: Prog, iterations: Int, seed: Int, seeds: Seeds) -> Str {
-    return harness_for(g, iterations, seed, seeds, testable(g), false)
+// harness can be compiled in parts. With `erased` it also compares.
+pub fn harness(g: Prog, iterations: Int, seed: Int, seeds: Seeds, erased: Bool) -> Str {
+    return harness_for(g, iterations, seed, seeds, testable(g), false, erased)
 }
 
 // The harness of the functions `fns`; with `outputs` it prints what each of
 // them that its command line names returns (roadmap X9).
-fn harness_for(g: Prog, iterations: Int, seed: Int, seeds: Seeds, fns: [Int], outputs: Bool) -> Str {
-    var o = genrt.harness_prelude() + harness_types(g) + genrt.harness_main()
+fn harness_for(g: Prog, iterations: Int, seed: Int, seeds: Seeds, fns: [Int], outputs: Bool, erased: Bool) -> Str {
+    let compare = if erased { genrt.harness_erased() } else { "" }
+    var o = genrt.harness_prelude() + compare + harness_types(g) + genrt.harness_main()
     var table = "static const struct ktest_fn *const ktest_fns[] = {\n"
     var i = 0
     while i < len(fns)
@@ -1086,7 +1116,7 @@ fn harness_for(g: Prog, iterations: Int, seed: Int, seeds: Seeds, fns: [Int], ou
         if 0 <= fns[i] && fns[i] < len(g.fns) {
             let f = g.fns[fns[i]]
             let only = "#if KR_TEST(" + to_str(i) + ")\n"
-            o = o + only + fn_harness(g, f, seeds, iterations, outputs) + "#endif\n"
+            o = o + only + fn_harness(g, f, seeds, iterations, outputs, erased) + "#endif\n"
             table = table + only + "    &kfn_" + f.name + ",\n#endif\n"
         }
         i = i + 1

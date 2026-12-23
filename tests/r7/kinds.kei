@@ -1,0 +1,41 @@
+// Results of every kind, which `kei test --erased` compares.
+struct Item {
+    name: Str,
+    counts: [Int],
+    share: F64,
+}
+
+enum Shape {
+    Dot,
+    Boxed(Item, Shape),
+}
+
+fn grown(it: Item, by: Int) -> Item
+    requires 0 <= by && by < 100
+    ensures len(result.counts) == len(it.counts) + 1
+{
+    return Item { name: it.name + "é", counts: push(it.counts, by), share: it.share * 0.5 }
+}
+
+fn boxed(it: Item, s: Shape) -> Option<Shape>
+{
+    if len(it.name) == 0 {
+        return None
+    }
+    return Some(Boxed(it, s))
+}
+
+fn next(x: Int) -> Int
+    requires x < 1000
+    ensures result == x + 1
+{
+    return x + 1
+}
+
+example nothing {
+    assert next(1) == 2
+}
+
+fn main(io: Io) {
+    println(io, next(1))
+}

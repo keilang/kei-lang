@@ -472,7 +472,7 @@ fn send_answers(io: Io, tx: Send<[ProbeAnswer]>, argv: [Str], probes: [Probe], c
 
 // A harness that cannot be built must not look like "no tests to run".
 fn cert_tests(io: Io, a: CertArgs, f: Front, ns: [Note]) -> CertTests {
-    let t = tested(io, a.path, f.units, a.n, a.seed)
+    let t = tested(io, a.path, f.units, a.n, a.seed, false)
     if t.ok {
         return CertTests { rows: t.res, ns: ns, answers: [] }
     }

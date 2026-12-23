@@ -1,0 +1,11 @@
+// The programs with and without run-time checks share the C libraries.
+import "std/crypto"
+
+fn digest(s: Str) -> Str
+{
+    return crypto.sha256(s)
+}
+
+fn main(io: Io) {
+    println(io, len(digest("a")))
+}

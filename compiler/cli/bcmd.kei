@@ -98,7 +98,7 @@ fn keeps_checks(io: Io, b: Build, units: [load.Unit]) -> Option<Bool> {
         os.eprint(io, "build refused: verification failed (use --allow-tested to accept test-only evidence, or --no-verify)\n")
         return None
     }
-    if !tests_passed(tested(io, b.path, units, b.n, b.seed)) {
+    if !tests_passed(tested(io, b.path, units, b.n, b.seed, false)) {
         emit_plain(io, with_sources(io, pv.notes), b.as_json)
         os.eprint(io, "build refused: unproven functions also failed property-based tests, or ran fewer cases than asked\n")
         return None

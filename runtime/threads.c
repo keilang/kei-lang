@@ -106,12 +106,12 @@ void kei_ctx_switch(void **save, void *to);
 #if !KEI_CHUNK(0)
 /* another part has it */
 #elif defined(__x86_64__)
-__asm__(".text\n.globl " KEI_SYM(kei_ctx_switch) "\n" KEI_SYM(kei_ctx_switch) ":\n"
+__asm__(".text\n" KEI_ONE_ASM(KEI_SYM(kei_ctx_switch)) KEI_SYM(kei_ctx_switch) ":\n"
         "pushq %rbp\npushq %rbx\npushq %r12\npushq %r13\npushq %r14\npushq %r15\n"
         "movq %rsp, (%rdi)\nmovq %rsi, %rsp\n"
         "popq %r15\npopq %r14\npopq %r13\npopq %r12\npopq %rbx\npopq %rbp\nret\n");
 #else
-__asm__(".text\n.globl " KEI_SYM(kei_ctx_switch) "\n.p2align 2\n" KEI_SYM(kei_ctx_switch) ":\n"
+__asm__(".text\n" KEI_ONE_ASM(KEI_SYM(kei_ctx_switch)) ".p2align 2\n" KEI_SYM(kei_ctx_switch) ":\n"
         "sub sp, sp, #160\n"
         "stp x19, x20, [sp, #0]\nstp x21, x22, [sp, #16]\nstp x23, x24, [sp, #32]\n"
         "stp x25, x26, [sp, #48]\nstp x27, x28, [sp, #64]\nstp x29, x30, [sp, #80]\n"

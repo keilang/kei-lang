@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- `kei test --erased` を加えた（ロードマップ R7、ADR 0128）: テストの入力ごとに、実行時の検査を消したコード（`kei build` が作るもの）も動かし、結果が違えば失敗にする。`std` と `compiler/` の全関数で週に 1 度動かす。main の CI では、seed を gcc・clang・zig でビルドした 3 つの `kei` が、同じ seed を書き出すことも確かめる
 - AI ベンチでモデルどうしを比べられるようにした（ロードマップ X4、ADR 0119）: `bench/ai/run.py` が Claude Code の CLI でモデルに課題を解かせ、`kei verify` と `kei test` だけを道具として渡し、答えを採点して集計する。証明の長い課題 32 問を `bench/ai/hard/` に足した。Claude Opus 5.5 と 5.6 の結果は `bench/ai/results/` にある
 - trust で通る変更の割合を測るようにした（ロードマップ X17、ADR 0096）: `kei review --json` の `trust_blockers` に、変更が `trust` の条件から外れた理由を種別ごとに出す。マージ済み PR の適格率と理由の内訳を週次で集計し、[docs/trust-rate.md](docs/trust-rate.md) と README の表を生成する
 - レビューの段階を加えた（ロードマップ X16、ADR 0094）: リポジトリ直下の `kei.review` に `level trust|normal|strict` と `path PREFIX LEVEL` を書くと、`kei review` が変更に要る段階を理由付きで出す（`<!-- review-level: L -->`、JSON の `review_level`）。`trust` は人の確認なしでマージしてよい段階で、承認が要る変更、人が読む項目、証明に含まれないファイルのいずれかがあれば `normal` 以上になる。`strict` は差分を読んだうえでの承認を求める。個人の設定 `KEI_REVIEW_LEVEL` は段階を上げる方向にだけ効く。CI は `trust` の PR にラベル `human-review-skipped` を付け、それ以外はラベル `human-approved` を待つ。`kei.review` と承認の判定に関わるファイルの変更は人の承認が要る
