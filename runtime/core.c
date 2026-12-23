@@ -61,6 +61,7 @@ KEI_STATE(jmp_buf kei_jb, {0});
 KEI_STATE(int kei_testing, 0);
 KEI_STATE(const char *kei_fail_msg, 0);
 KEI_STATE(int kei_fail_line, 0);
+KEI_STATE(bool kei_fail_lost, false); /* the check that failed needs a value that a specification could not compute */
 
 #if defined(__GNUC__) || defined(__clang__)
 #define KEI_NOINLINE __attribute__((noinline))
@@ -80,11 +81,30 @@ static void kei_write_i64(FILE *fp, int64_t v) {
     fwrite(p, 1, (size_t)(e - p), fp);
 }
 
+/* per-thread state when tasks run on several threads (`scope`) */
+#ifdef KEI_THREADS
+#define KEI_TLS _Thread_local
+#else
+#define KEI_TLS
+#endif
+/* The arithmetic of a specification has no bounds in a proof, and 64 bits
+   here. When a value does not fit, kei_sp_* sets kei_spec_ovf, and the check
+   that needed the value says nothing (ADR 0120). The value of a division by
+   zero is unknown in a proof, so a contract that is proved holds whatever it
+   is: here it is 0.
+   A check stands between kei_spec_begin and kei_spec_end. Checks nest: a
+   contract can call functions, which check their own. */
+KEI_STATE(KEI_TLS int kei_spec_ovf, 0);
+KEI_STATE(KEI_TLS int kei_spec_depth, 0);
+KEI_STATE(KEI_TLS int kei_spec_open, 0); /* a check said nothing (for `kei test`) */
+#define KEI_SPEC_LOST (kei_spec_depth > 0 && kei_spec_ovf)
+
 #if !KEI_CHUNK(0)
 KEI_ONE _Noreturn void kei_fail(const char *msg, int line);
 #else
 KEI_ONE KEI_NOINLINE _Noreturn void kei_fail(const char *msg, int line) {
-    if (kei_testing) { kei_fail_msg = msg; kei_fail_line = line; longjmp(kei_jb, 1); }
+    if (KEI_SPEC_LOST) msg = "a contract needs a number that does not fit in 64 bits, and cannot be checked";
+    if (kei_testing) { kei_fail_msg = msg; kei_fail_line = line; kei_fail_lost = KEI_SPEC_LOST; kei_spec_depth = 0; longjmp(kei_jb, 1); }
     fputs("kei: runtime check failed at line ", stderr);
     kei_write_i64(stderr, (int64_t)line);
     fputs(": ", stderr);
@@ -94,21 +114,34 @@ KEI_ONE KEI_NOINLINE _Noreturn void kei_fail(const char *msg, int line) {
 }
 #endif
 
+/* Memory has run out: the program ends, or in a test the case at hand. A test
+   may not have a buffer of more than KEI_TEST_BYTES (kei_large): whether the
+   machine has the memory must not decide what the test finds. */
+KEI_STATE(void (*kei_on_no_memory)(void), 0);
+static KEI_NOINLINE _Noreturn void kei_no_memory(void) {
+    if (kei_testing && kei_on_no_memory) kei_on_no_memory();
+    fputs("kei: out of memory\n", stderr);
+    exit(102);
+}
+#define KEI_TEST_BYTES (INT64_C(1) << 28)
+static inline void kei_large(int64_t bytes) { if (KEI_UNLIKELY(kei_testing && bytes > KEI_TEST_BYTES)) kei_no_memory(); }
+
+static inline void kei_spec_begin(void) { if (kei_spec_depth++ == 0) kei_spec_ovf = 0; }
+static inline void kei_spec_end(bool holds, const char *what, int line) {
+    kei_spec_depth--;
+    if (kei_spec_ovf) kei_spec_open = 1;
+    else if (!holds) kei_fail(what, line);
+}
 static inline int64_t kei_ck_add(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_add_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
 static inline int64_t kei_ck_sub(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_sub_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
 static inline int64_t kei_ck_mul(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_mul_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
-/* per-thread state when tasks run on several threads (`scope`) */
-#ifdef KEI_THREADS
-#define KEI_TLS _Thread_local
-#else
-#define KEI_TLS
-#endif
-KEI_STATE(KEI_TLS int kei_spec_ovf, 0);
 static inline int64_t kei_sp_add(int64_t a, int64_t b) { int64_t r; if (__builtin_add_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
 static inline int64_t kei_sp_sub(int64_t a, int64_t b) { int64_t r; if (__builtin_sub_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
 static inline int64_t kei_sp_mul(int64_t a, int64_t b) { int64_t r; if (__builtin_mul_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
+static inline int64_t kei_sp_div(int64_t a, int64_t b) { if (b == 0) return 0; return b == -1 ? kei_sp_sub(0, a) : a / b; }
+static inline int64_t kei_sp_mod(int64_t a, int64_t b) { return b == 0 || b == -1 ? 0 : a % b; }
+static inline int64_t kei_sp_f64_to_int(double v) { if (!(v > -9223372036854775809.0 && v < 9223372036854775808.0)) { kei_spec_ovf = 1; return 0; } return (int64_t)v; }
 static inline double kei_ck_f(double v, int line) { if (!__builtin_isfinite(v)) kei_fail("floating-point result is not finite", line); return v; }
-static inline double kei_sp_f(double v) { if (!__builtin_isfinite(v)) { kei_spec_ovf = 1; return 0; } return v; }
 static inline int64_t kei_f64_to_int(double v, int line) { if (!(v > -9223372036854775809.0 && v < 9223372036854775808.0)) kei_fail("F64 value does not fit in Int", line); return (int64_t)v; }
 static inline double kei_f64_sqrt(double v, int line) { if (!(v >= 0)) kei_fail("square root of a negative value", line); return __builtin_sqrt(v); }
 static inline int64_t kei_wrap_u(int64_t x, int w) { return (int64_t)((uint64_t)x & ((UINT64_C(1) << w) - 1)); }
@@ -230,7 +263,7 @@ static inline kei_arr *kei_pool_get(int cls, int64_t bytes) {
     kei_arr *a = kei_pool[cls];
     if (KEI_LIKELY(a != 0)) { kei_pool[cls] = a->next; kei_pool_n[cls]--; return a; }
     a = (kei_arr *)malloc(sizeof(kei_arr) + (size_t)bytes);
-    if (!a) { fputs("kei: out of memory\n", stderr); exit(102); }
+    if (!a) kei_no_memory();
     return a;
 }
 static inline void kei_pool_put(kei_arr *a) {
@@ -248,7 +281,7 @@ static inline void kei_pool_put(kei_arr *a) {
 }
 static KEI_NOINLINE kei_arr *kei_arr_alloc(int64_t n, int64_t esz, int line) {
     if (n < 0) kei_fail("negative array length", line);
-    if (n > (INT64_MAX / 2) / (esz ? esz : 1)) kei_fail("array too large", line);
+    if (n > (INT64_MAX / 2) / (esz ? esz : 1)) kei_no_memory();
     int64_t need = (n ? n : 1) * esz;
     kei_arr *a;
     int64_t cap = n;
@@ -262,8 +295,9 @@ static KEI_NOINLINE kei_arr *kei_arr_alloc(int64_t n, int64_t esz, int line) {
         KEI_RCS_ALLOC();
         return a;
     }
+    kei_large(need);
     a = (kei_arr *)malloc(sizeof(kei_arr) + (size_t)need);
-    if (!a) { fputs("kei: out of memory\n", stderr); exit(102); }
+    if (!a) kei_no_memory();
     a->rc = 1; a->len = n; a->cap = cap; a->esz = esz;
     KEI_ALLOCATED();
     KEI_RCS_ALLOC();
@@ -311,7 +345,7 @@ static inline kei_box *kei_box_alloc(int64_t esz) {
         kei_box_n[cls]--;
     } else {
         b = (kei_box *)malloc(cls < KEI_BOX_CLASSES ? (size_t)(cls + 1) * 16 : sizeof(kei_box) + (size_t)esz);
-        if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
+        if (!b) kei_no_memory();
     }
     b->rc = 1;
     KEI_ALLOCATED();
@@ -352,7 +386,7 @@ static KEI_NOINLINE void kei_push_slow(kei_arr **pa, const void *elem, void (*sh
     /* from the length, not the old capacity: copies of shared buffers must not keep doubling */
     int64_t cap = a->len < 4 ? 4 : a->len * 2;
     if (cap < a->len + 1) cap = a->len + 1;
-    if (cap > (INT64_MAX / 4) / (a->esz ? a->esz : 1)) kei_fail("array too large", line);
+    if (cap > (INT64_MAX / 4) / (a->esz ? a->esz : 1)) kei_no_memory();
     int64_t bytes = cap * a->esz;
     if (a->rc > 1) {
         KEI_RCS_COPY(a);
@@ -371,8 +405,9 @@ static KEI_NOINLINE void kei_push_slow(kei_arr **pa, const void *elem, void (*sh
         kei_pool_put(a);
         a = b;
     } else {
+        kei_large(bytes);
         kei_arr *b = (kei_arr *)realloc(a, sizeof(kei_arr) + (size_t)bytes);
-        if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
+        if (!b) kei_no_memory();
         a = b; a->cap = cap;
     }
     memcpy(a->data + a->len * a->esz, elem, (size_t)a->esz);
@@ -431,7 +466,7 @@ static inline kei_arr *kei_str_lit(const char *s, int64_t n) {
 static KEI_NOINLINE kei_arr *kei_str_cat(kei_arr *a, kei_arr *b, int line) {
     if (a->len == 0) return kei_share(b);
     if (b->len == 0) return kei_share(a);
-    if (a->len > INT64_MAX / 4 - b->len) kei_fail("string length overflow", line);
+    if (a->len > INT64_MAX / 4 - b->len) kei_no_memory();
     kei_arr *r = kei_arr_alloc(a->len + b->len, 1, line);
     memcpy(r->data, a->data, (size_t)a->len);
     memcpy(r->data + a->len, b->data, (size_t)b->len);
@@ -440,7 +475,7 @@ static KEI_NOINLINE kei_arr *kei_str_cat(kei_arr *a, kei_arr *b, int line) {
 /* Ensure *ps is unique with room for at least `add` more bytes. */
 static KEI_NOINLINE kei_arr *kei_str_ensure(kei_arr **ps, int64_t add, int line) {
     kei_arr *a = *ps;
-    if (a->len > INT64_MAX / 4 - add) kei_fail("string length overflow", line);
+    if (a->len > INT64_MAX / 4 - add) kei_no_memory();
     int64_t need = a->len + add;
     int64_t cap = a->len * 2 > need ? a->len * 2 : need;
     if (cap < 32) cap = 32;
@@ -460,8 +495,9 @@ static KEI_NOINLINE kei_arr *kei_str_ensure(kei_arr **ps, int64_t add, int line)
         kei_pool_put(a);
         a = b;
     } else {
+        kei_large(cap);
         kei_arr *b = (kei_arr *)realloc(a, sizeof(kei_arr) + (size_t)cap);
-        if (!b) { fputs("kei: out of memory\n", stderr); exit(102); }
+        if (!b) kei_no_memory();
         a = b; a->cap = cap;
     }
     *ps = a;

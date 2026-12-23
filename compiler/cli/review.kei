@@ -2141,14 +2141,18 @@ fn first_chars(s: Str, n: Int) -> Str {
     return s
 }
 
-// A value for a note: at most 120 characters, without backticks.
-fn clip(s0: Str) -> Str {
-    let s = replace_text(s0, "`", "'")
-    let head = first_chars(s, 120)
+// A text of at most `n` characters, and "…" where the rest would be.
+fn cut_to(s: Str, n: Int) -> Str {
+    let head = first_chars(s, n)
     if len(head) == len(s) {
         return s
     }
     return head + "…"
+}
+
+// A value for a note: at most 120 characters, without backticks.
+fn clip(s: Str) -> Str {
+    return cut_to(replace_text(s, "`", "'"), 120)
 }
 
 // A value for JSON: kept when short, else its text cut to 1000 characters.

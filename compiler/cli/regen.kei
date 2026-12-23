@@ -233,9 +233,9 @@ fn runtime_fn(io: Io, root: Str, name: Str, paths: [Str]) -> Generated {
 
 // compiler/genrt/genrt.kei.
 fn genrt_text(io: Io, root: Str) -> Generated {
-    let names = ["runtime", "runtime_os", "runtime_net", "harness_prelude", "harness_scalars", "runtime_threads", "runtime_crypto", "runtime_mlkem", "runtime_mldsa"]
+    let names = ["runtime", "runtime_os", "runtime_net", "harness_prelude", "harness_scalars", "harness_main", "runtime_threads", "runtime_crypto", "runtime_mlkem", "runtime_mldsa"]
     // the files of each function, joined; "+" separates two files
-    let files = ["core.c", "os.c", "net.c", "harness_prelude.c", "harness_scalars.c", "threads.c", "hacl/hacl.c+crypto.c", "libcrux/mlkem.c+crypto_mlkem.c", "mldsa/mldsa.c+crypto_mldsa.c"]
+    let files = ["core.c", "os.c", "net.c", "harness_prelude.c", "harness_scalars.c", "harness_main.c", "threads.c", "hacl/hacl.c+crypto.c", "libcrux/mlkem.c+crypto_mlkem.c", "mldsa/mldsa.c+crypto_mldsa.c"]
     var parts = array(0, "")
     var i = 0
     while i < len(names) && i < len(files)

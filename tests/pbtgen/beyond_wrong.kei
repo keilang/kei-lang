@@ -1,0 +1,10 @@
+// Some inputs of `sum` need a contract that does not fit in 64 bits; the bug
+// is found with others.
+fn sum(x: Int, y: Int) -> Int
+    ensures result == x + y
+{
+    if x > 1000000 || x < -1000000 || y > 1000000 || y < -1000000 {
+        return 0
+    }
+    return x + y
+}

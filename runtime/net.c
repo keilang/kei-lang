@@ -59,7 +59,7 @@ static int64_t kei_net_handle_locked(int fd) {
         uint32_t *b = (uint32_t *)realloc(kei_net_busy, (size_t)n * sizeof(uint32_t));
         uint8_t *z = (uint8_t *)realloc(kei_net_closing, (size_t)n);
         int32_t *t = (int32_t *)realloc(kei_net_rcvto, (size_t)n * sizeof(int32_t));
-        if (!g || !c || !w || !d || !k || !b || !z || !t) { fputs("kei: out of memory\n", stderr); exit(102); }
+        if (!g || !c || !w || !d || !k || !b || !z || !t) kei_no_memory();
         memset(g + kei_net_ngen, 0, (size_t)(n - kei_net_ngen) * sizeof(uint32_t));
         memset(c + kei_net_ngen, 0, (size_t)(n - kei_net_ngen));
         memset(w + kei_net_ngen, 0, (size_t)(n - kei_net_ngen));
@@ -363,7 +363,7 @@ static bool kei_x_sys_watch(int64_t h, bool rd, bool wr) {
         if (kei_net_ndirty == kei_net_capdirty) {
             int n = kei_net_capdirty ? kei_net_capdirty * 2 : 256;
             int *p = (int *)realloc(kei_net_dirty, (size_t)n * sizeof(int));
-            if (!p) { fputs("kei: out of memory\n", stderr); exit(102); }
+            if (!p) kei_no_memory();
             kei_net_dirty = p; kei_net_capdirty = n;
         }
         kei_net_dirty[kei_net_ndirty++] = fd;
@@ -669,7 +669,7 @@ static int64_t kei_sn_new(uint8_t kind) {
     if (kei_sn_n == kei_sn_cap) {
         int64_t n = kei_sn_cap ? kei_sn_cap * 2 : 64;
         kei_sn_sock *p = (kei_sn_sock *)realloc(kei_sn, (size_t)n * sizeof *p);
-        if (!p) { fputs("kei: out of memory\n", stderr); exit(102); }
+        if (!p) kei_no_memory();
         kei_sn = p; kei_sn_cap = n;
     }
     kei_sn_sock *s = &kei_sn[kei_sn_n];
@@ -794,7 +794,7 @@ static int64_t kei_x_sys_send(int64_t h, kei_arr *data, int64_t from) {
     int64_t k = kei_sn_part(want < room ? want : room);
     if (!p->buf) {
         p->buf = (unsigned char *)malloc(KEI_SN_BUF);
-        if (!p->buf) { fputs("kei: out of memory\n", stderr); exit(102); }
+        if (!p->buf) kei_no_memory();
     }
     memcpy(p->buf + p->len, data->data + from, (size_t)k);
     p->len += k;
@@ -867,7 +867,7 @@ static int64_t kei_x_sys_connect(kei_arr *host, int64_t port, int64_t timeout_ms
     if (s->nacc == s->capacc) {
         int64_t n = s->capacc ? s->capacc * 2 : 16;
         int64_t *p = (int64_t *)realloc(s->acc, (size_t)n * sizeof(int64_t));
-        if (!p) { fputs("kei: out of memory\n", stderr); exit(102); }
+        if (!p) kei_no_memory();
         s->acc = p; s->capacc = n;
     }
     s->acc[s->nacc++] = b;

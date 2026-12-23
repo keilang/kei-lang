@@ -1,5 +1,5 @@
 // `spin` terminates (proved) but a random n can be ~2^62: its property test
-// must stop with "timeout" instead of hanging, and `after` is still tested.
+// must pass over such an input instead of hanging, and go on.
 fn spin(n: Int) -> Int
     requires n >= 0
     ensures 0 <= result && result <= 65

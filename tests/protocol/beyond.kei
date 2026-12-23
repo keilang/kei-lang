@@ -1,0 +1,17 @@
+// The invariant holds in every state, but in most of them it needs a number
+// that does not fit in 64 bits.
+protocol Grow {
+    var x: Int = 1
+
+    action double()
+        requires x <= 4611686018427387903
+    {
+        x = x * 2
+    }
+
+    action reset() {
+        x = 1
+    }
+
+    invariant positive: x * 4 > 0
+}

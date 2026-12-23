@@ -13,7 +13,7 @@
 #endif
 static char *kei_cstr(kei_arr *s) {
     char *p = (char *)malloc((size_t)s->len + 1);
-    if (!p) { fputs("kei: out of memory\n", stderr); exit(102); }
+    if (!p) kei_no_memory();
     memcpy(p, s->data, (size_t)s->len); p[s->len] = 0;
     return p;
 }
@@ -48,7 +48,7 @@ static kei_arr *kei_list_dir(kei_arr *path) {
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
         size_t pl = strlen(p), nl = strlen(e->d_name);
         char *full = (char *)malloc(pl + nl + 2);
-        if (!full) { fputs("kei: out of memory\n", stderr); exit(102); }
+        if (!full) kei_no_memory();
         memcpy(full, p, pl); full[pl] = '/'; memcpy(full + pl + 1, e->d_name, nl + 1);
         struct stat st;
         int dir = stat(full, &st) == 0 && S_ISDIR(st.st_mode);
@@ -142,7 +142,7 @@ static kei_arr *kei_x_sys_run_io(kei_arr *argv, kei_arr *input) {
     int64_t n = argv->len;
     if (n == 0) return kei_str_lit("", 0);
     char **a = malloc((size_t)(n + 1) * sizeof(char *));
-    if (!a) { fputs("kei: out of memory\n", stderr); exit(102); }
+    if (!a) kei_no_memory();
     for (int64_t i = 0; i < n; i++) a[i] = kei_cstr(((kei_arr **)argv->data)[i]);
     a[n] = NULL;
     int in[2], out[2];
@@ -176,7 +176,7 @@ static kei_arr *kei_x_sys_run_io(kei_arr *argv, kei_arr *input) {
     free(a);
     size_t cap = 4096, got = 0;
     unsigned char *buf = (unsigned char *)malloc(cap);
-    if (!buf) { fputs("kei: out of memory\n", stderr); exit(102); }
+    if (!buf) kei_no_memory();
     if (pid > 0) {
         int wfd = in[1];
         int64_t sent = 0;
@@ -197,7 +197,7 @@ static kei_arr *kei_x_sys_run_io(kei_arr *argv, kei_arr *input) {
                 if (got == cap) {
                     cap *= 2;
                     unsigned char *nb = (unsigned char *)realloc(buf, cap);
-                    if (!nb) { fputs("kei: out of memory\n", stderr); exit(102); }
+                    if (!nb) kei_no_memory();
                     buf = nb;
                 }
                 ssize_t r = read(out[0], buf + got, cap - got);
@@ -238,13 +238,13 @@ static kei_arr *kei_x_sys_read_line(void) {
     fflush(stdout);
     size_t cap = 256, n = 0;
     unsigned char *buf = (unsigned char *)malloc(cap);
-    if (!buf) { fputs("kei: out of memory\n", stderr); exit(102); }
+    if (!buf) kei_no_memory();
     int ch;
     while ((ch = kei_stdin_getc()) != EOF && ch != '\n') {
         if (n == cap) {
             cap *= 2;
             unsigned char *nb = (unsigned char *)realloc(buf, cap);
-            if (!nb) { fputs("kei: out of memory\n", stderr); exit(102); }
+            if (!nb) kei_no_memory();
             buf = nb;
         }
         buf[n++] = (unsigned char)ch;
@@ -263,12 +263,12 @@ static kei_arr *kei_x_sys_read_bytes(int64_t n) {
     fflush(stdout);
     size_t cap = 256, got = 0;
     unsigned char *buf = (unsigned char *)malloc(cap);
-    if (!buf) { fputs("kei: out of memory\n", stderr); exit(102); }
+    if (!buf) kei_no_memory();
     while (n > 0 && got < (size_t)n) {
         if (got == cap) {
             cap *= 2;
             unsigned char *nb = (unsigned char *)realloc(buf, cap);
-            if (!nb) { fputs("kei: out of memory\n", stderr); exit(102); }
+            if (!nb) kei_no_memory();
             buf = nb;
         }
         int ch = kei_stdin_getc();
@@ -323,13 +323,13 @@ static int64_t kei_x_sys_child_start(kei_arr *argv) {
     int64_t n = argv->len;
     if (n == 0) return -1;
     kei_child *t = (kei_child *)realloc(kei_children, (size_t)(kei_nchildren + 1) * sizeof(kei_child));
-    if (!t) { fputs("kei: out of memory\n", stderr); exit(102); }
+    if (!t) kei_no_memory();
     kei_children = t;
     int in[2], out[2];
     if (kei_pipe(in) != 0) return -1;
     if (kei_pipe(out) != 0) { close(in[0]); close(in[1]); return -1; }
     char **a = malloc((size_t)(n + 1) * sizeof(char *));
-    if (!a) { fputs("kei: out of memory\n", stderr); exit(102); }
+    if (!a) kei_no_memory();
     for (int64_t i = 0; i < n; i++) a[i] = kei_cstr(((kei_arr **)argv->data)[i]);
     a[n] = NULL;
     fflush(stdout);
@@ -409,7 +409,7 @@ static kei_arr *kei_x_sys_child_exchange(int64_t id, kei_arr *input, kei_arr *un
             if (c->len == c->cap) {
                 size_t nc = c->cap ? c->cap * 2 : 4096;
                 unsigned char *nb = (unsigned char *)realloc(c->buf, nc);
-                if (!nb) { fputs("kei: out of memory\n", stderr); exit(102); }
+                if (!nb) kei_no_memory();
                 c->buf = nb; c->cap = nc;
             }
             ssize_t r = read(c->out, c->buf + c->len, c->cap - c->len);

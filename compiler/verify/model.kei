@@ -975,31 +975,6 @@ fn bits_of(t: Str) -> BW {
     return BW { v: v, w: (len(t) - 2) * per }
 }
 
-// floor(n / d) for a quotient below 2^60, and the remainder.
-fn big_divq(n: [Limb], d: [Limb]) -> QR
-    ensures 0 <= result.q && result.q < 2305843009213693952
-{
-    var r = n
-    var q = 0
-    var t = big_shl(d, 60)
-    var i = 60
-    while i >= 0
-        invariant -1 <= i && i <= 60 && 0 <= q && q < 2305843009213693952
-        decreases i + 1
-    {
-        if big_cmp(r, t) >= 0 {
-            r = big_sub(r, t)
-            let b = pow2_of(i)
-            if q + b < 2305843009213693952 {
-                q = q + b
-            }
-        }
-        t = big_half(t)
-        i = i - 1
-    }
-    return QR { q: q, r: r }
-}
-
 // A natural number below 2^60 as digits.
 fn big_of_int(n: Int) -> [Limb]
     requires 0 <= n
@@ -1051,14 +1026,6 @@ fn scaled(m: Int, e: Int, t: Int) -> Frac
     return Frac { num: num, den: den }
 }
 
-// m * 2^e compared with 10^k: -1, 0 or 1.
-fn cmp_pow10(m: Int, e: Int, k: Int) -> Int
-    requires 0 <= m && -100000 <= e && e <= 100000 && -100000 <= k && k <= 100000
-{
-    let f = scaled(m, e, 0 - k)
-    return big_cmp(f.num, f.den)
-}
-
 fn zeros(n: Int) -> Str {
     var o = ""
     var i = 0
@@ -1074,13 +1041,14 @@ fn zeros(n: Int) -> Str {
 
 // The shortest digits that read back as m * 2^e (m > 0, below 2^53, and
 // -1074 <= e <= 971), and the decimal exponent k: the value is 0.DIGITS * 10^k.
+// No digits if there are none, which does not happen.
 struct Dec { digits: Str, k: Int }
 
 fn shortest(m: Int, e: Int, want: Str) -> Dec
     requires 0 < m && m < 9007199254740992 && -1074 <= e && e <= 971
     ensures -1000 <= result.k && result.k <= 1000
 {
-    // 10^(k-1) <= value < 10^k
+    // 10^(k-1) <= value < 10^k, or k is one too small
     let e2 = big_bits(big_of_int(m)) - 1 + e
     var k = 0
     if e2 >= 0 {
@@ -1092,50 +1060,57 @@ fn shortest(m: Int, e: Int, want: Str) -> Dec
     if k < -400 || k > 400 {
         return Dec { digits: "", k: 0 }
     }
-    var steps = 0
-    while steps < 8 && cmp_pow10(m, e, k) >= 0
-        invariant 0 <= steps && steps <= 8 && -400 <= k && k <= 400 + steps
-        decreases 8 - steps
-    {
+    // after p digits d, the value is (d + rest / den) * 10^(k - p), and the
+    // last bit of m is worth bit / den in the place of the last digit
+    let f = scaled(m, e, 0 - k)
+    var rest = f.num
+    var den = f.den
+    var bit = scaled(1, e, 0 - k).num
+    if big_cmp(rest, den) >= 0 {
+        den = big_mul10_add(den, 0)
         k = k + 1
-        steps = steps + 1
     }
-    steps = 0
-    while steps < 8 && cmp_pow10(m, e, k - 1) < 0
-        invariant 0 <= steps && steps <= 8 && -400 - steps <= k && k <= 408
-        decreases 8 - steps
+    var d = 0
+    var p = 0
+    while p < 17 && d < 10000000000000000
+        invariant 0 <= p && p <= 17 && 0 <= d && d < 100000000000000000
+        decreases 17 - p
     {
-        k = k - 1
-        steps = steps + 1
-    }
-    var best = Dec { digits: "", k: k }
-    var p = 1
-    while p <= 17
-        invariant 1 <= p && p <= 18 && -408 <= k && k <= 408 && -1000 <= best.k && best.k <= 1000
-        decreases 18 - p
-    {
-        // the p-digit integer nearest value * 10^(p - k), ties to even
-        let f = scaled(m, e, p - k)
-        let qr = big_divq(f.num, f.den)
-        var d = qr.q
-        let c = big_cmp(big_shl(qr.r, 1), f.den)
-        if c > 0 || c == 0 && d % 2 == 1 {
-            d = d + 1
+        rest = big_mul10_add(rest, 0)
+        bit = big_mul10_add(bit, 0)
+        var q = 0
+        while q < 9 && big_cmp(rest, den) >= 0
+            invariant 0 <= q && q <= 9
+            decreases 9 - q
+        {
+            rest = big_sub(rest, den)
+            q = q + 1
         }
-        var kk = k
-        var ds = to_str(d)
-        if len(ds) > p {
-            // rounded up to 10^p
-            ds = substr(ds, 0, p)
-            kk = k + 1
-        }
-        best = Dec { digits: ds, k: kk }
-        if fp_lit("0." + ds + "e" + to_str(kk)) == want {
-            return best
-        }
+        d = d * 10 + q
         p = p + 1
+        // the nearest number of p digits is d or d + 1, ties to even
+        let c = big_cmp(big_shl(rest, 1), den)
+        var n = d
+        var gap = rest
+        if c > 0 || c == 0 && d % 2 == 1 {
+            n = d + 1
+            gap = big_sub(den, rest)
+        }
+        // more than half a bit from the value, it reads as another one
+        if big_cmp(big_shl(gap, 1), bit) <= 0 {
+            var ds = to_str(n)
+            var kk = k
+            if len(ds) > p {
+                // rounded up to 10^p
+                ds = substr(ds, 0, p)
+                kk = k + 1
+            }
+            if fp_lit("0." + ds + "e" + to_str(kk)) == want {
+                return Dec { digits: ds, k: kk }
+            }
+        }
     }
-    return best
+    return Dec { digits: "", k: 0 }
 }
 
 // An F64 value of a model, `(fp S E M)` or `(_ +zero 11 53)`, as Rust's

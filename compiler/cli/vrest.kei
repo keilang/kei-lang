@@ -673,7 +673,7 @@ fn replay_run(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n:
         i = i + 1
     }
     let p = gen.generate_harness(units, n, seed_bits(seed_text), gen.parse_seeds(seeds), array(0, ""), true)
-    let run = run_harness(io, p, n, unshared(), true, skip, w.handed)
+    let run = run_harness(io, p, n, HarnessUse { by: unshared(), replay: true, slow: 0, skip: skip, inputs: w.handed })
     // the results by Kei name
     var res = array(0, json.Null)
     res = []
@@ -861,7 +861,11 @@ fn replay_verdict(nt: Note, name: Str, run: Ran, res: [json.Json], seed: Int, ob
             Err(e) => {}
         }
     }
-    let own_fail = own >= 0 && own < len(res) && member_text(res[own], "status") == "fail"
+    var own_st = ""
+    if own >= 0 && own < len(res) {
+        own_st = member_text(res[own], "status")
+    }
+    let own_fail = own_st == "fail"
     let pbt_fail = pbt >= 0 && pbt < len(res) && member_text(res[pbt], "status") == "fail"
     // a run that stopped at another check says nothing yet about
     // this one
@@ -889,10 +893,8 @@ fn replay_verdict(nt: Note, name: Str, run: Ran, res: [json.Json], seed: Int, ob
         let v = res[pbt]
         confirmed = confirm(confirmed, name, value_of(v, "input"), v)
         var what = "this counterexample could not be run"
-        if own_fail {
-            what = "this counterexample failed at another line when run"
-        } else if own >= 0 {
-            what = "this counterexample did not fail when run"
+        if own >= 0 && own < len(res) {
+            what = "this counterexample " + when_run(res[own])
         }
         var ms = [member("status", text("reproduced"))]
         ms = push(ms, member("by", text("testing")))
@@ -911,7 +913,12 @@ fn replay_verdict(nt: Note, name: Str, run: Ran, res: [json.Json], seed: Int, ob
         let v = res[pbt]
         confirmed = confirm(confirmed, name, value_of(v, "input"), v)
         rp = elsewhere("testing", value_of(v, "input"), v, "`" + name + "(" + input_text(value_of(v, "input")) + ")`", dline)
-    } else if pbt >= 0 && pbt < len(res) && member_text(res[pbt], "status") == "timeout" {
+    } else if own >= 0 && own < len(res) && (own_st == "timeout" || own_st == "unchecked") {
+        // the run of the counterexample has no answer
+        let what = "the counterexample " + when_run(res[own])
+        rp = json.Obj([member("status", text("not_run")), member("reason", text(what)), member("counterexample_run", json.Bool(true)), member("note",
+            text("not confirmed: " + what))])
+    } else if pbt >= 0 && pbt < len(res) && member_text(res[pbt], "status") == "timeout" && own_st != "pass" {
         rp = obj3("status", text("not_run"), "reason", text("a test case ran too long"), "note",
             text("the counterexample could not be confirmed: a test case ran too long"))
     } else if pbt >= 0 && pbt < len(res) && own < 0 && takes_args(infos, name) {
@@ -932,7 +939,9 @@ fn replay_verdict(nt: Note, name: Str, run: Ran, res: [json.Json], seed: Int, ob
     } else if pbt >= 0 && pbt < len(res) {
         let v = res[pbt]
         var and = ""
-        if own >= 0 {
+        if own_st == "discard" {
+            and = "the counterexample " + when_run(res[own]) + ", and "
+        } else if own >= 0 {
             and = "the counterexample and "
         }
         var ms = [member("status", text("not_reproduced"))]
@@ -956,6 +965,30 @@ fn replay_verdict(nt: Note, name: Str, run: Ran, res: [json.Json], seed: Int, ob
         }
     }
     return Verdict { rp: rp, confirmed: confirmed }
+}
+
+// What the counterexample did when the harness ran it on its own (`r`).
+fn when_run(r: json.Json) -> Str {
+    let st = member_text(r, "status")
+    if st == "fail" {
+        return "failed at another line when run"
+    }
+    if st == "discard" {
+        return "did not meet the `requires` when run"
+    }
+    if st == "unchecked" {
+        return "could not be checked when run, as a contract needs a number that does not fit in 64 bits"
+    }
+    if st != "timeout" {
+        return "did not fail when run"
+    }
+    if has_key(r, "stack") {
+        return "ran out of stack when run"
+    }
+    if has_key(r, "memory") {
+        return "ran out of memory when run"
+    }
+    return "took longer than " + field_shown(r, "seconds") + " s when run"
 }
 
 // Whether a failed run r stopped at the diagnostic's check: at its line,

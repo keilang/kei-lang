@@ -225,7 +225,7 @@ fn scalar_alias(g: Prog, n: Str) -> Bool {
         return false
     }
     let b = base(g, n)
-    return b == "Int" || b == "Bool" || b == "Str"
+    return b == "Int" || b == "Bool" || b == "Str" || b == "F64"
 }
 
 // The id of what makes, prints, reads and shrinks the values of a type
@@ -268,7 +268,7 @@ pub fn harness_types(g: Prog) -> Str {
         invariant 0 <= i
         decreases len(types) - i
     {
-        if find_type(g, types[i]) < 0 {
+        if find_type(g, types[i]) < 0 || scalar_alias(g, types[i]) {
             elems = push(elems, types[i])
         }
         i = i + 1
@@ -314,6 +314,13 @@ pub fn harness_types(g: Prog) -> Str {
 }
 
 // Aliases: rejection sampling over the base generator.
+// How a value of a type with a `where` is made smaller and read back:
+// like one of its base type (`bid`), as long as it satisfies `holds`.
+fn refined_changes(id: Str, bid: Str, ct: Str, holds: Str) -> Str {
+    return "static int ksh_" + id + "(" + ct + " v, int k, " + ct + " *out) { if (!ksh_" + bid + "(v, k, out)) return 0; if (!(" + holds + ")) ktest_bad = 1; return 1; }\n"
+        + "static int kq_" + id + "(" + ct + " *out) { return kq_" + bid + "(out) && " + holds + "; }\n"
+}
+
 fn alias_gens(g: Prog) -> Str {
     var o = ""
     var i = 0
@@ -338,46 +345,66 @@ fn alias_gens(g: Prog) -> Str {
             o = o + "static int kq_" + id + "(" + ct + " *out) { " + ect + " e; if (!kq_" + eg + "(&e)) return 0; kei_box *a = kei_box_alloc(sizeof(" + ect + ")); *(" + ect
                 + " *)a->data = e; *out = a; return 1; }\n"
         } else {
-            if scalar_alias(g, n) {
-                // arrays of this refinement: elements from its generator;
-                // shrinking only drops elements, so every element keeps
-                // satisfying the type
-                o = o + "static " + ct + " kg_" + id + "(void);\n"
-                o = o + "static kei_arr *kg_a_" + id
-                    + "(void) { uint64_t c = ktest_enum ? 1 : ktest_next() % 10; int64_t len = c == 0 || ktest_depth > KR_MAX_DEPTH ? 0 : ktest_enum ? (int64_t)ktest_below(4) : (c < 8 ? (int64_t)(ktest_next() % 6) : (int64_t)(ktest_next() % 24)); kei_arr *a = kei_arr_alloc(len, sizeof("
-                    + ct + "), 0); for (int64_t i = 0; i < len; i++) ((" + ct + " *)a->data)[i] = kg_" + id + "(); return a; }\n"
-                o = o + "static void kp_a_" + id + "(kei_arr *a) { kp_a_" + bid + "(a); }\n"
-                o = o + "static int ksh_a_" + id + "(kei_arr *a, int k, kei_arr **out) { return k < a->len ? ksh_a_" + bid + "(a, k, out) : 0; }\n"
-                o = o + "static int kq_a_" + id + "(kei_arr **out) { return kq_a_" + bid + "(out); }\n"
-            }
             let fw = fixed_range(n)
             if fw.lo != "" {
-                // fixed-width integers (ADR 0017): the whole range, edges included
                 let lo = fw.lo
                 let hi = fw.hi
-                // small inputs in order: 0, 1 and the two ends (the lower end
-                // is 0 for the unsigned types)
-                var small = "0, 1, " + lo + ", " + hi
-                if lo == "0" {
-                    small = "0, 1, " + hi
-                }
-                o = o + "static int64_t kg_" + id + "(void) { static const int64_t e[] = { " + lo + ", " + lo + " + 1, " + hi + " - 1, " + hi
-                    + ", 0, 1 }; if (ktest_enum) { static const int64_t s[] = { " + small + " }; return s[ktest_below(sizeof s / sizeof s[0])]; } uint64_t c = ktest_next() % 4; if (c == 0) return e[ktest_next() % 6]; if (c == 1) { int64_t x = (int64_t)(ktest_next() % 21) - 10; if (x >= " + lo
-                    + ") return x; } return " + lo + " + (int64_t)(ktest_next() % (uint64_t)(" + hi + " - " + lo + " + 1)); }\n"
+                o = o + "static int64_t kg_" + id + "(void) { return ktest_fixed(" + lo + ", " + hi + "); }\n"
                 o = o + "static void kp_" + id + "(int64_t v) { kp_" + bid + "(v); }\n"
-                o = o + "static int ksh_" + id + "(int64_t v, int k, int64_t *out) { return ksh_" + bid + "(v, k, out); }\n"
-                o = o + "static int kq_" + id + "(int64_t *out) { return kq_" + bid + "(out); }\n"
+                o = o + refined_changes(id, bid, ct, lo + " <= *out && *out <= " + hi)
+            } else if n == c_ident("std/core.U64") {
+                o = o + "static int64_t kg_" + id + "(void) { return ktest_u64(); }\n"
+                o = o + "static void kp_" + id + "(int64_t v) { kp_" + bid + "(v); }\n"
+                o = o + refined_changes(id, bid, ct, "1")
             } else {
-                o = o + "static " + ct + " kg_" + id + "(void) { if (ktest_enum) { " + ct + " x = kg_" + bid + "(); if (!kok_" + n + "(x)) ktest_enum_bad = 1; return x; } for (int i = 0; i < 1000; i++) { " + ct
-                    + " x = kg_" + bid + "(); if (kok_" + n + "(x)) return x; } return kg_" + bid + "(); }\n"
+                // a small input that does not satisfy the type is passed
+                // over; a random one is made again, 1,000 times at most
+                let holds = "KTEST_HOLDS(kok_" + n + "("
+                let drop = release(g, "x", b)
+                var make = "kg_" + bid + "()"
+                if b == "Str" {
+                    make = str_of_length(where_lengths(g, g.types[i]))
+                }
+                o = o + "static " + ct + " kg_" + id + "(void) { for (int i = ktest_enum ? 999 : 0; ; i++) { " + ct + " x = " + make + "; if (" + holds
+                    + "x))) return x; if (i >= 999) { ktest_bad = 1; return x; } " + drop + " } }\n"
                 o = o + "static void kp_" + id + "(" + ct + " v) { kp_" + bid + "(v); }\n"
-                o = o + "static int ksh_" + id + "(" + ct + " v, int k, " + ct + " *out) { return ksh_" + bid + "(v, k, out); }\n"
-                o = o + "static int kq_" + id + "(" + ct + " *out) { return kq_" + bid + "(out); }\n"
+                o = o + refined_changes(id, bid, ct, holds + "*out))")
             }
         }
         i = i + 1
     }
     return o
+}
+
+// The lengths that the `where` of a type of strings names (a key of 32
+// bytes, say), which random strings would hardly ever have.
+fn where_lengths(g: Prog, t: TDecl) -> [Int] {
+    var out = array(0, 0)
+    if 0 <= t.pred && 0 <= t.unit && t.unit < len(g.units) {
+        let p = g.units[t.unit].p
+        len_consts(p, t.pred, &out, len(p.nodes))
+    }
+    return out
+}
+
+// The C that makes a string: every other time one of the lengths `ks`.
+fn str_of_length(ks: [Int]) -> Str {
+    if len(ks) == 0 {
+        return "kg_str()"
+    }
+    var all = ""
+    var i = 0
+    while i < len(ks)
+        invariant 0 <= i
+        decreases len(ks) - i
+    {
+        if i > 0 {
+            all = all + ", "
+        }
+        all = all + to_str(ks[i])
+        i = i + 1
+    }
+    return "({ static const int64_t h[] = { " + all + " }; ktest_below(2) ? ktest_str_len(h[ktest_below(" + to_str(len(ks)) + ")]) : kg_str(); })"
 }
 
 struct Range { lo: Str, hi: Str }
@@ -509,11 +536,11 @@ fn read_variant(cname: Str) -> Str {
 
 // Arrays of an element type.
 fn array_gen(g: Prog, et: Str) -> Str {
-    let eid = tid(g, et)
+    let eid = gname(g, et)
     let ect = cty(g, et)
     let id = "a_" + eid
     var es = "0"
-    if et == "Int" || et == "Bool" {
+    if base(g, et) == "Int" || base(g, et) == "Bool" {
         es = "1"
     }
     var o = "static kei_arr *kg_" + id + "(void) {\n"
@@ -545,7 +572,7 @@ fn array_gen(g: Prog, et: Str) -> Str {
     o = o + "    k -= (int)a->len;\n"
     o = o + "    if (!" + es + ") return 0;\n"
     o = o + "    for (int64_t i = 0; i < a->len; i++) {\n"
-    o = o + "        for (int s = 0; s < 3; s++) {\n"
+    o = o + "        for (int s = 0; s < 70; s++) {\n"
     o = o + "            " + ect + " c;\n"
     o = o + "            if (!ksh_" + eid + "(((" + ect + " *)a->data)[i], s, &c)) break;\n"
     o = o + "            if (k-- == 0) {\n"
@@ -558,16 +585,17 @@ fn array_gen(g: Prog, et: Str) -> Str {
 
 // ---- the harness
 
-// Inputs to run first (solver seeds and saved regressions), one row of
-// argument values per line `NAME V1 V2 ...` (an F64 as its bits).
+// Inputs to run first, each a row of argument values (an F64 as its bits)
+// for a function: the saved regressions, then the solver's seeds.
 pub struct Ints { vs: [Int] }
-pub struct Seeds { fns: [Str], rows: [Ints] }
+pub struct Seeds { fns: [Str], rows: [Ints], saved: [Bool] }
 
 pub fn no_seeds() -> Seeds {
-    return Seeds { fns: array(0, ""), rows: array(0, Ints { vs: array(0, 0) }) }
+    return Seeds { fns: array(0, ""), rows: array(0, Ints { vs: array(0, 0) }), saved: array(0, false) }
 }
 
-// The seeds written one per line as `NAME V1 V2 ...`.
+// The seeds written one per line as `NAME V1 V2 ...`, or `NAME! V1 V2 ...`
+// for a saved regression.
 pub fn parse_seeds(text: Str) -> Seeds {
     var out = no_seeds()
     var words = array(0, "")
@@ -597,8 +625,11 @@ pub fn parse_seeds(text: Str) -> Seeds {
                     vs = push(vs, int_of(words[j]))
                     j = j + 1
                 }
-                out.fns = push(out.fns, words[0])
+                let name = words[0]
+                let saved = len(name) > 0 && name[len(name) - 1] == '!'
+                out.fns = push(out.fns, if saved { substr(name, 0, len(name) - 1) } else { name })
                 out.rows = push(out.rows, Ints { vs: vs })
+                out.saved = push(out.saved, saved)
             }
             words = array(0, "")
         }
@@ -637,15 +668,17 @@ fn int_of(w: Str) -> Int {
     return 0 - n
 }
 
-// The C initializers of f's seeds: `{ .v_a = INT64_C(1), ... }`, and how many.
-struct SeedRows { text: Str, n: Int }
+// The C initializers of f's seeds: `{ .v_a = INT64_C(1), ... }`, how many,
+// and how many of them are saved regressions.
+struct SeedRows { text: Str, n: Int, saved: Int }
 
 fn seed_rows(g: Prog, f: FDecl, seeds: Seeds) -> SeedRows {
     var text = ""
     var n = 0
+    var saved = 0
     var i = 0
     while i < len(seeds.fns) && i < len(seeds.rows)
-        invariant 0 <= i && 0 <= n && n <= i
+        invariant 0 <= i && 0 <= n && n <= i && 0 <= saved && saved <= n
         decreases len(seeds.fns) - i
     {
         let r = seeds.rows[i].vs
@@ -680,13 +713,16 @@ fn seed_rows(g: Prog, f: FDecl, seeds: Seeds) -> SeedRows {
             }
             text = text + "{ " + parts + " }"
             n = n + 1
+            if i < len(seeds.saved) && seeds.saved[i] {
+                saved = saved + 1
+            }
         }
         i = i + 1
     }
     if n == 0 {
         text = "{ 0 }"
     }
-    return SeedRows { text: text, n: n }
+    return SeedRows { text: text, n: n, saved: saved }
 }
 
 struct Lens { names: [Str], ks: [Int] }
@@ -903,10 +939,11 @@ fn sorted_ints(xs: [Int]) -> [Int] {
     return out
 }
 
-// The test functions of one testable function: its argument record, the
-// generator, the run, the printer, the outputs mode (with `outputs`) and
-// the shrinker.
-fn fn_harness(g: Prog, f: FDecl, seeds: Seeds, outputs: Bool) -> Str {
+// What the harness needs to test one function (struct ktest_fn in
+// runtime/harness_main.c): the record of its arguments, the functions that
+// make, read, print, shrink and run one, and its first inputs. It runs
+// `cases` inputs; with `outputs` it prints what the function returns.
+fn fn_harness(g: Prog, f: FDecl, seeds: Seeds, cases: Int, outputs: Bool) -> Str {
     let name = f.name
     var fields = ""
     var args = ""
@@ -924,10 +961,12 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds, outputs: Bool) -> Str {
         args = args + "a->v_" + f.params[i].name
         i = i + 1
     }
+    var most = cases
     if len(f.params) == 0 {
+        // such a function (an `example`, say) behaves the same every time
         fields = " char _d;"
+        most = 1
     }
-    var o = "typedef struct {" + fields + " } ka_" + name + ";\n"
     let fixed = fixed_lengths(g, f)
     // the test of an extern also tries the string lengths its package's
     // contracts name (keys, nonces, ciphertexts), which random lengths would
@@ -936,24 +975,12 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds, outputs: Bool) -> Str {
     if is_extern_test(g, f) {
         hints = length_hints(g, f)
     }
-    var hl = ""
-    var h = 0
-    while h < len(hints)
-        invariant 0 <= h
-        decreases len(hints) - h
-    {
-        if h > 0 {
-            hl = hl + ", "
-        }
-        hl = hl + to_str(hints[h])
-        h = h + 1
-    }
     // a capability (only an extern's test wrapper has one) is a token with
     // no value: zero, and nothing to print or shrink
-    var gen = ""
+    var make = ""
     var print = ""
     var read = ""
-    var shrink = ""
+    var smaller = ""
     var pi = 0
     i = 0
     while i < len(f.params)
@@ -975,12 +1002,11 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds, outputs: Bool) -> Str {
                 j = j + 1
             }
             if fk >= 0 {
-                gen = gen + "a.v_" + pn + " = ktest_str_len(" + to_str(fk) + "); "
+                make = make + "a->v_" + pn + " = ktest_str_len(" + to_str(fk) + "); "
             } else if len(hints) > 0 && base(g, pt) == "Str" {
-                gen = gen + "{ static const int64_t h[] = { " + hl + " }; a.v_" + pn + " = ktest_below(2) ? ktest_str_len(h[ktest_below(" + to_str(len(hints))
-                    + ")]) : kg_str(); } "
+                make = make + "a->v_" + pn + " = " + str_of_length(hints) + "; "
             } else {
-                gen = gen + "a.v_" + pn + " = kg_" + gname(g, pt) + "(); "
+                make = make + "a->v_" + pn + " = kg_" + gname(g, pt) + "(); "
             }
             if pi > 0 {
                 print = print + "printf(\",\"); "
@@ -991,39 +1017,41 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds, outputs: Bool) -> Str {
                 comma = ","
             }
             read = read + "if (!ktest_lit(\"" + comma + "\\\"" + kei_ident(pn) + "\\\"\") || !ktest_lit(\":\") || !kq_" + gname(g, pt) + "(&a->v_" + pn + ")) return 0; "
-            shrink = shrink + "    for (int k = 0; k < 4096; k++) { ka_" + name + " c = *a; if (!ksh_" + gname(g, pt) + "(a->v_" + pn + ", k, &c.v_" + pn + ")) break; if (krun_" + name
-                + "(&c) == 1) { *a = c; return 1; } }\n"
+            smaller = smaller + "case " + to_str(pi) + ": return ksh_" + gname(g, pt) + "(a->v_" + pn + ", k, &b->v_" + pn + "); "
             pi = pi + 1
         }
         i = i + 1
     }
     let r = held_result(g, f)
-    o = o + "KR_PLAIN static ka_" + name + " kgen_" + name + "(void) { ka_" + name + " a; memset(&a, 0, sizeof a); " + gen + "return a; }\n"
-    o = o + "static int krun_" + name + "(const ka_" + name + " *a) {\n"
-    o = o + "    (void)a;\n"
-    o = o + "    if (setjmp(kei_jb)) { kei_testing = 0; ktest_disarm(); return 1; }\n"
-    o = o + "    ktest_arm();\n"
-    o = o + "    if (!kpre_" + name + "(" + args + ")) { ktest_disarm(); return 2; }\n"
-    o = o + "    kei_testing = 1;\n"
-    o = o + "    " + r.keep + "k_" + name + "(" + args + ");\n"
-    o = o + "    kei_testing = 0;\n"
-    o = o + "    ktest_disarm();\n"
-    o = o + "    " + r.done + "return 0;\n}\n"
-    // gives back the memory of an input that `kgen_` made: thousands of
-    // large inputs do not fit in memory together
-    o = o + "KR_PLAIN static void kdrop_" + name + "(ka_" + name + " *a) { (void)a; " + drop + "}\n"
-    o = o + "KR_PLAIN static void kprint_" + name + "(const ka_" + name + " *a) { (void)a; printf(\"{\"); " + print + "printf(\"}\"); }\n"
-    if outputs {
-        o = o + fn_outputs(g, f, args)
-    }
+    let from = "const ka_" + name + " *a = p; (void)a; "
+    let into = "ka_" + name + " *a = p; (void)a; "
+    var o = "typedef struct {" + fields + " } ka_" + name + ";\n"
+    o = o + "KR_PLAIN static void kgen_" + name + "(void *p) { " + into + "memset(a, 0, sizeof *a); " + make + "}\n"
     // a counterexample handed over as text (roadmap X10)
-    o = o + "KR_PLAIN static int kread_" + name + "(const char *s, ka_" + name + " *a) { memset(a, 0, sizeof *a); ktest_at = s; if (!ktest_lit(\"{\")) return 0; " + read
+    o = o + "KR_PLAIN static int kread_" + name + "(const char *s, void *p) { " + into + "memset(a, 0, sizeof *a); ktest_at = s; if (!ktest_lit(\"{\")) return 0; " + read
         + "return ktest_lit(\"}\"); }\n"
-    o = o + "KR_PLAIN static int kshrink_" + name + "(ka_" + name + " *a) {\n" + shrink + "    return 0;\n}\n"
+    o = o + "KR_PLAIN static int kshrink_" + name + "(const void *p, int i, int k, void *q) { " + from + "ka_" + name + " *b = q; (void)b; switch (i) { " + smaller
+        + "} return 0; }\n"
+    o = o + "KR_PLAIN static void kprint_" + name + "(const void *p) { " + from + "printf(\"{\"); " + print + "printf(\"}\"); }\n"
+    // gives back the memory of an input: thousands of large ones do not fit
+    // in memory together
+    o = o + "KR_PLAIN static void kdrop_" + name + "(void *p) { " + into + drop + "}\n"
+    o = o + "static bool kmay_" + name + "(const void *p) { " + from + "return KTEST_HOLDS(kpre_" + name + "(" + args + ")); }\n"
+    var mode = "false"
+    if outputs {
+        mode = "true"
+        // an input that does not come back leaves its row open
+        o = o + "static void krun_" + name + "(const void *p) { " + from + "printf(\",\\\"input\\\":\"); kprint_" + name + "(p); fflush(stdout); ktest_row = KTEST_INPUT; " + r.keep
+            + "k_" + name + "(" + args + "); ktest_disarm(); ktest_row = KTEST_OUTPUT; printf(\"\\t,\\\"out\\\":\"); " + r.show + " " + r.done + "}\n"
+    } else {
+        o = o + "static void krun_" + name + "(const void *p) { " + from + r.keep + "k_" + name + "(" + args + "); " + r.done + "}\n"
+    }
     // solver seeds (scalar-only functions) and saved regressions
     let rows = seed_rows(g, f, seeds)
-    o = o + "static const ka_" + name + " kseeds_" + name + "[] = { " + rows.text + " };\nstatic const int knseeds_" + name + " = " + to_str(rows.n) + ";\n"
-    return o
+    o = o + "static const ka_" + name + " kseeds_" + name + "[] = { " + rows.text + " };\n"
+    return o + "static const struct ktest_fn kfn_" + name + " = { \"" + name + "\", " + to_str(most) + ", " + to_str(pi) + ", sizeof(ka_" + name + "), kseeds_" + name + ", "
+        + to_str(rows.n) + ", " + to_str(rows.saved) + ", kread_" + name + ", kgen_" + name + ", kshrink_" + name + ", kprint_" + name + ", kdrop_" + name + ", kmay_" + name + ", krun_" + name + ", " + mode
+        + " };\n"
 }
 
 // The C that keeps the result `r` of a call of f, prints it and gives its
@@ -1032,57 +1060,24 @@ struct Held { keep: Str, show: Str, done: Str }
 
 fn held_result(g: Prog, f: FDecl) -> Held {
     if base(g, f.ret) == "()" {
-        return Held { keep: "(void)", show: "printf(\"null\");", done: "" }
+        return Held { keep: "", show: "printf(\"null\");", done: "" }
     }
     return Held { keep: cty(g, f.ret) + " r = ", show: "kp_" + gname(g, f.ret) + "(r);", done: release(g, "r", f.ret) + " " }
 }
 
-// The function that prints what one testable function returns for an input
-// (`--outputs`, roadmap X9); `args` are the arguments of the call.
-fn fn_outputs(g: Prog, f: FDecl, args: Str) -> Str {
-    let name = f.name
-    let r = held_result(g, f)
-    var o = "KR_PLAIN static int kout_" + name + "(const ka_" + name + " *a, uint64_t it) {\n"
-    o = o + "    (void)a;\n"
-    o = o + "    if (setjmp(kei_jb)) { kei_testing = 0; ktest_disarm(); ktest_out_open = 0; printf(\"\\t,\\\"fail\\\":\"); ktest_json_str(kei_fail_msg); printf(\"}\\n\"); return 1; }\n"
-    o = o + "    ktest_arm();\n"
-    o = o + "    if (!kpre_" + name + "(" + args + ")) { ktest_disarm(); printf(\"{\\\"fn\\\":\\\"" + name
-        + "\\\",\\\"i\\\":%llu,\\\"discard\\\":true}\\n\", (unsigned long long)it); return 2; }\n"
-    o = o + "    ktest_disarm();\n"
-    o = o + "    printf(\"{\\\"fn\\\":\\\"" + name + "\\\",\\\"i\\\":%llu,\\\"input\\\":\", (unsigned long long)it); kprint_" + name + "(a);\n"
-    o = o + "    fflush(stdout);\n"
-    o = o + "    ktest_out_open = 1;\n"
-    o = o + "    ktest_arm();\n"
-    o = o + "    kei_testing = 1;\n"
-    o = o + "    " + r.keep + "k_" + name + "(" + args + ");\n"
-    o = o + "    kei_testing = 0;\n"
-    o = o + "    ktest_disarm();\n"
-    o = o + "    ktest_out_open = 0;\n"
-    o = o + "    printf(\"\\t,\\\"out\\\":\"); " + r.show + " printf(\"}\\n\");\n"
-    o = o + "    " + r.done + "return 0;\n}\n"
-    return o
-}
-
-// The harness: the prelude, the types' generators, each testable
-// function's test functions and `ktest_main`, which runs `iterations` cases of
-// each from `seed`. What tests function i of `testees` is inside
-// `#if KR_TEST(i)`, so that a large harness can be compiled in parts.
+// The harness: the types' generators, what each testable function's test
+// needs, and `main`, which runs `iterations` cases of each from `seed`. What
+// tests function i of `testees` is inside `#if KR_TEST(i)`, so that a large
+// harness can be compiled in parts.
 pub fn harness(g: Prog, iterations: Int, seed: Int, seeds: Seeds) -> Str {
     return harness_for(g, iterations, seed, seeds, testable(g), false)
 }
 
-fn harness_for(g: Prog, iterations: Int, seed: Int, seeds: Seeds, fns: [Int], outputs_only: Bool) -> Str {
-    let ss = unsigned_text(seed)
-    var o = genrt.harness_prelude() + harness_types(g)
-    // `ktest_main` calls every test function in turn and is as long as all of
-    // them together (55,000 lines for compiler/cli): it is not optimized
-    // (KR_PLAIN), and nothing in it is run often enough to gain from it.
-    var main = "KR_PLAIN static int ktest_main(int argc, char **argv) {\n    static char lines[65536];\n    setvbuf(stdout, lines, _IOLBF, sizeof lines);\n    ktest_inputs_load();\n    const uint64_t iterations = " + to_str(iterations) + "ULL;\n    int failures = 0;\n"
-    if outputs_only {
-        // `--outputs NAME...`: the seeds and then the random inputs of each
-        // named function, one line each with what it returned (roadmap X9)
-        main = main + "    if (!ktest_outputs(argc, argv)) return 0;\n"
-    }
+// The harness of the functions `fns`; with `outputs` it prints what each of
+// them that its command line names returns (roadmap X9).
+fn harness_for(g: Prog, iterations: Int, seed: Int, seeds: Seeds, fns: [Int], outputs: Bool) -> Str {
+    var o = genrt.harness_prelude() + harness_types(g) + genrt.harness_main()
+    var table = "static const struct ktest_fn *const ktest_fns[] = {\n"
     var i = 0
     while i < len(fns)
         invariant 0 <= i
@@ -1091,121 +1086,13 @@ fn harness_for(g: Prog, iterations: Int, seed: Int, seeds: Seeds, fns: [Int], ou
         if 0 <= fns[i] && fns[i] < len(g.fns) {
             let f = g.fns[fns[i]]
             let only = "#if KR_TEST(" + to_str(i) + ")\n"
-            o = o + only + fn_harness(g, f, seeds, outputs_only) + "#endif\n"
-            // a function without parameters (an `example`, say) behaves the
-            // same every run
-            var iters = to_str(iterations)
-            if len(f.params) == 0 {
-                iters = "1"
-            }
-            if outputs_only {
-                main = main + only + outputs_main(f.name, iters, ss) + "#endif\n"
-            } else {
-                main = main + only + fn_main(f.name, iters, ss) + "#endif\n"
-            }
+            o = o + only + fn_harness(g, f, seeds, iterations, outputs) + "#endif\n"
+            table = table + only + "    &kfn_" + f.name + ",\n#endif\n"
         }
         i = i + 1
     }
-    return o + main + "    return failures ? 1 : 0;\n}\nint main(int argc, char **argv) { return ktest_run(argc, argv); }\n"
-}
-
-// The block of `ktest_main` that prints what one function returns, if it is
-// named on the command line.
-fn outputs_main(name: Str, iters: Str, ss: Str) -> Str {
-    var o = "    if (ktest_skipped(argc, argv, \"" + name + "\")) {\n"
-    o = o + "        ktest_state = " + ss + "ULL ^ 0x9E3779B97F4A7C15ULL;\n"
-    o = o + "        ktest_cur_fn = \"" + name + "\";\n"
-    o = o + "        for (uint64_t it = 0, ran = 0; ran < " + iters + "ULL && it < " + iters + "ULL * 20; it++) {\n"
-    o = o + "            ka_" + name + " a = it < (uint64_t)knseeds_" + name + " ? kseeds_" + name + "[it] : kgen_" + name + "();\n"
-    o = o + "            if (kout_" + name + "(&a, it) != 2) ran++;\n"
-    o = o + "            if (it >= (uint64_t)knseeds_" + name + ") kdrop_" + name + "(&a);\n"
-    return o + "        }\n    }\n"
-}
-
-// The block of `ktest_main` that tests one function.
-fn fn_main(name: Str, iters: Str, ss: Str) -> Str {
-    var o = "    {\n"
-    o = o + "        const uint64_t kiters = " + iters + "ULL;\n"
-    o = o + "        ktest_state = " + ss + "ULL ^ 0x9E3779B97F4A7C15ULL;\n"
-    o = o + "        uint64_t tests = 0, discarded = 0, enumerated = 0; int failed = ktest_skipped(argc, argv, \"" + name + "\");\n"
-    o = o + "        ktest_cur_fn = \"" + name + "\";\n"
-    o = o + "        /* KEI_REPLAY: first run each seed once on its own and report it\n"
-    o = o + "           (`kei verify` replays counterexamples this way, roadmap X2) */\n"
-    o = o + "        if (getenv(\"KEI_REPLAY\") && !failed) {\n"
-    o = o + "            for (int k = 0; k < knseeds_" + name + "; k++) {\n"
-    o = o + "                ka_" + name + " a = kseeds_" + name + "[k];\n"
-    o = o + "                int r = krun_" + name + "(&a);\n"
-    o = o + "                printf(\"{\\\"fn\\\":\\\"" + name
-        + "\\\",\\\"replay\\\":%d,\\\"status\\\":\\\"%s\\\",\\\"line\\\":%d,\\\"message\\\":\", k, r == 1 ? \"fail\" : r == 2 ? \"discard\" : \"pass\", r == 1 ? kei_fail_line : 0);\n"
-    o = o + "                ktest_json_str(r == 1 ? kei_fail_msg : \"\"); printf(\"}\\n\");\n"
-    o = o + "            }\n"
-    // then each input `kei verify` handed over (roadmap X10), numbered after the seeds
-    o = o + "            const char *pos = ktest_inputs, *l; int j = 0;\n"
-    o = o + "            while ((l = ktest_input_next(\"" + name + "\", &pos))) {\n"
-    o = o + "                ka_" + name + " a; int r = kread_" + name + "(l, &a) ? krun_" + name + "(&a) : 3;\n"
-    o = o + "                printf(\"{\\\"fn\\\":\\\"" + name
-        + "\\\",\\\"replay\\\":%d,\\\"status\\\":\\\"%s\\\",\\\"line\\\":%d,\\\"message\\\":\", knseeds_" + name
-        + " + j, r == 1 ? \"fail\" : r == 2 ? \"discard\" : r == 3 ? \"unreadable\" : \"pass\", r == 1 ? kei_fail_line : 0);\n"
-    o = o + "                ktest_json_str(r == 1 ? kei_fail_msg : \"\"); printf(\"}\\n\");\n"
-    o = o + "                j++;\n"
-    o = o + "            }\n        }\n"
-    // the inputs handed over as text (saved regressions of functions that
-    // take arrays, structs or strings, roadmap X10) run first, then the seeds
-    o = o + "        ka_" + name + " *kin = 0; int knin = 0;\n"
-    o = o + "        { const char *pos = ktest_inputs, *l; ka_" + name + " a; while ((l = ktest_input_next(\"" + name + "\", &pos))) if (kread_" + name
-        + "(l, &a)) { ka_" + name + " *nk = realloc(kin, (size_t)(knin + 1) * sizeof *kin); if (!nk) break; kin = nk; kin[knin++] = a; } }\n"
-    // first the inputs handed over and the solver's seeds, then the small
-    // inputs in order (at most half of the cases, roadmap X11; a long run
-    // of codes that run nothing means the small inputs are done or do not
-    // meet the precondition), then random ones
-    // (`idle` counts the codes since the last small input that was run; the
-    // random inputs get their own budget of discarded ones)
-    o = o + "        uint64_t knfirst = (uint64_t)knin + knseeds_" + name + ", code = 0, idle = 0, dbase = 0; int rnd = 0;\n"
-    o = o + "        for (uint64_t it = 0; !failed && tests < kiters; it++) {\n"
-    o = o + "            ka_" + name + " a; int small = 0;\n"
-    o = o + "            if (it < knfirst) a = it < (uint64_t)knin ? kin[it] : kseeds_" + name + "[it - knin];\n"
-    o = o + "            else if (tests * 2 < kiters && code < KR_ENUM_CODES && idle < 1024) {\n"
-    o = o + "                ktest_enum = 1; ktest_code = code++; ktest_enum_bad = 0; idle++;\n"
-    o = o + "                a = kgen_" + name + "();\n"
-    o = o + "                ktest_enum = 0;\n"
-    o = o + "                if (ktest_code || ktest_enum_bad) { kdrop_" + name + "(&a); continue; }\n"
-    o = o + "                small = 1;\n"
-    o = o + "            } else {\n"
-    o = o + "                if (!rnd) { rnd = 1; dbase = discarded; }\n"
-    o = o + "                if (discarded - dbase >= kiters * 20) break;\n"
-    o = o + "                a = kgen_" + name + "();\n"
-    o = o + "            }\n"
-    o = o + case_body(name)
-    o = o + "            if (small) { enumerated++; idle = 0; }\n"
-    o = o + "            if (it >= knfirst) kdrop_" + name + "(&a);\n"
-    o = o + "        }\n"
-    o = o + "        free(kin);\n"
-    o = o + "        if (!failed) {\n"
-    o = o + "            const char *st = tests >= kiters ? \"pass\" : (tests >= 100 || tests * 2 >= kiters) ? \"weak\" : \"gave_up\";\n"
-    o = o + "            printf(\"{\\\"fn\\\":\\\"" + name
-        + "\\\",\\\"status\\\":\\\"%s\\\",\\\"tests\\\":%llu,\\\"discarded\\\":%llu,\\\"enumerated\\\":%llu}\\n\", st, (unsigned long long)tests, (unsigned long long)discarded, (unsigned long long)enumerated);\n"
-    o = o + "        }\n    }\n"
-    return o
-}
-
-// One case of `ktest_main`'s loop: run the input `a`, count it, and on a failure
-// shrink it and report it.
-fn case_body(name: Str) -> Str {
-    var o = "            ktest_cur_tests = tests; ktest_cur_discarded = discarded;\n"
-    o = o + "            int r = krun_" + name + "(&a);\n"
-    o = o + "            if (r == 2) { discarded++; if (it >= knfirst) kdrop_" + name + "(&a); continue; }\n"
-    o = o + "            tests++;\n"
-    o = o + "            if (r == 1) {\n"
-    o = o + "                const char *msg = kei_fail_msg; int line = kei_fail_line;\n"
-    o = o + "                for (int step = 0; step < 2000 && kshrink_" + name + "(&a); step++) { }\n"
-    o = o + "                krun_" + name + "(&a);\n"
-    o = o + "                if (kei_fail_msg) { msg = kei_fail_msg; line = kei_fail_line; }\n"
-    o = o + "                printf(\"{\\\"fn\\\":\\\"" + name
-        + "\\\",\\\"status\\\":\\\"fail\\\",\\\"tests\\\":%llu,\\\"discarded\\\":%llu,\\\"seed_index\\\":%lld,\\\"line\\\":%d,\\\"message\\\":\", (unsigned long long)tests, (unsigned long long)discarded, it < knfirst ? (long long)it : -1LL, line);\n"
-    o = o + "                ktest_json_str(msg); printf(\",\\\"input\\\":\"); kprint_" + name + "(&a); printf(\"}\\n\");\n"
-    o = o + "                failed = 1; failures++; break;\n"
-    o = o + "            }\n"
-    return o
+    return o + table + "    0 };\nint main(int argc, char **argv) {\n    return ktest_run((struct ktest_start){ argc, argv, ktest_fns, " + unsigned_text(seed)
+        + "ULL ^ 0x9E3779B97F4A7C15ULL, 0 });\n}\n"
 }
 
 // ---- the solver's seeds (roadmap R6d5)

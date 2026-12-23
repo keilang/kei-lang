@@ -1,0 +1,50 @@
+// An input satisfies the `where` of its type, wherever the type stands, and
+// so does each smaller input that is tried after a failure.
+type Even = Int where self % 2 == 0
+type Share = F64 where 0.0 <= self && self <= 1.0
+type Key = Str where len(self) == 40
+type Never = Int where self == 123456789
+
+struct Pair {
+    left: Even,
+    rest: [Even],
+}
+
+fn key_length(k: Key) -> Int
+    ensures result == 40
+{
+    return len(k)
+}
+
+fn halves(p: Pair) -> Int
+    ensures result * 2 == p.left || len(p.rest) > 0
+{
+    return p.left / 2
+}
+
+fn evens(xs: [Even], i: Int) -> Int
+    requires 0 <= i && i < len(xs)
+    ensures result % 2 == 0
+{
+    return xs[i]
+}
+
+fn shares(xs: [Share], i: Int) -> F64
+    requires 0 <= i && i < len(xs)
+    ensures 0.0 <= result && result <= 1.0
+{
+    return xs[i]
+}
+
+fn never(n: Never) -> Bool
+    ensures result
+{
+    return n == 123456789
+}
+
+// false from 10 on, and 10 is the smallest even one
+fn small(e: Even) -> Bool
+    ensures result
+{
+    return e < 10
+}

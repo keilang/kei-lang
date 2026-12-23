@@ -1,0 +1,97 @@
+// What a contract computes on the way is freed, too, wherever it stands: in
+// the body of a `spec fn`, under a quantifier, in one branch of a condition,
+// in a `requires` or in the `where` of a type. And a value that a `spec fn`
+// passes on stays with its owner.
+
+enum List { Nil, Cons(Str, List) }
+struct Pair { left: List, right: List }
+
+type Short = Str where len(twice(self)) < 40
+type Plain = Str where forall i in 0..len(self): len(twice(from_byte(self[i]))) == 3
+
+spec fn same(xs: [Int]) -> [Int] {
+    return xs
+}
+
+spec fn twice(s: Str) -> Str {
+    return s + "/" + s
+}
+
+spec fn left(p: Pair) -> List {
+    return p.left
+}
+
+spec fn count(l: List) -> Int
+    decreases l
+{
+    return match l {
+        Nil => 0,
+        Cons(s, rest) => 1 + count(rest),
+    }
+}
+
+// moves n values from the left to the right, one new pair each time
+spec fn moved(p: Pair, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { count(p.right) } else { match left(p) { Nil => count(Pair { left: Nil, right: p.right }.right), Cons(s, rest) => moved(Pair { left: rest, right: Cons(s + "'", p.right) }, n - 1) } }
+}
+
+spec fn filled(xs: [Int], n: Int) -> [Int]
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { xs } else { filled(push(xs, n), n - 1) }
+}
+
+spec fn sum(xs: [Int], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 0 } else { sum(xs, n - 1) + xs[n - 1] }
+}
+
+fn move_all(p: Pair) -> Int
+    requires count(Pair { left: p.right, right: p.left }.left) == 0
+    ensures moved(p, 100) == moved(Pair { left: p.left, right: Nil }, 100)
+    ensures result == 3
+{
+    return 3
+}
+
+fn total(xs: [Int]) -> Int
+    requires len(same(xs)) == 3
+    requires forall i in 1..len(xs): same(xs)[i - 1] < same(xs)[i] && len(twice(to_str(i))) > 0
+    ensures sum(filled(xs, 2), 5) == sum(same(xs), 3) + 3
+    ensures forall i in 0..len(xs): len(to_str(xs[i]) + "!") > 1 && (xs[i] > 1 ==> sum([1, xs[i], array(2, xs[i])[1]], 3) == 1 + 2 * xs[i])
+    ensures forall i in 0..len(xs): exists j in 0..len(filled(xs, i)): filled(same(xs), i)[j] == xs[i]
+    ensures sum(same(xs) with { [0] = 5, [1] = 5 }, 2) == 10
+{
+    var n = 0
+    for i in 0..len(xs)
+        invariant n == sum(same(xs), i)
+        invariant len(twice(to_str(i))) >= 3 || i == 0
+    {
+        n = n + 0 * i
+        assert forall k in 0..i: len(twice("k")) == 3
+        n = n + xs[i]
+    }
+    return n
+}
+
+fn label(s: Short, on: Bool) -> Plain
+    requires on || twice(s) == "a/a"
+    ensures if on { twice(result) == twice("on") } else { twice(result) == twice(s) }
+{
+    return if on { "on" } else { s }
+}
+
+fn main(io: Io) {
+    let xs = array(3, 1) with { [1] = 4, [2] = 6 }
+    let list = Cons("a", Cons("b" + to_str(len(xs)), Cons("c", Nil)))
+    let a = move_all(Pair { left: list, right: Nil })
+    let b = total(xs)
+    let c = total(xs)
+    println(io, label("a", false) + label("b", true))
+    // none of them was freed too early
+    let ys = array(3, 9)
+    println(io, to_str(a + b + c + ys[0] + xs[0] + xs[1] + xs[2]))
+}

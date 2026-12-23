@@ -869,7 +869,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `kei check [path]` | syntax and types; diagnostics show the source line and may carry a `fix` |
 | `kei fix [path] [--dry-run]` | apply fixes one at a time, keeping only those that reduce errors |
 | `kei verify [path]` | prove; `--spec-check` checks the contracts, `--stability N` proves N times with different solver seeds, `--save-regressions` keeps reproduced counterexamples (run first by `kei test`), `--no-replay` skips running counterexamples, `--no-suggest` skips the loop invariant search |
-| `kei test [path] [-n N] [--seed S]` | property-based tests: saved regressions, solver-found inputs, every small input in order (arrays up to length 3 of values such as `0`, `1`, `-1`, `2`; at most half the cases), then random inputs, shrunk on failure; inputs that fail `requires` are counted apart from the cases; also explores each protocol and tests each actor |
+| `kei test [path] [-n N] [--seed S]` | property-based tests: saved regressions, solver-found inputs, every small input in order (arrays up to length 3 of values such as `0`, `1`, `-1`, `2`; at most half the cases), then random inputs, shrunk on failure; inputs that fail `requires`, do not finish (2 s, 64 MiB of stack, 256 MiB for one array or string) or cannot be checked in 64 bits are counted apart; also explores each protocol and tests each actor |
 | `kei test [path] --simulate [-n N] [--seed S]` | run `main` once per seed on a deterministic scheduler (see Simulation) |
 | `kei check-protocol [path] [--depth N] [--max-states N] [--sequences N] [--steps N]` | explore each `protocol` (see Protocols); run random action sequences on each `actor` beside its protocol |
 | `kei build [path] [-o OUT] [--target T] [--cpu C]` | static binary; refused unless every function is proved (`--allow-tested` and `--no-verify` are escape hatches) |
@@ -951,7 +951,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0307` | the Lean proofs of `kei export-lean` could not be checked, or a theorem was not accepted |
 | `K0401` | property-based test failed |
 | `K0402` | simulation failed (`kei test --simulate`): a seed whose run did not exit with status 0 |
-| `K0501` | C compiler failed |
+| `K0501` | the C compiler or a generated test program failed |
 | `K0601` | escape hatch refused by `--strict` |
 | `K0602` | unproved `property` under `--strict` |
 | `K0603` | assurance lowered in `kei cert --diff` |
