@@ -24,6 +24,7 @@ A type of your own that declares `Json` is read and written as it stands:
 - [`Member`](#member)
 - [`JsonError`](#jsonerror)
 - [`Options`](#options)
+- [`Schema`](#schema)
 - [`defaults`](#defaults)
 - [`is_number`](#is_number)
 - [`parse`](#parse)
@@ -41,6 +42,7 @@ A type of your own that declares `Json` is read and written as it stands:
 - [`equal`](#equal)
 - [`to_json`](#to_json)
 - [`from_json`](#from_json)
+- [`schema`](#schema-1)
 - [`decode`](#decode)
 - [`decode_with`](#decode_with)
 - [`describe`](#describe)
@@ -101,6 +103,21 @@ pub struct Options {
     unknown_keys: Bool,
 }
 ```
+
+### `Schema`
+
+```kei
+pub struct Schema<T> {
+    value: Json,
+}
+```
+
+What values of type T look like in JSON, as a JSON Schema: for the tools of
+an AI model, an OpenAPI document or an editor. The comments above a type and
+its fields are the descriptions.
+
+    let s: json.Schema<Config> = json.schema()
+    let text = json.encode(s.value)?
 
 ## Functions
 
@@ -259,6 +276,14 @@ pub fn from_json<T: Json>(v: Json, o: Options) -> Result<T, JsonError> {
 The value of type T that v stands for. It is an error for a field to be
 missing (unless it is an `Option`), to have another kind of value, or not
 to satisfy its type.
+
+### `schema`
+
+```kei
+pub fn schema<T: Json>() -> Schema<T> {
+    return __json_schema()
+}
+```
 
 ### `decode`
 

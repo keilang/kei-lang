@@ -1,0 +1,69 @@
+// The JSON Schema of a type (roadmap L14, ADR 0134).
+import "std/json"
+import "std/strmap"
+
+type Port = Int where 0 < self && self < 65536
+
+type Rate = F64 where -0.5 <= self && self < 1000.0
+
+// a limit that JSON Schema cannot say is left out
+type Word = Str where len(self) > 0 && len(self) <= 20 && self != "x"
+
+type Even = Int where self % 2 == 0 && 0 <= self
+
+// How much is said
+enum Level: Json {
+    // Everything
+    Debug "debug",
+    Info "info",
+}
+
+enum Shape: Json {
+    Dot,
+    // By its radius
+    Circle(F64),
+    Rect(Int, Int),
+}
+
+// Where the program connects
+struct Config: Json {
+    // The name that users see,
+    // in "any" language
+    name: Str,
+    port: Port,
+    // Ten if left out
+    tries "max-tries": Option<Even>,
+    level: Level,
+    words: [Word],
+    rate: Rate,
+    shapes: [Shape],
+    env: strmap.Map<Option<Bool>>,
+    more: json.Json,
+}
+
+struct Page<T>: Json {
+    items: [T],
+    next: Option<Str>,
+}
+
+struct Span: Json { lo: Int, hi: Int } where self.lo <= self.hi
+
+fn show<T: Json>(io: Io, s: json.Schema<T>) {
+    match json.encode(s.value) {
+        Ok(t) => {
+            println(io, t)
+        }
+        Err(e) => {
+            println(io, json.describe(e))
+        }
+    }
+}
+
+fn main(io: Io) {
+    let config: json.Schema<Config> = json.schema()
+    show(io, config)
+    let page: json.Schema<Page<Port>> = json.schema()
+    show(io, page)
+    let span: json.Schema<Option<Span>> = json.schema()
+    show(io, span)
+}

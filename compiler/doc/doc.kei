@@ -39,7 +39,7 @@ pub enum Extracted {
 
 // Files of more lines than this are not documented, so line numbers never
 // overflow.
-spec fn fits(ls: [Str]) -> Bool {
+pub spec fn fits(ls: [Str]) -> Bool {
     return len(ls) <= 1000000000
 }
 
@@ -154,7 +154,7 @@ fn kid(n: parse.Node, i: Int) -> Int {
 }
 
 // The comment lines directly above line `n`, as text.
-fn doc_above(ls: [Str], n: Int) -> Str
+pub fn doc_above(ls: [Str], n: Int) -> Str
     requires fits(ls)
 {
     if n < 1 || n > len(ls) + 1 {

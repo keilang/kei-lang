@@ -1,14 +1,17 @@
 // ---- JSON (roadmap L13, ADR 0133)
 //
 // `to_json<T>` and `from_json<T>` of std/json are what every reader and writer
-// of JSON goes through. Their bodies are `__json_from(x)` and
-// `__json_into(v, o)`, which the checker marks with T. In an instance, each
+// of JSON goes through, and `schema<T>` describes what they read and write.
+// Their bodies are `__json_from(x)`, `__json_into(v, o)` and
+// `__json_schema()`, which the checker marks with T. In an instance, each
 // becomes a call of the function for that type:
 //
 //   Int, F64, Bool, Str, Json        one of std/json's own
 //   [E], Option<E>, strmap.Map<E>    a generic one of std/json, for E
-//   struct S, enum S                 S$json and S$of_json (see compiler/derive)
-//   type A = B where P               the one for B; reading checks P as well
+//   struct S, enum S                 S$json, S$of_json and S$schema (see
+//                                    compiler/derive)
+//   type A = B where P               the one for B; reading checks P as well,
+//                                    and the schema gives the name and limits
 
 import "github.com/keilang/kei-lang/compiler/load"
 import "github.com/keilang/kei-lang/compiler/parse"
@@ -38,8 +41,8 @@ fn own_json(t: Str) -> OwnJson {
     return OwnJson { name: n, elem: "" }
 }
 
-// The function that turns a value of type t into JSON (way "from"), or JSON
-// into such a value (way "into").
+// The function that turns a value of type t into JSON (way "from") or JSON
+// into such a value (way "into"), or that describes the type (way "schema").
 fn json_target(units: [load.Unit], way: Str, t: Str) -> Str {
     let b = if way == "from" { unalias(units, t) } else { t }
     let own = own_json(b)
@@ -47,11 +50,11 @@ fn json_target(units: [load.Unit], way: Str, t: Str) -> Str {
         return json_fn(own.name + "_" + way, own.elem)
     }
     if unalias(units, b) != b {
-        return "std/json.type_into<" + b + ">"
+        return "std/json.type_" + way + "<" + b + ">"
     }
     let h = head(b)
     let args = if len(h) <= len(b) { substr(b, len(h), len(b)) } else { "" }
-    return h + (if way == "from" { "$json" } else { "$of_json" }) + args
+    return h + (if way == "from" { "$json" } else if way == "into" { "$of_json" } else { "$schema" }) + args
 }
 
 // The type in the name of a `__json_WAY<T>` call.
@@ -71,6 +74,7 @@ fn lower_json(inout units: [load.Unit], u: Int, from: Int) {
     }
     var p = units[u].p
     var need: [Str] = []
+    var named: [Str] = []
     let end = len(p.nodes)
     if from > end {
         return
@@ -82,6 +86,7 @@ fn lower_json(inout units: [load.Unit], u: Int, from: Int) {
         if n.kind == "call" && len(n.text) > 7 && substr(n.text, 0, 7) == "__json_" {
             let t = json_arg(n.text, "from")
             let r = json_arg(n.text, "into")
+            let s = json_arg(n.text, "schema")
             if t != "" {
                 p.nodes[k].text = json_target(units, "from", t)
             } else if r != "" {
@@ -90,6 +95,12 @@ fn lower_json(inout units: [load.Unit], u: Int, from: Int) {
                 if head(f) == "std/json.type_into" {
                     need = push(need, r)
                 }
+            } else if s != "" {
+                let f = json_target(units, "schema", s)
+                p.nodes[k].text = f
+                if head(f) == "std/json.type_schema" {
+                    named = push(named, s)
+                }
             }
         }
     }
@@ -97,6 +108,12 @@ fn lower_json(inout units: [load.Unit], u: Int, from: Int) {
         let at = find_decl(units, need[i])
         if 0 <= at.unit && at.unit < len(units) {
             p = with_type_into(p, need[i], units[at.unit].p, at.node)
+        }
+    }
+    for i in 0..len(named) {
+        let at = find_decl(units, named[i])
+        if 0 <= at.unit && at.unit < len(units) {
+            p = with_type_schema(p, named[i], units[at.unit].p, at.node)
         }
     }
     units[u].p = p
@@ -164,6 +181,111 @@ fn with_type_into(p: parse.P, a: Str, q: parse.P, k: Int) -> parse.P {
     out.nodes = ns
     out.decls = push(p.decls, root)
     return out
+}
+
+// p with the function that describes the type a, declared at node k of q:
+//
+//   fn type_schema<A>() -> Schema<A> {
+//       return limited(renamed<B, A>(schema<B>(), "A"), "minimum", "0")
+//   }
+//
+// with one `limited` for each part of the condition that JSON Schema can say.
+fn with_type_schema(p: parse.P, a: Str, q: parse.P, k: Int) -> parse.P {
+    let d = parse.node(q, k)
+    if d.kind != "type" || len(d.kids) == 0 {
+        return p
+    }
+    let b = ty_of(q, d.kids[0])
+    let ret = "std/json.Schema<" + a + ">"
+    var g = Gen2 { nodes: p.nodes, line: 1 }
+    let of = nd(&g, "call", json_fn("schema", b), [])
+    let name = nd(&g, "str", literal_name(a), [])
+    var e = nd(&g, "call", json_fn("renamed", b + "," + a), [of, name])
+    if len(d.kids) > 1 {
+        let ls = limits(q, d.kids[1], b, 100)
+        for i in 0..len(ls) {
+            let key = nd(&g, "str", ls[i].key, [])
+            let n = nd(&g, "str", ls[i].n, [])
+            e = nd(&g, "call", json_fn("limited", a), [e, key, n])
+        }
+    }
+    let r = nd(&g, "return", "", [e])
+    let body = nd(&g, "block", "", [r])
+    let ps = nd(&g, "params", "", [])
+    let tr = ty_n(&g, ret)
+    let rs = nd(&g, "requires", "", [])
+    let es = nd(&g, "ensures", "", [])
+    var f = mk_node("fn", "std/json.type_schema<" + a + ">", 1, 0, [ps, tr, rs, es, -1, body])
+    f.aux = "function"
+    var ns = g.nodes
+    let root = add_node(&ns, f)
+    var out = p
+    out.nodes = ns
+    out.decls = push(p.decls, root)
+    return out
+}
+
+// A limit of JSON Schema: `"minimum": 1`.
+struct Limit { key: Str, n: Str }
+
+// What the condition at node k of q, about a value of type t, says that JSON
+// Schema can say too: comparisons of the value, or of its length, with
+// numbers, joined by `&&`. The rest is left out: a schema may allow more than
+// the type does, never less.
+fn limits(q: parse.P, k: Int, t: Str, fuel: Int) -> [Limit]
+    requires 0 <= fuel
+    decreases fuel
+{
+    let n = parse.node(q, k)
+    if fuel == 0 || n.kind != "bin" || len(n.kids) != 2 {
+        return []
+    }
+    if n.text == "&&" {
+        var out = limits(q, n.kids[0], t, fuel - 1)
+        let more = limits(q, n.kids[1], t, fuel - 1)
+        for i in 0..len(more) {
+            out = push(out, more[i])
+        }
+        return out
+    }
+    let l = number_of(q, n.kids[0])
+    let r = number_of(q, n.kids[1])
+    if r != "" {
+        return one_limit(q, parse.node(q, n.kids[0]), n.text, r, t)
+    }
+    let turned = if n.text == "<" { ">" } else if n.text == "<=" { ">=" } else if n.text == ">" { "<" } else if n.text == ">=" { "<=" } else { "" }
+    return if l == "" { [] } else { one_limit(q, parse.node(q, n.kids[1]), turned, l, t) }
+}
+
+// The number at node k of q as text, "" for anything else.
+fn number_of(q: parse.P, k: Int) -> Str {
+    let n = parse.node(q, k)
+    let neg = n.kind == "neg" && len(n.kids) == 1
+    let m = if neg { parse.node(q, n.kids[0]) } else { n }
+    let text = if m.kind == "int" { to_str(m.num) } else if m.kind == "float" { m.text } else { "" }
+    return if neg && text != "" { "-" + text } else { text }
+}
+
+// The limit `x op n`, where x is `self` or `len(self)`.
+fn one_limit(q: parse.P, x: parse.Node, op: Str, n: Str, t: Str) -> [Limit] {
+    if x.kind == "var" && x.text == "self" && (t == "Int" || t == "F64") {
+        let key = if op == "<" { "exclusiveMaximum" } else if op == "<=" { "maximum" } else if op == ">" { "exclusiveMinimum" } else if op == ">=" { "minimum" } else { "" }
+        return if key == "" { [] } else { [Limit { key: key, n: n }] }
+    }
+    if x.kind == "call" && x.text == "len" && len(x.kids) == 1 && t == "Str" {
+        let y = parse.node(q, x.kids[0])
+        if y.kind == "var" && y.text == "self" {
+            // JSON Schema counts characters, of which there are at most as
+            // many as bytes
+            if op == "<=" {
+                return [Limit { key: "maxLength", n: n }]
+            }
+            if (op == ">" && n == "0") || (op == ">=" && n == "1") {
+                return [Limit { key: "minLength", n: "1" }]
+            }
+        }
+    }
+    return []
 }
 
 // A copy of the condition at node k of q as code, about `$x` in place of

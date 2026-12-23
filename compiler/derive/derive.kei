@@ -1,6 +1,6 @@
 // The functions that read and write a type as JSON (roadmap L13, ADR 0133).
 //
-// A struct or an enum that declares `Json` gets two functions, which are Kei
+// A struct or an enum that declares `Json` gets three functions, which are Kei
 // like any other: they are checked, proved and tested with the package. For
 //
 //     struct Config: Json { name: Str, port: Port, note: Option<Str> }
@@ -23,21 +23,37 @@
 //         return Ok(Config { name: f_name, port: f_port, note: f_note })
 //     }
 //
+//     fn Config$schema() -> json.Schema<Config> {
+//         let s1: json.Schema<Str> = json.schema()
+//         let p1 = json.with_property([], "name", "", true, s1)
+//         let s2: json.Schema<Port> = json.schema()
+//         let p2 = json.with_property(p1, "port", "", true, s2)
+//         let s3: json.Schema<Str> = json.schema()
+//         let p3 = json.with_property(p2, "note", "", false, s3)
+//         return json.object_schema("Config", "", p3)
+//     }
+//
 // The condition of a struct with `where` is checked before the value is made.
+// The empty texts are the comments above the type and its parts (roadmap L14,
+// ADR 0134).
 //
 // Their text is written and parsed before the names of the package are
 // resolved. A name in it that the compiler adds starts with `zz_`: `name_of`
 // turns it into one that no program can write, so nothing of the package's
 // gets in its way.
 
+import "github.com/keilang/kei-lang/compiler/doc"
 import "github.com/keilang/kei-lang/compiler/lex"
 import "github.com/keilang/kei-lang/compiler/parse"
 
-// p with the functions of its types that declare `Json`, or with `failed` and
-// an error: two names are the same in JSON, or a `where` cannot be checked.
-pub fn with_json(p: parse.P) -> parse.P {
+// p, whose source is src, with the functions of its types that declare `Json`,
+// or with `failed` and an error: two names are the same in JSON, or a `where`
+// cannot be checked.
+pub fn with_json(p: parse.P, src: Str) -> parse.P {
     var out = p
     let head = imports(p)
+    let all = doc.lines(src)
+    let ls = if len(all) <= 1000000000 { all } else { [] }
     for i in 0..len(p.decls) {
         let k = p.decls[i]
         let d = parse.node(p, k)
@@ -53,7 +69,7 @@ pub fn with_json(p: parse.P) -> parse.P {
                 return wrong(out, "K0238", parse.node(p, w), "`" + d.text + "` cannot have `Json`: reading a value has to check its `where`, but " + why)
             }
             let text = if d.kind == "struct" { of_struct(p, k, d) } else { of_enum(p, k, d) }
-            out = grafted(out, head + text, d, w)
+            out = grafted(out, head + text + schema_of(p, k, d, ls), d, w)
         }
     }
     return out
@@ -211,8 +227,54 @@ fn of_enum(p: parse.P, k: Int, d: parse.Node) -> Str {
     return from + "}\n}\n" + into + "return zz_Err(zz_no_case(zz_v, " + parse.quote(names) + "))\n}\n"
 }
 
-// The name that `n` stands for in the text above. `zz_1T` and `zz_2T` are the
-// two functions of T.
+// The function that describes the type d as a JSON Schema. ls are the lines of
+// its source.
+fn schema_of(p: parse.P, k: Int, d: parse.Node, ls: [Str]) -> Str
+    requires doc.fits(ls)
+{
+    var out = "fn zz_3" + d.text + params(p, k, ": Json") + "() -> zz_Schema<" + d.text + params(p, k, "") + "> {\n"
+    let what = if d.kind == "struct" { "zz_Property" } else { "zz_Choice" }
+    out = out + "let zz_p0: [" + what + "] = []\n"
+    var n = 0
+    for i in 0..len(d.kids)
+        invariant 0 <= n && n <= i
+    {
+        let f = parse.node(p, d.kids[i])
+        let head = "(zz_p" + to_str(n) + ", " + key_of(f) + ", " + parse.quote(one_line(doc.doc_above(ls, f.line)))
+        if f.kind == "fdecl" && len(f.kids) > 0 {
+            let t = type_text(p, f.kids[0], 100)
+            let opt = is_option(t)
+            let part = if opt { substr(t, 7, len(t) - 1) } else { t }
+            n = n + 1
+            out = out + "let zz_s" + to_str(n) + ": zz_Schema<" + part + "> = zz_schema()\n"
+            out = out + "let zz_p" + to_str(n) + " = zz_with_property" + head + ", " + (if opt { "false" } else { "true" }) + ", zz_s" + to_str(n) + ")\n"
+        } else if d.kind == "enum" {
+            var parts = ""
+            for j in 0..len(f.kids) {
+                let s = "zz_s" + to_str(n) + "_" + to_str(j)
+                out = out + "let " + s + ": zz_Schema<" + type_text(p, f.kids[j], 100) + "> = zz_schema()\n"
+                parts = parts + (if j > 0 { ", " } else { "" }) + s + ".value"
+            }
+            n = n + 1
+            out = out + "let zz_v" + to_str(n) + ": [zz_Json] = [" + parts + "]\n"
+            out = out + "let zz_p" + to_str(n) + " = zz_with_case" + head + ", zz_v" + to_str(n) + ")\n"
+        }
+    }
+    let make = if d.kind == "struct" { "zz_object_schema" } else { "zz_choice_schema" }
+    return out + "return " + make + "(" + parse.quote(d.text) + ", " + parse.quote(one_line(doc.doc_above(ls, d.line))) + ", zz_p" + to_str(n) + ")\n}\n"
+}
+
+// A comment as one line of text.
+fn one_line(s: Str) -> Str {
+    var out = ""
+    for i in 0..len(s) {
+        out = out + if s[i] == '\n' { " " } else { from_byte(s[i]) }
+    }
+    return out
+}
+
+// The name that `n` stands for in the text above. `zz_1T`, `zz_2T` and `zz_3T`
+// are the functions of T.
 fn name_of(n: Str) -> Str {
     if len(n) < 4 || substr(n, 0, 3) != "zz_" {
         return n
@@ -223,6 +285,9 @@ fn name_of(n: Str) -> Str {
     }
     if m[0] == '2' {
         return substr(m, 1, len(m)) + "$of_json"
+    }
+    if m[0] == '3' {
+        return substr(m, 1, len(m)) + "$schema"
     }
     if m == "Result" || m == "Ok" || m == "Err" {
         return "std/core." + m
@@ -238,6 +303,7 @@ fn name_of(n: Str) -> Str {
 fn is_part(m: Str) -> Bool {
     return m == "members_of" || m == "with_field" || m == "with_option" || m == "field_into" || m == "option_field" || m == "only_keys" || m == "is_name" || m == "is_case"
         || m == "payload" || m == "payload_at" || m == "case_from" || m == "no_case" || m == "refused" || m == "to_json"
+        || m == "schema" || m == "with_property" || m == "object_schema" || m == "with_case" || m == "choice_schema"
 }
 
 // p with the declarations in text, which belong to the declaration d: that is

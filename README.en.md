@@ -479,6 +479,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **V24** averages, percentages, distances and other everyday `F64` arithmetic are proved to be finite within seconds, from the size of the values
 - [x] **S12** `strconv.parse_float` reads the nearest `F64` from text; it is written in Kei, without the C library
 - [x] **L13** `struct Config: Json { name: Str, port: Port }`: a type can be read from JSON and written as JSON. What was read satisfies the `where` of its types, and an error says where it is: `db.pool: expected an integer, found a string`
+- [x] **L14** `json.schema()` makes the JSON Schema of a type. Comments become descriptions and a `where` its limits, so the tools for an AI model need no schema written by hand
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D12** a function named like a built-in (`push` and the like) gets one error that says so
