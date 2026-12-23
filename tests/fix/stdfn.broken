@@ -1,0 +1,6 @@
+// A function of the standard library, called without its package.
+import "std/os"
+
+fn main(io: Io) {
+    println(io, min(len(os.args(io)), 3))
+}

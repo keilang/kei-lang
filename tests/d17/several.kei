@@ -1,0 +1,4 @@
+// `split` is in more than one standard package.
+fn main(io: Io) {
+    println(io, len(split("a b", " ")))
+}

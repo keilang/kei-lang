@@ -1,0 +1,12 @@
+// Prints its arguments, one a line.
+import "std/os"
+
+fn main(io: Io) {
+    let args = os.args(io)
+    for i in 0..len(args) {
+        println(io, "[" + args[i] + "]")
+    }
+    if len(args) > 3 {
+        os.exit(io, 3)
+    }
+}

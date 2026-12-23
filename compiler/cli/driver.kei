@@ -5,6 +5,7 @@
 // `dir/...` into packages, finds the solver and the C compiler beside
 // itself, and runs the command here.
 import "std/os"
+import "std/arrays"
 import "std/fs"
 import "std/crypto"
 import "std/encoding"
@@ -165,7 +166,7 @@ fn usage() -> Str {
     u = u + "                                              verify, then compile to a static native binary\n"
     u = u + "                                              (portable by default: x86-64-v2 / baseline; --cpu native\n"
     u = u + "                                              tunes for this machine)\n"
-    u = u + "  kei run    [path] [build flags]             build and run\n"
+    u = u + "  kei run    [path] [build flags] [-- ARG...] build and run, with the arguments ARG\n"
     u = u + "  kei cert   [path] [--spec-check]            verification certificate (proof + tests) as JSON;\n"
     u = u + "                                              --spec-check adds each function's spec quality\n"
     u = u + "  kei cert --diff OLD.json NEW.json           list assurance changes between two certificates;\n"
@@ -407,16 +408,25 @@ pub fn kei_main(io: Io, args: [Str]) -> Int {
     }
     var paths = array(0, "")
     var o = default_opts(io)
+    // what follows `--` is for the program that `kei run` runs
+    var end = len(rest)
+    if cmd == "run" {
+        let k = index_of(rest, "--")
+        if k >= 0 {
+            end = k
+        }
+    }
+    let given = arrays.slice(rest, end, len(rest))
     var i = 0
-    while i < len(rest)
-        invariant 0 <= i
-        decreases len(rest) - i
+    while i < end
+        invariant 0 <= i && end <= len(rest)
+        decreases end - i
     {
         let a = rest[i]
         var v = ""
         let takes = a == "--timeout" || a == "--stability" || a == "--shard" || a == "-o" || a == "--target" || a == "--cpu" || a == "-n" || a == "--seed" || a == "--depth" || a == "--max-states" || a == "--sequences" || a == "--steps"
         if takes {
-            if i + 1 >= len(rest) {
+            if i + 1 >= end {
                 os.eprint(io, "missing value for " + a + "\n")
                 return 2
             }
@@ -536,6 +546,9 @@ pub fn kei_main(io: Io, args: [Str]) -> Int {
     if len(paths) > 1 || tree_root(path) != "" {
         if cmd != "check" && cmd != "verify" && cmd != "test" && cmd != "cert" {
             os.eprint(io, "`" + cmd + "` takes a single package, not `" + joined(paths, " ") + "`\n")
+            if cmd == "run" && len(paths) > 1 {
+                os.eprint(io, "arguments for the program come after `--`: kei run " + paths[0] + " -- " + joined(arrays.slice(paths, 1, len(paths)), " ") + "\n")
+            }
             return 2
         }
         var pkgs = array(0, "")
@@ -590,7 +603,7 @@ pub fn kei_main(io: Io, args: [Str]) -> Int {
         a = flag(a, o.no_verify, "--no-verify")
         a = flag(a, o.allow_tested, "--allow-tested")
         a = flag(a, o.emit_c, "--emit-c")
-        return build_cmd(io, push(a, path))
+        return build_cmd(io, plus_args(push(a, path), given))
     }
     if cmd == "cert" {
         return cert_paths(io, [path], o)

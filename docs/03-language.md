@@ -808,7 +808,7 @@ for i in lo..hi
 | `kei build [path] [-o out] [--target T] [--cpu C]` | 全関数が証明済みなら実行時チェックを消した静的バイナリを生成。未証明ならビルド拒否。既定では別のマシンでも動く CPU 水準（x86-64 は x86-64-v2、他はベースライン）向けに生成し、`--cpu`（または `KEI_CPU`）で変更できる（`native` でビルドしたマシン向けに最適化、[ADR 0012](adr/0012-portable-cpu-by-default.md)） |
 | `kei build ... --allow-tested` | 証明できない関数も PBT が通れば許可（実行時チェックは残す） |
 | `kei build ... --no-verify` | 証明せず実行時チェック付きでビルド |
-| `kei run [path]` | ビルドして実行 |
+| `kei run [path] [-- 引数...]` | ビルドして実行。`--` より後ろは、そのままプログラムの引数になる（[ADR 0129](adr/0129-arguments-after-two-dashes.md)） |
 | `kei verify [path] --spec-check` | 契約そのものを調べる。満たす入力のない `requires`（`K0304`、エラー）、`requires` と型だけから導ける `ensures`（`K0305`、警告）、本体に小さな変異（`<` と `<=` の入れ替え、`1` の `2` への変更、代入の削除など）を入れても証明が通る箇所（`K0306`、警告）、どの結果も満たせない `ensures`（`K0308`、警告。関数は戻らず、呼び出しより後のコードは空虚に証明される）、引数によらず契約から従う `assert` しか持たない `example`（`K0309`、警告）を報告し、関数ごとの `spec_strength`（変異を検出できた割合）を出力する（[ADR 0022](adr/0022-spec-quality-check.md)、[ADR 0055](adr/0055-unsatisfiable-ensures.md)、[ADR 0089](adr/0089-tracking-contract-strength.md)） |
 | `kei cert [path...]` | 関数ごとの保証レベル（`proved+tested` / `proved` / `tested` / `failed` / `unverified`）を JSON で出力。パッケージをいくつか渡すと、共通の関数の証明を 1 回で済ませ、証明書を順に出力する（[ADR 0107](adr/0107-certificates-together.md)）。`--spec-check` を付けると、関数ごとに `spec_strength` と仕様品質の詳細を加える |
 | `kei cert --diff OLD NEW` | 2 つの証明書を比較し、保証レベルの低下、公開関数・`property`・`example` の削除、逃げ道や信頼する `extern` の追加をエラー（`K0603`）とし、契約や `spec fn` 定義の変更をレビュー対象として列挙。非公開の関数などの削除は、同じ変更で加えた関数や書き換えた関数の証明が、消した関数より弱いときだけエラーになる |
