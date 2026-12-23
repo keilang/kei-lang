@@ -91,6 +91,9 @@ lemma fn value_update(xs: [Int], n: Int, k: Int, v: Int)
 {
     if n > 0 {
         value_update(xs, n - 1, k, v)
+        if k == n - 1 {
+            assert value(xs with { [k] = v }, n) + xs[k] * pow10(k) == value(xs, n) + v * pow10(k)
+        }
     }
 }
 

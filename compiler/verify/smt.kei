@@ -951,6 +951,96 @@ fn fast_limits(timeout_ms: Int, fp: Bool, share: Int) -> Str
     return limits(timeout_ms, fp, share, 0)
 }
 
+// The obligations of the fast pass about floating-point values, without the
+// facts that say exactly which float a product, a quotient, a square root or a
+// conversion gives. The solver turns each of those into the circuit of the
+// operation before it searches, whether the goal needs it or not; what the
+// size of the operands says of the result (see `size_of_result`) is mostly
+// enough. A sum is a small circuit. Nor is there use for what is known of the
+// values on another way through the function, or of values that have nothing to
+// do with the goal: with only floating-point values left, the solver has a
+// faster procedure. With fewer facts, only a proof counts.
+fn without_exact(g: G, pvs: [PV]) -> [PV] {
+    var out = array(0, PV { i: 0, facts: array(0, 0), goal: "", refuting: "" })
+    for k in 0..len(pvs) {
+        let fs = pvs[k].facts
+        let other = other_ways(g, fs)
+        var kept = array(0, 0)
+        for j in 0..len(fs) {
+            if 0 <= fs[j] && fs[j] < len(g.facts) && !has_circuit(g.facts[fs[j]].text) && !starts_with_one(g.facts[fs[j]].text, other) {
+                kept = push(kept, fs[j])
+            }
+        }
+        if len(kept) < len(fs) && has_fp(pvs[k].goal) {
+            out = push(out, PV { i: pvs[k].i, facts: about_goal(g, pvs[k].goal, kept), goal: pvs[k].goal, refuting: pvs[k].refuting })
+        }
+    }
+    return out
+}
+
+// How the facts begin that hold only on another way than the one of the facts
+// fs: `(=> C ` where `(not C)` is one of them, or the other way round.
+fn other_ways(g: G, fs: [Int]) -> [Str] {
+    var out: [Str] = []
+    for j in 0..len(fs) {
+        let t = fact_text(g, fs[j])
+        let n = len(t)
+        if n > 6 && starts(t, "(not ") {
+            out = push(out, "(=> " + substr(t, 5, n - 1) + " ")
+        } else if !starts(t, "(=> ") {
+            out = push(out, "(=> (not " + t + ") ")
+        }
+    }
+    return out
+}
+
+// Those of the facts fs that share a value with the goal, or with another one
+// of them.
+fn about_goal(g: G, goal: Str, fs: [Int]) -> [Int] {
+    var near = array(len(g.decls), false)
+    let d = set_flags(&near, extract(goal, len(g.decls), true).syms)
+    var kept = array(len(fs), false)
+    var more = true
+    // each round but the last keeps one more
+    for r in 0..len(fs) {
+        if more {
+            more = false
+            for j in 0..len(fs) {
+                if j < len(kept) && !kept[j] && 0 <= fs[j] && fs[j] < len(g.facts) {
+                    let ss = g.facts[fs[j]].syms
+                    if any_flag(near, ss) {
+                        let e = set_flags(&near, ss)
+                        kept[j] = true
+                        more = true
+                    }
+                }
+            }
+        }
+    }
+    var out = array(0, 0)
+    for j in 0..len(fs) {
+        if j < len(kept) && kept[j] {
+            out = push(out, fs[j])
+        }
+    }
+    return out
+}
+
+fn starts_with_one(t: Str, ps: [Str]) -> Bool {
+    for i in 0..len(ps) {
+        if starts(t, ps[i]) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether a text computes with floating-point values in a way that is a large
+// circuit.
+fn has_circuit(t: Str) -> Bool {
+    return contains(t, "(fp.mul ") || contains(t, "(fp.div ") || contains(t, "(fp.sqrt ") || contains(t, "to_fp ") || contains(t, "(fp.to_real ")
+}
+
 // The command that checks an obligation of the fast pass. Its obligations
 // share their facts in Z3's incremental solver, which takes many times as
 // long as Z3's own strategy for floating-point terms: with such terms, each

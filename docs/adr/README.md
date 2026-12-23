@@ -133,6 +133,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0129](0129-arguments-after-two-dashes.md) | `kei run` は、`--` の後ろだけをプログラムに渡す | 採用 |
 | [0130](0130-break-and-continue.md) | `break` と `continue` を入れる | 採用 |
 | [0131](0131-where-on-structs.md) | 構造体に `where` を付けられるようにする | 採用 |
+| [0132](0132-floats-by-their-size.md) | F64 の計算が有限であることを、値の大きさから証明する | 採用 |
 
 ## 書き方
 

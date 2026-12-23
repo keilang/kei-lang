@@ -476,6 +476,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **D17** `kei run app -- a.csv` gives the program its arguments, `kei verify` lists only the functions of the package itself, and a call such as `min(..)` of a standard function gets a fix that adds the `import`
 - [x] **L11** `break` and `continue`; what holds after a loop is proved for the ways out by a `break` as well
 - [x] **L12** `struct Span { lo: Int, hi: Int } where self.lo <= self.hi`: a type can state a condition on several fields. Loops that use the maps of the standard library no longer need the invariant `strmap.ok(m)`
+- [x] **V24** averages, percentages, distances and other everyday `F64` arithmetic are proved to be finite within seconds, from the size of the values
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D12** a function named like a built-in (`push` and the like) gets one error that says so

@@ -1,0 +1,116 @@
+// False contracts about the size and the sign of F64 results, next to what
+// the verifier knows of them (roadmap V24): none of them may be proved.
+fn wrong_quotient_size(a: F64, b: F64) -> F64
+    requires b >= 0.75 && b <= 1.0 && a == 3.0
+    ensures result <= a
+{
+    return a / b
+}
+
+fn wrong_quotient_sign(a: F64, b: F64) -> F64
+    requires a >= 0.0 && b <= -1.0
+    ensures result >= 0.0
+{
+    return a / b
+}
+
+fn wrong_quotient_finite(a: F64, b: F64) -> F64
+    requires b >= 0.75
+{
+    return a / b
+}
+
+fn wrong_product_size(a: F64, b: F64) -> F64
+    requires 0.0 <= a && a <= 1.0e100 && 0.0 <= b && b <= 1.25
+    ensures result <= a
+{
+    return a * b
+}
+
+fn wrong_product_sign(a: F64, b: F64) -> F64
+    requires -1.0 <= a && a <= 1.0 && 0.0 <= b
+    ensures result >= 0.0
+{
+    return a * b
+}
+
+fn wrong_product_finite(a: F64, b: F64) -> F64
+    requires -1.0e155 <= a && a <= 1.0e155 && -1.0e155 <= b && b <= 1.0e155
+{
+    return a * b
+}
+
+fn wrong_square(a: F64) -> F64
+    requires -1.0 <= a && a <= 1.0
+    ensures result > 0.0
+{
+    return a * a
+}
+
+fn wrong_square_size(a: F64) -> F64
+    requires 0.0 <= a && a <= 1.0e100
+    ensures result <= a
+{
+    return a * a
+}
+
+fn wrong_sum_size(a: F64, b: F64) -> F64
+    requires 0.0 <= a && a <= 1.0e100 && 0.0 <= b && b <= 1.0
+    ensures result > a
+{
+    return a + b
+}
+
+fn wrong_sum_order(a: F64, b: F64) -> F64
+    requires 0.0 <= a && a <= 1.0e100 && -1.0 <= b && b <= 1.0
+    ensures result >= a
+{
+    return a + b
+}
+
+fn wrong_sum_finite(a: F64) -> F64 {
+    return a + 1.0e292
+}
+
+fn wrong_difference(a: F64, b: F64) -> F64
+    requires 0.0 <= a && a <= 1.0e100 && 0.0 <= b && b <= 1.0e100
+    ensures result >= 0.0
+{
+    return a - b
+}
+
+fn wrong_from_int(n: Int) -> F64
+    requires n >= 0
+    ensures result >= 1.0
+{
+    return f64_from(n)
+}
+
+fn wrong_from_int_size(n: Int) -> F64
+    ensures result < 9223372036854775808.0
+{
+    return f64_from(n)
+}
+
+fn wrong_root(x: F64) -> F64
+    requires x >= 0.0
+    ensures result <= x
+{
+    return f64_sqrt(x)
+}
+
+fn wrong_root_positive(x: F64) -> F64
+    requires x >= 0.0
+    ensures result > 0.0
+{
+    return f64_sqrt(x)
+}
+
+// The first question about a value leaves out how it was computed: what it
+// finds then is no counterexample, and this one is true.
+fn exact(a: F64) -> F64
+    requires a == 0.5
+    ensures result == 0.25
+{
+    return a * a
+}

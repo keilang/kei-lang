@@ -4663,6 +4663,50 @@ fn finite(t: Str) -> Str {
     return "(not (or (fp.isNaN " + t + ") (fp.isInfinite " + t + ")))"
 }
 
+// That the result t of a op b, for finite a and b, is finite. How large they
+// are often shows it at once, where the solver would otherwise have to go
+// through the bits of a product or a quotient: 2^1024 is not reached by a sum
+// of two floats up to 2^1022 or with one up to 2^969 (under half the distance
+// from the largest float to 2^1024), a product with a float up to 1 or of two
+// up to 2^k and 2^(1022 - k), or a quotient of which the divisor is at least
+// 1, or at least 2^-k and the dividend up to 2^(1022 - k). The k are 16, 64
+// and 511.
+fn finite_result(op: Str, a: Str, b: Str, t: Str) -> Str {
+    let x = "(fp.abs " + a + ")"
+    let y = "(fp.abs " + b + ")"
+    let sizes = if op == "*" {
+        up_to(x, "01111111111") + " " + up_to(y, "01111111111") + both_up_to(x, y, "11111101101", "10000001111") + both_up_to(y, x, "11111101101", "10000001111") + both_up_to(x, y, "11110111101", "10000111111") + both_up_to(y, x, "11110111101", "10000111111") + both_up_to(x, y, "10111111110", "10111111110")
+    } else if op == "/" {
+        from_on(y, "01111111111") + up_to_over(x, y, "11111101101", "01111101111") + up_to_over(x, y, "11110111101", "01110111111") + up_to_over(x, y, "10111111110", "01000000000")
+    } else {
+        up_to(x, "11111001000") + " " + up_to(y, "11111001000") + both_up_to(x, y, "11111111101", "11111111101")
+    }
+    return "(or " + sizes + " " + finite(t) + ")"
+}
+
+// Both x up to one power of two and y up to another.
+fn both_up_to(x: Str, y: Str, d: Str, e: Str) -> Str {
+    return " (and " + up_to(x, d) + " " + up_to(y, e) + ")"
+}
+
+// Both x up to one power of two and y at least another.
+fn up_to_over(x: Str, y: Str, d: Str, e: Str) -> Str {
+    return " (and " + up_to(x, d) + " " + from_on(y, e) + ")"
+}
+
+// t <= 2^(e - 1023), and 2^(e - 1023) <= t, for the 11 bits e.
+fn up_to(t: Str, e: Str) -> Str {
+    return "(fp.leq " + t + " " + power(e) + ")"
+}
+
+fn from_on(t: Str, e: Str) -> Str {
+    return "(fp.leq " + power(e) + " " + t + ")"
+}
+
+fn power(e: Str) -> Str {
+    return "(fp #b0 #b" + e + " #x0000000000000)"
+}
+
 // `==` of two F64: IEEE 754 equality.
 fn f64_eq(g: Prog, a: Str, b: Str) -> Str {
     let e = "(fp.eq " + a + " " + b + ")"
@@ -4704,9 +4748,44 @@ fn f64_bin(inout g: G, op: Str, ta: Str, tb: Str, line: Int, col: Int, inout ass
     if inspec {
         return t2(t, "F64")
     }
-    vc(&g, "floating-point result is finite", line, col, assume, finite(t))
+    vc(&g, "floating-point result is finite", line, col, assume, finite_result(op, ta, tb, t))
     let c = f64_result(&g, &assume, t)
+    push_type_fact(&g, &assume, size_of_result(op, ta, tb, c))
     return t2(c, "F64")
+}
+
+// What the size and the sign of the operands say of c, the result of a op b.
+// All of it follows from the definition of c, because rounding keeps the order
+// and a power of two, or an operand itself, needs none; but the solver would
+// have to go through the bits of the operation for it, and sums, averages,
+// ratios and distances mostly need no more than this to be finite.
+fn size_of_result(op: Str, a: Str, b: Str, c: Str) -> Str {
+    let one = "01111111111"
+    if op == "+" {
+        return "(=> (and " + positive(a) + " " + positive(b) + ") (and (fp.leq " + a + " " + c + ") (fp.leq " + b + " " + c + ")))"
+    }
+    if op == "-" {
+        return "(=> (fp.leq " + b + " " + a + ") " + positive(c) + ")"
+    }
+    let x = "(fp.abs " + a + ")"
+    let y = "(fp.abs " + b + ")"
+    let z = "(fp.abs " + c + ")"
+    let signs = "(=> (and " + positive(a) + " " + positive(b) + ") " + positive(c) + ")"
+    if op == "/" {
+        return "(and " + signs + " (=> " + from_on(y, one) + " (fp.leq " + z + " " + x + ")) (=> (and " + up_to(x, "10111111110") + " " + from_on(y, "01000000000") + ") " + up_to(z, "11111111101") + "))"
+    }
+    // up to 2^511 each, or 2^255: a product up to 2^1022, or 2^510
+    let large = "(=> (and " + up_to(x, "10111111110") + " " + up_to(y, "10111111110") + ") " + up_to(z, "11111111101") + ")"
+    let small = "(=> (and " + up_to(x, "10011111110") + " " + up_to(y, "10011111110") + ") " + up_to(z, "10111111101") + ")"
+    if a == b {
+        return "(and " + positive(c) + " (=> " + up_to(x, one) + " (fp.leq " + z + " " + x + ")) " + large + " " + small + ")"
+    }
+    return "(and " + signs + " (=> " + up_to(y, one) + " (fp.leq " + z + " " + x + ")) (=> " + up_to(x, one) + " (fp.leq " + z + " " + y + ")) " + large + " " + small + ")"
+}
+
+// 0 <= t.
+fn positive(t: Str) -> Str {
+    return "(fp.leq (_ +zero 11 53) " + t + ")"
 }
 
 // A fresh constant defined as the F64 term t, which is finite.
@@ -4759,6 +4838,13 @@ fn f64_call(inout g: G, u: Int, k: Int, targs: [T2], inout assume: [Int], inspec
         return t2(t, "F64")
     }
     let c = f64_result(&g, &assume, t)
+    let one = "01111111111"
+    if op == "f64_from" {
+        // an Int is up to 2^63
+        push_type_fact(&g, &assume, "(and " + up_to("(fp.abs " + c + ")", "10000111110") + " (=> (<= 0 " + x + ") " + positive(c) + ") (=> (<= 1 " + x + ") " + from_on(c, one) + "))")
+    } else if op == "f64_sqrt" {
+        push_type_fact(&g, &assume, "(and " + positive(c) + " (or (fp.leq " + c + " " + x + ") " + up_to(c, one) + ") (=> " + from_on(x, one) + " " + from_on(c, one) + "))")
+    }
     return t2(c, "F64")
 }
 

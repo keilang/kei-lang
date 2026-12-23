@@ -1,0 +1,63 @@
+// Everyday arithmetic with F64 whose results are shown to be finite from the
+// size of the operands (roadmap V24).
+fn mean(xs: [Int]) -> F64
+    requires len(xs) > 0
+{
+    var total = 0.0
+    for i in 0..len(xs)
+        invariant -1.0e300 <= total && total <= 1.0e300
+    {
+        if total < -1.0e299 || total > 1.0e299 {
+            return 0.0
+        }
+        total = total + f64_from(xs[i])
+    }
+    return total / f64_from(len(xs))
+}
+
+fn percent(part: Int, whole: Int) -> F64
+    requires whole > 0
+{
+    return f64_from(part) / f64_from(whole) * 100.0
+}
+
+fn seconds(ms: Int) -> F64
+    requires ms >= 0
+    ensures result >= 0.0
+{
+    return f64_from(ms) / 1000.0
+}
+
+fn half(x: F64) -> F64
+    ensures x >= 0.0 ==> result <= x
+{
+    return x * 0.5
+}
+
+fn distance(x: F64, y: F64) -> F64
+    requires -1.0e100 <= x && x <= 1.0e100 && -1.0e100 <= y && y <= 1.0e100
+    ensures result >= 0.0
+{
+    return f64_sqrt(x * x + y * y)
+}
+
+fn next(x: F64) -> F64 {
+    return x + 1.0
+}
+
+fn above(a: F64, b: F64) -> F64
+    requires 0.0 <= b && b <= a
+    ensures result >= 0.0
+{
+    return a - b
+}
+
+fn main(io: Io) {
+    println(io, mean([3, 5, 10]))
+    println(io, percent(1, 8))
+    println(io, seconds(1500))
+    println(io, half(5.0))
+    println(io, distance(3.0, 4.0))
+    println(io, next(1.7976931348623157e308))
+    println(io, above(2.5, 1.0))
+}
