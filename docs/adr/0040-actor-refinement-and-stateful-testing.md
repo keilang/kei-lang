@@ -100,7 +100,7 @@ actor Cluster implements TwoPhase {
 
 ## 結果
 
-- [examples/twophase.kei](../examples/twophase.kei) に `Cluster` を加えた。準備済みの RM を数で数え、prepared メッセージを番号の列で持ち、TM の決定を 1 つの列挙値で持つ、プロトコルとは違うデータ表現の実装である。すべての action と初期状態の精緻化が `kei verify --strict` で証明され、1 万系列（約 20 万手）のランダムな列も約 1 秒で合格する。
+- [examples/twophase.kei](../../examples/twophase.kei) に `Cluster` を加えた。準備済みの RM を数で数え、prepared メッセージを番号の列で持ち、TM の決定を 1 つの列挙値で持つ、プロトコルとは違うデータ表現の実装である。すべての action と初期状態の精緻化が `kei verify --strict` で証明され、1 万系列（約 20 万手）のランダムな列も約 1 秒で合格する。
 - バグ版（[tests/protocol/actor_bug.kei](../../tests/protocol/actor_bug.kei)、`rm_prepare` がメッセージを送り忘れる）は、証明では `Cluster@rm_prepare` の `prepared_msg` で失敗し、テストでは 1 手の列と `prepared_msg` の差として報告される。`rm_rcv_commit` で状態を取り違える版では、縮めた結果は 8 手になった。コミットに至るのに必要な最短の手数である。
 - 言語仕様（docs/spec/kei.md）の例に `Lock` を実装する `Mutex` を加え、仕様テストが証明している。
 - 証明書（`kei cert`）に `actors`（実装しているプロトコル、状態、列の本数と手数、seed、action ごとの実行回数）を加えた。

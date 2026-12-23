@@ -1,0 +1,159 @@
+// `==` on lists and trees in specifications (ADR 0121).
+struct Point { x: Int, y: Int }
+enum Tree { Leaf, Node(Tree, Point, Tree) }
+enum Json { Null, Num(Int), Text(Str), Nums([Int]), Real(F64), Both(Json, Json) }
+enum List<T> { Nil, Cons(T, List<T>) }
+
+spec fn sum(t: Tree) -> Int
+    decreases t
+{
+    return match t {
+        Leaf => 0,
+        Node(l, p, r) => sum(l) + p.x + p.y + sum(r),
+    }
+}
+
+spec fn texts(j: Json) -> Int
+    decreases j
+{
+    return match j {
+        Null => 0,
+        Num(n) => 0,
+        Text(s) => len(s),
+        Nums(xs) => len(xs),
+        Real(f) => 0,
+        Both(a, b) => texts(a) + texts(b),
+    }
+}
+
+spec fn size<T>(xs: List<T>) -> Int
+    decreases xs
+{
+    return match xs {
+        Nil => 0,
+        Cons(x, rest) => 1 + size(rest),
+    }
+}
+
+// Only integers, structs and enums: equal values are the same value.
+lemma fn same_sum(a: Tree, b: Tree, c: Tree)
+    requires a == b && c == b
+    ensures sum(a) == sum(c) && a == c && c == a
+{}
+
+lemma fn same_size(a: List<Int>, b: List<Int>)
+    requires a == b
+    ensures size(a) == size(b) && size(Cons(1, a)) == size(Cons(2, b))
+{}
+
+// A value is no part of itself.
+lemma fn no_circle(t: Tree, p: Point)
+    ensures t != Node(t, p, Leaf) && t != Node(Leaf, p, Node(Leaf, p, t))
+{}
+
+// With strings, arrays and floats, `==` can be turned around and chained ...
+lemma fn chained(a: Json, b: Json, c: Json, d: Json)
+    requires a == b && c == b && c == d
+    ensures a == a && b == a && a == d && !(d != a)
+{}
+
+lemma fn apart(a: Json, b: Json, c: Json)
+    requires a == b && b != c
+    ensures a != c && c != a
+{}
+
+lemma fn chained_names(a: List<Str>, b: List<Str>, c: List<Str>)
+    requires a == b && b == c
+    ensures c == a
+{}
+
+// ... and that a function does not tell equal values apart takes induction.
+lemma fn same_texts(a: Json, b: Json)
+    requires a == b
+    ensures texts(a) == texts(b)
+    decreases a
+{
+    match a {
+        Null => {}
+        Num(n) => {}
+        Text(s) => {}
+        Nums(xs) => {}
+        Real(f) => {}
+        Both(l, r) => {
+            match b {
+                Null => {}
+                Num(n2) => {}
+                Text(s2) => {}
+                Nums(xs2) => {}
+                Real(f2) => {}
+                Both(l2, r2) => {
+                    same_texts(l, l2)
+                    same_texts(r, r2)
+                }
+            }
+        }
+    }
+}
+
+// What code computes.
+fn same(a: Tree, b: Tree) -> Bool
+    ensures result == (a == b)
+    decreases a
+{
+    match a {
+        Leaf => {
+            return b is Leaf
+        }
+        Node(l, p, r) => {
+            match b {
+                Leaf => {
+                    return false
+                }
+                Node(l2, p2, r2) => {
+                    return p.x == p2.x && p.y == p2.y && same(l, l2) && same(r, r2)
+                }
+            }
+        }
+    }
+}
+
+fn append<T>(xs: List<T>, ys: List<T>) -> List<T>
+    ensures size(result) == size(xs) + size(ys)
+    ensures ys is Nil ==> result == xs
+    decreases xs
+{
+    match xs {
+        Nil => {
+            return ys
+        }
+        Cons(x, rest) => {
+            return Cons(x, append(rest, ys))
+        }
+    }
+}
+
+fn length<T>(xs: List<T>) -> Int
+    requires size(xs) <= 1000
+    ensures result == size(xs)
+    decreases xs
+{
+    match xs {
+        Nil => {
+            return 0
+        }
+        Cons(x, rest) => {
+            let n = length(rest)
+            return n + 1
+        }
+    }
+}
+
+fn main(io: Io) {
+    let p = Point { x: 1, y: 2 }
+    let t = Node(Leaf, p, Node(Leaf, p, Leaf))
+    println(io, same(t, Node(Leaf, p, Node(Leaf, p, Leaf))))
+    println(io, same(t, Node(Leaf, p, Leaf)))
+    let names: List<Str> = append(Cons("a", Nil), Cons("b", Nil))
+    assert size(names) == size(Cons("a", Nil)) + size(Cons("b", Nil))
+    println(io, length(append(Cons(1, Nil), Cons(2, Cons(3, Nil)))))
+}

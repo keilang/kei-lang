@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用。関連: ロードマップ X4、[ADR 0005](0005-ai-friendly-accident-resistant.md)、[ADR 0011](0011-human-review-report.md)、[ADR 0037](0037-kei-spec-for-models.md)
+採用。関連: ロードマップ X4、[ADR 0005](0005-ai-friendly-accident-resistant.md)、[ADR 0011](0011-kei-review-what-humans-read.md)、[ADR 0037](0037-kei-spec-for-models.md)
 
 ## 背景
 

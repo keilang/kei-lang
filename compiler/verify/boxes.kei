@@ -1,0 +1,106 @@
+// ---- recursive values without their boxes (ADR 0121)
+//
+// compiler/mono gives recursive types a layout: a payload of a recursive type
+// becomes `$box<T>`, an array of one element; `V(x)` becomes `V([x])`, and
+// what a pattern calls `x` is read as `x$box3[0]`. That is how a program
+// stores the value. A proof is about the value, so here the layout is taken
+// away again: the payload is a `T`, and `x` stands for it. No program can
+// write a `$`, so nothing else is changed.
+
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/parse"
+
+// Where `$box` starts in the name n, or -1.
+fn box_at(n: Str) -> Int
+    ensures result == -1 || 0 <= result && result + 4 <= len(n)
+{
+    for i in 0..len(n) {
+        if n[i] == '$' && len(n) - i >= 4 && substr(n, i, i + 4) == "$box" {
+            return i
+        }
+    }
+    return -1
+}
+
+// T of the type `$box<T>`; "" for any other type.
+fn boxed_type(n: Str) -> Str {
+    let i = box_at(n)
+    if 0 <= i && len(n) - i >= 6 && n[i + 4] == '<' {
+        return substr(n, i + 5, len(n) - 1)
+    }
+    return ""
+}
+
+// The payloads in a box: `V` and `V 1` for payload 1 of variant V.
+fn boxed_payloads(units: [load.Unit]) -> Ix {
+    var out = ix_new()
+    for u in 0..len(units) {
+        let p = units[u].p
+        for i in 0..len(p.decls) {
+            let e = parse.node(p, p.decls[i])
+            for j in 0..if e.kind == "enum" { len(e.kids) } else { 0 } {
+                let v = parse.node(p, e.kids[j])
+                for m in 0..len(v.kids) {
+                    if boxed_type(parse.node(p, v.kids[m]).text) != "" {
+                        ix_put(&out, v.text, 1)
+                        ix_put(&out, v.text + " " + to_str(m), 1)
+                    }
+                }
+            }
+        }
+    }
+    return out
+}
+
+// Node n of p without boxes.
+fn unboxed_node(p: parse.P, n: parse.Node, boxed: Ix) -> parse.Node {
+    var m = n
+    if n.kind == "ty" {
+        let t = boxed_type(n.text)
+        if t != "" {
+            m.text = t
+        }
+    } else if n.kind == "index" && len(n.kids) == 2 {
+        let v = parse.node(p, n.kids[0])
+        if v.kind == "var" && box_at(v.text) >= 0 {
+            m = v
+        }
+    } else if n.kind == "call" {
+        for i in 0..if ix_get(boxed, n.text) == 1 { len(n.kids) } else { 0 } {
+            let a = parse.node(p, n.kids[i])
+            if a.kind == "array" && len(a.kids) == 1 && ix_get(boxed, n.text + " " + to_str(i)) == 1 && i < len(m.kids) {
+                m.kids[i] = a.kids[0]
+            }
+        }
+    }
+    return m
+}
+
+// The program without boxes.
+fn unboxed(units: [load.Unit]) -> [load.Unit] {
+    let boxed = boxed_payloads(units)
+    if len(boxed.keys) == 0 {
+        return units
+    }
+    var out = units
+    for u in 0..len(units)
+        invariant len(out) == len(units)
+    {
+        let p = units[u].p
+        var nodes = p.nodes
+        for k in 0..len(p.nodes)
+            invariant len(nodes) == len(p.nodes)
+        {
+            nodes[k] = unboxed_node(p, p.nodes[k], boxed)
+        }
+        var decls = array(0, 0)
+        for i in 0..len(p.decls) {
+            if boxed_type(parse.node(p, p.decls[i]).text) == "" {
+                decls = push(decls, p.decls[i])
+            }
+        }
+        out[u].p.nodes = nodes
+        out[u].p.decls = decls
+    }
+    return out
+}

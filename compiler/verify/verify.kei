@@ -322,7 +322,8 @@ fn has(xs: [Str], x: Str) -> Bool {
     return false
 }
 
-pub fn program_of(units: [load.Unit]) -> Prog {
+pub fn program_of(units0: [load.Unit]) -> Prog {
+    let units = unboxed(units0)
     var g = Prog { units: units, fns: array(0, FDecl { name: "", kind: "", unit: 0, node: -1, params: array(0, Param { name: "", ty: "", byref: false }),
         ret: "()", pres: array(0, 0), posts: array(0, 0), dec: -1, body: -1 }), fix: ix_new(),
         types: array(0, TDecl { name: "", base: "", unit: 0, pred: -1 }), tix: ix_new(), variants: ix_new(),
@@ -1430,9 +1431,7 @@ fn parts(g: Prog, t: Str) -> [Str] {
         }
         let ti = ix_get(g.tix, x)
         if 0 <= ti && ti < len(g.types) {
-            let b = g.types[ti].base
-            // the array of a box is no part of the program's value
-            ps = push(ps, if is_box(x) { arr_elem(b) } else { b })
+            ps = push(ps, g.types[ti].base)
         }
         let si = struct_of(g, x)
         if si >= 0 {
@@ -1456,6 +1455,22 @@ fn parts(g: Prog, t: Str) -> [Str] {
         i = i + 1
     }
     return out
+}
+
+// Whether two values of type t are equal for the solver just when they are for
+// a program: t is made of integers, booleans, structs and enums, recursive or
+// not. Then equal arguments give equal results without a proof by induction.
+// An array or a string also has values outside of its length in the solver,
+// and `0.0 == -0.0`.
+fn exact(g: Prog, t: Str) -> Bool {
+    let ps = parts(g, t)
+    for i in 0..len(ps) {
+        let p = ps[i]
+        if p != "Int" && p != "Bool" && !is_refinement(g, p) && struct_of(g, p) < 0 && enum_of(g, p) < 0 {
+            return false
+        }
+    }
+    return len(ps) <= 100000
 }
 
 // Whether a `where` says something of a value of type t or of a part of it.
@@ -1511,7 +1526,7 @@ fn recursive_part(g: Prog, t: Str) -> Bool {
 
 // Whether t is a type with a `where`.
 fn is_refinement(g: Prog, t: Str) -> Bool {
-    return ix_get(g.tix, t) >= 0 && !is_box(t)
+    return ix_get(g.tix, t) >= 0
 }
 
 // ---- the generator
@@ -2659,10 +2674,6 @@ fn sf_name(n: Str) -> Str {
     return "|sf_" + n + "|"
 }
 
-fn is_box(n: Str) -> Bool {
-    return contains(n, "$box<")
-}
-
 // ---- type facts
 
 // The bytewise order of strings. `str_fd a b` is the first place where they
@@ -2843,21 +2854,16 @@ fn type_facts_strings(inout g: G, ty: Str, t: Str, fuel: Int) -> [Str]
         return out
     }
     if has(g.prog.rec_types, ty) && !g.unfold {
+        if g.math && exact(g.prog, ty) && !has_where(g.prog, ty) {
+            // every value of the solver is one of the type
+            return out
+        }
         let fits = fits_name(g, ty)
         out = push(out, "(" + fits + " " + t + ")")
         return out
     }
     g.unfold = false
     let i = ix_get(g.prog.tix, ty)
-    // a box (roadmap L3): exactly one element
-    if is_box(ty) && 0 <= i && i < len(g.prog.types) && is_arr(g.prog.types[i].base) {
-        let e = arr_elem(g.prog.types[i].base)
-        let an = arr_name(g.prog, e)
-        out = push(out, "(= (ln_" + an + " " + t + ") 1)")
-        let inner = type_facts_strings(&g, e, "(select (dat_" + an + " " + t + ") 0)", fuel - 1)
-        out = append_strs(out, inner)
-        return out
-    }
     if 0 <= i && i < len(g.prog.types) {
         let a = g.prog.types[i]
         let inner = type_facts_strings(&g, a.base, t, fuel - 1)
@@ -6570,6 +6576,11 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         }
         return t2("(str_sub " + st + " " + lo + " " + hi + ")", "Str")
     }
+    let equality = starts(name, "__eq<")
+    if len(targs) == 2 && (equality || starts(name, "__ne<")) && exact(g.prog, targs[0].ty) {
+        let same = "(= " + targs[0].t + " " + targs[1].t + ")"
+        return t2(if equality { same } else { "(not " + same + ")" }, "Bool")
+    }
     let vr = variant_of(g.prog, name)
     if vr.e >= 0 {
         let vd = vr.vd
@@ -8666,18 +8677,11 @@ fn entry_state(inout g: G, f: FDecl, fuel: Int) -> State
 }
 
 // The obligations of function fi.
-// The size of a direct part of a recursive value: a recursive value or a
-// box of one ("" if the part is neither).
+// The size of a direct part of a recursive value ("" if the part is not
+// recursive itself).
 fn child_size(g: G, ft: Str, sel: Str) -> Str {
     if has(g.prog.rec_types, ft) {
         return "(" + ks_name(ft) + " " + sel + ")"
-    }
-    let i = ix_get(g.prog.tix, ft)
-    if is_box(ft) && 0 <= i && i < len(g.prog.types) && is_arr(g.prog.types[i].base) {
-        let e = arr_elem(g.prog.types[i].base)
-        if has(g.prog.rec_types, e) {
-            return "(" + ks_name(e) + " (select (dat_" + arr_name(g.prog, e) + " " + sel + ") 0))"
-        }
     }
     return ""
 }
@@ -8691,7 +8695,7 @@ fn sum(k: Str, parts: Str) -> Str {
 }
 
 // The size of a value of recursive type n: 1 per enum value, plus the
-// sizes of the recursive values it holds directly or in a box.
+// sizes of the recursive values it holds.
 fn size_body(g: G, n: Str, x: Str) -> Str {
     let si = struct_of(g.prog, n)
     if si >= 0 {
@@ -9131,16 +9135,11 @@ fn define_spec(inout g: G, own: Int, n: Str, fuel: Int) -> Def
     var scratch = array(0, 0)
     let body = eval(&g, f.unit, b, env, &scratch, true, fuel)
     g.prog.nan_equal = false
-    // a generated structural equality is reflexive; Z3 cannot see that through
-    // a recursive definition without induction
+    // a generated structural equality is one: Z3 cannot see that through a
+    // recursive definition without induction
     var axioms = ""
     if equality {
-        let so = sort(g.prog, f.params[0].ty)
-        var fact = "(" + sf + " x$ x$)"
-        if starts(n, "__ne<") {
-            fact = "(not (" + sf + " x$ x$))"
-        }
-        axioms = "(assert (forall ((x$ " + so + ")) (! " + fact + " :pattern ((" + sf + " x$ x$)))))\n"
+        axioms = equality_laws(sf, sort(g.prog, f.params[0].ty), starts(n, "__eq<"))
     }
     let facts = domain(&g, f, env, fuel)
     var def = body.t
@@ -9161,6 +9160,23 @@ fn define_spec(inout g: G, own: Int, n: Str, fuel: Int) -> Def
         equation = "(assert (forall (" + ps + ") (! (= " + app + " " + def + ") :pattern (" + app + "))))\n"
     }
     return Def { name: sf, head: " (" + sf + " (" + ps + ") " + sort(g.prog, f.ret) + ")", body: def, before: before, axioms: axioms, declared: declared, equation: equation }
+}
+
+// What is true of `eq`, the `==` of a recursive type of sort `so`, or of its
+// `!=`: every value equals itself, and `==` can be turned around and chained.
+fn equality_laws(eq: Str, so: Str, same: Bool) -> Str {
+    let xx = "(" + eq + " x$ x$)"
+    let xy = "(" + eq + " x$ y$)"
+    let yx = "(" + eq + " y$ x$)"
+    let yz = "(" + eq + " y$ z$)"
+    let xz = "(" + eq + " x$ z$)"
+    let one = "(assert (forall ((x$ " + so + "))"
+    let two = "(assert (forall ((x$ " + so + ") (y$ " + so + "))"
+    if !same {
+        return one + " (! (not " + xx + ") :pattern (" + xx + "))))\n" + two + " (! (= " + xy + " " + yx + ") :pattern (" + xy + "))))\n"
+    }
+    return one + " (! " + xx + " :pattern (" + xx + "))))\n" + two + " (! (= " + xy + " " + yx + ") :pattern (" + xy + "))))\n"
+        + "(assert (forall ((x$ " + so + ") (y$ " + so + ") (z$ " + so + ")) (! (=> (and " + xy + " " + yz + ") " + xz + ") :pattern (" + xy + " " + yz + "))))\n"
 }
 
 // What `wf_n`, `cw_n` or `mw_n` says of x$ (see `fits_name`): the facts of the

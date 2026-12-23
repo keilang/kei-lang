@@ -86,6 +86,43 @@ enum List<T> { Nil, Cons(T, List<T>) }
 
 再帰するペイロードは、コンパイラが長さ 1 の配列（参照カウント + コピーオンライト）に包みます。値セマンティクスはそのままです（[ADR 0010](adr/0010-recursive-types-by-boxing.md)）。
 
+仕様の中では、リストや木も `==` で比べられます。比べるのは中身です。
+
+- `Int`・`Bool`・構造体・列挙型だけでできた型では、`a == b` なら `f(a) == f(b)` であることを、検証器がどの `f` についても使えます。
+- 文字列・配列・`F64` を含む型では、検証器が知っているのは、`a == b` なら `b == a` であることと、`a == b && b == c` なら `a == c` であることだけです。`f(a) == f(b)` を使うには、帰納法で証明した補題が要ります（[ADR 0121](adr/0121-equality-of-recursive-values.md)）。
+
+```kei
+enum Doc { Text(Str), Both(Doc, Doc) }
+
+spec fn size(d: Doc) -> Int
+    decreases d
+{
+    return match d {
+        Text(s) => len(s),
+        Both(l, r) => size(l) + size(r),
+    }
+}
+
+lemma fn same_size(a: Doc, b: Doc)
+    requires a == b
+    ensures size(a) == size(b)
+    decreases a
+{
+    match a {
+        Text(s) => {}
+        Both(l, r) => {
+            match b {
+                Text(s2) => {}
+                Both(l2, r2) => {
+                    same_size(l, l2)
+                    same_size(r, r2)
+                }
+            }
+        }
+    }
+}
+```
+
 ### 文字列
 
 `Str` は不変のバイト列です。`s[i]` は `i` バイト目（`Int`）、`'a'` は文字リテラル（`Int` の 97）です。文字列と文字のリテラルで使えるエスケープは `\n`・`\t`・`\r`・`\0`・`\\`・`\'`・`\"` だけで、それ以外（`\x00`・`\e` など）は K0101 になります。

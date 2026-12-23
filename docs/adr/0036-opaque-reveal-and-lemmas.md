@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用。関連: ロードマップ V5、[ADR 0004](0004-smt-first.md)、[ADR 0005](0005-ai-friendly-accident-resistant.md)、[ADR 0013](0013-structural-spec-equality.md)
+採用。関連: ロードマップ V5、[ADR 0004](0004-smt-first-with-pbt.md)、[ADR 0005](0005-ai-friendly-accident-resistant.md)、[ADR 0013](0013-structural-equality-in-contracts.md)
 
 ## 背景
 
