@@ -322,12 +322,57 @@ fn exact_answers(proc: Proc, inout solver: Solver, jobs: [Job], qs: [Query], tim
     return answers
 }
 
+// Those of the obligations pvs that are not proved yet.
+fn unproved(pvs: [PV], st: [Str]) -> [PV] {
+    var out = array(0, PV { i: 0, facts: array(0, 0), goal: "", refuting: "" })
+    for k in 0..len(pvs) {
+        let i = pvs[k].i
+        if i < 0 || i >= len(st) || st[i] != "unsat" {
+            out = push(out, pvs[k])
+        }
+    }
+    return out
+}
+
+// The jobs with the obligations that the solver proved in segs, what it wrote
+// about each job for `without_exact`.
+fn proved_by_size(jobs: [Job], segs: [Str]) -> [Job] {
+    var out = jobs
+    for j in 0..len(segs) {
+        if j < len(out) {
+            var st = out[j].st
+            var found = array(len(st), "")
+            read_fast(segs[j], &found)
+            for i in 0..len(found) {
+                if found[i] == "unsat" && i < len(st) {
+                    st[i] = "unsat"
+                }
+            }
+            out[j].st = st
+        }
+    }
+    return out
+}
+
+// The fast pass of the jobs: what it asks for the obligations not proved yet.
+fn fast_script(jobs: [Job], timeout: Int) -> Str {
+    var out = ""
+    for j in 0..len(jobs) {
+        let jb = jobs[j]
+        let left = unproved(jb.p.pruned, jb.st)
+        if len(left) > 0 {
+            out = out + marker("@@FN", j) + join_all(fast_chunks(jb.g, left, jb.p.used, timeout, 1, 64))
+        }
+    }
+    return out
+}
+
 // The verdicts on the functions fis, in order: each function's fast pass, then
 // exact queries for the obligations it leaves open. The scripts of all the
 // functions go to the solver together.
 fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: Int) -> [Str] {
     var jobs = array(0, Job { name: "", kind: "", g: new_gen(prog), p: no_pruning(), st: array(0, ""), context: "", fp: false })
-    var fast = ""
+    var sizes = ""
     var k = 0
     while k < len(fis)
         invariant 0 <= k && k <= len(fis)
@@ -349,13 +394,19 @@ fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: In
                 }
                 i = i + 1
             }
-            if len(p.pruned) > 0 {
-                fast = fast + marker("@@FN", len(jobs)) + join_all(fast_chunks(g, p.pruned, p.used, timeout, 1, 64))
+            let sized = without_exact(g, p.pruned)
+            if len(sized) > 0 {
+                sizes = sizes + marker("@@FN", len(jobs)) + join_all(fast_chunks(g, sized, p.used, timeout, 5, 64))
             }
             jobs = push(jobs, Job { name: prog.fns[fi].name, kind: prog.fns[fi].kind, g: g, p: p, st: st, context: "", fp: false })
         }
         k = k + 1
     }
+    if sizes != "" {
+        let out = ask_solver(proc, &solver, sizes)
+        jobs = proved_by_size(jobs, segments(out, "@@FN", len(jobs)))
+    }
+    let fast = fast_script(jobs, timeout)
     if fast != "" {
         let fast_out = ask_solver(proc, &solver, fast)
         let segs = segments(fast_out, "@@FN", len(jobs))

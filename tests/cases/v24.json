@@ -1,0 +1,4 @@
+[
+  {"name": "everyday floating-point arithmetic is proved to be finite", "env": {"KEI_NO_CACHE": "1"}, "args": ["verify", "tests/v24/ok.kei"], "exit": 0, "stderr_has": ["verification succeeded"]},
+  {"name": "and it runs", "args": ["run", "tests/v24/ok.kei", "--strict"], "exit": 0, "stdout": "6.0\n12.5\n1.5\n2.5\n5.0\n1.7976931348623157e308\n1.5\n"}
+]
