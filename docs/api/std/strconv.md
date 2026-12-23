@@ -14,6 +14,7 @@ Parsers are strict and return `Result`: no leading or trailing spaces, no
 - [`is_digit`](#is_digit)
 - [`parse_int`](#parse_int)
 - [`format_int`](#format_int)
+- [`parse_float`](#parse_float)
 - [`parse_bool`](#parse_bool)
 - [`format_bool`](#format_bool)
 - [`is_plain`](#is_plain)
@@ -75,6 +76,15 @@ pub fn format_int(n: Int) -> Str
 ```
 
 The decimal digits of n (with `-` when negative).
+
+### `parse_float`
+
+```kei
+pub fn parse_float(s: Str) -> Result<F64, ParseError>
+```
+
+A number as JSON writes it (`2`, `-0.5`, `1.5e-9`), as the nearest `F64`;
+`OutOfRange` if that would be infinite. It reads back what `to_str` writes.
 
 ### `parse_bool`
 

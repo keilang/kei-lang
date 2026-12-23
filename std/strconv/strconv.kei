@@ -5,6 +5,8 @@
 // `+` sign, no leading zeros beyond a single `0`, and values outside the
 // 64-bit range are `OutOfRange` instead of wrapping around.
 
+import "std/arrays"
+
 pub enum ParseError {
     // the input is empty
     Empty,
@@ -91,6 +93,290 @@ pub fn format_int(n: Int) -> Str
         return "-" + digits
     }
     return digits
+}
+
+// Where the digits from i on end.
+fn digits_end(s: Str, i: Int) -> Int
+    requires 0 <= i && i <= len(s)
+    ensures i <= result && result <= len(s)
+{
+    var j = i
+    while j < len(s) && is_digit(s[j])
+        invariant i <= j && j <= len(s)
+        decreases len(s) - j
+    {
+        j = j + 1
+    }
+    return j
+}
+
+// Where the text of a number starting at i ends, or -1 - k if the byte at k
+// (or the end) is not allowed there: `-`, digits without a leading zero, `.`
+// and digits, `e` with a sign and digits, as in JSON.
+fn float_end(s: Str, i: Int) -> Int
+    requires 0 <= i && i <= len(s)
+    ensures -1 - len(s) <= result && result <= len(s)
+{
+    let first = if i < len(s) && s[i] == '-' { i + 1 } else { i }
+    var j = digits_end(s, first)
+    if j == first { return -1 - j }
+    if s[first] == '0' && j > first + 1 { return -1 - (first + 1) }
+    if j < len(s) && s[j] == '.' {
+        let k = digits_end(s, j + 1)
+        if k == j + 1 { return -1 - k }
+        j = k
+    }
+    if j < len(s) && (s[j] == 'e' || s[j] == 'E') {
+        let k = if j + 1 < len(s) && (s[j + 1] == '+' || s[j + 1] == '-') { j + 2 } else { j + 1 }
+        let m = digits_end(s, k)
+        if m == k { return -1 - m }
+        j = m
+    }
+    return j
+}
+
+// A natural number, 30 bits in each element, the low ones first and none on
+// top that is zero.
+type Limb = Int where 0 <= self && self < 1073741824
+
+// 10 a + d
+fn with_digit(a: [Limb], d: Int) -> [Limb]
+    requires 0 <= d && d <= 9
+    ensures len(result) <= len(a) + 1
+{
+    var out = a
+    var carry = d
+    for i in 0..len(a)
+        invariant len(out) == len(a) && 0 <= carry && carry <= 10
+    {
+        let x = a[i] * 10 + carry
+        out[i] = x % 1073741824
+        carry = x / 1073741824
+    }
+    return if carry > 0 { push(out, carry) } else { out }
+}
+
+fn twice(a: [Limb]) -> [Limb]
+{
+    var out = a
+    var carry = 0
+    for i in 0..len(a)
+        invariant len(out) == len(a) && 0 <= carry && carry <= 1
+    {
+        let x = a[i] * 2 + carry
+        out[i] = x % 1073741824
+        carry = x / 1073741824
+    }
+    return if carry > 0 { push(out, carry) } else { out }
+}
+
+// -1, 0 or 1 as a is less than, equal to or greater than b.
+fn compared(a: [Limb], b: [Limb]) -> Int
+{
+    if len(a) != len(b) { return if len(a) < len(b) { -1 } else { 1 } }
+    var i = len(a)
+    while i > 0
+        invariant 0 <= i && i <= len(a)
+        decreases i
+    {
+        i = i - 1
+        if a[i] != b[i] { return if a[i] < b[i] { -1 } else { 1 } }
+    }
+    return 0
+}
+
+// a - b, for b <= a
+fn minus(a: [Limb], b: [Limb]) -> [Limb]
+{
+    var out: [Limb] = []
+    var borrow = 0
+    var top = 0
+    for i in 0..len(a)
+        invariant len(out) == i && 0 <= borrow && borrow <= 1 && 0 <= top && top <= i
+    {
+        let x = a[i] - borrow - (if i < len(b) { b[i] } else { 0 })
+        borrow = if x < 0 { 1 } else { 0 }
+        out = push(out, if x < 0 { x + 1073741824 } else { x })
+        if x != 0 { top = i + 1 }
+    }
+    return arrays.slice(out, 0, top)
+}
+
+// How many bits a has.
+fn bits(a: [Limb]) -> Int
+    requires len(a) <= 1000000
+    ensures 0 <= result && result <= 30 * len(a)
+{
+    if len(a) == 0 { return 0 }
+    var x = a[len(a) - 1]
+    var n = 0
+    while x > 0 && n < 30
+        invariant 0 <= n && n <= 30
+        decreases x
+    {
+        x = x / 2
+        n = n + 1
+    }
+    return 30 * (len(a) - 1) + n
+}
+
+// The float nearest to n / m, or `None` if that is infinite: 53 bits of the
+// quotient (fewer for the smallest floats), one after another, rounded by what
+// is left, to the even one in the middle.
+fn quotient(n0: [Limb], m0: [Limb]) -> Option<F64>
+    requires len(n0) <= 1000000 && len(m0) <= 1000000
+{
+    if len(n0) == 0 { return Some(0.0) }
+    var n = n0
+    var m = m0
+    // n / m = r 2^k with 1 <= r < 2, for the n and m after this
+    var k = bits(n) - bits(m)
+    for i in 0..k { m = twice(m) }
+    for i in 0..-k { n = twice(n) }
+    if compared(n, m) < 0 {
+        n = twice(n)
+        k = k - 1
+    }
+    // the lowest bit of the smallest floats is 2^-1074
+    let low = if k >= -1022 { k - 52 } else { -1074 }
+    if k < low - 1 { return Some(0.0) }
+    var bit = 4503599627370496
+    for i in k - 52..low
+        invariant 0 <= bit && bit <= 4503599627370496
+    {
+        bit = bit / 2
+    }
+    var q = 0
+    while bit > 0
+        invariant 0 <= q && 0 <= bit && q + 2 * bit <= 9007199254740992
+        decreases bit
+    {
+        if compared(n, m) >= 0 {
+            n = minus(n, m)
+            q = q + bit
+        }
+        n = twice(n)
+        bit = bit / 2
+    }
+    let left = compared(n, m)
+    if left > 0 || (left == 0 && q % 2 == 1) { q = q + 1 }
+    // q 2^low; every step is exact, since the result has room for all bits of q
+    var x = f64_from(q)
+    for i in 0..low
+        invariant 0.0 <= x
+    {
+        if x >= 8.98846567431158e307 { return None }
+        x = x * 2.0
+    }
+    for i in 0..-low
+        invariant 0.0 <= x
+    {
+        x = x / 2.0
+    }
+    return Some(x)
+}
+
+// A number as JSON writes it (`2`, `-0.5`, `1.5e-9`), as the nearest `F64`;
+// `OutOfRange` if that would be infinite. It reads back what `to_str` writes.
+pub fn parse_float(s: Str) -> Result<F64, ParseError> {
+    if len(s) == 0 { return Err(Empty) }
+    if len(s) > 1000000000000000 { return Err(OutOfRange) }
+    let end = float_end(s, 0)
+    if end < 0 { return Err(Invalid(-1 - end)) }
+    if end < len(s) { return Err(Invalid(end)) }
+    // the number is `digits` 10^exp; of the digits after the first 800 it only
+    // matters whether one is not zero
+    var digits: [Limb] = []
+    var first = 0
+    var count = 0
+    var exp = 0
+    var point = false
+    var more = false
+    var i = if s[0] == '-' { 1 } else { 0 }
+    while i < len(s) && s[i] != 'e' && s[i] != 'E'
+        invariant 0 <= i && i <= len(s) && 0 <= count && count <= 800 && -i <= exp && exp <= i
+        invariant 0 <= first && first < 10000000000000000 && len(digits) <= count
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if c == '.' {
+            point = true
+        } else if is_digit(c) && count < 800 {
+            if count > 0 || c != '0' {
+                digits = with_digit(digits, c - '0')
+                if first < 1000000000000000 { first = first * 10 + c - '0' }
+                count = count + 1
+            }
+            if point { exp = exp - 1 }
+        } else {
+            more = more || c != '0'
+            if !point { exp = exp + 1 }
+        }
+        i = i + 1
+    }
+    exp = exp + exponent(s, i)
+    let neg = s[0] == '-'
+    var x = 0.0
+    if count == 0 || exp + count < -400 {
+        x = 0.0
+    } else if exp + count > 400 {
+        return Err(OutOfRange)
+    } else if count <= 15 && first <= 1000000000000000 && -22 <= exp && exp <= 22 {
+        x = scaled(f64_from(first), exp)
+    } else {
+        if more {
+            digits = with_digit(digits, 1)
+            exp = exp - 1
+        }
+        var under: [Limb] = [1]
+        for k in 0..exp
+            invariant len(digits) <= 900 + k
+        {
+            digits = with_digit(digits, 0)
+        }
+        for k in 0..-exp
+            invariant len(under) <= 1 + k
+        {
+            under = with_digit(under, 0)
+        }
+        match quotient(digits, under) {
+            Some(v) => { x = v }
+            None => { return Err(OutOfRange) }
+        }
+    }
+    return Ok(if neg { -x } else { x })
+}
+
+// The exponent written at i, or 0 if the text ends there. One of 18 digits or
+// more is not read to its end: no text is long enough to make up for it.
+fn exponent(s: Str, i: Int) -> Int
+    requires 0 <= i && i <= len(s)
+    ensures -1000000000000000000 <= result && result <= 1000000000000000000
+{
+    var e = 0
+    for j in i..len(s)
+        invariant 0 <= e && e <= 1000000000000000000
+    {
+        if is_digit(s[j]) && e < 100000000000000000 { e = e * 10 + s[j] - '0' }
+    }
+    return if i < len(s) - 1 && s[i + 1] == '-' { -e } else { e }
+}
+
+// x 10^n. Both x and the power are floats, so the one step rounds correctly.
+fn scaled(x: F64, n: Int) -> F64
+    requires 0.0 <= x && x <= 1.0e15 && -22 <= n && n <= 22
+{
+    return if n < 0 { x / ten_to(-n) } else { x * ten_to(n) }
+}
+
+// 10^n
+fn ten_to(n: Int) -> F64
+    requires 0 <= n && n <= 22
+    ensures 1.0 <= result && result <= 1.0e22
+{
+    let powers = [1.0, 1.0e1, 1.0e2, 1.0e3, 1.0e4, 1.0e5, 1.0e6, 1.0e7, 1.0e8, 1.0e9, 1.0e10, 1.0e11, 1.0e12, 1.0e13, 1.0e14, 1.0e15, 1.0e16, 1.0e17,
+        1.0e18, 1.0e19, 1.0e20, 1.0e21, 1.0e22]
+    return powers[n]
 }
 
 pub fn parse_bool(s: Str) -> Result<Bool, ParseError> {
