@@ -46,6 +46,8 @@ jobs:
   # (docs/adr/0106-unoptimized-harness.md), except for more than 5,000 cases a
   # function. This run is the one that finds an error in what the C compiler
   # makes of a contract's checks when it optimizes them.
+  # With --erased (roadmap R7, ADR 0128) each case also runs without run-time
+  # checks, as `kei build` compiles it, and must give the same result.
   optimized-tests:
     runs-on: ubuntu-latest
     steps:
@@ -63,4 +65,4 @@ jobs:
           chmod +x "$HOME/.local/bin/zig"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: sh tools/bootstrap.sh target/kei
-      - run: ./target/kei test $(python3 tools/assurance.py --list) -n 10000
+      - run: ./target/kei test $(python3 tools/assurance.py --list) -n 10000 --erased

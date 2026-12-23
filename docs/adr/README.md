@@ -129,6 +129,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0125](0125-run-what-the-solver-leaves-open.md) | ソルバーが決められない関数も、動かして調べる | 採用 |
 | [0126](0126-what-the-type-of-a-definition-promises.md) | `spec fn` の結果の型は、定義について証明し、使うすべての場所で使う | 採用 |
 | [0127](0127-underscore-is-no-name.md) | `_` は名前ではなく、使わない値の印にする | 採用 |
+| [0128](0128-erased-code-gives-the-same-results.md) | 検査を消したコードも、同じ入力で動かして結果を比べる | 採用 |
 
 ## 書き方
 

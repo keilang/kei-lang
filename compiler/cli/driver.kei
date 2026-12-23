@@ -147,8 +147,10 @@ fn usage() -> Str {
     u = u + "                                              (--shard I/N: only part I of N of the functions)\n"
     u = u + "  kei verify [path] --spec-check [--json]     check the contracts themselves: contradictory requires,\n"
     u = u + "                                              ensures that ask nothing, body mutations that still verify\n"
-    u = u + "  kei test   [path] [--json] [-n N] [--seed S]\n"
-    u = u + "                                              property-based tests generated from contracts\n"
+    u = u + "  kei test   [path] [--json] [-n N] [--seed S] [--erased]\n"
+    u = u + "                                              property-based tests generated from contracts; with\n"
+    u = u + "                                              --erased each result must also be what the program\n"
+    u = u + "                                              gives without run-time checks, as `kei build` makes it\n"
     u = u + "  kei test   [path] --simulate [-n N] [--seed S] [--json]\n"
     u = u + "                                              run main N times (default 1000) on a deterministic\n"
     u = u + "                                              scheduler: seeded task order, virtual clock, in-memory\n"
@@ -242,13 +244,14 @@ struct Opts {
     sequences: Str,
     steps: Str,
     simulate: Bool,
+    erased: Bool,
 }
 
 // The defaults: a raised timeout or bounds below these are escapes
 // (ADR 0054), refused by --strict.
 fn default_opts(io: Io) -> Opts {
     let s = os.env(io, "KEI_STRICT")
-    return Opts { json: false, timeout: "10000", out: "", no_verify: false, allow_tested: false, target: "", emit_c: false, cpu: "", n: "1000", seed: "42", strict: s != "" && s != "0", stability: 0, shard: "", spec_check: false, no_replay: false, no_suggest: false, save_regressions: false, dry_run: false, depth: "10", max_states: "1000000", sequences: "10000", steps: "20", simulate: false }
+    return Opts { json: false, timeout: "10000", out: "", no_verify: false, allow_tested: false, target: "", emit_c: false, cpu: "", n: "1000", seed: "42", strict: s != "" && s != "0", stability: 0, shard: "", spec_check: false, no_replay: false, no_suggest: false, save_regressions: false, dry_run: false, depth: "10", max_states: "1000000", sequences: "10000", steps: "20", simulate: false, erased: false }
 }
 
 // A `u64` in decimal as Rust reads it (an optional `+`, then digits, at most
@@ -432,6 +435,8 @@ pub fn kei_main(io: Io, args: [Str]) -> Int {
             o.no_replay = true
         } else if a == "--simulate" {
             o.simulate = true
+        } else if a == "--erased" {
+            o.erased = true
         } else if a == "--no-suggest" {
             o.no_suggest = true
         } else if a == "--save-regressions" {
@@ -710,6 +715,7 @@ fn verify_paths(io: Io, paths: [Str], many: Bool, o: Opts) -> Int {
 fn test_one(io: Io, path: Str, o: Opts) -> Int {
     var a = ["-n", o.n, "--seed", o.seed, "--depth", o.depth, "--max-states", o.max_states, "--sequences", o.sequences, "--steps", o.steps]
     a = flag(a, o.json, "--json")
+    a = flag(a, o.erased, "--erased")
     return test_cmd(io, push(a, path))
 }
 

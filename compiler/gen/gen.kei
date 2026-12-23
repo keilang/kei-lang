@@ -3440,15 +3440,18 @@ fn checked_wrapper(inout g: Cg, fi: Int, f: FDecl, sc: Frame, ret: Str, params: 
 
 // The line of a function's declaration.
 fn fn_line(g: Cg, fi: Int) -> Int {
-    let f = get_fn(g, fi)
+    return line_of(g.prog, get_fn(g, fi))
+}
+
+fn line_of(g: Prog, f: FDecl) -> Int {
     // the test wrapper of an extern is where the extern is declared
     var name = f.name
     let sfx = extern_test_suffix()
-    if is_extern_test(g.prog, f) && len(sfx) <= len(f.name) {
+    if is_extern_test(g, f) && len(sfx) <= len(f.name) {
         name = substr(f.name, 0, len(f.name) - len(sfx))
     }
-    if 0 <= f.unit && f.unit < len(g.prog.units) {
-        let p = g.prog.units[f.unit].p
+    if 0 <= f.unit && f.unit < len(g.units) {
+        let p = g.units[f.unit].p
         var i = 0
         while i < len(p.decls)
             invariant 0 <= i
@@ -4066,13 +4069,43 @@ pub struct CProgram { c: Str, libs: [Str] }
 // functions it tests, the extern test wrappers included, and what these
 // call, all in checked mode, then the harness with `iterations` cases per
 // function from `seed`, each function's seeds first; `apart` as for
-// `generate_program`.
-pub fn generate_harness(units: [load.Unit], iterations: Int, seed: Int, seeds: Seeds, trace: [Str], apart: Bool) -> CProgram {
+// `generate_program`. With `erased` each case also calls the function as
+// `kei build` compiles it (roadmap R7): that program is one more library.
+pub fn generate_harness(units: [load.Unit], iterations: Int, seed: Int, seeds: Seeds, trace: [Str], apart: Bool, erased: Bool) -> CProgram {
     let prog = with_extern_tests(program_of(units))
     let how = Emit { checked: true, prune: false, simulate: false, apart: apart, trace: trace }
     var p = emit_reached(prog, how, reachable_from(prog, true, testable(prog)))
-    p.c = p.c + harness(prog, iterations, seed, seeds)
+    p.c = p.c + harness(prog, iterations, seed, seeds, erased)
+    if erased {
+        p.libs = push(p.libs, erased_library(prog))
+    }
     return p
+}
+
+// The functions that `kei test --erased` compares, in trusted mode, as a C
+// library: k_X is static, and ke_X calls it from outside. It is a program
+// next to the harness, with its own variables of the runtime.
+fn erased_library(prog: Prog) -> Str {
+    let fns = compared(prog)
+    let how = Emit { checked: false, prune: false, simulate: false, apart: true, trace: array(0, "") }
+    var c = "#define KEI_OWN 1\n" + emit_reached(prog, how, reachable_from(prog, false, fns)).c
+    var i = 0
+    while i < len(fns)
+        invariant 0 <= i
+        decreases len(fns) - i
+    {
+        if 0 <= fns[i] && fns[i] < len(prog.fns) {
+            let f = prog.fns[fns[i]]
+            c = c + erased_proto(prog, f) + " { return k_" + f.name + "(" + args_c(f, false) + "); }\n"
+        }
+        i = i + 1
+    }
+    return c
+}
+
+// The head of ke_X.
+fn erased_proto(prog: Prog, f: FDecl) -> Str {
+    return cty(prog, f.ret) + " ke_" + f.name + "(" + params_c(prog, f) + ")"
 }
 
 // The caller selected these testees in harness order. Keep that order for
@@ -4096,7 +4129,7 @@ pub fn generate_outputs(units: [load.Unit], iterations: Int, seeds: Seeds, ts: [
     }
     let how = Emit { checked: true, prune: false, simulate: false, apart: true, trace: array(0, "") }
     var p = emit_reached(prog, how, reachable_from(prog, true, roots))
-    p.c = p.c + harness_for(prog, iterations, 1, seeds, roots, true)
+    p.c = p.c + harness_for(prog, iterations, 1, seeds, roots, true, false)
     return p
 }
 

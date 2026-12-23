@@ -1,0 +1,6 @@
+[
+  {"name": "results with and without run-time checks are the same", "args": ["test", "tests/r7/kinds.kei", "--erased"], "exit": 0, "stderr_has": ["  pass    function `grown` (1000 cases: ", "  pass    function `boxed` (1000 cases: ", "  pass    function `next` (1000 cases: "]},
+  {"name": "programs that use a C library are compared, too", "args": ["test", "tests/r7/libraries.kei", "--erased"], "exit": 0, "stderr_has": ["  pass    function `digest` (1000 cases: "]},
+  {"name": "a mistake of the C compiler in the code without run-time checks is found", "sh": "KEI_NO_CACHE=1 KEI_CC='sh tests/r7/wrong_cc.sh' $KEI test tests/r7/kinds.kei --erased", "exit": 1, "stderr_has": ["kinds.kei:28: error[K0401]: property-based test failed for `next`: without run-time checks the result is 2, not 1", "minimal input: {\"x\":0}", "reproduce: kei test tests/r7/kinds.kei --erased --seed 42"], "stderr_lacks": ["failed for `grown`", "failed for `boxed`"]},
+  {"name": "without --erased that mistake does not show", "sh": "KEI_NO_CACHE=1 KEI_CC='sh tests/r7/wrong_cc.sh' $KEI test tests/r7/kinds.kei", "exit": 0, "stderr_has": ["all property-based tests passed"]}
+]

@@ -143,7 +143,7 @@ kei spec-lock lib                  # freeze the public contracts in lib/kei.spec
 |---|---|
 | `kei check` | parse and type-check |
 | `kei verify` | prove with SMT; on failure, show counterexamples and hints, and run each counterexample to check whether it actually fails. `--save-regressions` keeps confirmed inputs as regression tests, `--spec-check` checks the quality of the spec, and `--stability N` measures proof stability |
-| `kei test` | property-based tests (`-n` cases, `--seed` to reproduce); `--simulate` runs `main` once per seed on a deterministic scheduler |
+| `kei test` | property-based tests (`-n` cases, `--seed` to reproduce); `--erased` also compares with the code without run-time checks; `--simulate` runs `main` once per seed on a deterministic scheduler |
 | `kei build` | refuses unproved code; targets a CPU level that runs on other machines by default (`--cpu native` tunes for the build machine); `--allow-tested` accepts PBT evidence (keeps runtime checks), `--no-verify` skips verification |
 | `kei run` | build and run |
 | `kei cert` | per-function assurance level as JSON |
@@ -473,6 +473,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **D14** no name breaks a program (a variable `result` or a field `int` builds, and the names that the compiler makes up never collide with yours)
 - [x] **D15** `kei test` never fails a correct function over an input that it can say nothing about (its contract needs more than 64 bits, it breaks a `where`, or it does not end); it counts such inputs by reason and goes on
 - [x] **D16** a `spec fn` can simply `return None` or `[]`, `_` can stand for any number of values that are not needed, and a counterexample writes enum values as a program does: `Some(3)`
+- [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D12** a function named like a built-in (`push` and the like) gets one error that says so
 - [x] **D11** a warning (`K0242`) for private types and functions that nothing uses

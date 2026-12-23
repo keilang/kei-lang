@@ -33,8 +33,9 @@
 #endif
 /* KEI_ONE is for what the parts and the libraries have one of together:
    chunk 0 defines it. Every variable of the runtime that is written to is
-   one of those, KEI_STATE(variable, initial value). */
-#if defined(KEI_PARTS) || defined(KEI_LIBRARY) || defined(KEI_APART)
+   one of those, KEI_STATE(variable, initial value). A program that is linked
+   with another one keeps its own (KEI_OWN: `kei test --erased`). */
+#if (defined(KEI_PARTS) || defined(KEI_LIBRARY) || defined(KEI_APART)) && !defined(KEI_OWN)
 #define KEI_ONE KEI_HIDDEN
 #else
 #define KEI_ONE static

@@ -16,12 +16,13 @@ import "github.com/keilang/kei-lang/compiler/load"
 import "github.com/keilang/kei-lang/compiler/gen"
 import "github.com/keilang/kei-lang/compiler/verify"
 
-// `keifront --cli test [--json] [-n N] [--seed S] [--depth D]
+// `keifront --cli test [--json] [--erased] [-n N] [--seed S] [--depth D]
 // [--max-states M] [--sequences Q] [--steps T] PATH`. A function that ran
 // fewer cases than N (weak, gave_up, timeout) is not a failure, but it is
 // not reported as passed either (ADR 0081).
 pub fn test_cmd(io: Io, args: [Str]) -> Int {
     var as_json = false
+    var erased = false
     var n = 1000
     var seed_text = "42"
     var path = ""
@@ -34,6 +35,9 @@ pub fn test_cmd(io: Io, args: [Str]) -> Int {
         let a = args[i]
         if a == "--json" {
             as_json = true
+            i = i + 1
+        } else if a == "--erased" {
+            erased = true
             i = i + 1
         } else if (a == "-n" || a == "--seed" || a == "--depth" || a == "--max-states" || a == "--sequences" || a == "--steps") && i < len(args) - 1 {
             let v = args[i + 1]
@@ -72,7 +76,7 @@ pub fn test_cmd(io: Io, args: [Str]) -> Int {
         return 1
     }
     let seed = u64_decimal(seed_text)
-    let tr = tested(io, path, f.units, n, seed_text)
+    let tr = tested(io, path, f.units, n, seed_text, erased)
     if !tr.ok {
         failed(io, path, tr.err, as_json)
         return 1
@@ -146,12 +150,13 @@ pub fn test_cmd(io: Io, args: [Str]) -> Int {
             o = o + render(pnotes[q]) + "\n"
             q = q + 1
         }
+        let again = "kei test " + path + (if erased { " --erased" } else { "" }) + " --seed " + u64_text(seed)
         var k = 0
         while k < len(res)
             invariant 0 <= k
             decreases len(res) - k
         {
-            o = o + result_line(res[k], infos, path, u64_text(seed)) + "\n"
+            o = o + result_line(res[k], infos, again) + "\n"
             k = k + 1
         }
         if failed_any && !explored_any(e) {
@@ -184,8 +189,9 @@ struct Tested {
 
 // The property-based tests of the program `units` at `path`: the harness
 // with the saved regression inputs and the solver's seeds, run `n` times
-// per function with the seed `seed_text`.
-fn tested(io: Io, path: Str, units: [load.Unit], n: Int, seed_text: Str) -> Tested {
+// per function with the seed `seed_text`. With `erased`, each case is also
+// run without run-time checks, and the results compared.
+fn tested(io: Io, path: Str, units: [load.Unit], n: Int, seed_text: Str, erased: Bool) -> Tested {
     let seed = u64_decimal(seed_text)
     let vp = verify.program_of(units)
     let infos = verify.fn_infos(vp)
@@ -242,7 +248,7 @@ fn tested(io: Io, path: Str, units: [load.Unit], n: Int, seed_text: Str) -> Test
         saved = push(saved, r)
         t = t + 1
     }
-    let p = gen.generate_harness(units, n, seed_bits(seed_text), gen.parse_seeds(seeds), array(0, ""), true)
+    let p = gen.generate_harness(units, n, seed_bits(seed_text), gen.parse_seeds(seeds), array(0, ""), true, erased)
     let run = run_harness(io, p, n, HarnessUse { by: sharing_of(len(p.c), names, cpu_count(io)), replay: false, slow: 2, skip: array(0, ""), inputs: handed })
     var res = array(0, json.Null)
     res = []
@@ -1806,8 +1812,9 @@ fn many(n: Int, what: Str) -> Str {
     return to_str(n) + " " + what + "s"
 }
 
-// One result as the Rust command shows it on standard error.
-fn result_line(v: json.Json, infos: [verify.FnInfo], path: Str, seed: Str) -> Str {
+// One result as the Rust command shows it on standard error. The command
+// `again` runs the tests again.
+fn result_line(v: json.Json, infos: [verify.FnInfo], again: Str) -> Str {
     let kind = member_text(v, "kind")
     let name = member_text(v, "fn")
     let st = member_text(v, "status")
@@ -1840,8 +1847,7 @@ fn result_line(v: json.Json, infos: [verify.FnInfo], path: Str, seed: Str) -> St
             input = "\n    input: " + cut_to(field_shown(v, "input"), 200)
         }
         return "  warning " + kind + " `" + name + "`: testing stopped after " + cases + ": the next input " + what
-            + " (reproduce: kei test " + path + " --seed " + seed
-            + ")" + input + "\n    hint: bound the inputs with `requires` (e.g. a fuel or size limit) so every case " + end
+            + " (reproduce: " + again + ")" + input + "\n    hint: bound the inputs with `requires` (e.g. a fuel or size limit) so every case " + end
     }
     if st == "gave_up" {
         let hint = if has_key(v, "seconds") { "add a property with smaller inputs, as these take long" } else { "add a property with simpler inputs, or loosen the precondition" }
@@ -1859,8 +1865,7 @@ fn result_line(v: json.Json, infos: [verify.FnInfo], path: Str, seed: Str) -> St
         i = i + 1
     }
     return file + ":" + field_shown(v, "line") + ": error[K0401]: property-based test failed for `" + name + "`: "
-        + member_text(v, "message") + "\n  minimal input: " + field_shown(v, "input") + "\n  reproduce: kei test " + path + " --seed "
-        + seed
+        + member_text(v, "message") + "\n  minimal input: " + field_shown(v, "input") + "\n  reproduce: " + again
 }
 
 // The harness could not be built or run: a K0501 error (as JSON without

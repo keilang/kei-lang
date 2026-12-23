@@ -17,6 +17,8 @@
 //     kt_X kok_X      the type X, and whether a value satisfies its `where`
 //     kr_T ks_T ...   what is done with a value of the type with id T (tid)
 //     ka_X krun_X ... how the test harness calls X (fn_harness)
+//     ke_X            the function X in the program without run-time checks that
+//                     `kei test --erased` compares with
 //     kg_T kp_T ...   how it makes and prints a value of the type T
 //
 // The compiler's own names are `kl_*` for a local of a generated function,
