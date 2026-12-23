@@ -692,7 +692,11 @@ fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, answer: Answer, contradicts: B
         var hint = ohint
         if hint == "" && answer.brief {
             hint = "another obligation of `" + name + "` failed, so this one was tried only briefly: settle that one first"
-        } else if hint == "" && rec {
+        }
+        if hint == "" && !rec {
+            hint = equality_hint(g, vc.goal, context)
+        }
+        if hint == "" && rec {
             hint = rec_hint()
         } else if hint == "" && answer.doubtful {
             hint = "as far as the solver can tell, the facts it has here allow this to be false: state the one that is missing in an `assert`, an invariant or the contract of what is called, or correct the claim"
@@ -978,6 +982,40 @@ fn unrun_hint(g: G, context: Str) -> Str {
         }
     }
     return ""
+}
+
+// The solver does not know by itself that a function gives one result for
+// equal values of a recursive type with strings, arrays or floats in it
+// (ADR 0121); "" when the obligation is not about that.
+fn equality_hint(g: G, goal: Str, context: Str) -> Str {
+    let compared = applied(context, "|sf_")
+    let used = append_strs(applied(goal, "|sf_"), applied(goal, "|fa_"))
+    for i in 0..len(compared) {
+        let t = compared_type(compared[i])
+        if has(g.prog.rec_types, t) {
+            for k in 0..len(used) {
+                if compared_type(used[k]) == "" {
+                    return "`==` on `" + written_name(t) + "` says that the contents are the same; that `" + written_name(used[k]) + "` gives the same result for both takes a proof by induction: a `lemma fn` with `requires a == b` and `decreases a` that matches on both values and calls itself for their parts"
+                }
+            }
+        }
+    }
+    return ""
+}
+
+// The type that the function n compares, "" if n is not a generated `==` or
+// `!=`.
+fn compared_type(n: Str) -> Str {
+    if len(n) > 6 && (starts(n, "__eq<") || starts(n, "__ne<")) {
+        return substr(n, 5, len(n) - 1)
+    }
+    return ""
+}
+
+// The name of a type or function as a program writes it, without its type
+// arguments: `geo.Shape` for `example.com/app/geo.Shape<Int>`.
+fn written_name(n: Str) -> Str {
+    return short_name(decl_name(n))
 }
 
 // The hint for a recursive function, whose own recursive calls the proof

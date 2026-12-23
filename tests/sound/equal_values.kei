@@ -1,0 +1,124 @@
+// `==` on lists and trees says no more than that the contents are the same
+// (ADR 0121).
+type Small = Int where 0 <= self && self < 10
+
+enum Tree { Leaf, Node(Tree, Int, Tree) }
+enum Doc { Text(Str), Nums([Int]), Both(Doc, Doc) }
+enum Num { Real(F64), Two(Num, Num) }
+enum Digits { End, More(Small, Digits) }
+struct Link { v: Int, next: Option<Link> }
+
+spec fn sum(t: Tree) -> Int
+    decreases t
+{
+    return match t {
+        Leaf => 0,
+        Node(l, v, r) => sum(l) + v + sum(r),
+    }
+}
+
+spec fn left(t: Tree) -> Tree {
+    return match t {
+        Leaf => Leaf,
+        Node(l, v, r) => l,
+    }
+}
+
+spec fn parts(d: Doc) -> Int
+    decreases d
+{
+    return match d {
+        Text(s) => 1,
+        Nums(xs) => 1,
+        Both(a, b) => parts(a) + parts(b),
+    }
+}
+
+spec fn inverse(n: Num) -> F64
+    decreases n
+{
+    return match n {
+        Real(x) => 1.0 / x,
+        Two(a, b) => inverse(a),
+    }
+}
+
+spec fn total(d: Digits) -> Int
+    decreases d
+{
+    return match d {
+        End => 0,
+        More(x, rest) => x + total(rest),
+    }
+}
+
+// Two trees with one sum.
+lemma fn wrong_from_sum(a: Tree, b: Tree)
+    requires sum(a) == sum(b)
+    ensures a == b
+{}
+
+lemma fn wrong_turned(l: Tree, v: Int, r: Tree)
+    ensures Node(l, v, r) == Node(r, v, l)
+{}
+
+lemma fn wrong_nothing_follows(a: Tree, b: Tree, c: Tree)
+    requires a == b && b == c
+    ensures 1 == 2
+{}
+
+// The other child.
+fn wrong_side(t: Tree) -> Tree
+    ensures result == left(t)
+{
+    return match t {
+        Leaf => Leaf,
+        Node(l, v, r) => r,
+    }
+}
+
+fn wrong_link(a: Link) -> Link
+    ensures result == a
+{
+    return match a.next {
+        None => a,
+        Some(b) => b,
+    }
+}
+
+lemma fn wrong_chain(a: Doc, b: Doc, c: Doc)
+    requires a == b && b != c
+    ensures a == c
+{}
+
+lemma fn wrong_contradiction(a: Doc, b: Doc, c: Doc)
+    requires a == b && b == c
+    ensures 1 == 2
+{}
+
+lemma fn wrong_different(a: Doc, b: Doc)
+    requires a != b
+    ensures parts(a) != parts(b)
+{}
+
+lemma fn wrong_content(s: Str, t: Str)
+    requires len(s) == len(t)
+    ensures Text(s) == Text(t)
+{}
+
+// `0.0 == -0.0`, and dividing by them gives two values.
+lemma fn wrong_zeros(a: Num, b: Num)
+    requires a == b
+    ensures inverse(a) == inverse(b)
+{}
+
+lemma fn wrong_zero(x: F64, y: F64)
+    requires Real(x) == Real(y)
+    ensures 1.0 / x == 1.0 / y
+{}
+
+// Each digit is small, their sum is not.
+lemma fn wrong_total(a: Digits, b: Digits)
+    requires a == b
+    ensures total(a) + total(b) < 20
+{}

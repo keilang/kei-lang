@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用
+採用（再帰型の値の比べ方は [ADR 0121](0121-equality-of-recursive-values.md) で変更）
 
 ## 背景
 

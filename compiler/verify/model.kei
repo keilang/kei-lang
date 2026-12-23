@@ -726,18 +726,6 @@ fn render_json(g: Prog, ns: [SN], i: Int, t: Str, fuel: Int) -> Str
     if b == "F64" {
         return f64_text(ns, i)
     }
-    if is_arr(b) && contains(t, "$box<") {
-        // a box of a recursive type: the harness reads and prints its one
-        // value, not an array (ADR 0079)
-        if n.atom || len(n.kids) != 3 {
-            return ""
-        }
-        let one = array_elems(ns, n.kids[1], 1, 100000)
-        if len(one) != 1 || one[0] < 0 {
-            return ""
-        }
-        return render_json(g, ns, one[0], arr_elem(b), fuel - 1)
-    }
     if b == "Str" || is_arr(b) {
         if n.atom || len(n.kids) != 3 {
             return ""

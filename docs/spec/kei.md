@@ -210,7 +210,7 @@ fn contains(t: Tree, x: Int) -> Bool
 }
 ```
 
-A recursive function names the value in `decreases` and recurses only on parts taken out by `match`.
+In a specification, `a == b` gives `f(a) == f(b)` if the type holds only `Int`, `Bool`, structs and enums. With strings, arrays or floats in it, that takes a `lemma fn` that recurses on the parts of both.
 
 ### Generics
 
@@ -244,7 +244,7 @@ fn main(io: Io) {
 - Like `Ord`, `Show` is declared (`struct Point: Show { .. }`), so a type that holds a secret never prints by accident; base types and their refinements have it undeclared. Every part must have `Show` (`K0239`). `Option` and `Result` declare it.
 - `to_str(x)` writes the value as a Kei literal: `Point { x: 1, y: 2 }`, `Some("a")`, `None`, `1.5`; strings are quoted and escaped. It runs in code only; in a specification it takes an `Int`, and proofs know only that the result is a string.
 - `hash_of(x)` is an `Int` in `0..2^31`, the same for equal values. Nothing else about it is specified, so no proof can depend on its value.
-- Arrays, function values and recursive types have none of them in code. Specifications compare every type with structural `==`.
+- Arrays, function values and recursive types have none of them in code.
 - Each type has one order. For another order, sort by a key: `arrays.sort_by_key(people, fn(p: Person) -> Int { return p.age })`; for several keys, use a key struct that declares `Ord`.
 
 ```kei

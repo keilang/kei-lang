@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用
+採用（検証器は箱を外して証明する。[ADR 0121](0121-equality-of-recursive-values.md)）
 
 ## 背景
 

@@ -1,0 +1,31 @@
+// A lemma that needs induction, and one that is false (ADR 0121).
+enum Doc { Text(Str), Both(Doc, Doc) }
+enum Tree { Leaf, Node(Tree, Int, Tree) }
+
+spec fn size(d: Doc) -> Int
+    decreases d
+{
+    return match d {
+        Text(s) => len(s),
+        Both(l, r) => size(l) + size(r),
+    }
+}
+
+spec fn sum(t: Tree) -> Int
+    decreases t
+{
+    return match t {
+        Leaf => 0,
+        Node(l, v, r) => sum(l) + v + sum(r),
+    }
+}
+
+lemma fn same_size(a: Doc, b: Doc)
+    requires a == b
+    ensures size(a) == size(b)
+{}
+
+lemma fn from_sum(a: Tree, b: Tree)
+    requires sum(a) == sum(b)
+    ensures a == b
+{}

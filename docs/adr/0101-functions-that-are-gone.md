@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用（ロードマップ X17）。関連: [ADR 0011](0011-kei-review-what-humans-read.md)、[ADR 0091](0091-assurance-scope-from-the-tree.md)、[ADR 0098](0098-review-reads-the-sources.md)
+採用（ロードマップ X17）。関連: [ADR 0011](0011-kei-review-what-humans-read.md)、[ADR 0091](0091-assurance-scope.md)、[ADR 0098](0098-review-reads-the-sources.md)
 
 ## 背景
 
@@ -30,6 +30,6 @@ error[K0603]: removed app::total (was proved): what it did may have moved to `ap
 
 ## 結果
 
-- `std/` と `compiler/` の関数はすべて証明済みなので（[ADR 0091](0091-assurance-scope-from-the-tree.md)）、内部の関数の整理は、`kei review` でも `kei cert --diff` でも機械が確かめた変更になる。
+- `std/` と `compiler/` の関数はすべて証明済みなので（[ADR 0091](0091-assurance-scope.md)）、内部の関数の整理は、`kei review` でも `kei cert --diff` でも機械が確かめた変更になる。
 - 証明済みの補助関数を消し、同じ変更で、証明していない別の関数を書き換えると、2 つに関係がなくても失敗する。証明書からは関係がないことを確かめられないので、人に見せる側に倒した。
 - 規則の一覧は `tests/cases/assurance.json` で、小さな証明書を並べて確かめる。
