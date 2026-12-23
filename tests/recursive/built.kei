@@ -1,0 +1,66 @@
+// A value of a recursive type satisfies it by the way it is made, as any other
+// value does. There is something to prove only where a `where` says more of
+// one of its parts.
+enum Tree { Leaf, Node(Tree, Int, Tree) }
+
+struct Garden { trees: [Tree], best: Tree }
+
+pub fn grow(t: Tree, n: Int) -> Tree {
+    return Node(t, n, Node(Leaf, n, Leaf))
+}
+
+pub fn plant(g: Garden, t: Tree) -> Garden {
+    return Garden { trees: push(g.trees, t), best: t }
+}
+
+pub fn sprout(c0: Bool, c1: Bool, c2: Bool, n: Int) -> Tree {
+    var t = Leaf
+    if c0 {
+        t = grow(t, n)
+    }
+    if c1 {
+        t = grow(t, n)
+    }
+    if c2 {
+        t = grow(t, n)
+    }
+    return t
+}
+
+type Digit = Int where 0 <= self && self <= 9
+
+enum Digits { End, More(Digit, Digits) }
+
+pub fn write(d: Digit, rest: Digits) -> Digits {
+    return More(d, rest)
+}
+
+pub fn round(n: Int, rest: Digits) -> Digits
+    requires 0 <= n && n < 100
+{
+    return More(n / 10, rest)
+}
+
+fn read(ds: Digits, fuel: Int) -> Int
+    requires 0 <= fuel && fuel <= 3
+    ensures 0 <= result && result <= 1000
+    decreases fuel
+{
+    if fuel == 0 {
+        return 0
+    }
+    match ds {
+        End => {
+            return 0
+        }
+        More(d, rest) => {
+            let r = read(rest, fuel - 1)
+            return if r < 100 { r * 10 + d } else { 0 }
+        }
+    }
+}
+
+fn main(io: Io) {
+    println(io, len(plant(Garden { trees: [], best: Leaf }, sprout(true, false, true, 3)).trees))
+    println(io, read(round(42, write(7, End)), 3))
+}
