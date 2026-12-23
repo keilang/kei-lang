@@ -12,5 +12,6 @@
   {"name": "generic mistake: err6.kei", "args": ["check", "tests/generics/err6.kei"], "exit": 1, "stderr_has": ["error[K0202]", "nested arrays"]},
   {"name": "generic mistake: err7.kei", "args": ["check", "tests/generics/err7.kei"], "exit": 1, "stderr_has": ["error[K0202]", "`deep` makes arrays of T"]},
   {"name": "generic mistake: err8.kei", "args": ["check", "tests/generics/err8.kei"], "exit": 1, "stderr_has": ["error[K0202]", "expected Int, found Str"]},
-  {"name": "generic mistake: err9.kei", "args": ["check", "tests/generics/err9.kei"], "exit": 1, "stderr_has": ["error[K0202]", "`wrap` makes arrays of T, which would be [Int] here"]}
+  {"name": "generic mistake: err9.kei", "args": ["check", "tests/generics/err9.kei"], "exit": 1, "stderr_has": ["error[K0202]", "`wrap` makes arrays of T, which would be [Int] here"]},
+  {"name": "the type arguments that a value and the context need", "args": ["run", "tests/generics/held.kei", "--strict"], "exit": 0, "stdout": "8080\n22\n3\n"}
 ]

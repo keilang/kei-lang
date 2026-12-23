@@ -1,0 +1,28 @@
+// An `Option<Port>` is no `Option<Int>`, but what it holds is an `Int`.
+import "std/core"
+
+type Port = Int where 0 < self && self < 65536
+
+fn first<T>(xs: [T], d: T) -> T {
+    return if len(xs) > 0 { xs[0] } else { d }
+}
+
+fn port(x: Option<Port>, xs: [Port]) -> Int {
+    let n: Int = core.unwrap_or(x, 80)
+    return if n == 80 { first(xs, 443) } else { n }
+}
+
+// the type that is wanted says what a `None` holds
+fn slots(n: Int) -> [Option<Port>]
+    requires 0 <= n && n < 100
+{
+    var a: [Option<Port>] = array(n, None)
+    a = push(a, Some(80))
+    return a
+}
+
+fn main(io: Io) {
+    println(io, port(Some(8080), []))
+    println(io, port(None, [22]))
+    println(io, len(slots(2)))
+}

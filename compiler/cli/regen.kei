@@ -11,7 +11,7 @@ import "std/strings"
 
 // The standard packages, in the order the compiler lists them.
 fn std_packages() -> [Str] {
-    return ["std/core", "std/math", "std/arrays", "std/os", "std/net", "std/http", "std/encoding", "std/strings", "std/strconv", "std/fmt", "std/strmap", "std/intmap", "std/hashmap", "std/json", "std/crypto", "std/tls", "std/x509", "std/path", "std/fs", "std/time", "std/rand"]
+    return ["std/core", "std/math", "std/arrays", "std/os", "std/net", "std/http", "std/encoding", "std/strings", "std/strconv", "std/fmt", "std/strmap", "std/intmap", "std/hashmap", "std/json", "std/cli", "std/crypto", "std/tls", "std/x509", "std/path", "std/fs", "std/time", "std/rand"]
 }
 
 // What reading the files of one generated package gave.

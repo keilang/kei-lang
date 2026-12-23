@@ -1,0 +1,54 @@
+// Commands, one inside another.
+import "std/cli"
+import "std/json"
+import "std/os"
+
+// Adds a task
+struct Add: Json {
+    // What to do
+    title: Str,
+    // Days until it is due
+    due: Option<Int>,
+    urgent: Bool,
+}
+
+enum Tag: Json {
+    // Makes a tag
+    New "new"(Str),
+    // Lists the tags
+    All "all",
+}
+
+enum Command: Json {
+    Add "add"(Add),
+    // Lists the tasks
+    List "list",
+    // Works with tags
+    Tag "tag"(Tag),
+    // Marks tasks as done
+    Done "done"([Int]),
+}
+
+// Keeps a list of things to do.
+struct Args: Json {
+    // The file with the tasks
+    file: Option<Str>,
+    command: Command,
+}
+
+fn main(io: Io) {
+    let args: Result<Args, cli.Stop> = cli.parse("todo", os.args(io))
+    match args {
+        Ok(a) => {
+            match json.encode(a) {
+                Ok(t) => {
+                    println(io, t)
+                }
+                Err(_) => {}
+            }
+        }
+        Err(s) => {
+            cli.stop(io, s)
+        }
+    }
+}

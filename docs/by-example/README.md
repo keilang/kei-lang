@@ -31,5 +31,6 @@ kei test docs/by-example/18-tests           # 契約から作った性質テス�
 | 19 | 構造化並行（`scope`・`spawn`・`await`） | [19-concurrency](19-concurrency/main.kei) |
 | 20 | プロトコル（状態機械の検査） | [20-protocols](20-protocols/main.kei) |
 | 21 | JSON: 自分の型を読み書きする | [21-json](21-json/main.kei) |
+| 22 | コマンドの引数を構造体に読む（`std/cli`） | [22-cli](22-cli/main.kei) |
 
 標準ライブラリの API は [docs/api](../api/README.md)（`kei doc std -o docs/api` で生成）、言語の全体は [docs/spec/kei.md](../spec/kei.md) にあります。
