@@ -58,11 +58,6 @@ pub struct Cg {
     cur: Int,
     // array variables hoisted to unique (rc == 1) for an enclosing while loop
     unique_vars: [Str],
-    // `x.f[i] = v` is written `var $placeN = x.f; $placeN[i] = v;
-    // x.f = $placeN` (parse assign_path): $placeN takes over the
-    // reference x.f holds until it is written back, so the element is set in
-    // place instead of in a copy of the array. Each entry is "PLACE=X.F".
-    taken: [Str],
     // the result types of the tasks in scope (by name)
     tasks: Frame,
     // the scope whose body the next block is: it starts tasks without a
@@ -1023,6 +1018,8 @@ fn last_move(g: Cg, b: parse.Node, i: Int, fuel: Int) -> Str
         vk = kid(s, 1)
     } else if s.kind == "assign" || s.kind == "assign-field" {
         vk = kid(s, 0)
+    } else if s.kind == "assign-index" {
+        vk = kid(s, 1)
     }
     if vk < 0 {
         return ""
@@ -2087,27 +2084,41 @@ fn stmts(inout g: Cg, fi: Int, block: Int, ind: Int, fuel: Int)
         invariant 0 <= i
         decreases len(b.kids) - i
     {
-        g.moving = last_move(g, b, i, fuel)
-        g.taking = take_window(g, b, i, fuel)
-        stmt(&g, fi, b.kids[i], ind, fuel)
+        let holders = place_holders(g, b, i)
+        // the statement that i stands for: a nested assignment is written as
+        // several (parse assign_path), up to and including `last`
+        let last = i + 2 * holders
+        if holders > 0 {
+            g.moving = last_move(g, b, i + holders, fuel)
+            stmt_assign_nested(&g, b, i, holders, ind, fuel)
+        } else {
+            g.moving = last_move(g, b, i, fuel)
+            g.taking = take_window(g, b, i, fuel)
+            stmt(&g, fi, b.kids[i], ind, fuel)
+        }
         g.moving = ""
         g.taking = ""
-        var ma = g.marks_after
-        g.marks_after = frame()
-        let after = take_marks(&ma, mark_key(g, b.kids[i]))
-        g.marks_after = ma
-        spawned_lines(&g, ind, after)
-        var e = 0
-        while e < len(ends) && e < len(chans)
-            invariant 0 <= e
-            decreases len(ends) - e
+        while i <= last && i < len(b.kids)
+            invariant 0 <= i
+            decreases len(b.kids) - i
         {
-            if ends[e] == i {
-                line(&g, ind, "kei_chan_body_done(&kchs_" + chans[e] + ");")
+            var ma = g.marks_after
+            g.marks_after = frame()
+            let after = take_marks(&ma, mark_key(g, b.kids[i]))
+            g.marks_after = ma
+            spawned_lines(&g, ind, after)
+            var e = 0
+            while e < len(ends) && e < len(chans)
+                invariant 0 <= e
+                decreases len(ends) - e
+            {
+                if ends[e] == i {
+                    line(&g, ind, "kei_chan_body_done(&kchs_" + chans[e] + ");")
+                }
+                e = e + 1
             }
-            e = e + 1
+            i = i + 1
         }
-        i = i + 1
     }
     let fr = pop_owned(&g)
     if !ends_with_jump(g, block) {
@@ -2127,33 +2138,55 @@ fn spawned_lines(inout g: Cg, ind: Int, cs: [Str]) {
     }
 }
 
-// `name = push(name, v)` / `name = name + t` (strings): 1 push, 2 append, 0 neither.
-fn append_kind(g: Cg, name: Str, value: Int) -> Int {
-    let v = nd(g, value)
-    let a = nd(g, kid(v, 0))
-    let self_ref = a.kind == "var" && a.text == name
-    if v.kind == "call" && v.text == "push" && len(v.kids) == 2 && self_ref {
-        return 1
-    }
-    if base(g.prog, lookup(g, name)) == "Str" && len(append_ops(g, value, name, "")) > 0 {
-        return 2
-    }
-    return 0
+// What an assignment writes: a variable, or what is reached from it by
+// fields and indexes (`x.items[i].name`).
+struct Place { root: Str, steps: [Step] }
+
+// One step into a value: a field, or (field "") the element at the index
+// that node idx computes.
+struct Step { field: Str, idx: Int }
+
+fn whole(root: Str) -> Place {
+    return Place { root: root, steps: [] }
 }
 
-// Node k is the append target: variable `name`, or `name.field` if field != "".
-fn is_target(g: Cg, k: Int, name: Str, field: Str) -> Bool {
-    let n = nd(g, k)
-    if field == "" {
-        return n.kind == "var" && n.text == name
-    }
-    let b = nd(g, kid(n, 0))
-    return n.kind == "field" && n.text == field && b.kind == "var" && b.text == name
+fn field_of(root: Str, field: Str) -> Place {
+    return Place { root: root, steps: [Step { field: field, idx: -1 }] }
 }
 
-// Whether the expression at k reads variable `name` (or, with a field,
-// `name.field` or `name` as a whole; `name.other` does not count).
-fn reads_target(g: Cg, k: Int, name: Str, field: Str, fuel: Int) -> Bool
+// Whether two indexes are the same variable or the same number.
+fn same_index(g: Cg, a: Int, b: Int) -> Bool {
+    let x = nd(g, a)
+    let y = nd(g, b)
+    return (x.kind == "var" || x.kind == "int") && x.kind == y.kind && x.text == y.text
+}
+
+// Whether the expression at k names the place p.
+fn is_target(g: Cg, k: Int, p: Place) -> Bool {
+    var at = k
+    var i = len(p.steps) - 1
+    while i >= 0
+        invariant i < len(p.steps)
+    {
+        let n = nd(g, at)
+        let st = p.steps[i]
+        if st.field != "" {
+            if n.kind != "field" || n.text != st.field {
+                return false
+            }
+        } else if n.kind != "index" || !same_index(g, kid(n, 1), st.idx) {
+            return false
+        }
+        at = kid(n, 0)
+        i = i - 1
+    }
+    let n = nd(g, at)
+    return n.kind == "var" && n.text == p.root
+}
+
+// Whether the expression at k may read the place p: it names p's variable,
+// other than for a field that p does not go through.
+fn reads_target(g: Cg, k: Int, p: Place, fuel: Int) -> Bool
     requires fuel >= 0
     decreases fuel
 {
@@ -2161,34 +2194,43 @@ fn reads_target(g: Cg, k: Int, name: Str, field: Str, fuel: Int) -> Bool
         return false
     }
     let n = nd(g, k)
-    if field != "" && n.kind == "field" {
+    if n.kind == "field" && len(p.steps) > 0 && p.steps[0].field != "" {
         let b = nd(g, kid(n, 0))
-        if b.kind == "var" && b.text == name {
-            return n.text == field
+        if b.kind == "var" && b.text == p.root {
+            return n.text == p.steps[0].field
         }
     }
-    if (n.kind == "var" || n.kind == "inout") && n.text == name {
+    if (n.kind == "var" || n.kind == "inout") && n.text == p.root {
         return true
     }
     if n.kind == "pat" || n.kind == "bind" || n.kind == "wild" {
         return false
     }
-    var i = 0
-    while i < len(n.kids)
-        invariant 0 <= i
-        decreases len(n.kids) - i
-    {
-        if reads_target(g, n.kids[i], name, field, fuel - 1) {
+    for c in n.kids {
+        if reads_target(g, c, p, fuel - 1) {
             return true
         }
-        i = i + 1
     }
     return false
 }
 
-// The operands [a, b, ...] of `target + a + b + ...`, or [] if value is not
-// such a chain (or has two or more operands and one reads the target).
-fn append_ops(g: Cg, value: Int, name: Str, field: Str) -> [Int] {
+// How `p = value` can add to the end of what p (of type t) holds instead of
+// making a new value: 1 for `p = push(p, v)`, 2 for `p = p + s` (strings),
+// 0 for neither.
+fn append_kind(g: Cg, p: Place, t: Str, value: Int) -> Int {
+    let v = nd(g, value)
+    if v.kind == "call" && v.text == "push" && len(v.kids) == 2 && is_target(g, kid(v, 0), p) {
+        return 1
+    }
+    if base(g.prog, t) == "Str" && len(append_ops(g, value, p)) > 0 {
+        return 2
+    }
+    return 0
+}
+
+// The operands [a, b, ...] of `p + a + b + ...`, or [] if value is not such a
+// chain (or has two or more operands and one may read p).
+fn append_ops(g: Cg, value: Int, p: Place) -> [Int] {
     var rev = array(0, 0)
     var k = value
     var fuel = small(len(cur_p(g).nodes)) + 1
@@ -2203,7 +2245,7 @@ fn append_ops(g: Cg, value: Int, name: Str, field: Str) -> [Int] {
             return array(0, 0)
         }
         rev = push(rev, kid(n, 1))
-        if is_target(g, kid(n, 0), name, field) {
+        if is_target(g, kid(n, 0), p) {
             found = true
         } else {
             k = kid(n, 0)
@@ -2222,53 +2264,37 @@ fn append_ops(g: Cg, value: Int, name: Str, field: Str) -> [Int] {
         i = i - 1
     }
     if len(ops) > 1 {
-        var j = 0
-        while j < len(ops)
-            invariant 0 <= j
-            decreases len(ops) - j
-        {
-            if reads_target(g, ops[j], name, field, fuel_of(g)) {
+        for o in ops {
+            if reads_target(g, o, p, fuel_of(g)) {
                 return array(0, 0)
             }
-            j = j + 1
         }
     }
     return ops
 }
 
-// `name.field = push(name.field, v)` / `name.field = name.field + t`.
-fn field_append_kind(g: Cg, name: Str, field: Str, value: Int) -> Int {
-    let st = find_struct(g.prog, base(g.prog, lookup(g, name)))
-    if st < 0 {
-        return 0
+// Emits `p = value` as an append when it is one (append_kind); at is the C
+// of the place, t its type and what says what a failed check is about.
+fn append_to(inout g: Cg, ind: Int, p: Place, at: Str, t: Str, value: Int, what: Str, ln: Int, f: Int) -> Bool
+    requires f >= 0
+{
+    let kind = append_kind(g, p, t, value)
+    if kind == 0 {
+        return false
     }
-    var known = false
-    let fs = g.prog.structs[st].fields
-    var i = 0
-    while i < len(fs)
-        invariant 0 <= i
-        decreases len(fs) - i
-    {
-        if fs[i].name == field {
-            known = true
+    if kind == 1 {
+        let e = elem_of(g.prog, t)
+        let arg = kid(nd(g, value), 1)
+        let code = push_code(&g, at, e, arg, ln, f)
+        emit(&g, ind, code)
+    } else {
+        // `s = s + a + b` appends a, then b: no copy of s
+        for o in append_ops(g, value, p) {
+            emit_str_append(&g, ind, at, o, ln, f)
         }
-        i = i + 1
     }
-    if !known {
-        return 0
-    }
-    let ft = field_type(g.prog, lookup(g, name), field)
-    let v = nd(g, value)
-    let a = nd(g, kid(v, 0))
-    let b0 = nd(g, kid(a, 0))
-    let self_ref = a.kind == "field" && a.text == field && b0.kind == "var" && b0.text == name
-    if v.kind == "call" && v.text == "push" && len(v.kids) == 2 && self_ref {
-        return 1
-    }
-    if base(g.prog, ft) == "Str" && len(append_ops(g, value, name, field)) > 0 {
-        return 2
-    }
-    return 0
+    type_checks(&g, ind, t, at, what, ln)
+    return true
 }
 
 fn push_code(inout g: Cg, place: Str, e: Str, arg: Int, ln: Int, fuel: Int) -> Str
@@ -2381,20 +2407,6 @@ fn stmt_let(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     let ln = s.line
     let x = kid(s, 0)
     let name = s.text
-    let init = nd(g, kid(s, 1))
-    if is_place_local(name) && init.kind == "field" {
-        let b = nd(g, kid(init, 0))
-        if b.kind == "var" && !is_place_local(b.text) {
-            let ft = field_type(g.prog, lookup(g, b.text), init.text)
-            if is_array(base(g.prog, ft)) {
-                let decl = cty(g.prog, ft) + " v_" + name + " = v_" + b.text + ".f_" + init.text + ";"
-                emit(&g, ind, decl)
-                bind(&g, name, ft)
-                g.taken = push(g.taken, name + "=" + b.text + "." + init.text)
-                return
-            }
-        }
-    }
     var v = ce("", "")
     if g.taking != "" {
         // takes the field's reference (take_window)
@@ -2446,27 +2458,8 @@ fn stmt_assign(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     let ln = s.line
     let x = kid(s, 0)
     let name = s.text
-    let ak = append_kind(g, name, x)
     let t = lookup(g, name)
-    if ak == 1 {
-        let arg = kid(nd(g, x), 1)
-        let e = elem_of(g.prog, t)
-        let code = push_code(&g, "v_" + name, e, arg, ln, f)
-        emit(&g, ind, code)
-        return
-    }
-    if ak == 2 {
-        // `s = s + a + b` appends a, then b: no copy of s
-        let ops = append_ops(g, x, name, "")
-        var i = 0
-        while i < len(ops)
-            invariant 0 <= i
-            decreases len(ops) - i
-        {
-            emit_str_append(&g, ind, "v_" + name, ops[i], ln, f)
-            i = i + 1
-        }
-        type_checks(&g, ind, t, "v_" + name, "`" + kei_ident(name) + "` satisfies its type", ln)
+    if append_to(&g, ind, whole(name), "v_" + name, t, x, "`" + kei_ident(name) + "` satisfies its type", ln, f) {
         return
     }
     let v = owned(&g, x, false, f)
@@ -2485,34 +2478,167 @@ fn stmt_assign(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
 fn stmt_assign_index(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     requires f >= 0
 {
-    let ln = s.line
-    let x = kid(s, 0)
-    let name = s.text
-    let i = borrow(&g, x, false, f)
-    let v = owned(&g, kid(s, 1), false, f)
-    let t = lookup(g, name)
-    let e = elem_of(g.prog, t)
-    let ct = cty(g.prog, e)
-    let ti = fresh(&g, "kl_i")
+    let p = Place { root: s.text, steps: [Step { field: "", idx: kid(s, 0) }] }
+    assign_place(&g, ind, p, kid(s, 1), s.line, f)
+}
+
+// How many places on the way (`$place1`, ...) the nested assignment that
+// starts at statement i of block b goes through, 0 when none starts there.
+// `x.a[i].b = v` is written `var $place1 = x.a; var $place2 = $place1[i];
+// $place2.b = v; $place1[i] = $place2; x.a = $place1` (parse assign_path).
+fn place_holders(g: Cg, b: parse.Node, i: Int) -> Int
+    requires 0 <= i && i <= len(b.kids)
+    ensures 0 <= result && i + 2 * result <= len(b.kids)
+{
+    var n = 0
+    while i + n < len(b.kids)
+        invariant 0 <= n && n <= len(b.kids) - i
+    {
+        let s = nd(g, b.kids[i + n])
+        if s.kind != "var" || !is_place_local(s.text) {
+            break
+        }
+        n = n + 1
+    }
+    if n <= len(b.kids) - i - n {
+        return n
+    }
+    return 0
+}
+
+// The nested assignment at statements i .. i + 2 * holders of block b. Its
+// places on the way are read and written back at once, so nothing between
+// sees them: the C goes down to the target and writes it there.
+fn stmt_assign_nested(inout g: Cg, b: parse.Node, i: Int, holders: Int, ind: Int, f: Int)
+    requires 0 <= i && 1 <= holders && i + 2 * holders <= len(b.kids) && f >= 0
+{
+    var steps: [Step] = []
+    for h in 0..holders {
+        let init = nd(g, kid(nd(g, b.kids[i + h]), 1))
+        if init.kind == "field" {
+            steps = push(steps, Step { field: init.text, idx: -1 })
+        } else {
+            steps = push(steps, Step { field: "", idx: kid(init, 1) })
+        }
+    }
+    let root = nd(g, kid(nd(g, kid(nd(g, b.kids[i]), 1)), 0)).text
+    let s = nd(g, b.kids[i + holders])
+    if s.kind == "assign-field" {
+        steps = push(steps, Step { field: s.aux, idx: -1 })
+        assign_place(&g, ind, Place { root: root, steps: steps }, kid(s, 0), s.line, f)
+    } else {
+        steps = push(steps, Step { field: "", idx: kid(s, 0) })
+        assign_place(&g, ind, Place { root: root, steps: steps }, kid(s, 1), s.line, f)
+    }
+}
+
+// `p = value`: the indexes and the value are computed first. Then every
+// array on the way gets a buffer of its own if it shares one, and the target
+// is written where it is. With checks, each part that has changed must
+// satisfy its type, from the target outwards.
+fn assign_place(inout g: Cg, ind: Int, p: Place, value: Int, ln: Int, f: Int)
+    requires f >= 0
+{
+    let deep = deeper(ind, 1)
+    line(&g, ind, "{")
+    var at_idx: [Str] = []
+    for st in p.steps {
+        if st.field != "" {
+            at_idx = push(at_idx, "")
+            continue
+        }
+        let i = borrow(&g, st.idx, false, f)
+        let ti = fresh(&g, "kl_i")
+        emit(&g, deep, "int64_t " + ti + " = " + i.c + ";")
+        at_idx = push(at_idx, ti)
+    }
+    // the value's type is that of the target, which the walk below finds
+    let t = place_type(g, p)
+    let appends = append_kind(g, p, t, value) != 0
     let tv = fresh(&g, "kl_v")
-    let temps = declare_temps(&g, ind)
-    line(&g, ind, "{ int64_t " + ti + " = " + i.c + "; " + ct + " " + tv + " = " + v.c + ";")
-    release_list(&g, deeper(ind, 1), temps)
-    type_checks(&g, deeper(ind, 1), e, tv, "element of `" + kei_ident(name) + "` satisfies its type", ln)
-    var se = "0"
-    if has_rc(g.prog, e) {
-        se = "kse_" + tid(g.prog, e)
+    if !appends {
+        let v = owned(&g, value, false, f)
+        let temps = declare_temps(&g, deep)
+        let decl = cty(g.prog, t) + " " + tv + " = " + v.c + ";"
+        line(&g, deep, decl)
+        release_list(&g, deep, temps)
+        type_checks(&g, deep, t, tv, part_name(p, len(p.steps)), ln)
     }
-    if !is_unique_var(g, name) {
-        line(&g, deeper(ind, 1), "v_" + name + " = kei_unique(v_" + name + ", " + se + ", " + to_str(ln) + ");")
+    // the C and the type of what is reached after each step
+    var at = "v_" + p.root
+    var ty = lookup(g, p.root)
+    var parts: [CE] = []
+    for k, st in p.steps {
+        if st.field != "" {
+            at = at + ".f_" + st.field
+            ty = field_type(g.prog, ty, st.field)
+        } else {
+            let e = elem_of(g.prog, ty)
+            var se = "0"
+            if has_rc(g.prog, e) {
+                se = "kse_" + tid(g.prog, e)
+            }
+            if k > 0 || !is_unique_var(g, p.root) {
+                line(&g, deep, at + " = kei_unique(" + at + ", " + se + ", " + to_str(ln) + ");")
+            }
+            if k < len(at_idx) {
+                at = elem_ptr(g.prog, at, at_idx[k], e, ln, g.checked)
+            }
+            if k + 1 < len(p.steps) {
+                let tp = fresh(&g, "kl_p")
+                let decl = cty(g.prog, e) + " *" + tp + " = &" + at + ";"
+                line(&g, deep, decl)
+                at = "(*" + tp + ")"
+            }
+            ty = e
+        }
+        parts = push(parts, ce(at, ty))
     }
-    let place = elem_ptr(g.prog, "v_" + name, ti, e, ln, g.checked)
-    let r = release(g.prog, place, e)
-    if r != "" {
-        line(&g, deeper(ind, 1), r)
+    if appends {
+        let _ = append_to(&g, deep, p, at, ty, value, part_name(p, len(p.steps)), ln, f)
+    } else {
+        let r = release(g.prog, at, ty)
+        if r != "" {
+            line(&g, deep, r)
+        }
+        line(&g, deep, at + " = " + tv + ";")
     }
-    line(&g, deeper(ind, 1), place + " = " + tv + "; }")
-    return
+    for k in 1..len(parts) {
+        let out = parts[len(parts) - 1 - k]
+        type_checks(&g, deep, out.t, out.c, part_name(p, len(parts) - k), ln)
+    }
+    line(&g, ind, "}")
+}
+
+fn place_type(g: Cg, p: Place) -> Str {
+    var t = lookup(g, p.root)
+    for st in p.steps {
+        if st.field != "" {
+            t = field_type(g.prog, t, st.field)
+        } else {
+            t = elem_of(g.prog, t)
+        }
+    }
+    return t
+}
+
+// What a failed check of p after its first n steps is about.
+fn part_name(p: Place, n: Int) -> Str {
+    var o = kei_ident(p.root)
+    for k, st in p.steps {
+        if k + 1 >= n {
+            if st.field != "" {
+                return "field `" + st.field + "` satisfies its type"
+            }
+            return "element of `" + o + "` satisfies its type"
+        }
+        if st.field != "" {
+            o = o + "." + st.field
+        } else {
+            o = o + "[..]"
+        }
+    }
+    return "`" + o + "` satisfies its type"
 }
 
 fn stmt_assign_field(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
@@ -2522,40 +2648,11 @@ fn stmt_assign_field(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     let x = kid(s, 0)
     let name = s.text
     let field = s.aux
-    let fk = field_append_kind(g, name, field, x)
     let ft = field_type(g.prog, lookup(g, name), field)
     let place = "v_" + name + ".f_" + field
-    if fk == 1 {
-        let arg = kid(nd(g, x), 1)
-        let e = elem_of(g.prog, ft)
-        let code = push_code(&g, place, e, arg, ln, f)
-        emit(&g, ind, code)
-        type_checks(&g, ind, ft, place, "field `" + field + "` satisfies its type", ln)
+    let what = "field `" + field + "` satisfies its type"
+    if append_to(&g, ind, field_of(name, field), place, ft, x, what, ln, f) {
         return
-    }
-    if fk == 2 {
-        let ops = append_ops(g, x, name, field)
-        var i = 0
-        while i < len(ops)
-            invariant 0 <= i
-            decreases len(ops) - i
-        {
-            emit_str_append(&g, ind, place, ops[i], ln, f)
-            i = i + 1
-        }
-        type_checks(&g, ind, ft, place, "field `" + field + "` satisfies its type", ln)
-        return
-    }
-    let xn = nd(g, x)
-    if xn.kind == "var" {
-        let key = xn.text + "=" + name + "." + field
-        if is_in(g.taken, key) {
-            // the place gives the reference back
-            g.taken = without(g.taken, key)
-            let back = place + " = v_" + xn.text + ";"
-            emit(&g, ind, back)
-            return
-        }
     }
     let v = owned(&g, x, false, f)
     var r = release(g.prog, place, ft)
@@ -2572,7 +2669,7 @@ fn stmt_assign_field(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     } else {
         emit(&g, ind, place + " = " + v.c + ";")
     }
-    type_checks(&g, ind, ft, place, "field `" + field + "` satisfies its type", ln)
+    type_checks(&g, ind, ft, place, what, ln)
     return
 }
 
@@ -4387,7 +4484,7 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
     let need = needs(prog, reach)
     // a program that calls no C library is one file, all of it static
     let apart = how.apart && need.crypto
-    var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), cur: 0, unique_vars: array(0, ""), taken: array(0, ""),
+    var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), cur: 0, unique_vars: array(0, ""),
         tasks: frame(), scope_body: "", marks_after: frame(), marks_start: frame(), chan_out: "", chan_done: array(0, ""), trace: trace, moving: "", taking: "", stale: array(0, ""), loop_base: 0, loop_end: "" }
     // functions that run as tasks (roadmap C1): only programs with tasks or
     // channels are built for threads, the rest compile exactly as before
