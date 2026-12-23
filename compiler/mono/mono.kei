@@ -1011,7 +1011,7 @@ fn step(inout units: [load.Unit], gs: [Gen], inst: Str, inout seen: [Str], inout
         return
     }
     let start = instantiate(&units, g, inst)
-    if head(inst) == "std/json.to_json" || head(inst) == "std/json.from_json" {
+    if head(inst) == "std/json.to_json" || head(inst) == "std/json.from_json" || head(inst) == "std/json.schema" {
         lower_json(&units, g.unit, start)
     }
     if start >= 0 && 0 <= g.unit && g.unit < len(units) {

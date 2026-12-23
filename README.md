@@ -481,6 +481,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **V24** 平均・割合・距離のような `F64` の計算が有限であることを、値の大きさから数秒以内に証明する
 - [x] **S12** `strconv.parse_float` は文字列を最も近い `F64` に読む。C のライブラリは使わず、Kei だけで書いてある
 - [x] **L13** `struct Config: Json { name: Str, port: Port }` と宣言した型は、JSON と相互に変換できる。読んだ値は型の `where` を満たし、エラーは `db.pool: expected an integer, found a string` のように場所を言う
+- [x] **L14** `json.schema()` で、型から JSON Schema を作れる。コメントが説明に、`where` が範囲になるので、AI のモデルに渡す道具の定義を手で書かなくてよい
 - [x] **R7** 証明の外にある部分を確かめる: `kei test --erased` は、実行時の検査を消したコードも同じ入力で動かして結果を比べる。CI は、gcc・clang・zig で作った 3 つの `kei` が同じ seed を書き出すことを確かめる
 - [x] **D13** 試用で残った 3 点: `kei fix` が `main` の結果型と `con.println(x)` も直す、後ろの `ensures` の反例を実行して前の `ensures` で止まったら、そう示す、`install.sh` が最新版を調べられないときに `KEI_VERSION` の指定を案内する
 - [x] **D12** 組み込みと同じ名前の関数（`push` など）には、その旨を伝えるエラーを 1 つだけ出す

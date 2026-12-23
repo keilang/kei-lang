@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- 型から JSON Schema を作る `json.schema` を加えた（ロードマップ L14、ADR 0134）: `let s: json.Schema<Config> = json.schema()` の `s.value` を `json.encode` で書き出すと、AI のモデルに渡す道具の定義や OpenAPI 文書に使える。型・フィールド・バリアントの上のコメントが `description` に、`where` の範囲が `minimum`・`exclusiveMaximum`・`maxLength` などになる。
 - 自分の型を JSON と相互に変換できるようにした（ロードマップ L13、ADR 0133）: `struct Config: Json { name: Str, port: Port }` と宣言すると、`let c: Config = json.decode(text)?` で読み、`json.encode(c)` で書ける。読んだ値は型の `where` をすべて満たし、エラーは `db.pool: expected an integer, found a string` のように場所を言う。JSON での名前は `kind "type": Str` のように変えられる。`std/json` の `JsonError` に `path`、`Options` に `unknown_keys` を加えた。`json.Options { .. }` を自分で組み立てているプログラムには `unknown_keys: true` を足す
 - `let x: T = f(..)?` で、`f` の型引数を `let` に書いた型から決めるようにした
 - `std/strconv` に `parse_float` を加えた（ロードマップ S12）: `2`・`-0.5`・`1.5e-9` のような文字列を、最も近い `F64` に読む。無限大になる数は `OutOfRange` になる

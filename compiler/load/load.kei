@@ -754,7 +754,7 @@ fn load_pkg(io: Io, inout l: L, key: Str, srcs: [Src], is_main: Bool, fuel: Int)
                 lex.Tokens(toks) => {
                     match parse.parse(toks) {
                         parse.Parsed(p) => {
-                            let made = derive.with_json(p)
+                            let made = derive.with_json(p, s.text)
                             if made.failed {
                                 var d = diag(made.ecode, s.path, made.eline, made.ecol, made.emsg)
                                 if made.ecode == "K0238" {

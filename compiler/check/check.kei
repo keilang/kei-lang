@@ -5433,7 +5433,7 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
         let t = call_str(&c, k, name, args, md, g)
         return t
     }
-    if (name == "__json_from" || name == "__json_into") && in_json(c) {
+    if (name == "__json_from" || name == "__json_into" || name == "__json_schema") && in_json(c) {
         let t = call_json(&c, k, name, args, want, md, g)
         return t
     }
@@ -5693,8 +5693,8 @@ fn in_json(c: Ck) -> Bool {
     return len(f) >= len(own) && substr(f, len(f) - len(own), len(f)) == own
 }
 
-// The bodies of `to_json` and `from_json` in std/json, for compiler/mono: the
-// mark says which type is written or read.
+// The bodies of `to_json`, `from_json` and `schema` in std/json, for
+// compiler/mono: the mark says which type it is about.
 fn call_json(inout c: Ck, k: Int, name: Str, args: [Int], want: Str, md: Int, g: Int) -> Str
     requires g >= 0
     decreases g * 8 + 8
@@ -5710,8 +5710,9 @@ fn call_json(inout c: Ck, k: Int, name: Str, args: [Int], want: Str, md: Int, g:
         record(&c, k, name + "<" + t + ">")
         return if c.pkg == "" { "Json" } else { "std/json.Json" }
     }
+    // `Result<T, JsonError>` or `Schema<T>`
     let xs = mono.targs(want)
-    if len(xs) == 2 {
+    if len(xs) > 0 {
         record(&c, k, name + "<" + xs[0] + ">")
     }
     return want

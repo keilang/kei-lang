@@ -850,9 +850,9 @@ fn same_members(xs: [Member], ys: [Member], fuel: Int) -> Bool
 
 // ---- values of your own types
 //
-// The compiler writes the two functions of a struct or an enum that declares
+// The compiler writes the three functions of a struct or an enum that declares
 // `Json`, from its fields or variants, in terms of the functions below, and
-// `to_json` and `from_json` call the one for their type.
+// `to_json`, `from_json` and `schema` call the one for their type.
 
 // x as a JSON value.
 pub fn to_json<T: Json>(x: T) -> Json {
@@ -864,6 +864,20 @@ pub fn to_json<T: Json>(x: T) -> Json {
 // to satisfy its type.
 pub fn from_json<T: Json>(v: Json, o: Options) -> Result<T, JsonError> {
     return __json_into(v, o)
+}
+
+// What values of type T look like in JSON, as a JSON Schema: for the tools of
+// an AI model, an OpenAPI document or an editor. The comments above a type and
+// its fields are the descriptions.
+//
+//     let s: json.Schema<Config> = json.schema()
+//     let text = json.encode(s.value)?
+pub struct Schema<T> {
+    value: Json,
+}
+
+pub fn schema<T: Json>() -> Schema<T> {
+    return __json_schema()
 }
 
 // Reads a value of type T from JSON text with the default options.
@@ -1177,4 +1191,149 @@ fn no_case(v: Json, names: Str) -> JsonError {
 // The value of a type whose `where` does not hold.
 fn refused(what: Str) -> JsonError {
     return unfit("the value is not a valid `" + what + "`")
+}
+
+// ---- schemas
+
+fn member(key: Str, v: Json) -> Member {
+    return Member { key: key, value: v }
+}
+
+// `{"type": name}`
+fn typed(name: Str) -> Json {
+    return Obj([member("type", Text(name))])
+}
+
+fn int_schema() -> Schema<Int> {
+    return Schema { value: typed("integer") }
+}
+
+fn float_schema() -> Schema<F64> {
+    return Schema { value: typed("number") }
+}
+
+fn bool_schema() -> Schema<Bool> {
+    return Schema { value: typed("boolean") }
+}
+
+fn str_schema() -> Schema<Str> {
+    return Schema { value: typed("string") }
+}
+
+// Any value.
+fn json_schema() -> Schema<Json> {
+    return Schema { value: Obj([]) }
+}
+
+// An `Option` that is not a field: `null` stands for `None`.
+fn option_schema<T: Json>() -> Schema<Option<T>> {
+    let s: Schema<T> = schema()
+    return Schema { value: Obj([member("anyOf", Arr([s.value, typed("null")]))]) }
+}
+
+fn list_schema<T: Json>() -> Schema<[T]> {
+    let s: Schema<T> = schema()
+    return Schema { value: Obj([member("type", Text("array")), member("items", s.value)]) }
+}
+
+fn map_schema<T: Json>() -> Schema<strmap.Map<T>> {
+    let s: Schema<T> = schema()
+    return Schema { value: Obj([member("type", Text("object")), member("additionalProperties", s.value)]) }
+}
+
+// The schema v with one more member, in place of an earlier one for the key.
+fn with_member(v: Json, key: Str, x: Json) -> Json {
+    match v {
+        Obj(ms) => {
+            var out: [Member] = []
+            for i in 0..len(ms) {
+                if ms[i].key != key {
+                    out = push(out, ms[i])
+                }
+            }
+            return Obj(push(out, member(key, x)))
+        }
+        _ => {
+            return v
+        }
+    }
+}
+
+// The schema of a type that is declared as another one, by its name.
+fn renamed<T, U>(s: Schema<T>, name: Str) -> Schema<U> {
+    return Schema { value: with_member(s.value, "title", Text(name)) }
+}
+
+// The limit n that a `where` sets.
+fn limited<T>(s: Schema<T>, key: Str, n: Str) -> Schema<T> {
+    return if is_number(n) { Schema { value: with_member(s.value, key, Num(n)) } } else { s }
+}
+
+// v with a description, unless it is empty.
+fn described(v: Json, text: Str) -> Json {
+    return if text == "" { v } else { with_member(v, "description", Text(text)) }
+}
+
+// A field in the schema of its struct.
+struct Property { key: Str, required: Bool, value: Json }
+
+fn with_property<T>(ps: [Property], key: Str, about: Str, required: Bool, s: Schema<T>) -> [Property] {
+    return push(ps, Property { key: key, required: required, value: described(s.value, about) })
+}
+
+// The start of a schema: the name of the type and what it is for.
+fn titled(name: Str, about: Str) -> Json {
+    return described(Obj([member("title", Text(name))]), about)
+}
+
+fn object_schema<T>(name: Str, about: Str, ps: [Property]) -> Schema<T> {
+    var parts: [Member] = []
+    var needed: [Json] = []
+    for i in 0..len(ps) {
+        parts = push(parts, member(ps[i].key, ps[i].value))
+        if ps[i].required {
+            needed = push(needed, Text(ps[i].key))
+        }
+    }
+    let v = with_member(titled(name, about), "type", Text("object"))
+    return Schema { value: with_member(with_member(v, "properties", Obj(parts)), "required", Arr(needed)) }
+}
+
+// A variant in the schema of its enum, with the schemas of its values.
+struct Choice { key: Str, about: Str, parts: [Json] }
+
+fn with_case(cs: [Choice], key: Str, about: Str, parts: [Json]) -> [Choice] {
+    return push(cs, Choice { key: key, about: about, parts: parts })
+}
+
+// An enum: one of its names when no variant has values, else one of the
+// shapes of its variants.
+fn choice_schema<T>(name: Str, about: Str, cs: [Choice]) -> Schema<T> {
+    var plain = true
+    var names: [Json] = []
+    var shapes: [Json] = []
+    var notes = about
+    for i in 0..len(cs) {
+        let c = cs[i]
+        plain = plain && len(c.parts) == 0
+        names = push(names, Text(c.key))
+        shapes = push(shapes, described(shape_of(c), c.about))
+        if c.about != "" {
+            notes = notes + (if notes == "" { "" } else { "; " }) + "`" + c.key + "`: " + c.about
+        }
+    }
+    if plain {
+        return Schema { value: with_member(with_member(titled(name, notes), "type", Text("string")), "enum", Arr(names)) }
+    }
+    return Schema { value: with_member(titled(name, about), "oneOf", Arr(shapes)) }
+}
+
+// What a variant looks like: `"Dot"`, `{"Circle": 3}` or `{"Rect": [1, 2]}`.
+fn shape_of(c: Choice) -> Json {
+    let n = len(c.parts)
+    if n == 0 {
+        return Obj([member("const", Text(c.key))])
+    }
+    let v = if n == 1 { c.parts[0] } else { Obj([member("type", Text("array")), member("prefixItems", Arr(c.parts)), member("minItems", int(n)), member("maxItems", int(n))]) }
+    return Obj([member("type", Text("object")), member("properties", Obj([member(c.key, v)])), member("required", Arr([Text(c.key)]))])
 }
