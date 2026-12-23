@@ -24,7 +24,7 @@ P1 の完了条件は次の 3 つだった。
   - `http`: 30 万件のリクエストのヘッダを `std/http` で解析し、ルートを照合し、クエリを読み、JSON の応答を書き出す。
 - 対応版は、Go をすべてのベンチに置く。C は libc だけで書けるもの（`sieve`・`records`・`strings`・`trees`・`msort`・`collatz`）に置く。ハッシュ表・JSON・HTTP の C 版は、ライブラリの選び方で結果が大きく変わるため置かない。どの版も同じ計算をし、同じ出力を出す。出力が違えば失敗とする。
 - `bench/bench.py` は、実行時間がベースより 10% かつ 5 ms 以上遅いとき、警告として報告する。ジョブの要約に載せ、GitHub の注釈（`::warning`）にも出す。ジョブは失敗させない。失敗の基準（20% かつ 10 ms）はそのまま残す。
-- `bench/bench.py --readme FILE` は、`FILE` の `<!-- bench:results:begin -->` と `<!-- bench:results:end -->` の間を、今回の結果の表で置き換える。表には Kei と各言語の実行時間と、Kei のバイナリの大きさを載せる。`main` への push では、`Bench` ワークフローがこれで `bench/README.md` を書き直してコミットする。表には、測ったコミットと、GitHub Actions のランナーで測ったことを書く。`GITHUB_TOKEN` による push はワークフローを起動しないので、コミットが次の実行を呼ぶことはない。
+- `bench/bench.py --readme FILE` は、`FILE` の `<!-- bench:results:begin -->` と `<!-- bench:results:end -->` の間を、今回の結果の表で置き換える。表には Kei と各言語の実行時間と、Kei のバイナリの大きさを載せる。`main` への push では、`Bench` ワークフローがこれで `bench/README.md` を書き直してコミットする。表には、測ったコミットと、GitHub Actions のランナーで測ったことを書く。`GITHUB_TOKEN` による push はワークフローを起動しないので、コミットが次の実行を呼ぶことはない。`main` に続けて push があると、前の計測は取り消し、いちばん新しいコミットの結果だけを残す。
 - 浮動小数点のベンチ（マンデルブロ集合）も作ったが、外した。範囲の証明に 30 秒ほどかかり、ビルド時間の比較が揺れやすくなるためである。
 
 ## 結果

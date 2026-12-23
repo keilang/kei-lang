@@ -17,12 +17,12 @@ permissions:
   # for the image of ./.github/actions/tools
   actions: read
 
-# A new push to a pull request cancels the checks of the push before it,
-# which frees runners. Every push to main runs to the end: pull requests use
-# the certificates and results it leaves.
+# A new push cancels the run of the push before it, on main too: only the
+# results of the newest commit are kept, and those of two runs would change
+# the same lines.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'main' }}
+  cancel-in-progress: true
 
 jobs:
   refresh:
@@ -104,10 +104,12 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "bench: results at ${GITHUB_SHA::12}" bench/README.md site
-          # main may have moved while the benchmarks ran: retry on top of it
+          # main may have moved while the benchmarks ran: retry on top of it.
+          # Where it has other results, these are newer ("theirs", in a rebase)
           pushed=
           for i in 1 2 3; do
-            if git pull --rebase origin main && git push origin HEAD:main; then pushed=1; break; fi
+            if git pull --rebase -X theirs origin main && git push origin HEAD:main; then pushed=1; break; fi
+            git rebase --abort 2> /dev/null || true
             sleep 5
           done
           [ -n "$pushed" ] || exit 1
