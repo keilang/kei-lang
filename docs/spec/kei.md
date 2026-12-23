@@ -419,9 +419,9 @@ The check covers the Kei source: what the C compiler and the processor make of i
 
 ### Loops
 
-Every `while` has zero or more `invariant` clauses and one `decreases` clause (`K0210`). The prover checks that each invariant holds on entry and is preserved by the body, and that `decreases` is non-negative and smaller after each iteration. After the loop it knows only the negated condition and the invariants about the variables the loop modifies, so the invariants must say everything that the rest of the function needs.
+A `while` has zero or more `invariant` clauses and a `decreases` clause, optional if the condition compares `Int`s (`a < b` gives `b - a`), else `K0210`. The prover checks that each invariant holds on entry and is preserved by the body, and that `decreases` is non-negative and smaller after each iteration. After the loop it knows the negated condition, the invariants, how far a variable changed only by constants (`v = v + 1`) or a length changed only by `push` has moved, and where `i < n` stops `i`: invariants must say the rest about what it modifies.
 
-`for i in lo..hi` runs its block for `i` from `lo` up to `hi - 1`, reading the bounds once. It is a `while` that already has `lo <= i <= hi` (for a non-empty range) and its `decreases`; write the other invariants. `for x in xs` visits the elements that an array has at the start (or the bytes of a `Str`), and `for i, x in xs` also names the index, for invariants (`x == xs[i]`). `i` and `x` cannot be assigned (`K0203`).
+`for i in lo..hi` runs its block for `i` from `lo` up to `hi - 1`, reading the bounds once. `lo <= i <= hi` (for a non-empty range) and its end are known. `for x in xs` visits the elements that an array has at the start (or the bytes of a `Str`), and `for i, x in xs` also names the index, for invariants (`x == xs[i]`). `i` and `x` cannot be assigned (`K0203`).
 
 `break` ends the innermost loop, `continue` its current iteration; both end their block. A `break` need not keep the invariants: after the loop, either the condition was false or the code up to a `break` ran from a state that satisfied them. A `continue` must keep them and shrink `decreases`; in a `for` it first steps `i`.
 
@@ -915,7 +915,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0207` | specification-only construct in code |
 | `K0208` | a code function called in a specification (or one whose body is not `{ return <expr> }`), a spec fn called in code, or a lemma called inside an expression |
 | `K0209` | capability misuse |
-| `K0210` | `while` without `decreases` |
+| `K0210` | `while` needs `decreases` |
 | `K0211` | invalid or missing `main` |
 | `K0212` | a type without finite values |
 | `K0213` | malformed `spec fn` or `lemma fn` |

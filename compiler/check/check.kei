@@ -3280,6 +3280,7 @@ fn stmt_while(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
     requires h >= 1
     decreases h * 8 + 9
 {
+    let errors = len(c.diags)
     bool_expr(&c, kid(s, 0), 0, h)
     let inv = nd(c, kid(s, 1))
     var i = 0
@@ -3290,9 +3291,22 @@ fn stmt_while(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
         bool_expr(&c, inv.kids[i], 1, h)
         i = i + 1
     }
-    let d = kid(s, 2)
+    var d = kid(s, 2)
+    if d >= 0 && s.text == "guessed" {
+        // no `decreases` was written: the parser took this one from the
+        // condition, which may compare something else than integers
+        let sides = nd(c, d)
+        if len(c.diags) > errors {
+            return
+        }
+        let ta = expr(&c, kid(sides, 0), 1, h)
+        let tb = expr(&c, kid(sides, 1), 1, h)
+        if base(c.prog, ta) != "Int" || base(c.prog, tb) != "Int" {
+            d = -1
+        }
+    }
     if d < 0 {
-        errh(&c, "K0210", k, "`while` loop needs a `decreases` clause", "add e.g. `decreases n - i` that is >= 0 and shrinks every iteration")
+        errh(&c, "K0210", k, "this `while` loop needs a `decreases` clause", "only a condition such as `i < n` on integers gives one by itself; write an `Int` that is >= 0 and smaller after every iteration, e.g. `decreases n - i`")
     } else if nd(c, d).kind == "var" && nd(c, d).text == "*" {
         // `decreases *`: a loop that may run forever
         if !c.io_fn {

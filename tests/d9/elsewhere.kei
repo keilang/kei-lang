@@ -1,5 +1,5 @@
 fn f(xs: [Int], k: Int) -> Int
-    requires len(xs) <= 3
+    requires len(xs) <= 3 && forall j in 0..len(xs): 0 <= xs[j] && xs[j] <= 9
     ensures result >= 0
 {
     var s = 0

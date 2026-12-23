@@ -556,7 +556,7 @@ fn params(sig: Str) -> [Param] {
 // the body at line `brace`, indented one step deeper than `base`. When the
 // `{` ends a longer line, it moves to a line of its own.
 fn insert_before_brace(ls: [Str], brace: Int, base: Str, clause: Str) -> [Edit]
-    requires 0 <= brace && brace < len(ls) && small(brace) && forall q in 0..len(ls): len(ls[q]) <= big()
+    requires 0 <= brace && brace < len(ls) && small(brace) && len(ls[brace]) <= big()
 {
     let line = ls[brace]
     let inner = base + "    "
@@ -571,62 +571,6 @@ fn insert_before_brace(ls: [Str], brace: Int, base: Str, clause: Str) -> [Edit]
     }
     let keep = width(trim_end(before))
     return one(edit(brace + 1, keep + 1, open + 1, "\n" + inner + clause + "\n" + base + "{"))
-}
-
-fn simple_term(t: Str) -> Bool {
-    let s = trim(t)
-    if s == "" {
-        return false
-    }
-    let cs = chars(s)
-    var i = 0
-    while i < len(cs)
-        invariant 0 <= i
-        decreases len(cs) - i
-    {
-        if !is_word(cs[i]) && !is_byte(cs[i], '(') && !is_byte(cs[i], ')') && !is_byte(cs[i], '.') {
-            return false
-        }
-        i = i + 1
-    }
-    return true
-}
-
-// A termination measure for a loop condition `a < b`, `a <= b`, `a > b` or
-// `a >= b` whose sides are simple terms.
-fn measure(cond: Str) -> Option<Str> {
-    let ops = ["<=", ">=", "<", ">"]
-    var k = 0
-    while k < len(ops)
-        invariant 0 <= k
-        decreases len(ops) - k
-    {
-        let op = ops[k]
-        let at = find(cond, op)
-        if at >= 0 {
-            let a = substr(cond, 0, at)
-            let b = substr(cond, at + len(op), len(cond))
-            if simple_term(a) && simple_term(b) && !starts(b, "=") {
-                let x = trim(a)
-                let y = trim(b)
-                if op == "<=" {
-                    return Some(y + " - " + x + " + 1")
-                }
-                if op == ">=" {
-                    return Some(x + " - " + y + " + 1")
-                }
-                if op == "<" {
-                    return Some(y + " - " + x)
-                }
-                if y == "0" {
-                    return Some(x)
-                }
-                return Some(x + " - " + y)
-            }
-        }
-        k = k + 1
-    }
-    return None
 }
 
 // An import line of a file: its alias, path and 0-based line.
@@ -1017,37 +961,6 @@ pub fn suggest(d: load.Diag, src: Str) -> Option<Fix> {
     }
     if d.code == "K0204" && col >= 1 && chars_start(cs, min(col - 1, len(cs)), "println(") {
         return println_io(ls, l, col)
-    }
-    if d.code == "K0210" {
-        let t = trim_start(line)
-        if !starts(t, "while ") {
-            return None
-        }
-        var cond = trim_end(substr(t, 6, len(t)))
-        while ends(cond, "{")
-            decreases len(cond)
-        {
-            cond = substr(cond, 0, len(cond) - 1)
-        }
-        match measure(trim(cond)) {
-            Some(m) => {
-                var b = l
-                while b < len(ls) && !ends(trim_end(ls[b]), "{")
-                    invariant l <= b
-                    decreases len(ls) - b
-                {
-                    b = b + 1
-                }
-                if b >= len(ls) {
-                    return None
-                }
-                return fixed("add `decreases " + m + "` (the prover checks that it shrinks)",
-                    insert_before_brace(ls, b, indent_of(line), "decreases " + m))
-            }
-            None => {
-                return None
-            }
-        }
     }
     if d.code == "K0215" && contains(d.msg, " needs a `decreases` clause") {
         let sig = signature(ls, l)

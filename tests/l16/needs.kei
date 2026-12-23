@@ -1,0 +1,26 @@
+// What still has to be written: a measure where the condition compares no
+// integers with `<` or `>`, and what relates variables in another way.
+
+fn reached(n: Int) -> Int
+    requires 0 <= n
+{
+    var i = 0
+    while i != n {
+        i = i + 1
+    }
+    return i
+}
+
+fn halved(x: F64) -> Int
+    requires x == 100.0
+{
+    var t = x
+    while t > 1.0 {
+        t = t / 2.0
+    }
+    return 1
+}
+
+fn main(io: Io) {
+    println(io, reached(3) + halved(100.0))
+}

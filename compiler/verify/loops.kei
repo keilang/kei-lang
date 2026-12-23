@@ -1,0 +1,365 @@
+// ---- what the statements of a loop show about it (ADR 0140)
+//
+// A proof forgets the variables that a loop changes: at the head of the loop
+// each has any value of its type, and the invariants say what is known about
+// it. For the plainest changes the statements themselves say something:
+//
+// - A variable whose every change in the body is `v = v + c` for a constant
+//   c >= 0 is never below what it was before the loop. In a `for`, where the
+//   number of rounds so far is known, it has risen by at most c for each of
+//   the assignments and each round. The same downwards for `v = v - c`.
+// - If those assignments are statements of the body itself, not of a branch
+//   or a loop in it, and no `continue` skips them, it changes by the same
+//   amount in every round: in a `for` its value follows from the number of
+//   rounds, in a `while` from another variable that changes so.
+// - An array that changes only by `xs[i] = e` and `xs = push(xs, e)` has a
+//   length that these change by 0 and 1.
+// - A `while a < b` starts no round once `a` has reached `b`. If a round lets
+//   the distance shrink by at most c, then `a < b + c` holds after it: a
+//   counter that goes up by 1 stops exactly at its bound.
+//
+// All hold at the head of every round by induction over the rounds, for any
+// way through the body that gets there. They are read from the body
+// that is proved, so a changed body (`--spec-check`) has facts of its own. A
+// computation that overflows does not get to the next round: that it cannot
+// happen is an obligation of its own.
+
+import "github.com/keilang/kei-lang/compiler/parse"
+
+// Where code is: a statement of the loop's body, in a branch or another
+// part of one, or in a loop of the body.
+enum Place {
+    Always,
+    Sometimes,
+    Often,
+}
+
+// How the body of a loop changes a variable: its value, or its length for an
+// array.
+struct Change {
+    name: Str,
+    // the constants that all its assignments in the body add and subtract
+    up: Int,
+    down: Int,
+    // it is also counted up or down by a loop in the body, so more often
+    // than once in a round
+    up_inside: Bool,
+    down_inside: Bool,
+    // some of the assignments are in a branch or a loop of the body
+    sometimes: Bool,
+    // elements of the array are replaced or added
+    elements: Bool,
+    // it changes in another way, or it is declared in the body
+    other: Bool,
+} where 0 <= self.up && self.up <= 2000000000 && 0 <= self.down && self.down <= 2000000000
+
+fn unchanged(name: Str) -> Change {
+    return Change {
+        name: name,
+        up: 0,
+        down: 0,
+        up_inside: false,
+        down_inside: false,
+        sometimes: false,
+        elements: false,
+        other: false,
+    }
+}
+
+fn change_of(inout cs: [Change], name: Str) -> Int
+    ensures 0 <= result && result < len(cs)
+{
+    for i in 0..len(cs) {
+        if cs[i].name == name {
+            return i
+        }
+    }
+    cs = push(cs, unchanged(name))
+    return len(cs) - 1
+}
+
+// c in `v = v + c` or `v = v - c` for a constant c from 0 to a million, else -1.
+fn constant_step(p: parse.P, assign: parse.Node) -> Int
+    ensures -1 <= result && result <= 1000000
+{
+    let e = parse.node(p, kid(assign, 0))
+    let a = parse.node(p, kid(e, 0))
+    let b = parse.node(p, kid(e, 1))
+    if e.kind != "bin" || !(e.text == "+" || e.text == "-") || a.kind != "var" || a.text != assign.text {
+        return -1
+    }
+    return if b.kind == "int" && 0 <= b.num && b.num <= 1000000 { b.num } else { -1 }
+}
+
+// Whether the assignment is `xs = push(xs, e)`.
+fn adds_element(p: parse.P, assign: parse.Node) -> Bool {
+    let e = parse.node(p, kid(assign, 0))
+    let a = parse.node(p, kid(e, 0))
+    return e.kind == "call" && e.text == "push" && len(e.kids) == 2 && a.kind == "var" && a.text == assign.text
+}
+
+// Notes what the code below k does to variables. False if it is nested too
+// deeply to be read. `skips` is set if it can go to the next round before the
+// end of the body.
+fn note_changes(inout cs: [Change], inout skips: Bool, p: parse.P, k: Int, place: Place, fuel: Int) -> Bool
+    requires 0 <= fuel
+    decreases fuel
+{
+    if fuel == 0 {
+        return false
+    }
+    let n = parse.node(p, k)
+    let inside = place is Often
+    if n.kind == "assign" {
+        let c = constant_step(p, n)
+        let adds = adds_element(p, n)
+        let i = change_of(&cs, n.text)
+        cs[i].sometimes = cs[i].sometimes || !(place is Always)
+        if n.aux == "step" || c < 0 && !adds || cs[i].up > 1000000000 || cs[i].down > 1000000000 {
+            cs[i].other = true
+        } else if adds {
+            cs[i].elements = true
+            cs[i].up = cs[i].up + 1
+            cs[i].up_inside = cs[i].up_inside || inside
+        } else if parse.node(p, kid(n, 0)).text == "+" {
+            cs[i].up = cs[i].up + c
+            cs[i].up_inside = cs[i].up_inside || inside
+        } else {
+            cs[i].down = cs[i].down + c
+            cs[i].down_inside = cs[i].down_inside || inside
+        }
+    } else if n.kind == "assign-index" {
+        let i = change_of(&cs, n.text)
+        cs[i].elements = true
+    } else if n.kind == "assign-field" || n.kind == "inout" || n.kind == "let" || n.kind == "var" && len(n.kids) > 0 || n.kind == "bind" {
+        let i = change_of(&cs, n.text)
+        cs[i].other = true
+    } else if n.kind == "continue" && !inside {
+        skips = true
+    }
+    let below = if inside || n.kind == "while" { Often } else { Sometimes }
+    for i in 0..len(n.kids) {
+        if n.kids[i] >= 0 {
+            let read = note_changes(&cs, &skips, p, n.kids[i], below, fuel - 1)
+            if !read {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+fn times(c: Int, t: Str) -> Str {
+    return if c == 1 { t } else { "(* " + int_lit(c) + " " + t + ")" }
+}
+
+// What counts the rounds so far: `term`, from the variable `name`, is `by` for
+// each of them. "" if nothing does.
+struct Rounds {
+    name: Str,
+    term: Str,
+    by: Int,
+}
+
+// The variable, now `now` and `was` before the loop, against c for each round
+// so far: `now op was + c * rounds`.
+fn against(now: Str, op: Str, was: Str, c: Int, r: Rounds) -> Str {
+    if c == 0 {
+        return "(" + op + " " + now + " " + was + ")"
+    }
+    if r.by == 1 {
+        return "(" + op + " " + now + " (+ " + was + " " + times(c, r.term) + "))"
+    }
+    return "(" + op + " " + times(r.by, "(- " + now + " " + was + ")") + " " + times(c, r.term) + ")"
+}
+
+// The term that counts for a variable: its length for an array, else its
+// value. "" if there is none.
+fn measured(g: G, c: Change, b: Bind) -> Str {
+    if !c.elements {
+        return b.t
+    }
+    let t = tbase(g.prog, b.ty)
+    return if is_arr(t) && ported(g.prog, t) { "(ln_" + arr_name(g.prog, arr_elem(t)) + " " + b.t + ")" } else { "" }
+}
+
+// How far an expression of the loop's condition can go up and down in one
+// round, -1 for any distance, and its values before the loop and at the head.
+struct Range {
+    ok: Bool,
+    up: Int,
+    down: Int,
+    was: Str,
+    now: Str,
+}
+
+fn far(a: Int, b: Int) -> Int {
+    return if a < 0 || b < 0 || a > 1000000000000 || b > 1000000000000 { -1 } else { a + b }
+}
+
+// Reads variables, lengths, fields of variables, `+` and `-`. A variable that
+// changes in a way that is not a sum of constants is not read.
+fn range_of(inout g: G, u: Int, cs: [Change], k: Int, before: [Bind], head: [Bind], inout assume: [Int], fuel: Int) -> Range
+    requires 0 <= fuel
+    decreases fuel
+{
+    let p = unit_p(g.prog, u)
+    let n = parse.node(p, k)
+    let none = Range { ok: false, up: 0, down: 0, was: "", now: "" }
+    if fuel == 0 {
+        return none
+    }
+    if n.kind == "bin" && (n.text == "+" || n.text == "-") {
+        let a = range_of(&g, u, cs, kid(n, 0), before, head, &assume, fuel - 1)
+        let b = range_of(&g, u, cs, kid(n, 1), before, head, &assume, fuel - 1)
+        let adds = n.text == "+"
+        return Range {
+            ok: a.ok && b.ok,
+            up: far(a.up, if adds { b.up } else { b.down }),
+            down: far(a.down, if adds { b.down } else { b.up }),
+            was: "(" + n.text + " " + a.was + " " + b.was + ")",
+            now: "(" + n.text + " " + a.now + " " + b.now + ")",
+        }
+    }
+    if n.kind == "int" {
+        return Range { ok: true, up: 0, down: 0, was: int_lit(n.num), now: int_lit(n.num) }
+    }
+    let of_len = n.kind == "call" && n.text == "len"
+    let v = if of_len || n.kind == "field" { parse.node(p, kid(n, 0)) } else { n }
+    let b = env_get(before, v.text)
+    let h = env_get(head, v.text)
+    if v.kind != "var" || b < 0 || h < 0 {
+        return none
+    }
+    for c in cs {
+        if c.name == v.text {
+            let was = measured(g, c, before[b])
+            let now = measured(g, c, head[h])
+            if c.other || c.elements != of_len || n.kind == "field" || was == "" || now == "" {
+                return none
+            }
+            return Range {
+                ok: true,
+                up: if c.up_inside { -1 } else { c.up },
+                down: if c.down_inside { -1 } else { c.down },
+                was: was,
+                now: now,
+            }
+        }
+    }
+    let x = eval(&g, u, k, before, &assume, true, 8)
+    return Range { ok: tbase(g.prog, x.ty) == "Int", up: 0, down: 0, was: x.t, now: x.t }
+}
+
+// Assumes what the condition k of a `while` says after a round.
+fn assume_stops(inout g: G, u: Int, cs: [Change], k: Int, before: [Bind], head: [Bind], inout assume: [Int], fuel: Int)
+    requires 0 <= fuel
+    decreases fuel
+{
+    let n = parse.node(unit_p(g.prog, u), k)
+    if n.kind != "bin" || fuel == 0 {
+        return
+    }
+    if n.text == "&&" {
+        assume_stops(&g, u, cs, kid(n, 0), before, head, &assume, fuel - 1)
+        assume_stops(&g, u, cs, kid(n, 1), before, head, &assume, fuel - 1)
+        return
+    }
+    let less = n.text == "<" || n.text == "<="
+    if !(less || n.text == ">" || n.text == ">=") {
+        return
+    }
+    var facts = array(0, 0)
+    let a = range_of(&g, u, cs, kid(n, if less { 0 } else { 1 }), before, head, &facts, 8)
+    let b = range_of(&g, u, cs, kid(n, if less { 1 } else { 0 }), before, head, &facts, 8)
+    let c = far(a.up, b.down)
+    if !a.ok || !b.ok || c <= 0 {
+        return
+    }
+    assume = append(assume, facts)
+    let op = if n.text == "<" || n.text == ">" { "<" } else { "<=" }
+    let none_yet = "(= (- " + b.now + " " + a.now + ") (- " + b.was + " " + a.was + "))"
+    push_fact(&g, &assume, "(or (" + op + " " + a.now + " (+ " + b.now + " " + to_str(c) + ")) " + none_yet + ")")
+}
+
+// What counts the rounds of the loop with the condition k: the range of a
+// `for`, else the variable that changes by the smallest amount that is the
+// same in every round.
+fn rounds_of(g: G, p: parse.P, k: Int, cs: [Change], skips: Bool, before: [Bind], head: [Bind]) -> Rounds {
+    // a `for` counts from `$lo..` up to `$hi..` (compiler/parse)
+    let cond = parse.node(p, k)
+    let hi = parse.node(p, kid(cond, 1)).text
+    var out = Rounds { name: "", term: "", by: 0 }
+    if cond.kind == "bin" && cond.text == "<" && starts(hi, "$hi") {
+        let i = env_get(head, parse.node(p, kid(cond, 0)).text)
+        let lo = env_get(before, "$lo" + substr(hi, 3, len(hi)))
+        if i >= 0 && lo >= 0 {
+            return Rounds { name: head[i].name, term: "(- " + head[i].t + " " + before[lo].t + ")", by: 1 }
+        }
+    }
+    if skips {
+        return out
+    }
+    for c in cs {
+        let b = env_get(before, c.name)
+        let h = env_get(head, c.name)
+        let rises = c.up > c.down
+        let by = if rises { c.up - c.down } else { c.down - c.up }
+        if !c.other && !c.sometimes && by > 0 && (out.by == 0 || by < out.by) && b >= 0 && h >= 0 {
+            let was = measured(g, c, before[b])
+            let now = measured(g, c, head[h])
+            if was != "" && now != "" {
+                out = Rounds { name: c.name, term: "(- " + (if rises { now + " " + was } else { was + " " + now }) + ")", by: by }
+            }
+        }
+    }
+    return out
+}
+
+// Assumes what the loop s shows about the variables it changes:
+// `before` is what they were before the loop, `head` at the head of a round.
+fn assume_shown(inout g: G, u: Int, s: parse.Node, before: [Bind], head: [Bind], inout assume: [Int]) {
+    let p = unit_p(g.prog, u)
+    var cs = array(0, unchanged(""))
+    var skips = false
+    let body = parse.node(p, kid(s, 3)).kids
+    for i in 0..len(body) {
+        let read = note_changes(&cs, &skips, p, body[i], Always, 1000)
+        if !read {
+            return
+        }
+    }
+    let rounds = rounds_of(g, p, kid(s, 0), cs, skips, before, head)
+    if rounds.term != "" {
+        push_fact(&g, &assume, "(>= " + rounds.term + " 0)")
+        if rounds.by > 1 {
+            push_fact(&g, &assume, "(= (mod " + rounds.term + " " + to_str(rounds.by) + ") 0)")
+        }
+    }
+    for c in cs {
+        let b = env_get(before, c.name)
+        let h = env_get(head, c.name)
+        if !c.other && c.name != rounds.name && b >= 0 && h >= 0 {
+            let was = measured(g, c, before[b])
+            let now = measured(g, c, head[h])
+            if was == "" || now == "" {
+                continue
+            }
+            let counted = rounds.term != ""
+            if c.up == 0 && c.down == 0 || !c.sometimes && !skips && (counted || c.up == c.down) {
+                push_fact(&g, &assume, against(now, "=", was, c.up - c.down, rounds))
+                continue
+            }
+            if c.down == 0 || counted && !c.down_inside {
+                push_fact(&g, &assume, against(now, ">=", was, 0 - c.down, rounds))
+            }
+            if c.up == 0 || counted && !c.up_inside {
+                push_fact(&g, &assume, against(now, "<=", was, c.up, rounds))
+            }
+        }
+    }
+    let cond = parse.node(p, kid(s, 0))
+    if !starts(parse.node(p, kid(cond, 1)).text, "$hi") {
+        assume_stops(&g, u, cs, kid(s, 0), before, head, &assume, 100)
+    }
+}

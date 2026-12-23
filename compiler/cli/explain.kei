@@ -47,7 +47,7 @@ pub fn explanation(code: Str) -> Str {
         return "Capability misuse: capability values (`Io` and the narrower `Fs`, `Net`, `Clock`, `Rand`, `Env`, `Proc`, `Console`) can only be received as parameters and passed on; they cannot be created or stored. `capability Name = Net + Clock` names a set of them. A capability can be passed only where it holds every member the parameter needs: `Io` holds all, a set holds its members; never the other way round. A set member must be a narrow capability or another declared set, not `Io`, and sets cannot be defined in terms of themselves (ADR 0029, 0057)."
     }
     if code == "K0210" {
-        return "`while` loops must declare `decreases` so termination can be proved."
+        return "A `while` loop must end, and `decreases` says why: an `Int` that is never negative and gets smaller in every iteration. A loop whose condition compares integers (`i < n`) has one by itself (`n - i`); any other loop must state it."
     }
     if code == "K0211" {
         return "Invalid or missing `main`. The main package needs `fn main()` or `fn main(io: Io)`."

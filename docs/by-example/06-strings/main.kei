@@ -13,15 +13,10 @@ fn digits(s: Str) -> Int
     ensures 0 <= result && result <= len(s)
 {
     var n = 0
-    var i = 0
-    while i < len(s)
-        invariant 0 <= i && i <= len(s) && 0 <= n && n <= i
-        decreases len(s) - i
-    {
-        if '0' <= s[i] && s[i] <= '9' {
+    for c in s {
+        if '0' <= c && c <= '9' {
             n = n + 1
         }
-        i = i + 1
     }
     return n
 }

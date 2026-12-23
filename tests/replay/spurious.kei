@@ -1,19 +1,21 @@
-// The loop invariant forgets `i <= n`, so the prover cannot show `result == n`
+// The loop has no invariant about `s`, so the prover cannot show the result
 // and reports a counterexample from inside the loop. The code is right: running
 // it never breaks the contract, and `kei verify` says the counterexample was not
 // reproduced.
-fn count_up(n: Int) -> Int
+fn sum_up(n: Int) -> Int
     requires 0 <= n && n <= 1000
-    ensures result == n
+    ensures result >= 0
 {
+    var s = 0
     var i = 0
     while i < n
-        invariant 0 <= i
+        invariant s <= 1000 * i
         decreases n - i
     {
+        s = s + i
         i = i + 1
     }
-    return i
+    return s
 }
 
 fn main() {

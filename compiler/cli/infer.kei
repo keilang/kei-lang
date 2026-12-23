@@ -847,6 +847,9 @@ struct Site {
     // where the loop's `decreases` measure starts (invariants go before it)
     has_dec: Bool,
     dec: Pos,
+    // where the first statement of the body starts: if the source has no
+    // `decreases`, invariants go before the `{` in front of it
+    first: Pos,
 }
 
 fn sites(d: Decls, f: Int) -> [Site] {
@@ -879,6 +882,7 @@ fn site0() -> Site {
         after: -1,
         has_dec: false,
         dec: Pos { line: 0, col: 0 },
+        first: Pos { line: 0, col: 0 },
     }
 }
 
@@ -932,6 +936,7 @@ fn walk(d: Decls, ss: [Int], env0: Vars, out0: [Site], fuel: Int) -> [Site]
                 after: after,
                 has_dec: has_dec,
                 dec: dec,
+                first: if len(body) > 0 { node_pos(c, body[0]) } else { Pos { line: 0, col: 0 } },
             }
             out = push(out, st)
             out = walk(d, body, env, out, fuel - 1)
@@ -2610,99 +2615,82 @@ fn suggestion_text(s: Suggestion, fname: Str) -> Str {
     return o
 }
 
-// The edit that inserts the invariants into the loops of `src`, just
-// before each loop's `decreases` clause (after any invariants it has).
+// The invariants of s for the loop at `at`, one to a line.
+fn clauses_for(s: Suggestion, at: Pos, between: Str) -> Str {
+    var out = ""
+    for t in 0..min(len(s.texts), len(s.sites)) {
+        if s.sites[t].line == at.line && s.sites[t].col == at.col {
+            out = out + (if out == "" { "" } else { between }) + "invariant " + s.texts[t]
+        }
+    }
+    return out
+}
+
+// The edits that put the invariants of s before the `{` of the loop w.
+fn before_body(s: Suggestion, w: Site, ls: [Str]) -> [Edit] {
+    let brace = keyword_before(ls, w.first, "{")
+    if !brace.ok || w.at.line < 1 || w.at.line > brace.line || brace.line > len(ls) || !small(brace.line) || len(ls[brace.line - 1]) > big() {
+        return []
+    }
+    // one that something follows on its line is left alone
+    if width(trim_end(ls[brace.line - 1])) != brace.col {
+        return []
+    }
+    let base = indent_of(ls[w.at.line - 1])
+    return insert_before_brace(ls, brace.line - 1, base, clauses_for(s, w.at, "\n" + base + "    "))
+}
+
+// The edits that put the invariants of s into the loop w: just before its
+// `decreases` clause (after any invariants it has), or before its body if it
+// has none.
+fn into_loop(s: Suggestion, w: Site, ls: [Str]) -> [Edit] {
+    let kw = keyword_before(ls, w.dec, "decreases")
+    if !w.has_dec || !kw.ok || kw.line < 1 || kw.line > len(ls) {
+        return before_body(s, w, ls)
+    }
+    var head = ""
+    for h, c in chars(ls[kw.line - 1]) {
+        if h + 1 < kw.col {
+            head = head + c
+        }
+    }
+    let between = if trim(head) == "" { "\n" + head } else { " " }
+    return [Edit { line: kw.line, col: kw.col, end_line: kw.line, end_col: kw.col, text: clauses_for(s, w.at, between) + between }]
+}
+
+// The edit that inserts the invariants into the loops of `src`.
 struct FixOf {
     ok: Bool,
     fix: Fix,
 }
 
 fn suggestion_fix(s: Suggestion, src: Str) -> FixOf {
-    let none = FixOf { ok: false, fix: no_fix() }
     let ls = lines(src)
-    var edits = array(0, Edit { line: 0, col: 0, end_line: 0, end_col: 0, text: "" })
-    edits = []
-    var i = 0
-    while i < len(s.sites)
-        invariant 0 <= i
-        decreases len(s.sites) - i
-    {
-        let at = s.sites[i]
+    var edits: [Edit] = []
+    for i, at in s.sites {
         // one edit for each run of invariants of a loop
         if i == 0 || s.sites[i - 1].line != at.line || s.sites[i - 1].col != at.col {
-            var measure = Pos { line: 0, col: 0 }
-            var found = false
-            var j = 0
-            while j < len(s.loops) && !found
-                invariant 0 <= j
-                decreases len(s.loops) - j
-            {
-                if s.loops[j].at.line == at.line && s.loops[j].at.col == at.col {
-                    if !s.loops[j].has_dec {
-                        return none
-                    }
-                    measure = s.loops[j].dec
-                    found = true
+            var loop_at = site0()
+            for w in s.loops {
+                if w.at.line == at.line && w.at.col == at.col {
+                    loop_at = w
                 }
-                j = j + 1
             }
-            if !found {
-                return none
+            let es = into_loop(s, loop_at, ls)
+            if len(es) == 0 {
+                return FixOf { ok: false, fix: no_fix() }
             }
-            let kw = keyword_before(ls, measure, "decreases")
-            if !kw.ok {
-                return none
+            for e in es {
+                edits = push(edits, e)
             }
-            var line_chars = array(0, "")
-            if 0 < kw.line && kw.line <= len(ls) {
-                line_chars = chars(ls[kw.line - 1])
-            }
-            var head = ""
-            var h = 0
-            while h < len(line_chars) && h + 1 < kw.col
-                invariant 0 <= h
-                decreases len(line_chars) - h
-            {
-                head = head + line_chars[h]
-                h = h + 1
-            }
-            let alone = trim(head) == ""
-            var ins = ""
-            var t = 0
-            while t < len(s.texts) && t < len(s.sites)
-                invariant 0 <= t
-                decreases len(s.texts) - t
-            {
-                if s.sites[t].line == at.line && s.sites[t].col == at.col {
-                    if alone {
-                        ins = ins + "invariant " + s.texts[t] + "\n" + head
-                    } else {
-                        ins = ins + "invariant " + s.texts[t] + " "
-                    }
-                }
-                t = t + 1
-            }
-            edits = push(edits, Edit { line: kw.line, col: kw.col, end_line: kw.line, end_col: kw.col, text: ins })
         }
-        i = i + 1
-    }
-    var plural = ""
-    if len(s.texts) > 1 {
-        plural = "s"
     }
     var names = ""
-    i = 0
-    while i < len(s.texts)
-        invariant 0 <= i
-        decreases len(s.texts) - i
-    {
-        if i > 0 {
-            names = names + ", "
-        }
-        names = names + "`" + s.texts[i] + "`"
-        i = i + 1
+    for i, t in s.texts {
+        names = names + (if i > 0 { ", " } else { "" }) + "`" + t + "`"
     }
-    return FixOf { ok: true, fix: Fix { description: "add the loop invariant" + plural + " " + names, edits: edits } }
+    let what = if len(s.texts) > 1 { "invariants " } else { "invariant " }
+    return FixOf { ok: true, fix: Fix { description: "add the loop " + what + names, edits: edits } }
 }
 
 // (line, column) of `word` when it is the token right before `at` (white

@@ -13,7 +13,7 @@ kei test docs/by-example/18-tests           # 契約から作った性質テス�
 | 1 | Hello: `main` と `Io` ケイパビリティ | [01-hello](01-hello/main.kei) |
 | 2 | 値: `let`・`var`・基本の型・暗黙の変換がないこと | [02-values](02-values/main.kei) |
 | 3 | 契約: `requires` と `ensures` | [03-contracts](03-contracts/main.kei) |
-| 4 | ループ: `invariant` と `decreases` | [04-loops](04-loops/main.kei) |
+| 4 | ループ: `for`・`while` と `invariant` | [04-loops](04-loops/main.kei) |
 | 5 | 配列: 値としての配列・`push`・`forall`/`exists` | [05-arrays](05-arrays/main.kei) |
 | 6 | 文字列: バイト列・`substr`・`std/strings` | [06-strings](06-strings/main.kei) |
 | 7 | 構造体と `inout` | [07-structs](07-structs/main.kei) |

@@ -1,0 +1,808 @@
+// False contracts about what a loop does to its variables, next to the facts
+// that the verifier reads from the body (roadmap L16): none may be proved.
+// Every bound is one off, or belongs to a loop that changes in another way.
+
+fn bump(inout n: Int)
+    requires n < 1000000
+    ensures n == old(n) + 1
+{
+    n = n + 1
+}
+
+fn grow(inout xs: [Int]) {
+    xs = push(xs, 1)
+}
+
+// `right_` functions are true, and proved from the same facts.
+fn right_two(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures 0 <= result && result <= 3 * k
+{
+    var n = 0
+    for i in 0..k {
+        if i % 2 == 0 {
+            n = n + 1
+        }
+        n = n + 2
+    }
+    return n
+}
+
+fn wrong_two(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result <= 2 * k
+{
+    var n = 0
+    for i in 0..k {
+        if i % 2 == 0 {
+            n = n + 1
+        }
+        n = n + 2
+    }
+    return n
+}
+
+fn wrong_least(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures 1 <= result
+{
+    var n = 0
+    for i in 0..k {
+        n = n + 1
+    }
+    return n
+}
+
+fn wrong_from(k: Int) -> Int
+    requires 5 <= k && k <= 1000
+    ensures result <= k - 6
+{
+    var n = 0
+    for i in 5..k {
+        n = n + 1
+    }
+    return n
+}
+
+fn wrong_nested(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result <= k
+{
+    var n = 0
+    for i in 0..k {
+        for j in 0..k {
+            if n < 100000 {
+                n = n + 1
+            }
+        }
+    }
+    return n
+}
+
+fn wrong_nested_down(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures 0 - k <= result
+{
+    var n = 0
+    for i in 0..k {
+        n = n + 1
+        for j in 0..k {
+            if n > -100000 {
+                n = n - 1
+            }
+        }
+    }
+    return n
+}
+
+fn wrong_both(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures 0 <= result
+{
+    var n = 0
+    for i in 0..k {
+        if i > 3 {
+            n = n - 1
+            continue
+        }
+        n = n + 1
+    }
+    return n
+}
+
+fn wrong_both_while(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures 0 <= result
+{
+    var n = 0
+    var i = 0
+    while i < k {
+        if i > 3 && n > -5000 {
+            n = n - 1
+        }
+        i = i + 1
+    }
+    return n
+}
+
+fn wrong_reset(k: Int) -> Int
+    requires 10 <= k && k <= 1000
+    ensures 10 <= result
+{
+    var n = 10
+    for i in 0..k {
+        n = n + 1
+        if i == 7 {
+            n = 0
+        }
+    }
+    return n
+}
+
+fn wrong_other_way_round(k: Int) -> Int
+    requires 1 <= k && k <= 1000
+    ensures 0 <= result
+{
+    var n = 0
+    for i in 0..k {
+        if -5000 < n && n < 5000 {
+            n = 1 - n
+            n = n - 1
+        }
+        if i == 0 {
+            n = n - 1
+        }
+    }
+    return n
+}
+
+fn wrong_double(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result <= 1 + k
+{
+    var n = 1
+    for i in 0..k {
+        if n < 5000 {
+            n = n + n
+        }
+    }
+    return n
+}
+
+fn wrong_by_call(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result <= k
+{
+    var n = 0
+    for i in 0..k {
+        n = n + 1
+        if n < 5000 {
+            bump(&n)
+        }
+    }
+    return n
+}
+
+fn wrong_after_break(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result < k
+{
+    var n = 0
+    for i in 0..k {
+        n = n + 1
+        if i == 10 {
+            break
+        }
+    }
+    return n
+}
+
+fn wrong_in_match(k: Int, o: Option<Int>) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result <= k
+{
+    var n = 0
+    for i in 0..k {
+        match o {
+            Some(v) => {
+                n = n + 2
+            }
+            None => {
+                n = n + 1
+            }
+        }
+    }
+    return n
+}
+
+fn right_length(xs: [Int]) -> [Int]
+    ensures len(result) == len(xs)
+{
+    var out = xs
+    for i, x in xs {
+        out[i] = 0
+        out[len(xs) - 1 - i] = x
+    }
+    return out
+}
+
+fn wrong_length_push(xs: [Int]) -> [Int]
+    ensures len(result) == len(xs)
+{
+    var out = xs
+    for i in 0..len(xs) {
+        if i < len(out) {
+            out[i] = 0
+        }
+        out = push(out, 1)
+    }
+    return out
+}
+
+fn wrong_length_call(xs: [Int]) -> [Int]
+    ensures len(result) == len(xs)
+{
+    var out = xs
+    for i in 0..len(xs) {
+        if i < len(out) {
+            out[i] = 0
+        }
+        grow(&out)
+    }
+    return out
+}
+
+fn wrong_length_new(xs: [Int]) -> [Int]
+    ensures len(result) == len(xs)
+{
+    var out = xs
+    for i in 0..len(xs) {
+        if i < len(out) {
+            out[i] = 0
+        }
+        out = [1]
+    }
+    return out
+}
+
+fn wrong_elements(xs: [Int]) -> [Int]
+    requires len(xs) > 0
+    ensures result[0] == xs[0]
+{
+    var out = xs
+    for i in 0..len(xs) {
+        out[i] = 0
+    }
+    return out
+}
+
+struct Tally { n: Int, m: Int }
+
+fn wrong_field(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result == 0
+{
+    var t = Tally { n: 0, m: 0 }
+    for i in 0..k {
+        if t.n < 5000 {
+            t.n = t.n + 1
+        }
+    }
+    return t.n
+}
+
+fn wrong_stuck(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+{
+    var i = 0
+    while i < k {
+        if i > 3 {
+            i = i + 1
+        }
+    }
+    return i
+}
+
+// In every round, and by how much.
+fn right_steps(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result == 5 * k
+{
+    var i = 0
+    var n = 0
+    var m = 0 - k
+    while i < k {
+        n = n + 3
+        i = i + 1
+        m = m - 1
+        n = n - 1
+    }
+    return n * 2 - m - k + i - i
+}
+
+fn wrong_steps(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result == 3 * k
+{
+    var i = 0
+    var n = 0
+    while i < k {
+        n = n + 3
+        i = i + 1
+        n = n - 1
+    }
+    return n
+}
+
+fn wrong_skipped(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result == k
+{
+    var n = 0
+    for i in 0..k {
+        if i == 7 {
+            continue
+        }
+        n = n + 1
+    }
+    return n
+}
+
+fn wrong_skipped_while(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result == k
+{
+    var i = 0
+    var n = 0
+    while i < k {
+        i = i + 1
+        if i == 7 {
+            continue
+        }
+        n = n + 1
+    }
+    return n
+}
+
+fn wrong_left(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result == k
+{
+    var n = 0
+    for i in 0..k {
+        if i == 7 {
+            break
+        }
+        n = n + 1
+    }
+    return n
+}
+
+fn wrong_branch(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result == k
+{
+    var i = 0
+    var n = 0
+    while i < k {
+        i = i + 1
+        if i != 7 {
+            n = n + 1
+        }
+    }
+    return n
+}
+
+fn wrong_left_between(k: Int) -> Int
+    requires 1 <= k && k <= 1000
+    ensures result == 0
+{
+    var i = 0
+    var n = 0
+    while i < k {
+        i = i + 1
+        if i == k {
+            break
+        }
+        n = n + 1
+    }
+    return i - n
+}
+
+fn wrong_down(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result == k
+{
+    var i = k
+    var n = 0
+    while i > 0 {
+        i = i - 1
+        n = n - 1
+    }
+    return n
+}
+
+fn right_down(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result == k
+{
+    var i = k
+    var n = 0
+    while i > 0 {
+        i = i - 1
+        n = n + 1
+    }
+    return n
+}
+
+fn right_pushed(xs: [Int]) -> [Int]
+    ensures len(result) == len(xs)
+{
+    var out: [Int] = []
+    for x in xs {
+        out = push(out, x)
+    }
+    return out
+}
+
+fn right_some_pushed(xs: [Int]) -> [Int]
+    ensures len(result) <= len(xs)
+{
+    var out: [Int] = []
+    for x in xs {
+        if x > 0 {
+            out = push(out, x)
+        }
+    }
+    return out
+}
+
+fn wrong_some_pushed(xs: [Int]) -> [Int]
+    ensures len(result) == len(xs)
+{
+    var out: [Int] = []
+    for x in xs {
+        if x > 0 {
+            out = push(out, x)
+        }
+    }
+    return out
+}
+
+fn wrong_pushed_twice(xs: [Int]) -> [Int]
+    ensures len(result) <= len(xs)
+{
+    var out: [Int] = []
+    for x in xs {
+        out = push(out, x)
+        if x > 0 {
+            out = push(out, x)
+        }
+    }
+    return out
+}
+
+fn wrong_pushed_other(xs: [Int]) -> [Int]
+    ensures len(result) == len(xs)
+{
+    var out: [Int] = []
+    for x in xs {
+        out = push(xs, x)
+    }
+    return out
+}
+
+fn wrong_pushed_inside(xs: [Int]) -> [Int]
+    ensures len(result) == len(xs)
+{
+    var out: [Int] = []
+    for x in xs {
+        for y in xs {
+            out = push(out, y)
+        }
+    }
+    return out
+}
+
+fn wrong_full(xs: [Int]) -> Int
+    ensures 1 == 2
+{
+    var out = xs
+    for x in xs {
+        out = push(out, x)
+        out[0] = x
+    }
+    return len(out)
+}
+
+// What the condition says after a round.
+fn right_stops(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result == k
+{
+    var i = 0
+    while i < k {
+        i = i + 1
+    }
+    return i
+}
+
+fn wrong_stops_by_two(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result == k
+{
+    var i = 0
+    while i < k {
+        i = i + 2
+    }
+    return i
+}
+
+fn right_stops_by_two(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures k <= result && result <= k + 1
+{
+    var i = 0
+    while i < k {
+        i = i + 2
+    }
+    return i
+}
+
+fn wrong_stops_from_above(k: Int) -> Int
+    requires -5 <= k && k <= 1000
+    ensures result <= k
+{
+    var i = 0
+    while i < k {
+        i = i + 1
+    }
+    return i
+}
+
+fn wrong_stops_with_equal(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result <= k
+{
+    var i = 0
+    while i <= k {
+        i = i + 1
+    }
+    return i
+}
+
+fn wrong_moving_bound(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result >= 0
+{
+    var i = 0
+    var j = k
+    while i < j {
+        i = i + 1
+        j = j - 1
+    }
+    return j - i
+}
+
+fn right_moving_bound(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result >= -1
+{
+    var i = 0
+    var j = k
+    while i < j {
+        i = i + 1
+        j = j - 1
+    }
+    return j - i
+}
+
+fn wrong_either(k: Int, n: Int) -> Int
+    requires 0 <= k && k <= 1000 && 0 <= n && n <= 1000
+    ensures result <= k
+{
+    var i = 0
+    while i < k || i < n
+        decreases 2000 - i
+    {
+        i = i + 1
+    }
+    return i
+}
+
+fn wrong_inner(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result <= k + 1
+{
+    var i = 0
+    while i < k {
+        i = i + 1
+        for j in 0..k {
+            if i < 100000 {
+                i = i + 1
+            }
+        }
+    }
+    return i
+}
+
+fn wrong_bound_changes(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result <= 1
+{
+    var i = 0
+    var b = k
+    while i < b {
+        i = i + 1
+        if i == b {
+            b = 0
+        }
+    }
+    return i - b
+}
+
+fn wrong_length_stops(xs: [Int]) -> [Int]
+    requires len(xs) <= 5
+    ensures len(result) == 10
+{
+    var out = xs
+    while len(out) < 10 {
+        out = push(out, 0)
+        if len(out) % 2 == 1 {
+            out = push(out, 0)
+        }
+    }
+    return out
+}
+
+fn right_length_stops(xs: [Int]) -> [Int]
+    requires len(xs) <= 5
+    ensures len(result) == 10
+{
+    var out = xs
+    while len(out) < 10 {
+        out = push(out, 0)
+    }
+    return out
+}
+
+fn wrong_pairs(xs: [Int]) -> Int
+    ensures result == len(xs)
+{
+    var i = 0
+    while i + 1 < len(xs) {
+        i = i + 1
+    }
+    return i
+}
+
+fn right_pairs(xs: [Int]) -> Int
+    ensures len(xs) == 0 || result == len(xs) - 1
+{
+    var i = 0
+    while i + 1 < len(xs) {
+        i = i + 1
+    }
+    return i
+}
+
+fn wrong_down_past(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result == 0
+{
+    var i = k
+    while i >= 0 {
+        i = i - 1
+    }
+    return i
+}
+
+fn right_even(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result % 2 == 0
+{
+    var i = 0
+    while i < k {
+        i = i + 2
+    }
+    return i
+}
+
+fn wrong_even(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures result % 4 == 0
+{
+    var i = 0
+    while i < k {
+        i = i + 2
+    }
+    return i
+}
+
+fn right_counted(xs: [Int], k: Int) -> Int
+    ensures 0 <= result && result <= len(xs)
+{
+    var i = 0
+    var n = 0
+    while i < len(xs) {
+        if xs[i] > k {
+            n = n + 1
+        }
+        i = i + 1
+    }
+    return n
+}
+
+fn wrong_counted(xs: [Int], k: Int) -> Int
+    ensures 0 <= result && result < len(xs)
+{
+    var i = 0
+    var n = 0
+    while i < len(xs) {
+        if xs[i] > k {
+            n = n + 1
+        }
+        i = i + 1
+    }
+    return n
+}
+
+fn wrong_counted_by_two(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures 2 * result <= k
+{
+    var i = 0
+    var n = 0
+    while i < k {
+        if i % 3 != 1 {
+            n = n + 1
+        }
+        i = i + 2
+    }
+    return n
+}
+
+fn right_counted_by_two(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures 2 * result <= k + 1
+{
+    var i = 0
+    var n = 0
+    while i < k {
+        if i % 3 != 1 {
+            n = n + 1
+        }
+        i = i + 2
+    }
+    return n
+}
+
+fn wrong_count_down(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures 1 - k <= result
+{
+    var i = k
+    var n = 0
+    while i > 0 {
+        if i != 7 {
+            n = n - 1
+        }
+        i = i - 1
+    }
+    return n
+}
+
+fn right_count_down(k: Int) -> Int
+    requires 0 <= k && k <= 1000
+    ensures 0 - k <= result && result <= 0
+{
+    var i = k
+    var n = 0
+    while i > 0 {
+        if i != 7 {
+            n = n - 1
+        }
+        i = i - 1
+    }
+    return n
+}

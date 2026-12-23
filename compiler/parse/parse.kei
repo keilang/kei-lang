@@ -2091,6 +2091,11 @@ fn while_stmt(toks: [lex.Token], inout p: P) -> Int
         }
     }
     let inv = add(&p, mk("inv", "", t.line, t.col, invs))
+    var guessed = ""
+    if dec < 0 {
+        dec = measure_of(&p, cond, 1000)
+        guessed = if dec < 0 { "" } else { "guessed" }
+    }
     let outer = p.counter
     p.counter = ""
     let body = block(toks, &p)
@@ -2098,8 +2103,90 @@ fn while_stmt(toks: [lex.Token], inout p: P) -> Int
     if p.failed {
         return -1
     }
-    let k = add(&p, mk("while", "", t.line, t.col, [cond, inv, dec, body]))
+    let k = add(&p, mk("while", guessed, t.line, t.col, [cond, inv, dec, body]))
     return k
+}
+
+// The measure that the condition k of a loop without `decreases` suggests, or
+// -1: `b - a` for `a < b` and `a <= b`, `a - b` for `a > b` and `a >= b`. In a
+// chain of `&&` it is the first such comparison.
+fn measure_of(inout p: P, k: Int, fuel: Int) -> Int
+    requires tree(p) && ref(p, k) && 0 <= fuel
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+    decreases fuel
+{
+    let n = node(p, k)
+    let sides = refs_of(p, n.kids)
+    if n.kind != "bin" || len(sides) != 2 || fuel == 0 {
+        return -1
+    }
+    if n.text == "&&" {
+        let m = measure_of(&p, sides[0], fuel - 1)
+        if m >= 0 {
+            return m
+        }
+        return measure_of(&p, sides[1], fuel - 1)
+    }
+    let up = n.text == "<" || n.text == "<="
+    if !(up || n.text == ">" || n.text == ">=") || !plain(p, sides[0], fuel - 1) || !plain(p, sides[1], fuel - 1) {
+        return -1
+    }
+    let a = same_again(&p, sides[0], fuel - 1)
+    let b = same_again(&p, sides[1], fuel - 1)
+    let from = if up { b } else { a }
+    let less = if up { a } else { b }
+    let m = add(&p, mk("bin", "-", n.line, n.col, [from, less]))
+    return m
+}
+
+// Whether k can stand in a measure as it is: variables, fields, elements,
+// lengths and arithmetic.
+fn plain(p: P, k: Int, fuel: Int) -> Bool
+    requires 0 <= fuel
+    decreases fuel
+{
+    let n = node(p, k)
+    let ok = n.kind == "var" || n.kind == "int" || n.kind == "field" || n.kind == "index" || n.kind == "neg" || n.kind == "bin" && (n.text == "+" || n.text == "-" || n.text == "*") || n.kind == "call" && n.text == "len"
+    if !ok || fuel == 0 {
+        return false
+    }
+    for i in 0..len(n.kids) {
+        if !plain(p, n.kids[i], fuel - 1) {
+            return false
+        }
+    }
+    return true
+}
+
+// A copy of the expression k.
+fn same_again(inout p: P, k: Int, fuel: Int) -> Int
+    requires tree(p) && ref(p, k) && 0 <= fuel
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+    decreases fuel
+{
+    if k < 0 || fuel == 0 {
+        return k
+    }
+    var n = node(p, k)
+    var kids = none()
+    let n0 = len(p.nodes)
+    let pos = p.pos
+    let failed = p.failed
+    let old_kids = refs_of(p, n.kids)
+    for i in 0..len(old_kids)
+        invariant tree(p) && refs(p, kids) && refs(p, old_kids) && n0 <= len(p.nodes)
+        invariant p.pos == pos && p.failed == failed
+    {
+        let c = same_again(&p, old_kids[i], fuel - 1)
+        kids = push(kids, c)
+    }
+    n.kids = kids
+    let c = add(&p, n)
+    return c
 }
 
 // `for i in lo..hi invariant ... { body }` (roadmap L10, ADR 0087): a

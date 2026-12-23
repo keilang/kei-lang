@@ -1,10 +1,40 @@
 // Kei by Example: Loops
 //
-// `while` is the only loop. Each loop says why it stops (`decreases`: a
-// number that stays non-negative and shrinks on every iteration) and what
-// stays true while it runs (`invariant`). After the loop the prover knows
-// only the invariants and that the condition is false, so the invariant
-// carries everything the rest of the function needs.
+// `for i in lo..hi` goes through a range, `for x in xs` through an array,
+// and `while` runs as long as its condition holds. The prover checks that
+// every loop ends. It reads from the body how far a counter has moved, so a
+// loop that only counts needs nothing else. What it cannot read is written
+// as an `invariant`: something that is true before each round, and that the
+// rest of the function needs after the loop.
+
+// How many of the numbers are above the limit.
+fn above(xs: [Int], limit: Int) -> Int
+    ensures 0 <= result && result <= len(xs)
+{
+    var n = 0
+    for x in xs {
+        if x > limit {
+            n = n + 1
+        }
+    }
+    return n
+}
+
+// The number of decimal digits of n.
+fn digits(n: Int) -> Int
+    requires 0 <= n && n <= 1000000000
+    ensures 1 <= result
+{
+    var rest = n / 10
+    var count = 1
+    while rest > 0
+        invariant count + rest <= n + 1
+    {
+        rest = rest / 10
+        count = count + 1
+    }
+    return count
+}
 
 // 1 + 2 + ... + n, with the formula as the contract.
 fn sum_to(n: Int) -> Int
@@ -12,23 +42,23 @@ fn sum_to(n: Int) -> Int
     ensures result == n * (n + 1) / 2
 {
     var total = 0
-    var i = 0
-    while i < n
-        invariant 0 <= i && i <= n
+    for i in 0..n
         invariant total == i * (i + 1) / 2
-        decreases n - i
     {
-        i = i + 1
-        total = total + i
+        total = total + i + 1
     }
     return total
 }
 
 fn main(io: Io) {
+    println(io, above([3, 9, 2, 7], 5))
+    println(io, digits(2048))
     println(io, sum_to(10))
     println(io, sum_to(1000))
 }
 
 // Output:
+// 2
+// 4
 // 55
 // 500500
