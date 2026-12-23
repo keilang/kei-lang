@@ -2367,10 +2367,7 @@ fn check_fn(inout c: Ck, f: FDecl, recursive: Bool) {
     push_frame(&c)
     if is_spec(f.kind) {
         if f.ebody >= 0 {
-            let t = expr(&c, f.ebody, 1, fuel)
-            if t != "" && !compatible(c, f.ret, t) {
-                mismatch(&c, f.ebody, f.ret, t)
-            }
+            expect_ty(&c, f.ebody, f.ret, 1, fuel)
         }
     } else if f.kind == "extern" {
         if !starts_with(f.name, "std/") {
@@ -3695,6 +3692,10 @@ fn expr_var(inout c: Ck, k: Int, name: Str, want: Str, fn_ok: Bool, md: Int, g: 
             return c.result_ty
         }
         err(&c, "K0207", k, "`result` can only be used in `ensures`")
+        return ""
+    }
+    if name == "_" {
+        errh(&c, "K0201", k, "`_` has no value to use: it says that a value is not needed", "give the value a name")
         return ""
     }
     if name == "self" && !v.found {

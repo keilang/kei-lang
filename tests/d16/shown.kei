@@ -1,0 +1,26 @@
+// A counterexample writes values as a program does: `Some(..)`, without the
+// package and the type arguments, and what a pattern calls `r` is `r`
+// (roadmap D16).
+struct Link { to: Int }
+enum Shape { Dot, Line(Link) }
+
+fn followed(a: Option<Link>, s: Shape) -> Int
+    requires a is Some && s is Line
+    ensures result == 0
+{
+    return match a { Some(l) => l.to, None => 0 }
+}
+
+enum Tree { Leaf, Node(Tree, Int, Tree) }
+
+fn below(t: Tree) -> Int
+    requires t is Node
+    ensures result == 1
+{
+    match t {
+        Node(_, _, r) => {
+            return match r { Node(_, v, _) => v, Leaf => 1 }
+        }
+        Leaf => { return 1 }
+    }
+}

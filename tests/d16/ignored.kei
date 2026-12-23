@@ -1,0 +1,10 @@
+// What `_` stands for is still computed, and proved (ADR 0127).
+fn half(n: Int) -> Int
+    requires n % 2 == 0
+{
+    return n / 2
+}
+
+fn main(io: Io) {
+    let _ = half(3)
+}

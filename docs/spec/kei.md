@@ -13,15 +13,15 @@ Kei is a programming language whose compiler proves programs correct. You write 
 7. `kei fmt PATH`: the one standard layout (CI runs `kei fmt --check .`).
 8. Before handing work back: `kei cert PATH > new.json`, `kei cert --diff old.json new.json` against a certificate saved before editing, and `kei review --markdown` for the pull request.
 
-Rules: never weaken a contract to make a proof pass (say the contract is wrong and stop); never use the escape hatches (`--no-verify`, `--allow-tested`, a raised `--timeout`, `extern fn`); always pass `--strict` (or set `KEI_STRICT=1`). When a proof is stuck, simplify the code: small functions with straight-line bodies prove faster and more reliably than large ones.
+Rules: never weaken a contract to make a proof pass (say the contract is wrong and stop); never use the escape hatches (`--no-verify`, `--allow-tested`, a raised `--timeout`, `extern fn`); always pass `--strict` (or set `KEI_STRICT=1`). When a proof is stuck, simplify the code: small functions with straight-line bodies prove best.
 
 ## Lexical structure
 
-- Source files are UTF-8 text with the extension `.kei`. Comments run from `//` to the end of the line; there are no block comments.
-- Names are ASCII letters, digits and `_`, starting with a letter or `_`. Shadowing is not allowed: a name is declared once in a function, and a local cannot reuse a parameter's name.
+- Source files are UTF-8 text with the extension `.kei`. Comments run from `//` to the end of the line.
+- Names are ASCII letters, digits and `_`, starting with a letter or `_`. Names never shadow: a function declares each one once, parameters included. `_` is no name but marks a local that is not needed, any number of times, and is never read: `let _ = f(x)`, `Node(_, v, _)`.
 - Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma example protocol action actor implements refines capability`. The names `for`, `scope`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `select`, `after_millis`, `result`, `self` and `old` have meaning only in their positions.
 - Integer literals are decimal (`42`, `1_000_000`); there are no hex, octal or binary literals. A literal outside the 64-bit range is `K0102`.
-- `F64` literals have digits on both sides of the point and an optional exponent: `2.0`, `0.5`, `1.0e-9`, `6.02e23`; `1e5`, `.5` and `2.` are not literals. A literal that rounds to infinity is `K0102`.
+- `F64` literals have digits on both sides of the point and an optional exponent: `0.5`, `1.0e-9`; `1e5`, `.5` and `2.` are not literals. A literal that rounds to infinity is `K0102`.
 - String literals use double quotes; character literals use single quotes and denote the byte value as an `Int` (`'a'` is 97). The only escapes are `\n \t \r \0 \\ \' \"`; any other escape is `K0101`.
 - Statements end at the end of the line; there are no semicolons.
 
@@ -415,7 +415,7 @@ The check covers the Kei source: what the C compiler and the processor make of i
 
 ### Loops
 
-Every `while` has zero or more `invariant` clauses and one `decreases` clause (`K0210`). The prover checks that each invariant holds on entry and is preserved by the body, and that the `decreases` expression is non-negative and strictly smaller after each iteration. After the loop it knows only the negated condition and the invariants about the variables the loop modifies, so the invariant must carry everything the rest of the function needs.
+Every `while` has zero or more `invariant` clauses and one `decreases` clause (`K0210`). The prover checks that each invariant holds on entry and is preserved by the body, and that `decreases` is non-negative and smaller after each iteration. After the loop it knows only the negated condition and the invariants about the variables the loop modifies, so the invariants must say everything that the rest of the function needs.
 
 `for i in lo..hi` runs its block for `i` from `lo` up to `hi - 1`, reading the bounds once. It is a `while` that already has `lo <= i <= hi` (for a non-empty range) and its `decreases`; write the other invariants. `i` cannot be assigned (`K0203`).
 

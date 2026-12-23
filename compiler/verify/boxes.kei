@@ -73,6 +73,13 @@ fn unboxed_node(p: parse.P, n: parse.Node, boxed: Ix) -> parse.Node {
             }
         }
     }
+    if m.kind == "var" || m.kind == "bind" {
+        // the name that the program gave it, also for the counterexamples
+        let i = box_at(m.text)
+        if i > 0 {
+            m.text = substr(m.text, 0, i)
+        }
+    }
     return m
 }
 

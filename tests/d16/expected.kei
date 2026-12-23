@@ -1,0 +1,89 @@
+// The body of a `spec fn` has the type that the function says, and `_` is no
+// name: it can stand for any number of values (roadmap D16, ADR 0127).
+enum P { Empty, Digit(Int) }
+
+spec fn digit(p: P) -> Option<Int> {
+    return match p {
+        Empty => None,
+        Digit(n) => Some(n),
+    }
+}
+
+spec fn digits(p: P) -> [Int] {
+    return match p { Empty => [], Digit(n) => [n] }
+}
+
+spec fn nothing() -> Option<Int> {
+    return None
+}
+
+fn found(p: P) -> Option<Int>
+    ensures result == digit(p) && (p is Empty ==> result == nothing())
+{
+    return match p { Empty => None, Digit(n) => Some(n) }
+}
+
+fn listed(p: P) -> [Int]
+    ensures result == digits(p)
+{
+    return match p { Empty => [], Digit(n) => [n] }
+}
+
+fn cells(rows: Int, columns: Int) -> Int
+    requires 0 <= rows && rows <= 100 && 0 <= columns && columns <= 100
+    ensures result >= 0
+{
+    var n = 0
+    for _ in 0..rows
+        invariant 0 <= n
+    {
+        for _ in 0..columns
+            invariant 0 <= n
+        {
+            if n < 1000000 {
+                n = n + 1
+            }
+        }
+    }
+    return n
+}
+
+enum Tree { Leaf, Node(Tree, Int, Tree) }
+
+fn half(n: Int) -> Int
+    requires n % 2 == 0
+    ensures result * 2 == n
+{
+    return n / 2
+}
+
+spec fn middle(t: Tree) -> Int {
+    return match t { Leaf => 0, Node(_, v, _) => v }
+}
+
+fn below(t: Tree) -> Int
+    ensures result == match t { Leaf => 0, Node(_, _, r) => middle(r) }
+{
+    let _ = half(4)
+    let _ = "a value that is not needed"
+    match t {
+        Leaf => { return 0 }
+        Node(_, _, r) => {
+            match r {
+                Leaf => { return 0 }
+                Node(_, v, _) => { return v }
+            }
+        }
+    }
+}
+
+fn main(io: Io) {
+    scope s {
+        let _ = s.spawn(half, 8)
+        let _ = s.spawn(half, 10)
+    }
+    println(io, below(Node(Leaf, 1, Node(Leaf, 2, Leaf))))
+    println(io, cells(3, 4))
+    println(io, to_str(found(Digit(7))))
+    println(io, len(listed(Digit(8))))
+}

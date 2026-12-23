@@ -1,0 +1,15 @@
+// What does not have the type of the `spec fn` is still an error, and `_`
+// has no value.
+spec fn text() -> Option<Int> {
+    return Some("a")
+}
+
+fn sum() -> Int {
+    var n = 0
+    for _ in 0..3 {
+        n = n + _
+    }
+    let _ = n
+    n = _
+    return n
+}
