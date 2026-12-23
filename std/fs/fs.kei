@@ -170,9 +170,7 @@ pub fn lines(p: Str) -> Lines {
 //     while true
 //         decreases *
 //     {
-//         let read = fs.next_line(io, &ls)
-//         let next = read?
-//         match next { Some(line) => { .. } None => { break } }
+//         match fs.next_line(io, &ls)? { Some(line) => { .. } None => { break } }
 //     }
 pub fn next_line(fs: Fs, inout ls: Lines) -> Result<Option<Str>, Error> {
     var seen = ls.used

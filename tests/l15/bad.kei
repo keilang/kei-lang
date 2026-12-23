@@ -1,0 +1,53 @@
+// What the new forms refuse.
+import "std/strmap"
+
+struct P { x: Int }
+
+fn next(inout n: Int) -> Int {
+    n = 1
+    return 2
+}
+
+fn a(m: strmap.Map<Int>) -> Int {
+    for x in m {
+        println(x)
+    }
+    for x in 5 {
+    }
+    return 1
+}
+
+fn b(xs: [Int]) -> Int {
+    for x in xs {
+    }
+    for i, x in xs {
+    }
+    return 2
+}
+
+fn c(n0: Int) -> Int {
+    var n = n0
+    while next(&n) > 1 {
+    }
+    if next(&n) > 1 {
+        return 3
+    }
+    if !(n > 1) {
+        return next(&n) + 1
+    }
+    while true {
+        while true {
+            break
+        }
+        if n > 3 {
+            break
+        }
+    }
+}
+
+fn d(xs: Option<[Int]>) -> Option<Int> {
+    for x in xs? {
+        return Some(x)
+    }
+    return None
+}

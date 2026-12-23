@@ -15,9 +15,7 @@ var ls = fs.lines("access.log")
 while true
     decreases *
 {
-    let read = fs.next_line(io, &ls)
-    let next = read?
-    match next {
+    match fs.next_line(io, &ls)? {
         Some(line) => { .. }
         None => { break }
     }
