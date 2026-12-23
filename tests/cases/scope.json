@@ -1,5 +1,5 @@
 [
-  {"name": "tasks are proved as calls", "sh": "exec $KEI verify tests/scope/ok.kei --strict 2>&1", "exit": 0, "stdout_has": ["proved   function `total`", "proved   function `first_error`", "proved   function `cancelled`", "proved   function `std/arrays.par_map<Int,Int>@sq`"]},
+  {"name": "tasks are proved as calls", "args": ["verify", "tests/scope/ok.kei", "--strict", "--json"], "exit": 0, "json": {"functions": {"$all": [{"$some": {"name": "total", "status": "proved"}}, {"$some": {"name": "first_error", "status": "proved"}}, {"$some": {"name": "cancelled", "status": "proved"}}, {"$some": {"name": "std/arrays.par_map<Int,Int>@sq", "status": "proved"}}]}}},
   {"name": "tasks run in parallel", "args": ["run", "tests/scope/ok.kei", "--strict"], "exit": 0, "stdout": "15\nn:0 n:1 n:2 \nok 2 4\nbad 3\ntrue\n[1, 4, 9, 16, 25, 36, 49, 64, 81, 100]\n53\ntrue\n"},
   {"name": "property tests run the tasks where they are awaited", "args": ["test", "tests/scope/ok.kei", "--strict", "-n", "100"], "exit": 0},
   {"name": "injected failures cancel and every scope ends", "sh": "$KEI run tests/scope/inject.kei --strict | head -1", "exit": 0, "stdout": "tasks 20000 errors 4000 wrong 0\n"},

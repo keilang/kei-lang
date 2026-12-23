@@ -6,6 +6,7 @@
 // `kei run` runs the program after building it.
 
 import "std/os"
+import "std/arrays"
 import "std/fs"
 import "std/json"
 import "std/encoding"
@@ -31,6 +32,8 @@ struct Build {
     seed: Str,
     // what `prove` is given: --timeout, --jobs and --salt
     prove: [Str],
+    // what the program of `kei run` is given: all after a `--`
+    args: [Str],
     path: Str,
 }
 
@@ -157,7 +160,7 @@ fn build_program(io: Io, b: Build, units: [load.Unit], checked: Bool, began: Beg
                     + to_str(len(p.c) / 1024) + " KB), cc " + to_str(t3 - began.program + (t5 - t4)) + "ms, total " + to_str(t5 - began.front) + "ms\n")
             }
             if b.run {
-                return run_program(io, at)
+                return run_program(io, at, b.args)
             }
             if !b.as_json {
                 report_built(io, at.out, checked)
@@ -259,12 +262,12 @@ fn report_built(io: Io, out: Str, checked: Bool) {
 
 // Runs the program that `kei run` built, and removes the directory made for
 // it. Gives the program's exit status.
-fn run_program(io: Io, at: Place) -> Int {
+fn run_program(io: Io, at: Place, args: [Str]) -> Int {
     var exe = at.out
     if !starts(exe, "/") && find(exe, "/") < 0 {
         exe = "./" + exe
     }
-    var st = os.run(io, [exe])
+    var st = os.run(io, arrays.concat([exe], args))
     if st < 0 {
         st = 1
     }
@@ -275,13 +278,17 @@ fn run_program(io: Io, at: Place) -> Int {
 }
 
 fn build_flags(args: [Str]) -> Build {
-    var b = Build { run: false, as_json: false, no_verify: false, allow_tested: false, emit_c: false, out: "", target: "", cpu: "", n: 1000, seed: "42", prove: array(0, ""), path: "." }
+    var b = Build { run: false, as_json: false, no_verify: false, allow_tested: false, emit_c: false, out: "", target: "", cpu: "", n: 1000, seed: "42", prove: array(0, ""), args: array(0, ""), path: "." }
     var i = 0
     while i < len(args)
         invariant 0 <= i
         decreases len(args) - i
     {
         let a = args[i]
+        if a == "--" {
+            b.args = arrays.slice(args, i + 1, len(args))
+            return b
+        }
         if a == "--run" {
             b.run = true
         } else if a == "--json" {

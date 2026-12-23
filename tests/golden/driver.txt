@@ -34,7 +34,7 @@ build and check:
                                               verify, then compile to a static native binary
                                               (portable by default: x86-64-v2 / baseline; --cpu native
                                               tunes for this machine)
-  kei run    [path] [build flags]             build and run
+  kei run    [path] [build flags] [-- ARG...] build and run, with the arguments ARG
   kei cert   [path] [--spec-check]            verification certificate (proof + tests) as JSON;
                                               --spec-check adds each function's spec quality
   kei cert --diff OLD.json NEW.json           list assurance changes between two certificates;

@@ -104,6 +104,7 @@ pub fn with_sources(io: Io, ns: [Note]) -> [Note] {
                 }
             }
             if readable {
+                n.d.hint = std_hint(d, src)
                 let ls = lines(src)
                 if 0 < d.line && d.line <= len(ls) {
                     n.has_source = true

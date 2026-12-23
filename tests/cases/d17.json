@@ -1,0 +1,10 @@
+[
+  {"name": "what follows `--` goes to the program, whatever it looks like", "args": ["run", "tests/d17/args.kei", "--no-verify", "--", "a b", "--json", "--"], "exit": 0, "stdout": "[a b]\n[--json]\n[--]\n"},
+  {"name": "the program's exit status is that of `kei run`", "args": ["run", "tests/d17/args.kei", "--strict", "--", "1", "2", "3", "4"], "exit": 3, "stdout": "[1]\n[2]\n[3]\n[4]\n"},
+  {"name": "without a `--`, `kei run` says where arguments go", "args": ["run", "tests/d17/args.kei", "a.csv"], "exit": 2, "stderr_has": ["arguments for the program come after `--`: kei run tests/d17/args.kei -- a.csv"]},
+  {"name": "only `kei run` takes arguments for a program", "args": ["build", "tests/d17/args.kei", "--", "a"], "exit": 2, "stderr_has": ["unknown flag --"]},
+  {"name": "proved functions of imported packages are counted, not listed", "args": ["verify", "tests/d17/args.kei"], "exit": 0, "stderr_has": ["  proved   function `main` (", " functions of imported packages\nverification succeeded"], "stderr_lacks": ["`std/"]},
+  {"name": "the JSON report still has every function", "sh": "$KEI verify tests/d17/args.kei --json | grep -c '\"name\": \"std/os\\.'", "exit": 0, "stdout_lacks": ["^0$"]},
+  {"name": "an unknown function that several standard packages have", "args": ["check", "tests/d17/several.kei"], "exit": 1, "stderr_has": ["hint: name its package: `strings.split` or `path.split`, after `import \"std/strings\"` for the first"], "stderr_lacks": ["did you mean"]},
+  {"name": "the hint uses the name that the file gives an imported package", "sh": "printf 'import s \"std/strings\"\n\nfn main(io: Io) {\n    println(io, len(split(s.trim(\"a\"), \"b\")))\n}\n' > $T/a.kei\n$KEI check $T/a.kei 2>&1 | grep hint", "exit": 0, "stdout": "  hint: name its package: `s.split` or `path.split`\n"}
+]

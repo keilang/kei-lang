@@ -127,6 +127,28 @@ fn all_clean(texts: [Str]) -> Bool {
     return true
 }
 
+// Whether a function, or an instance of one, is of an imported package: its
+// name starts with the package's and a `.`.
+fn imported(name: Str) -> Bool {
+    for i in 0..len(name) {
+        if name[i] == '.' {
+            return true
+        }
+        if name[i] == '<' || name[i] == '@' {
+            return false
+        }
+    }
+    return false
+}
+
+// The line for `n` proved functions of imported packages.
+fn proved_elsewhere(n: Int) -> Str {
+    if n <= 0 {
+        return ""
+    }
+    return "  proved   " + many(n, "function") + " of imported packages\n"
+}
+
 // The report of a package whose functions are all proved: as JSON on
 // standard output, or one line for each function on standard error,
 // after the warnings `ws`.
@@ -173,14 +195,20 @@ fn report(io: Io, goals: [Goal], texts: [Str], ws: [Note], as_json: Bool) {
         o = o + render(ws[j]) + "\n"
         j = j + 1
     }
+    // the functions of imported packages are only counted
+    var others = 0
     var i = 0
     while i < len(goals) && i < len(texts)
-        invariant 0 <= i
+        invariant 0 <= i && 0 <= others && others <= i
         decreases len(goals) - i
     {
-        let n = to_str(clean(texts[i]))
-        o = o + "  proved   " + goals[i].kind + " `" + goals[i].name + "` (" + n + "/" + n + " obligations)\n"
+        if imported(goals[i].name) {
+            others = others + 1
+        } else {
+            let n = to_str(clean(texts[i]))
+            o = o + "  proved   " + goals[i].kind + " `" + goals[i].name + "` (" + n + "/" + n + " obligations)\n"
+        }
         i = i + 1
     }
-    os.eprint(io, o + "verification succeeded\n")
+    os.eprint(io, o + proved_elsewhere(others) + "verification succeeded\n")
 }

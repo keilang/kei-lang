@@ -567,12 +567,18 @@ fn print_report(io: Io, ns: [Note], reps: [Rep], ok: Bool, as_json: Bool, saved:
         o = o + "saved " + to_str(nsaved) + " confirmed failing input(s) to " + saved + "; `kei test` runs them first\n"
     }
     var unproven = false
+    // the proved functions of imported packages are only counted
+    var others = 0
     i = 0
     while i < len(reps)
-        invariant 0 <= i
+        invariant 0 <= i && 0 <= others && others <= i
         decreases len(reps) - i
     {
         let rp = reps[i]
+        let quiet = rp.status == "proved" && imported(rp.name)
+        if quiet {
+            others = others + 1
+        }
         var mark = "UNKNOWN "
         if rp.status == "proved" {
             mark = "proved  "
@@ -586,9 +592,12 @@ fn print_report(io: Io, ns: [Note], reps: [Rep], ok: Bool, as_json: Bool, saved:
         if rp.lean > 0 {
             lean = ", " + to_str(rp.lean) + " in Lean"
         }
-        o = o + "  " + mark + " " + rp.kind + " `" + rp.name + "` (" + to_str(rp.proved) + "/" + to_str(rp.obligations) + " obligations" + lean + ")\n"
+        if !quiet {
+            o = o + "  " + mark + " " + rp.kind + " `" + rp.name + "` (" + to_str(rp.proved) + "/" + to_str(rp.obligations) + " obligations" + lean + ")\n"
+        }
         i = i + 1
     }
+    o = o + proved_elsewhere(others)
     if unproven {
         o = o + "note: unproven properties are not build errors; `kei test` checks them by property-based testing\n"
     }

@@ -12,6 +12,7 @@
 // `decreases` it may add is itself checked by the prover.
 import "github.com/keilang/kei-lang/compiler/load"
 import "github.com/keilang/kei-lang/compiler/migrate"
+import "github.com/keilang/kei-lang/compiler/stdlib"
 
 fn edit(line: Int, col: Int, end_col: Int, text: Str) -> Edit {
     return Edit { line: line, col: col, end_line: line, end_col: end_col, text: text }
@@ -753,7 +754,7 @@ fn call_fix(r: migrate.Removed, shown: Str, imps: [Imp], line: Str, l: Int, col:
     var last = -1
     var k = 0
     while k < len(imps)
-        invariant 0 <= k
+        invariant 0 <= k && -1 <= last
         decreases len(imps) - k
     {
         if imps[k].path == r.needs {
@@ -773,12 +774,7 @@ fn call_fix(r: migrate.Removed, shown: Str, imps: [Imp], line: Str, l: Int, col:
             }
             var es = one(edit(l + 1, start + 1, close + 2, t))
             if !have && small(last) {
-                let at = last + 2
-                var line_text = "import \"" + r.needs + "\"\n"
-                if last < 0 {
-                    line_text = line_text + "\n"
-                }
-                es = push(es, Edit { line: at, col: 1, end_line: at, end_col: 1, text: line_text })
+                es = push(es, new_import(r.needs, last))
             }
             return fixed("replace `" + shown + "(..)` with `" + r.to + "`", es)
         }
@@ -786,6 +782,96 @@ fn call_fix(r: migrate.Removed, shown: Str, imps: [Imp], line: Str, l: Int, col:
             return None
         }
     }
+}
+
+// The edit that imports `path` after the last import, on line `last`
+// (0-based; -1 when the file has none).
+fn new_import(path: Str, last: Int) -> Edit
+    requires -1 <= last && small(last)
+{
+    let at = last + 2
+    var line = "import \"" + path + "\"\n"
+    if last < 0 {
+        line = line + "\n"
+    }
+    return Edit { line: at, col: 1, end_line: at, end_col: 1, text: line }
+}
+
+// The standard packages that export a function `name`.
+fn std_with(name: Str) -> [Str] {
+    let all = stdlib.packages()
+    var out = array(0, "")
+    for i in 0..len(all) {
+        let src = stdlib.source(all[i])
+        if contains(src, "\npub fn " + name + "(") || contains(src, "\npub fn " + name + "<") {
+            out = push(out, all[i])
+        }
+    }
+    return out
+}
+
+// A call of the function `w`, which is unknown but which one standard
+// package has: named through the package, with its import.
+fn std_function(ls: [Str], l: Int, col: Int, w: Str) -> Option<Fix>
+    requires 0 <= l && l < len(ls) && small(l) && len(ls[l]) <= big()
+{
+    let has = std_with(w)
+    if len(has) != 1 {
+        return None
+    }
+    let imps = import_lines(ls)
+    let alias = alias_of(imps, has[0])
+    match word_at(ls[l], col) {
+        Some(x) => {
+            if alias != "" {
+                return fixed("call `" + alias + "." + w + "`", one(edit(l + 1, x.s, x.e, alias + "." + w)))
+            }
+            let last = if len(imps) > 0 { imps[len(imps) - 1].line } else { -1 }
+            if last < -1 || !small(last) {
+                return None
+            }
+            let name = migrate.default_alias(has[0]) + "." + w
+            return fixed("call `" + name + "` of `" + has[0] + "`", push(one(edit(l + 1, x.s, x.e, name)), new_import(has[0], last)))
+        }
+        None => {
+            return None
+        }
+    }
+}
+
+// The name that the file's imports `imps` give the package `path`, or "".
+fn alias_of(imps: [Imp], path: Str) -> Str {
+    for i in 0..len(imps) {
+        if imps[i].path == path {
+            return imps[i].alias
+        }
+    }
+    return ""
+}
+
+// The hint of `d`, or for an unknown function that several standard packages
+// have, the names it can be called by: which is meant, only the writer knows.
+fn std_hint(d: load.Diag, src: Str) -> Str {
+    if d.code != "K0201" || d.hint != "" || !starts(d.msg, "unknown function") {
+        return d.hint
+    }
+    let w = match quoted(d.msg) { Some(x) => x, None => "" }
+    let has = std_with(w)
+    if len(has) < 2 {
+        return ""
+    }
+    let imps = import_lines(lines(src))
+    var calls = ""
+    var known = false
+    for i in 0..len(has) {
+        let alias = alias_of(imps, has[i])
+        known = known || alias != ""
+        if i > 0 {
+            calls = calls + (if i == len(has) - 1 { " or " } else { ", " })
+        }
+        calls = calls + "`" + (if alias != "" { alias } else { migrate.default_alias(has[i]) }) + "." + w + "`"
+    }
+    return "name its package: " + calls + (if known { "" } else { ", after `import \"" + has[0] + "\"` for the first" })
 }
 
 // The arguments (trimmed) of the call whose `(` is cs[open], and the
@@ -1344,7 +1430,17 @@ fn unknown_name(d: load.Diag, src: Str, ls: [Str], l: Int, col: Int) -> Option<F
                 return did_you_mean(line, n, col, w, append(["true", "false"], identifiers(src)))
             }
             if starts(d.msg, "unknown function") {
-                return did_you_mean(line, n, col, w, append(builtin_fns(), declared_after(src, "fn")))
+                match std_function(ls, l, col, w) {
+                    Some(f) => {
+                        return Some(f)
+                    }
+                    None => {
+                        if len(std_with(w)) > 0 {
+                            return None
+                        }
+                        return did_you_mean(line, n, col, w, append(builtin_fns(), declared_after(src, "fn")))
+                    }
+                }
             }
             return None
         }
