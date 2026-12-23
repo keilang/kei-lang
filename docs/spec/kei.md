@@ -61,6 +61,7 @@ block     = "{" { stmt } "}"
 stmt      = ("let" | "var") name [":" type] "=" expr | place "=" expr
           | if | "while" expr { "invariant" expr | "decreases" (expr | "*") } block
           | "for" name "in" expr ".." expr { "invariant" expr } block
+          | "for" [name ","] name "in" expr { "invariant" expr } block
           | "match" expr "{" { pattern "=>" block [","] } "}"
           | "select" "{" { arm "=>" block [","] } "}" | "scope" name block
           | "return" [expr] | "break" | "continue" | "assert" expr | "reveal" qname | expr
@@ -216,7 +217,7 @@ In a specification, `a == b` gives `f(a) == f(b)` if the type holds only `Int`, 
 
 ### Generics
 
-`fn`, `struct` and `enum` take type parameters written after the name. Type arguments are never written in expressions: they are inferred from the arguments and from the expected type (the annotation of a `let`, a parameter, a return value, a field or an assignment target), otherwise `K0219`. A value of a type parameter can be passed, stored and taken out of a `match`; comparing it needs a constraint (see Constraints), and arithmetic on it is not available. The compiler copies each generic declaration for every type argument it is used with and proves each copy; a generic function that is never used is not verified.
+`fn`, `struct` and `enum` take type parameters written after the name. Type arguments are never written in expressions: they are inferred from the arguments and from the expected type (such as the annotation of a `let`), otherwise `K0219`. A value of a type parameter can be passed, stored and taken out of a `match`; comparing it needs a constraint (see Constraints), and arithmetic on it is not available. The compiler copies each generic declaration for every type argument it is used with and proves each copy; a generic function that is never used is not verified.
 
 ```kei
 struct Pair<A, B> { a: A, b: B }
@@ -322,7 +323,7 @@ fn lerp(a: F64, b: F64, t: Unit) -> F64
 
 ### Option, Result and `?`
 
-`e?` gives the value inside `Ok`/`Some`, and otherwise returns the `Err`/`None` from the current function, which must return a `Result` with the same error type or an `Option` (`K0225`). `?` is allowed only as the whole value of a `let`, an assignment or a `return`, or on a call statement. `std/core` also has `unwrap_or`, `ok_or`, `ok` and `some_or` (these need `import "std/core"`).
+`e?` gives the value inside `Ok`/`Some`, and otherwise returns the `Err`/`None` from the current function, which must return a `Result` with the same error type or an `Option` (`K0225`). `?` is allowed only on the whole value of a `let`, an assignment, a `return`, an `if` or a `match`, or on a call statement. `std/core` also has `unwrap_or`, `ok_or`, `ok` and `some_or` (these need `import "std/core"`).
 
 ```kei
 fn digit(c: Int) -> Result<Int, Str>
@@ -381,7 +382,7 @@ fn main(io: Io) {
 
 ### Secrets
 
-A key or anything else whose value must not show in what the program does has the type `Secret<T>`, where `T` is `Int`, `Bool`, `Str` or a refinement of one (`Secret<Byte>`). Keep the secret parts of a struct or an array in `Secret` fields or elements. In code, `+`, `-`, `*`, the fixed-width bit operations and wrapping arithmetic (not with a secret shift amount), concatenation, and `substr` and indexing at public positions give a secret result. `len` of a secret string is public. A secret cannot decide `if`, `while`, `match`, `&&` or `||`, be an index or a `substr` bound, be compared or divided, or go where a public value is expected: a parameter, field, result or variable that is not `Secret`, `println` or `to_str` (`K0241`). A `Secret` has no `Show`, so a struct that holds one cannot declare `Show`. A public value goes where a secret is expected without a conversion.
+A key or anything else whose value must not show in what the program does has the type `Secret<T>`, where `T` is `Int`, `Bool`, `Str` or a refinement of one (`Secret<Byte>`). Keep the secret parts of a struct or an array in `Secret` fields or elements. In code, `+`, `-`, `*`, bit operations and wrapping arithmetic (not with a secret shift amount), and `substr` and indexing at public positions give a secret result. `len` is public. A secret cannot decide `if`, `while`, `match`, `&&` or `||`, be an index or a `substr` bound, be compared or divided, or go where a public value is expected (`K0241`). A `Secret` has no `Show`, so a struct that holds one cannot declare `Show`. A public value goes where a secret is expected without a conversion.
 
 `declassify(x)` returns the value of a secret on purpose, such as a tag check's outcome. `kei cert` lists the lines of each function that does (`declassifies`), and `kei review` asks a person to read them. Specifications see the values themselves. Compare secret strings with `declassify(crypto.equal(a, b))`, which takes the same time for every input.
 
@@ -414,13 +415,13 @@ The check covers the Kei source: what the C compiler and the processor make of i
 
 ## Statements
 
-`let x = e` (immutable), `var x = e` (mutable; both may have a type, `let x: T = e`), `x = e`, `x[i] = e`, `x.f = e`, nested targets such as `x.items[i].balance = e`, `if`/`else if`/`else`, `match e { P => { ... } }`, `while`, `for`, `break`, `continue`, `return e`, `assert e`, a call statement, `scope`, `reveal`. A function with a return type must `return` on every path (`K0206`). Assigning to a `let` binding is `K0203`.
+`let x = e` (immutable), `var x = e` (mutable; both may have a type, `let x: T = e`), `x = e`, `x[i] = e`, `x.f = e`, nested targets such as `x.items[i].balance = e`, `if`/`else if`/`else`, `match e { P => { ... } }`, `while`, `for`, `break`, `continue`, `return e`, `assert e`, a call statement, `scope`, `reveal`. A function with a return type must `return` on every path (`K0206`); a `while true` without a `break` needs nothing after it. Assigning to a `let` binding is `K0203`.
 
 ### Loops
 
 Every `while` has zero or more `invariant` clauses and one `decreases` clause (`K0210`). The prover checks that each invariant holds on entry and is preserved by the body, and that `decreases` is non-negative and smaller after each iteration. After the loop it knows only the negated condition and the invariants about the variables the loop modifies, so the invariants must say everything that the rest of the function needs.
 
-`for i in lo..hi` runs its block for `i` from `lo` up to `hi - 1`, reading the bounds once. It is a `while` that already has `lo <= i <= hi` (for a non-empty range) and its `decreases`; write the other invariants. `i` cannot be assigned (`K0203`).
+`for i in lo..hi` runs its block for `i` from `lo` up to `hi - 1`, reading the bounds once. It is a `while` that already has `lo <= i <= hi` (for a non-empty range) and its `decreases`; write the other invariants. `for x in xs` visits the elements that an array has at the start (or the bytes of a `Str`), and `for i, x in xs` also names the index, for invariants (`x == xs[i]`). `i` and `x` cannot be assigned (`K0203`).
 
 `break` ends the innermost loop, `continue` its current iteration; both end their block. A `break` need not keep the invariants: after the loop, either the condition was false or the code up to a `break` ran from a state that satisfied them. A `continue` must keep them and shrink `decreases`; in a `for` it first steps `i`.
 
@@ -469,7 +470,7 @@ fn digit_sum(n: Int) -> Int
 
 ### inout parameters
 
-An `inout` parameter is updated in place in the caller's variable. The caller passes `&x` for a `var` or its own `inout` parameter, in a call that is a statement of its own (`f(&x)`, `let r = f(&x)`, `y = f(&x)`), and does not mention `x` in the call's other arguments (`K0217`). In `ensures`, `p` is the final value and `old(p)` the entry value; after the call the caller knows only the types and the `ensures`, so state what stays unchanged too (`with` does both). Functions with `inout` parameters cannot be called in specifications and are not property-tested.
+An `inout` parameter is updated in place in the caller's variable. The caller passes `&x` for a `var` or its own `inout` parameter, in a call that stands alone or, also before a `?`, where a `?` can stand (`match f(&x)? { .. }`), and does not mention `x` in the call's other arguments (`K0217`). In `ensures`, `p` is the final value and `old(p)` the entry value; after the call the caller knows only the types and the `ensures`, so state what stays unchanged too (`with` does both). Functions with `inout` parameters cannot be called in specifications and are not property-tested.
 
 ```kei
 struct Counter { n: Int }
@@ -532,7 +533,7 @@ fn pass_on(xs: [Int]) -> Int
 
 ### lemma fn
 
-A lemma is a proof written as a function: it takes data (no capabilities, no `inout`), returns nothing and starts no tasks (`K0213`). It is mathematics, not code: an `Int` is any integer and nothing overflows, but what it binds or passes on must satisfy the `where` of its type. Its body may call `spec fn`s, and other functions as an `assert` does. Calling it as a statement makes its `requires` an obligation and its `ensures` a fact from then on; it cannot be called inside an expression (`K0208`). Induction is recursion with `decreases`. Lemmas, their calls and `reveal` statements are erased before code generation; reports show the kind `lemma`.
+A lemma is a proof written as a function: it takes data (no capabilities, no `inout`), returns nothing and starts no tasks (`K0213`). It is mathematics, not code: an `Int` is any integer and nothing overflows, but what it binds or passes on must satisfy the `where` of its type. Its body may call `spec fn`s, and other functions as an `assert` does. Calling it as a statement makes its `requires` an obligation and its `ensures` a fact from then on; it cannot be called inside an expression (`K0208`). Induction is recursion with `decreases`. Lemmas, their calls and `reveal` statements are erased before code generation.
 
 ```kei
 spec fn sum_to(n: Int) -> Int
@@ -581,7 +582,7 @@ property abs_idempotent(x: Int)
 
 ### example
 
-An `example` is a concrete case of the contracts, for people to read. It has a name and no parameters; its body calls functions and `assert`s the outcome (it needs both, `K0230`). `kei verify` proves the `assert`s from the contracts of the called functions alone, as any caller would, so a proved example shows that the contracts decide that case. A failed example (`K0301`) either contradicts the contracts or is not decided by them (the counterexample is another outcome they allow); running it shows whether the code agrees with it. A function whose body is a single `return` counts its definition as part of its contract. `kei test` runs each example once, an unproved example blocks `kei build`, examples cannot be called, and `kei cert` records for each function the number of examples that call it.
+An `example` is a concrete case of the contracts, for people to read. It has a name and no parameters; its body calls functions and `assert`s the outcome (it needs both, `K0230`). `kei verify` proves the `assert`s from the contracts of the called functions alone, as any caller would, so a proved example shows that the contracts decide that case. A failed example (`K0301`) either contradicts the contracts or is not decided by them (the counterexample is another outcome they allow); running it shows whether the code agrees with it. A function whose body is a single `return` counts its definition as part of its contract. `kei test` runs each example once, an unproved example blocks `kei build`, examples cannot be called, and `kei cert` counts the examples that call each function.
 
 ```kei
 fn fee(amount: Int) -> Int
@@ -609,7 +610,7 @@ example small_amounts_are_free {
 
 ## Function values
 
-A parameter can have a function type `fn(A) -> R`. The argument is a named function (not generic, without `Io` or `inout`) or a lambda `fn(x: A) -> R requires P { return e }` whose parameter and result types are written out and whose body is a single `return`. A lambda copies the outer values it uses and is verified for every value its `requires` allows. Function values exist only as such arguments: not in `let`, fields, return values or arrays (`K0227`). Recursion through a function value is `K0228`. In specifications, `pre(f, x)` states that `f`'s `requires` holds for `x`. There are no function pointers at run time. `std/arrays` has `map`, `filter`, `fold`, `any` and `all`.
+A parameter can have a function type `fn(A) -> R`. The argument is a named function (not generic, without `Io` or `inout`) or a lambda `fn(x: A) -> R requires P { return e }` whose parameter and result types are written out and whose body is a single `return`. A lambda copies the outer values it uses and is verified for every value its `requires` allows. Function values exist only as such arguments: not in `let`, fields, return values or arrays (`K0227`). Recursion through a function value is `K0228`. In specifications, `pre(f, x)` states that `f`'s `requires` holds for `x`. `std/arrays` has `map`, `filter`, `fold`, `any` and `all`.
 
 ```kei
 import "std/arrays"
@@ -703,7 +704,7 @@ fn main(io: Io) {
 }
 ```
 
-`select { ... }` waits until one of its arms can proceed and runs it; when several can, one is chosen at random. Each arm is a receive, `let v = rx.recv() => { ... }` (`v` is an `Option<T>`), or a send, `tx.send(x) => { ... }` or `let ok = tx.send(x) => { ... }`; at least one is needed. One more arm, `after_millis(clock, ms) => { ... }`, runs if no other can proceed within `ms` milliseconds (`clock` is a `Clock` or `Io`; `ms >= 0` is an obligation). An arm's names exist only in it. Values to send are computed before waiting, so they cannot use channels or tasks (`K0229`). A `select` without a time limit takes part in deadlock detection.
+`select { ... }` waits until one of its arms can proceed and runs it; when several can, one is chosen at random. Each arm is a receive, `let v = rx.recv() => { ... }` (`v` is an `Option<T>`), or a send, `tx.send(x) => { ... }` or `let ok = tx.send(x) => { ... }`; at least one is needed. One more arm, `after_millis(clock, ms) => { ... }`, runs if no other can proceed within `ms` milliseconds (`ms >= 0` is an obligation). An arm's names exist only in it. Values to send are computed before waiting, so they cannot use channels or tasks (`K0229`). A `select` without a time limit takes part in deadlock detection.
 
 ```kei
 fn merge(a: Recv<Int>, b: Recv<Int>, out: Send<Int>) -> Int {
@@ -732,7 +733,7 @@ fn merge(a: Recv<Int>, b: Recv<Int>, out: Send<Int>) -> Int {
 
 ### Simulation
 
-`kei test PATH --simulate [-n N] [--seed S]` runs the package's `main` once per seed (default 1000) on a deterministic scheduler: every task is a fiber on one thread, and at every channel operation, `select`, spawn, await, socket call and clock read a seeded generator picks the task that runs next. Time is virtual: it jumps to the next deadline when no task can do more than poll, so a loop that only reads the clock never ends. `std/net` is an in-memory network, and `std/rand` and `std/crypto.random` are seeded. A run fails when its exit status is not 0: 101 for a failed runtime check, 105 for a deadlock, 106 for more than 1,000,000 scheduling steps (`KEI_SIM_STEPS`), or that of `os.exit`. The smallest failing seed is `K0402` with `reproduce: kei test PATH --simulate --seed S -n 1`; a seed always gives the same interleaving. Files, environment variables and `os.run` are not simulated. Write the check in `main`.
+`kei test PATH --simulate [-n N] [--seed S]` runs the package's `main` once per seed (default 1000) on a deterministic scheduler: at every channel operation, `select`, spawn, await, socket call and clock read a seeded generator picks the task that runs next. Time is virtual: it jumps to the next deadline when no task can do more than poll, so a loop that only reads the clock never ends. `std/net` is an in-memory network, and `std/rand` and `std/crypto.random` are seeded. A run fails when its exit status is not 0: 101 for a failed runtime check, 105 for a deadlock, 106 for more than 1,000,000 scheduling steps (`KEI_SIM_STEPS`), or that of `os.exit`. The smallest failing seed is `K0402` with `reproduce: kei test PATH --simulate --seed S -n 1`. Files, environment variables and `os.run` are not simulated.
 
 ## Protocols
 
@@ -974,4 +975,4 @@ Not supported yet: nested arrays `[[T]]` (wrap in a struct), `==` on arrays in c
 
 ## Compatibility
 
-From Kei 1.0, any program proved and built by Kei 1.x is accepted and proved, and behaves the same, under every later 1.y. The exceptions are fixes to verifier soundness bugs, security fixes, behavior the spec leaves open (`hash_of`, timing, scheduling) and solver updates, which can turn a proof `unknown`. New syntax uses words that are special only in their position, so no keywords are added. A removed form first gets a diagnostic naming its replacement, with a fix that `kei fix` applies. A removed function is a row in `compiler/migrate`: calling it reports `K0201` with the replacement, and `kei fix` rewrites the call and adds any needed import. The `kei X.Y` line in `kei.mod` names the language version the module is written for; `kei new` writes the current one; a newer version is refused (`K0224`).
+From Kei 1.0, any program proved and built by Kei 1.x is accepted and proved, and behaves the same, under every later 1.y. The exceptions are fixes to verifier soundness bugs, security fixes, behavior the spec leaves open (`hash_of`, timing, scheduling) and solver updates, which can turn a proof `unknown`. A removed form first gets a diagnostic naming its replacement, with a fix that `kei fix` applies. A removed function is a row in `compiler/migrate`: calling it reports `K0201` with the replacement, and `kei fix` rewrites the call and adds any needed import. The `kei X.Y` line in `kei.mod` names the language version the module is written for; `kei new` writes the current one (newer ones are refused, `K0224`).

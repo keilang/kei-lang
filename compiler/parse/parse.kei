@@ -1833,7 +1833,7 @@ fn stmt(toks: [lex.Token], inout p: P) -> Int
         let k = while_stmt(toks, &p)
         return k
     }
-    if ident_at(toks, p.pos) == "for" && ident_at(toks, p.pos + 1) != "" && sym_ahead(toks, p.pos, 2, "in") {
+    if ident_at(toks, p.pos) == "for" && ident_at(toks, p.pos + 1) != "" && (sym_ahead(toks, p.pos, 2, "in") || sym_ahead(toks, p.pos, 2, ",")) {
         let k = for_stmt(toks, &p)
         return k
     }
@@ -2128,30 +2128,58 @@ fn for_stmt(toks: [lex.Token], inout p: P) -> Int
     let n0 = len(p.nodes)
     let t = toks[p.pos]
     bump(toks, &p)
-    let v = new_name(toks, &p, "loop variable")
+    let first = new_name(toks, &p, "loop variable")
     if p.failed {
         return -1
+    }
+    let at = "_" + to_str(t.line) + "_" + to_str(t.col)
+    var v = first
+    var item = ""
+    let both = eat(toks, &p, ",")
+    if both {
+        item = new_name(toks, &p, "loop variable")
+        if p.failed {
+            return -1
+        }
     }
     expect(toks, &p, "in", "`in`")
     if p.failed {
         return -1
     }
-    let lo = add_expr(toks, &p)
+    var lo = add_expr(toks, &p)
     if p.failed {
         return -1
     }
-    expect(toks, &p, "..", "`..`")
-    if p.failed {
-        return -1
-    }
-    let hi = add_expr(toks, &p)
-    if p.failed {
-        return -1
+    var hi = -1
+    // the array of `for x in xs`, held in a variable of its own: the loop
+    // visits the elements that it had at the start
+    let held = "$in" + at
+    var hold = none()
+    if is_sym(toks, p.pos, "..") {
+        if both {
+            fail(toks, &p, "a range has one loop variable: write `for " + first + " in a..b`")
+            return -1
+        }
+        bump(toks, &p)
+        hi = add_expr(toks, &p)
+        if p.failed {
+            return -1
+        }
+    } else {
+        if !both {
+            item = first
+            v = "$at" + at
+        }
+        let h = stmt_node(&p, "let", held, "", t.line, t.col, [-1, lo])
+        hold = [h]
+        lo = add(&p, mk("int", "", t.line, t.col, none()))
+        let xs = add(&p, mk("var", held, t.line, t.col, none()))
+        hi = add(&p, mk("call", "len", t.line, t.col, [xs]))
     }
     var invs = none()
     let start = p.pos
     while is_sym(toks, p.pos, "invariant")
-        invariant n0 <= len(p.nodes) && refs(p, invs) && ref(p, lo) && ref(p, hi)
+        invariant n0 <= len(p.nodes) && refs(p, invs) && refs(p, hold) && ref(p, lo) && ref(p, hi)
         invariant good(toks, p) && !p.failed && start <= p.pos
         decreases len(toks) - p.pos
     {
@@ -2180,7 +2208,6 @@ fn for_stmt(toks: [lex.Token], inout p: P) -> Int
         fail_at(&p, "K0203", an.line, an.col, "cannot assign to the loop variable `" + v + "` of a `for` loop")
         return -1
     }
-    let at = "_" + to_str(t.line) + "_" + to_str(t.col)
     let lon = "$lo" + at
     let hin = "$hi" + at
     let l = t.line
@@ -2209,14 +2236,37 @@ fn for_stmt(toks: [lex.Token], inout p: P) -> Int
     let next = next_value(&p, v, t)
     let inc = stmt_node(&p, "assign", v, "", l, c, [next])
     let bn = node(p, body)
-    let stmts = push(refs_of(p, bn.kids), inc)
+    var stmts = refs_of(p, bn.kids)
+    if item != "" {
+        let xs = add(&p, mk("var", held, l, c, none()))
+        let i1 = add(&p, mk("var", v, l, c, none()))
+        let x = add(&p, mk("index", "", l, c, [xs, i1]))
+        let bind = stmt_node(&p, "let", item, "", l, c, [-1, x])
+        stmts = refs_joined(p, [bind], stmts)
+    }
+    stmts = push(stmts, inc)
     let body2 = add(&p, mk("block", "", bn.line, bn.col, stmts))
     let w = add(&p, mk("while", "", l, c, [cond, inv, dec, body2]))
-    let scope = add(&p, mk("block", "", l, c, [lo_s, hi_s, i_s, w]))
+    let parts = refs_joined(p, hold, [lo_s, hi_s, i_s, w])
+    let scope = add(&p, mk("block", "", l, c, parts))
     let yes = add(&p, mk("bool", "true", l, c, none()))
     let empty = add(&p, mk("block", "", l, c, none()))
     let k = add(&p, mk("if", "", l, c, [yes, scope, empty]))
     return k
+}
+
+// The nodes xs and then the nodes ys.
+fn refs_joined(p: P, xs: [Int], ys: [Int]) -> [Int]
+    requires refs(p, xs) && refs(p, ys)
+    ensures refs(p, result)
+{
+    var out = xs
+    for i in 0..len(ys)
+        invariant refs(p, out)
+    {
+        out = push(out, ys[i])
+    }
+    return out
 }
 
 // `a op b` for the variables a and b, at t.

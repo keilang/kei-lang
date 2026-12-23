@@ -69,7 +69,7 @@ fn main(io: Io) {                                   // I/O needs the Io capabili
 }
 ```
 
-Loops: go through a range with `for i in lo..hi`. The prover already knows that `i` stays in the range and that the loop ends, so write only the other `invariant`s. Every other loop is a `while`, which also states the bounds of its variables as `invariant`s and has one `decreases` (such as `decreases hi - lo`). `break` and `continue` work in both: the invariants must hold at a `continue`, but not at a `break`.
+Loops: go through a range with `for i in lo..hi`, and through an array with `for x in xs` or, where an invariant needs the index, `for i, x in xs`. The prover already knows that `i` stays in the range and that the loop ends, so write only the other `invariant`s. Every other loop is a `while`, which also states the bounds of its variables as `invariant`s and has one `decreases` (such as `decreases hi - lo`). `break` and `continue` work in both: the invariants must hold at a `continue`, but not at a `break`.
 
 Things the prover always checks automatically: integer overflow (64-bit `Int`), finite `F64` results, division by zero, array and string bounds, `match` exhaustiveness, refinement types, callee `requires`, and termination (`decreases`) of loops and recursion.
 

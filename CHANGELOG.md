@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- 配列を回す `for x in xs` と `for i, x in xs` を加えた（ロードマップ L15、ADR 0138）。`&x` を渡す呼び出しを、`return`・`if`・`match` の値と `?` の前にも書けるようにした（ADR 0139）。`break` のない `while true` のあとには `return` が要らない。
 - ファイルを 1 行ずつ読む `fs.lines`・`fs.next_line` と、位置を指定して読む `fs.read_at` を加えた（ロードマップ S15、ADR 0137）。メモリーは 1 行分だけ使い、閉じる必要がない。
 - ログを書く `std/log` を加えた（ロードマップ S14、ADR 0136）: `log.info(io, l, "listening", [log.field("port", p)])` が、名前つきの値を 1 行（logfmt か JSON）で標準エラーに書く。値に改行が混ざっていても行は分かれず、`Secret` の値は渡せない。
 - コマンドの引数を構造体に読む `std/cli` を加えた（ロードマップ S13、ADR 0135）: `Json` を宣言した構造体を書き、`cli.parse("top", os.args(io))` で読む。`Option` と `Bool` のフィールドは `--name` で、ほかは位置で渡す。値を持つ列挙型は `todo add` のようなコマンドになる。`--help` の文は型とコメントから作る。`core.unwrap_or(ポート番号の Option, 80)` と `array(n, None)` の型引数も、注釈なしで決まるようにした。

@@ -162,9 +162,7 @@ of more than 1 GiB is an error.
     while true
         decreases *
     {
-        let read = fs.next_line(io, &ls)
-        let next = read?
-        match next { Some(line) => { .. } None => { break } }
+        match fs.next_line(io, &ls)? { Some(line) => { .. } None => { break } }
     }
 
 ### `write`

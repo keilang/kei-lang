@@ -1,0 +1,151 @@
+// Loops over arrays, calls that change a variable where a value is needed,
+// and loops that only `return` ends.
+import "std/core"
+import "std/os"
+import "std/strmap"
+
+type Port = Int where 0 < self && self < 65536
+
+fn sum(xs: [Int]) -> Int
+    requires len(xs) <= 1000 && (forall k in 0..len(xs): 0 <= xs[k] && xs[k] <= 1000)
+    ensures 0 <= result && result <= 1000000
+{
+    var t = 0
+    for i, x in xs
+        invariant 0 <= t && t <= 1000 * i
+    {
+        t = t + x
+    }
+    return t
+}
+
+fn longest(names: [Str]) -> Str {
+    var best = ""
+    for n in names {
+        if len(n) <= len(best) {
+            continue
+        }
+        best = n
+        if len(n) > 4 {
+            break
+        }
+    }
+    return best
+}
+
+fn next(inout ports: [Port]) -> Port {
+    for p in ports {
+        ports = array(0, 1)
+        return p
+    }
+    return 80
+}
+
+fn twice(xs: [Str]) -> [Str] {
+    var out = xs
+    // the elements that xs had at the start
+    for x in out {
+        out = push(out, x + x)
+    }
+    return out
+}
+
+fn repeated(words: [Str]) -> Option<Str> {
+    var seen = strmap.new_set()
+    for w in words {
+        if strmap.set_add(&seen, w) {
+            continue
+        }
+        return Some(w)
+    }
+    return None
+}
+
+struct Queue { items: [Int], at: Int } where 0 <= self.at && self.at <= len(self.items)
+
+fn take(inout q: Queue) -> Result<Option<Int>, Str>
+    ensures q.items == old(q).items && old(q).at <= q.at
+    ensures match result { Ok(o) => match o { Some(v) => 0 <= v && old(q).at < q.at, None => true }, Err(_) => true }
+{
+    if q.at == len(q.items) {
+        return Ok(None)
+    }
+    let v = q.items[q.at]
+    q.at = q.at + 1
+    return if v < 0 { Err("negative: " + to_str(v)) } else { Ok(Some(v)) }
+}
+
+fn take_twice(inout q: Queue) -> Result<Option<Int>, Str> {
+    let skipped = take(&q)?
+    return take(&q)
+}
+
+fn total(xs: [Int]) -> Result<Int, Str> {
+    var q = Queue { items: xs, at: 0 }
+    var t = 0
+    while true
+        invariant 0 <= t && t <= 2000000
+        decreases len(q.items) - q.at
+    {
+        match take(&q)? {
+            Some(v) => {
+                if v > 1000 || t > 1000000 {
+                    return Err("too much")
+                }
+                t = t + v
+            }
+            None => {
+                return Ok(t)
+            }
+        }
+    }
+}
+
+fn main(io: Io) {
+    println(io, sum([1, 2, 3]))
+    println(io, longest(["a", "bcd", "ef", "ghijk", "lmnopqrs"]))
+    var ps: [Port] = [8080, 9090]
+    let p = next(&ps)
+    println(io, p)
+    println(io, len(ps))
+    println(io, len(twice(["a", "b"])))
+    println(io, core.unwrap_or(repeated(["x", "y", "x"]), "none"))
+    var h = 7
+    for b in "kei"
+        invariant 0 <= h && h < 1000003
+    {
+        h = (h * 31 + b) % 1000003
+    }
+    println(io, h)
+    for i, x in [3, 1, 2] {
+        for _ in 0..x {
+            os.print(io, to_str(i))
+        }
+    }
+    println(io, "")
+    match total([1, 2, 3]) {
+        Ok(t) => {
+            println(io, t)
+        }
+        Err(e) => {
+            println(io, e)
+        }
+    }
+    match total([1, -2]) {
+        Ok(t) => {
+            println(io, t)
+        }
+        Err(e) => {
+            println(io, e)
+        }
+    }
+    var q = Queue { items: [1, 2], at: 0 }
+    match take_twice(&q) {
+        Ok(v) => {
+            println(io, core.unwrap_or(v, 0))
+        }
+        Err(e) => {
+            println(io, e)
+        }
+    }
+}

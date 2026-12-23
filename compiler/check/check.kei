@@ -2530,6 +2530,26 @@ fn before_dollar(n: Str) -> Str {
     return ""
 }
 
+// Whether k holds a `break` that ends the loop around k.
+fn breaks(p: parse.P, k: Int, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    let n = parse.node(p, k)
+    if n.kind == "break" || fuel == 0 {
+        return true
+    }
+    if n.kind == "while" {
+        return false
+    }
+    for i in 0..len(n.kids) {
+        if breaks(p, n.kids[i], fuel - 1) {
+            return true
+        }
+    }
+    return false
+}
+
 // Does every path through the block end in `return`?
 fn returns(p: parse.P, b: Int, fuel: Int) -> Bool
     requires fuel >= 0
@@ -2542,6 +2562,11 @@ fn returns(p: parse.P, b: Int, fuel: Int) -> Bool
     let s = parse.node(p, bn.kids[len(bn.kids) - 1])
     if s.kind == "return" {
         return true
+    }
+    if s.kind == "while" {
+        // `while true` ends only with a `break` of its own
+        let cond = parse.node(p, kid(s, 0))
+        return cond.kind == "bool" && cond.text == "true" && !breaks(p, kid(s, 3), fuel - 1)
     }
     if s.kind == "if" {
         return returns(p, kid(s, 1), fuel - 1) && returns(p, kid(s, 2), fuel - 1)
@@ -2663,18 +2688,40 @@ fn stmt(inout c: Ck, k: Int, ret: Str, h: Int)
     }
 }
 
-// An expression in statement position: a direct call may pass `&x`.
+// k is the whole value of a statement that is evaluated once: a call there
+// may pass `&x`, and `?` may stand after it.
+fn whole_value(inout c: Ck, k: Int) {
+    let n = nd(c, k)
+    c.try_ok = n.kind == "try"
+    c.inout_ok = n.kind == "call" || n.kind == "try" && nd(c, kid(n, 0)).kind == "call"
+}
+
+// An expression in statement position.
 fn stmt_call(inout c: Ck, k: Int, g: Int) -> Str
     requires g >= 0
     decreases g * 8 + 8
 {
-    let n = nd(c, k)
-    c.inout_ok = n.kind == "call"
-    c.try_ok = n.kind == "try"
+    whole_value(&c, k)
     let t = expr(&c, k, 0, g)
     c.inout_ok = false
     c.try_ok = false
     return t
+}
+
+// Whether `for x in xs` can visit the parts of a value of type t.
+fn loops_over(c: Ck, t: Str) -> Bool {
+    let b = base(c.prog, if is_secret(t) { secret_inner(t) } else { t })
+    return b == "Str" || is_array(b)
+}
+
+fn loop_hint(h: Str) -> Str {
+    if h == "Int" {
+        return "count with a range: `for i in 0..n`"
+    }
+    if h == "std/strmap.Map" || h == "std/intmap.Map" || h == "std/hashmap.Map" {
+        return "visit a map by number: `for i in 0..strmap.size(m)`, then `strmap.key_at(m, i)` and `strmap.value_at(m, i)`"
+    }
+    return "loop over an array that the value holds"
 }
 
 fn stmt_let(inout c: Ck, k: Int, s: parse.Node, h: Int)
@@ -2705,6 +2752,13 @@ fn stmt_let(inout c: Ck, k: Int, s: parse.Node, h: Int)
         if ty != "" && !compatible(c, ty, it) {
             mismatch(&c, init, ty, it)
         }
+    }
+    if starts_with(s.text, "$in_") && it != "" && !loops_over(c, it) {
+        // the array of a `for x in xs` (compiler/parse)
+        let hint = loop_hint(mono.head(base(c.prog, it)))
+        errh(&c, "K0202", init, "`for` loops over a range `a..b`, an array or a Str, found " + it, hint)
+        declare(&c, s.text, "", false, k)
+        return
     }
     var t = ty
     if t == "" {
@@ -2927,7 +2981,8 @@ fn stmt_assign(inout c: Ck, k: Int, s: parse.Node, h: Int)
 {
     let v = kid(s, 0)
     let vn = nd(c, v)
-    if vn.kind == "call" && passes(c, vn, s.text) {
+    let call = if vn.kind == "try" { nd(c, kid(vn, 0)) } else { vn }
+    if call.kind == "call" && passes(c, call, s.text) {
         err(&c, "K0217", v, q(s.text) + " is both passed as " + q("&" + s.text) + " and assigned the result")
     }
     let lv = lookup(c, s.text)
@@ -2976,7 +3031,10 @@ fn stmt_if(inout c: Ck, s: parse.Node, ret: Str, h: Int)
     requires h >= 1
     decreases h * 8 + 9
 {
+    whole_value(&c, kid(s, 0))
     bool_expr(&c, kid(s, 0), 0, h)
+    c.try_ok = false
+    c.inout_ok = false
     block(&c, kid(s, 1), ret, h - 1)
     block(&c, kid(s, 2), ret, h - 1)
 }
@@ -3284,7 +3342,10 @@ fn stmt_match(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
     requires h >= 1
     decreases h * 8 + 9
 {
+    whole_value(&c, kid(s, 0))
     let en = scrut_enum(&c, kid(s, 0), 0, h)
+    c.try_ok = false
+    c.inout_ok = false
     if en == "" {
         return
     }
@@ -3420,9 +3481,10 @@ fn stmt_return(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
         let ignored = expr(&c, v, 0, h)
         err(&c, "K0202", k, "function has no return type but returns a value")
     } else {
-        c.try_ok = nd(c, v).kind == "try"
+        whole_value(&c, v)
         expect_ty(&c, v, ret, 0, h)
         c.try_ok = false
+        c.inout_ok = false
     }
 }
 
@@ -3813,7 +3875,7 @@ fn expr_try(inout c: Ck, k: Int, n: parse.Node, want0: Str, md: Int, g: Int) -> 
     let t = expr(&c, kid(n, 0), md, g)
     c.args_first = false
     if !allowed || md != 0 {
-        errh(&c, "K0225", k, "`?` can only be applied to the whole value of a `let`, an assignment, a `return` or a call statement",
+        errh(&c, "K0225", k, "`?` can only be applied to the whole value of a `let`, an assignment, a `return`, an `if`, a `match` or a call statement",
             "write `let v = f()?` and use `v` in the larger expression")
         return ""
     }
@@ -6141,7 +6203,7 @@ fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_inout: Boo
         return
     }
     if !ok_inout {
-        errh(&c, "K0217", a, "a call that passes " + q("&" + n) + " must be a statement of its own",
+        errh(&c, "K0217", a, "a call that passes " + q("&" + n) + " must be a statement of its own, or the whole value of a `let`, an assignment, a `return`, an `if` or a `match`",
             "write " + q(name + "(&" + n + ", ...)") + " or " + q("let r = " + name + "(&" + n + ", ...)") + " on its own line")
     }
     let v = lookup(c, n)
