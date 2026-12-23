@@ -38,6 +38,8 @@ pub struct P {
     // statements produced by desugaring the current statement; they run before it
     pre: [Int],
     temps: Int,
+    // the variable of the innermost loop if it is a `for`: `continue` steps it
+    counter: Str,
     aliases: [Str],
     failed: Bool,
     ecode: Str,
@@ -1858,6 +1860,10 @@ fn stmt(toks: [lex.Token], inout p: P) -> Int
         let k = stmt_node(&p, "scope", name, "", t.line, t.col, [body])
         return k
     }
+    if jumps(toks, p.pos) {
+        let k = jump_stmt(toks, &p)
+        return k
+    }
     if is_sym(toks, p.pos, "return") {
         bump(toks, &p)
         if is_sym(toks, p.pos, "}") {
@@ -1988,6 +1994,59 @@ fn if_var(toks: [lex.Token], pos: Int) -> Str
     return "let"
 }
 
+// Whether the statement at pos is `break` or `continue`. They are ordinary
+// names as well: `break = 1` and `continue(x)` are other statements.
+fn jumps(toks: [lex.Token], pos: Int) -> Bool
+    requires wf(toks) && 0 <= pos && pos < len(toks)
+    ensures result ==> pos + 1 < len(toks)
+{
+    return (ident_at(toks, pos) == "break" || ident_at(toks, pos) == "continue")
+        && !sym_ahead(toks, pos, 1, "=") && !sym_ahead(toks, pos, 1, ".") && !sym_ahead(toks, pos, 1, "[") && !sym_ahead(toks, pos, 1, "(")
+}
+
+// `break` ends the innermost loop, `continue` its current iteration (roadmap
+// L11, ADR 0130). In a `for`, `continue` holds the step to the next value,
+// `i = i + 1`, which the loop has at the end of its body.
+fn jump_stmt(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed && p.pos + 1 < len(toks)
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    let t = toks[p.pos]
+    let w = ident_at(toks, p.pos)
+    bump(toks, &p)
+    if !is_sym(toks, p.pos, "}") {
+        fail(toks, &p, "nothing can follow `" + w + "` in its block, because it would never run")
+        return -1
+    }
+    var kids = none()
+    let v = p.counter
+    if w == "continue" && v != "" {
+        let next = next_value(&p, v, t)
+        let s = stmt_node(&p, "assign", v, "step", t.line, t.col, [next])
+        kids = [s]
+    }
+    let k = stmt_node(&p, w, "", "", t.line, t.col, kids)
+    return k
+}
+
+// `v + 1`, at t.
+fn next_value(inout p: P, v: Str, t: lex.Token) -> Int
+    requires tree(p)
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    var one = mk("int", "", t.line, t.col, none())
+    one.num = 1
+    let i = add(&p, mk("var", v, t.line, t.col, none()))
+    let n = add(&p, one)
+    let k = binary(&p, "+", t, i, n)
+    return k
+}
+
 fn while_stmt(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
@@ -2032,7 +2091,10 @@ fn while_stmt(toks: [lex.Token], inout p: P) -> Int
         }
     }
     let inv = add(&p, mk("inv", "", t.line, t.col, invs))
+    let outer = p.counter
+    p.counter = ""
     let body = block(toks, &p)
+    p.counter = outer
     if p.failed {
         return -1
     }
@@ -2105,7 +2167,10 @@ fn for_stmt(toks: [lex.Token], inout p: P) -> Int
         return -1
     }
     let b0 = len(p.nodes)
+    let outer = p.counter
+    p.counter = v
     let body = block(toks, &p)
+    p.counter = outer
     if p.failed {
         return -1
     }
@@ -2141,11 +2206,7 @@ fn for_stmt(toks: [lex.Token], inout p: P) -> Int
     }
     let inv = add(&p, mk("inv", "", l, c, all))
     let dec = var_bin(&p, "-", t, hin, v)
-    var one = mk("int", "", l, c, none())
-    one.num = 1
-    let iv = add(&p, mk("var", v, l, c, none()))
-    let onek = add(&p, one)
-    let next = binary(&p, "+", t, iv, onek)
+    let next = next_value(&p, v, t)
     let inc = stmt_node(&p, "assign", v, "", l, c, [next])
     let bn = node(p, body)
     let stmts = push(refs_of(p, bn.kids), inc)
@@ -2183,7 +2244,7 @@ fn assigner(p: P, k0: Int, v: Str) -> Int
         decreases len(p.nodes) - k
     {
         let n = p.nodes[k]
-        if (n.kind == "assign" || n.kind == "inout") && n.text == v {
+        if (n.kind == "assign" && n.aux != "step" || n.kind == "inout") && n.text == v {
             return k
         }
         k = k + 1
@@ -4087,7 +4148,7 @@ pub fn parse(toks: [lex.Token]) -> ParseResult
         ParseError(c, l, k, m) => true,
     }
 {
-    var p = P { pos: 0, nodes: array(0, mk("", "", 0, 0, none())), decls: none(), pre: none(), temps: 0,
+    var p = P { pos: 0, nodes: array(0, mk("", "", 0, 0, none())), decls: none(), pre: none(), temps: 0, counter: "",
         aliases: array(0, ""), failed: false, ecode: "", eline: 0, ecol: 0, emsg: "",
         tvars: array(0, ""), gdecl: none(), gparams: array(0, ""), gbounds: array(0, "") }
     if len(toks) == 0 || len(toks) > 4611686018427387904 {
@@ -4418,6 +4479,12 @@ fn show_stmt(p: P, k: Int, ind: Int, fuel: Int) -> Str
     }
     if n.kind == "return" {
         return sp + "(return " + show_opt(p, x, f) + " " + a + ")\n"
+    }
+    if n.kind == "break" {
+        return sp + "(break " + a + ")\n"
+    }
+    if n.kind == "continue" {
+        return sp + "(continue " + a + (if x >= 0 { "\n" + show_stmt(p, x, ind + 1, f) + sp } else { "" }) + ")\n"
     }
     if n.kind == "reveal" {
         return sp + "(reveal " + n.text + " " + a + ")\n"

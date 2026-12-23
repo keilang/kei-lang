@@ -1,0 +1,10 @@
+// Nothing can follow a `break`.
+fn last(xs: [Int]) -> Int {
+    var n = 0
+    for i in 0..len(xs) {
+        n = xs[i]
+        break
+        n = 0
+    }
+    return n
+}

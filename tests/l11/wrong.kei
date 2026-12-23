@@ -1,0 +1,107 @@
+// Claims about loops with `break` and `continue` that are false. Each has an
+// input that breaks it, or a loop that never ends.
+
+// After a `break` the condition of the loop may still hold.
+fn wrong_after(n: Int) -> Int
+    requires 0 <= n && n < 100
+    ensures result == n
+{
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n
+        decreases n - i
+    {
+        if i == 7 {
+            break
+        }
+        i = i + 1
+    }
+    return i
+}
+
+// The invariant holds when an iteration begins, not where a `break` is.
+fn wrong_at_break(n: Int) -> Int
+    requires 0 <= n && n < 100
+    ensures result % 2 == 0
+{
+    var k = 0
+    for i in 0..n
+        invariant k == 2 * i
+    {
+        k = k + 1
+        if i == 5 {
+            break
+        }
+        k = k + 1
+    }
+    return k
+}
+
+// A `continue` has to keep the invariant as well.
+fn wrong_kept(xs: [Int]) -> Int
+    ensures result == len(xs)
+{
+    var n = 0
+    for i in 0..len(xs)
+        invariant n == i
+    {
+        if xs[i] == 0 {
+            continue
+        }
+        n = n + 1
+    }
+    return n
+}
+
+// This `continue` leaves the measure as it was: the loop never ends.
+fn wrong_end(xs: [Int]) -> Int {
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs)
+        decreases len(xs) - i
+    {
+        if xs[i] == 0 {
+            continue
+        }
+        i = i + 1
+    }
+    return i
+}
+
+// `break` ends the inner loop, not both.
+fn wrong_loop(n: Int) -> Int
+    requires 0 <= n && n < 100
+    ensures result <= 1
+{
+    var rounds = 0
+    for i in 0..n
+        invariant 0 <= rounds && rounds <= i
+    {
+        for j in 0..3 {
+            if j == 1 {
+                break
+            }
+        }
+        rounds = rounds + 1
+    }
+    return rounds
+}
+
+// Two ways out: only one of them sets `found`.
+fn wrong_which(xs: [Int]) -> Bool
+    ensures result ==> len(xs) > 0 && xs[0] == 1
+{
+    var found = false
+    for i in 0..len(xs)
+        invariant !found
+    {
+        if xs[i] == 1 {
+            found = true
+            break
+        }
+        if xs[i] == 2 {
+            break
+        }
+    }
+    return found
+}

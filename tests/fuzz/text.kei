@@ -253,10 +253,25 @@ fn stmt_text(f: Fun, st: Stmt, pre: Str) -> Str {
         var s = line("var " + i + " = 0") + line("var " + t + " = 0")
         s = s + line("while " + i + " < " + n)
         s = s + line("    invariant 0 <= " + i + " && " + i + " <= " + n)
+        if st.c == way_next() {
+            // the iteration that `continue` ends adds 0
+            lo = min2(lo, 0)
+            hi = max2(hi, 0)
+        }
+        let here = "    if " + i + " == " + to_str(st.e2) + " {"
         s = s + line("    invariant " + to_str(lo) + " * " + i + " <= " + t + " && " + t + " <= " + to_str(hi) + " * " + i)
         s = s + line("    decreases " + n + " - " + i)
         s = s + line("{")
+        if st.c == way_break() {
+            s = s + line(here) + line("        break") + line("    }")
+        }
+        if st.c == way_next() {
+            s = s + line(here) + line("        " + i + " = " + i + " + 1") + line("        continue") + line("    }")
+        }
         s = s + line("    " + t + " = " + t + " + " + body)
+        if st.c == way_late() {
+            s = s + line(here) + line("        break") + line("    }")
+        }
         s = s + line("    " + i + " = " + i + " + 1")
         return s + line("}")
     }
@@ -543,16 +558,23 @@ pub fn run_fun(p: Prog, fi: Int, args: [Int]) -> Int
                 vals[t] = 0
                 let nl = len(vals)
                 var i = 0
-                while i < st.n
+                var end = st.n
+                while i < end
                     invariant 0 <= i && len(vals) == nl
-                    decreases st.n - i
+                    decreases end - i
                 {
                     vals[st.iv] = i
-                    let e = run_expr(p, fi, st.e, vals, arrs)
-                    vals[t] = apply(k_add(), vals[t], e)
+                    let here = i == st.e2
+                    if !(here && (st.c == way_break() || st.c == way_next())) {
+                        let e = run_expr(p, fi, st.e, vals, arrs)
+                        vals[t] = apply(k_add(), vals[t], e)
+                    }
+                    if here && (st.c == way_break() || st.c == way_late()) {
+                        end = i
+                    }
                     i = i + 1
                 }
-                vals[st.iv] = st.n
+                vals[st.iv] = end
             }
         }
         k = k + 1

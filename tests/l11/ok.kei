@@ -1,0 +1,229 @@
+// `break` and `continue` (roadmap L11, ADR 0130): what holds after a loop
+// that a `break` can end, what a `continue` has to keep, and that values a
+// loop's body owns are released on every way out.
+import "std/strings"
+
+// The first index of x in xs, or -1.
+fn first_index(xs: [Int], x: Int) -> Int
+    ensures -1 <= result && result < len(xs)
+    ensures result >= 0 ==> xs[result] == x && forall i in 0..result: xs[i] != x
+    ensures result < 0 ==> forall i in 0..len(xs): xs[i] != x
+{
+    var at = -1
+    for i in 0..len(xs)
+        invariant at == -1 && forall j in 0..i: xs[j] != x
+    {
+        if xs[i] == x {
+            at = i
+            break
+        }
+    }
+    return at
+}
+
+// The same with a `while`: after the loop, either the condition is false or
+// the `break` ran.
+fn first_index2(xs: [Int], x: Int) -> Int
+    ensures 0 <= result && result <= len(xs)
+    ensures result < len(xs) ==> xs[result] == x
+    ensures forall i in 0..result: xs[i] != x
+{
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs) && forall j in 0..i: xs[j] != x
+        decreases len(xs) - i
+    {
+        if xs[i] == x {
+            break
+        }
+        i = i + 1
+    }
+    return i
+}
+
+// How many elements are positive. `continue` goes on with the next one.
+fn positives(xs: [Int]) -> Int
+    ensures 0 <= result && result <= len(xs)
+    ensures (forall i in 0..len(xs): xs[i] <= 0) ==> result == 0
+{
+    var n = 0
+    for i in 0..len(xs)
+        invariant 0 <= n && n <= i && ((forall j in 0..i: xs[j] <= 0) ==> n == 0)
+    {
+        if xs[i] <= 0 {
+            continue
+        }
+        n = n + 1
+    }
+    return n
+}
+
+// The power of 2 above n: a loop on `true` ends only by its `break`.
+fn above(n: Int) -> Int
+    requires 0 <= n && n < 1000000
+    ensures n < result && result <= 2 * n + 1
+{
+    var p = 1
+    while true
+        invariant 1 <= p && p <= 2 * n + 1
+        decreases 2 * n + 1 - p
+    {
+        if p > n {
+            break
+        }
+        p = p * 2
+    }
+    return p
+}
+
+struct Row { xs: [Int] }
+
+// For each row, its elements before the first 0: a `break` ends the inner
+// loop only.
+fn before_zero(rows: [Row]) -> [Row]
+    ensures len(result) == len(rows)
+    ensures forall i in 0..len(rows): len(result[i].xs) <= len(rows[i].xs)
+{
+    var out = array(0, Row { xs: [] })
+    for i in 0..len(rows)
+        invariant len(out) == i && forall k in 0..i: len(out[k].xs) <= len(rows[k].xs)
+    {
+        let row = rows[i].xs
+        var kept = array(0, 0)
+        for j in 0..len(row)
+            invariant len(kept) == j
+        {
+            if row[j] == 0 {
+                break
+            }
+            kept = push(kept, row[j])
+        }
+        out = push(out, Row { xs: kept })
+    }
+    return out
+}
+
+enum Cmd {
+    Add(Str),
+    Skip,
+    Stop(Str),
+}
+
+// Out of a `match`: the C of a `match` is a `switch`, which has a `break` of
+// its own. The strings that an iteration owns are released on every way.
+fn run(cs: [Cmd]) -> Str {
+    var out = ""
+    var steps = 0
+    for i in 0..len(cs)
+        invariant 0 <= steps && steps <= i
+    {
+        let mark = "<" + to_str(i) + ">"
+        match cs[i] {
+            Add(s) => {
+                let t = s + mark
+                if len(t) > 12 {
+                    out = out + "long "
+                    continue
+                }
+                out = out + t + " "
+            }
+            Skip => {
+                continue
+            }
+            Stop(why) => {
+                let bye = why + mark
+                out = out + bye
+                break
+            }
+        }
+        steps = steps + 1
+    }
+    return out + "/" + to_str(steps)
+}
+
+// `break` and `continue` in a `while` whose body moves values.
+fn words(s: Str) -> [Str] {
+    let parts = strings.split(s, " ")
+    var out = array(0, "")
+    var k = len(parts)
+    while k > 0
+        invariant 0 <= k && k <= len(parts)
+        decreases k
+    {
+        k = k - 1
+        let w = parts[k]
+        if w == "" {
+            continue
+        }
+        if w == "END" {
+            let last = w + "!"
+            out = push(out, last)
+            break
+        }
+        out = push(out, w)
+    }
+    return out
+}
+
+// Tasks and channels: a `break` out of a `scope` waits for its tasks, and out
+// of a `select` it ends the loop around it.
+fn square(n: Int) -> Int
+    requires -1000 <= n && n <= 1000
+    ensures result == n * n
+{
+    return n * n
+}
+
+fn first_big(io: Io, xs: [Int], limit: Int) -> Int
+    requires forall i in 0..len(xs): -1000 <= xs[i] && xs[i] <= 1000
+{
+    var found = -1
+    for i in 0..len(xs) {
+        scope s {
+            let t = s.spawn(square, xs[i])
+            let u = s.spawn(square, 1)
+            let r = t.await
+            if r > limit {
+                found = r
+                break
+            }
+            if r < 5 {
+                continue
+            }
+        }
+        println(io, "not " + to_str(xs[i]))
+    }
+    return found
+}
+
+// `break` and `continue` are still names.
+fn names(break: Int) -> Int
+    requires 0 <= break && break < 10
+    ensures result == break + 1
+{
+    var continue = break
+    continue = continue + 1
+    return continue
+}
+
+example searches {
+    assert (first_index([3, 5, 7], 5) == 1)
+    assert (above(8) > 8)
+}
+
+fn main(io: Io) {
+    println(io, first_index([4, 5, 6, 5], 5))
+    println(io, first_index([4, 5, 6, 5], 9))
+    println(io, first_index2([4, 5, 6, 5], 6))
+    println(io, positives([1, -2, 3, 0, 5]))
+    println(io, above(1000))
+    let rows = before_zero([Row { xs: [1, 2, 0, 3] }, Row { xs: [0] }, Row { xs: [] }, Row { xs: [4, 5] }])
+    for i in 0..len(rows) {
+        println(io, rows[i].xs)
+    }
+    println(io, run([Add("a"), Skip, Add("much too long"), Add("b"), Stop("bye"), Add("c")]))
+    println(io, run([Add("a"), Skip]))
+    println(io, strings.join(words("a END b  c"), ","))
+    println(io, first_big(io, [1, 3, 2, 7, 9], 40))
+    println(io, names(4))
+}

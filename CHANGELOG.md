@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- `break` と `continue` を使えるようにした（ロードマップ L11、ADR 0130）。ループの外に書くと `K0243` になる
 - `kei run PATH -- 引数` でプログラムに引数を渡せるようにした（ロードマップ D17、ADR 0129）。`kei verify` の表示は、証明できた関数のうち、読み込んだパッケージのものを数だけにした（`--json` は変わらない）。標準ライブラリの関数をパッケージ名なしで呼ぶと、`import` を足す修正案か、候補のパッケージを示すヒントが出る
 - `kei test --erased` を加えた（ロードマップ R7、ADR 0128）: テストの入力ごとに、実行時の検査を消したコード（`kei build` が作るもの）も動かし、結果が違えば失敗にする。`std` と `compiler/` の全関数で週に 1 度動かす。main の CI では、seed を gcc・clang・zig でビルドした 3 つの `kei` が、同じ seed を書き出すことも確かめる
 - AI ベンチでモデルどうしを比べられるようにした（ロードマップ X4、ADR 0119）: `bench/ai/run.py` が Claude Code の CLI でモデルに課題を解かせ、`kei verify` と `kei test` だけを道具として渡し、答えを採点して集計する。証明の長い課題 32 問を `bench/ai/hard/` に足した。Claude Opus 5.5 と 5.6 の結果は `bench/ai/results/` にある

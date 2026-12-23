@@ -76,6 +76,11 @@ fn s_arr() -> Int { return 6 }
 fn s_aset() -> Int { return 7 }
 fn s_push() -> Int { return 8 }
 fn s_retif() -> Int { return 9 }
+// how the iteration `e2` of an s_loop differs (its `c`): a `break` before or
+// after it adds to the sum, or a `continue`; the others are as the rest
+pub fn way_break() -> Int { return 1 }
+pub fn way_late() -> Int { return 2 }
+pub fn way_next() -> Int { return 3 }
 fn s_acopy() -> Int { return 10 }
 
 // One statement: `let t = e`, `var t = e`, `t = e`,
@@ -830,7 +835,8 @@ fn gen_stmt(inout g: Gen, depth: Int)
         add_stmt(&g, s_retif(), 0, e, 0, c, 0, 0)
         return
     }
-    // a loop that sums an expression of its counter
+    // a loop that sums an expression of its counter; `way` is one of `ways`
+    // to leave it, or an iteration of it, at one value of the counter
     let n = between(&g, 0, 12)
     let iv = new_local(&g, 0, max2(n - 1, 0), false)
     g.in_loop = true
@@ -840,7 +846,9 @@ fn gen_stmt(inout g: Gen, depth: Int)
     let eh = node_hi(g, e)
     if -limit() / 13 <= el && el <= eh && eh <= limit() / 13 {
         let t = new_local(&g, min2(n * el, 0), max2(n * eh, 0), false)
-        add_stmt(&g, s_loop(), t, e, 0, 0, n, iv)
+        let way = below(&g, 5)
+        let at = between(&g, 0, 12)
+        add_stmt(&g, s_loop(), t, e, at, way, n, iv)
         set_bounds(&g, iv, 0, n)
         return
     }

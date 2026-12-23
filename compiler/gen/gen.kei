@@ -88,6 +88,10 @@ pub struct Cg {
     // the functions whose loops print their states (`kei test` traces them
     // to suggest invariants, roadmap V6)
     trace: [Str],
+    // the loop whose body is being emitted: how many frames of `owned` are
+    // outside of it, and the C label after it, "" while no `break` needs one
+    loop_base: Int,
+    loop_end: Str,
 }
 
 // An emitted expression: C source and Kei type.
@@ -1986,12 +1990,14 @@ fn type_checks(inout g: Cg, ind: Int, t: Str, val: Str, what: Str, ln: Int) {
     }
 }
 
-fn ends_with_return(g: Cg, block: Int) -> Bool {
+// Whether the block ends by going elsewhere, which has dropped what it owns.
+fn ends_with_jump(g: Cg, block: Int) -> Bool {
     let b = nd(g, block)
     if len(b.kids) == 0 {
         return false
     }
-    return nd(g, b.kids[len(b.kids) - 1]).kind == "return"
+    let last = nd(g, b.kids[len(b.kids) - 1]).kind
+    return last == "return" || last == "break" || last == "continue"
 }
 
 fn pop_owned(inout g: Cg) -> Frame {
@@ -2091,7 +2097,7 @@ fn stmts(inout g: Cg, fi: Int, block: Int, ind: Int, fuel: Int)
         i = i + 1
     }
     let fr = pop_owned(&g)
-    if !ends_with_return(g, block) {
+    if !ends_with_jump(g, block) {
         drop_list(&g, ind, fr)
     }
     pop_scope(&g)
@@ -2340,6 +2346,10 @@ fn stmt(inout g: Cg, fi: Int, k: Int, ind: Int, fuel: Int)
     }
     if s.kind == "return" {
         stmt_return(&g, fi, s, ind, f)
+        return
+    }
+    if s.kind == "break" || s.kind == "continue" {
+        stmt_jump(&g, fi, s, ind, f)
         return
     }
     if s.kind == "assert" {
@@ -2642,7 +2652,7 @@ fn stmt_smatch(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
         g.owned = push(g.owned, fr)
         stmts(&g, fi, kid(arm, 1), deeper(ind, 2), f)
         let fr2 = pop_owned(&g)
-        if !ends_with_return(g, kid(arm, 1)) {
+        if !ends_with_jump(g, kid(arm, 1)) {
             drop_list(&g, deeper(ind, 2), fr2)
         }
         pop_scope(&g)
@@ -2905,8 +2915,18 @@ fn stmt_while(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     line(&g, deeper(ind, 1), "bool " + kc + " = " + c.c + ";")
     release_list(&g, deeper(ind, 1), temps)
     line(&g, deeper(ind, 1), "if (!" + kc + ") break;")
+    let outer_base = g.loop_base
+    let outer_end = g.loop_end
+    g.loop_base = len(g.owned)
+    g.loop_end = ""
     stmts(&g, fi, kid(s, 3), deeper(ind, 1), f)
     line(&g, ind, "}")
+    if g.loop_end != "" {
+        let l = g.loop_end
+        line(&g, ind, l + ":;")
+    }
+    g.loop_base = outer_base
+    g.loop_end = outer_end
     trunc_unique(&g, prev_u)
     return
 }
@@ -2989,14 +3009,10 @@ fn trace_loop(inout g: Cg, ind: Int, fname: Str, s: parse.Node) {
     line(&g, ind, c + " printf(\"}}\\n\"); } }")
 }
 
-fn stmt_return(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
-    requires f >= 0
-{
-    let ln = s.line
-    let x = kid(s, 0)
-    let name = s.text
+// What the frames of `owned` from `base` on own.
+fn owned_from(g: Cg, base: Int) -> Frame {
     var all = frame()
-    var a = 0
+    var a = if base < 0 { 0 } else { base }
     while a < len(g.owned)
         invariant 0 <= a
         decreases len(g.owned) - a
@@ -3012,6 +3028,40 @@ fn stmt_return(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
         }
         a = a + 1
     }
+    return all
+}
+
+// `break` and `continue`: like a `return` out of the loop's body. A `switch`
+// of C may be around the statement, so `break` goes to a label.
+fn stmt_jump(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
+    requires f >= 0
+{
+    let step = kid(s, 0)
+    if step >= 0 {
+        let sn = nd(g, step)
+        stmt_assign(&g, fi, sn, ind, f)
+    }
+    let all = owned_from(g, g.loop_base)
+    drop_list(&g, ind, all)
+    if s.kind == "continue" {
+        line(&g, ind, "continue;")
+        return
+    }
+    if g.loop_end == "" {
+        let l = fresh(&g, "kl_end")
+        g.loop_end = l
+    }
+    let to = g.loop_end
+    line(&g, ind, "goto " + to + ";")
+}
+
+fn stmt_return(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
+    requires f >= 0
+{
+    let ln = s.line
+    let x = kid(s, 0)
+    let name = s.text
+    var all = owned_from(g, 0)
     if x < 0 {
         drop_list(&g, ind, all)
         inout_writeback(&g, fi, ind)
@@ -3036,7 +3086,7 @@ fn stmt_return(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     return
 }
 
-// Whether a node under k returns from the function (`return`, `?`).
+// Whether a node under k leaves its block (`return`, `?`, `break`, `continue`).
 fn exits(g: Cg, k: Int, fuel: Int) -> Bool
     requires fuel >= 0
     decreases fuel
@@ -3048,7 +3098,7 @@ fn exits(g: Cg, k: Int, fuel: Int) -> Bool
         return false
     }
     let n = nd(g, k)
-    if n.kind == "return" || n.kind == "try" {
+    if n.kind == "return" || n.kind == "try" || n.kind == "break" || n.kind == "continue" {
         return true
     }
     var i = 0
@@ -4320,7 +4370,7 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
     // a program that calls no C library is one file, all of it static
     let apart = how.apart && need.crypto
     var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), cur: 0, unique_vars: array(0, ""), taken: array(0, ""),
-        tasks: frame(), scope_body: "", marks_after: frame(), marks_start: frame(), chan_out: "", chan_done: array(0, ""), trace: trace, moving: "", taking: "", stale: array(0, "") }
+        tasks: frame(), scope_body: "", marks_after: frame(), marks_start: frame(), chan_out: "", chan_done: array(0, ""), trace: trace, moving: "", taking: "", stale: array(0, ""), loop_base: 0, loop_end: "" }
     // functions that run as tasks (roadmap C1): only programs with tasks or
     // channels are built for threads, the rest compile exactly as before
     var spawned = array(0, "")
@@ -5329,7 +5379,7 @@ fn stmt_select(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
         g.owned = push(g.owned, fr)
         stmts(&g, fi, kid(arm, 1), deeper(ind, 2), f)
         let fr2 = pop_owned(&g)
-        if !ends_with_return(g, kid(arm, 1)) {
+        if !ends_with_jump(g, kid(arm, 1)) {
             drop_list(&g, deeper(ind, 2), fr2)
         }
         pop_scope(&g)
@@ -5594,7 +5644,7 @@ fn task_decl(inout g: Cg, name: Str) {
 
 fn empty_p() -> parse.P {
     return parse.P { pos: 0, nodes: array(0, parse.Node { kind: "", text: "", aux: "", num: 0, line: 0, col: 0, kids: array(0, 0) }),
-        decls: array(0, 0), pre: array(0, 0), temps: 0, aliases: array(0, ""), failed: false, ecode: "", eline: 0, ecol: 0, emsg: "",
+        decls: array(0, 0), pre: array(0, 0), temps: 0, counter: "", aliases: array(0, ""), failed: false, ecode: "", eline: 0, ecol: 0, emsg: "",
         tvars: array(0, ""), gdecl: array(0, 0), gparams: array(0, ""), gbounds: array(0, "") }
 }
 
