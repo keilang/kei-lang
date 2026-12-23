@@ -43,8 +43,8 @@ param     = ["inout"] name ":" type
 contract  = ("requires" | "ensures" | "decreases") expr
 tparams   = "<" name [":" bounds] { "," name [":" bounds] } ">"
 bounds    = name { "+" name }
-field     = name ":" type
-variant   = name ["(" [type { "," type }] ")"]
+field     = name [string] ":" type
+variant   = name [string] ["(" [type { "," type }] ")"]
 type      = "[" type "]" | "fn" "(" [type { "," type }] ")" "->" type
           | qname ["<" type { "," type } ">"]
 
@@ -238,15 +238,16 @@ fn main(io: Io) {
 
 ### Constraints
 
-`Eq` (`==` and `!=` in code), `Ord` (`<`, `<=`, `>`, `>=`, and `Eq`), `Hash` (`hash_of(x)`, and `Eq`) and `Show` (`to_str(x)`) are the only constraints, and types have them by their structure; no code implements them. A type parameter states what it needs: `fn larger<T: Ord>(a: T, b: T) -> T`, `<K: Hash, V>`. Without a constraint, comparing values of a type parameter is `K0237`; a type argument that lacks a constraint its parameter asks for is `K0238`.
+`Eq` (`==` and `!=` in code), `Ord` (`<`, `<=`, `>`, `>=`, and `Eq`), `Hash` (`hash_of(x)`, and `Eq`), `Show` (`to_str(x)`) and `Json` are the only constraints, and types have them by their structure; no code implements them. A type parameter states what it needs: `fn larger<T: Ord>(a: T, b: T) -> T`, `<K: Hash, V>`. Without a constraint, comparing values of a type parameter is `K0237`; a type argument that lacks a constraint its parameter asks for is `K0238`.
 
 - `Int`, `F64`, `Bool` (`false < true`), `Str` (bytewise, which for UTF-8 is code point order), `U64` (unsigned) and their refinements have `Eq` and `Ord`. All but `F64` have `Hash` (equal floats can differ in their bits).
 - A struct or enum has `Eq` (and `Hash`) when every field and payload has it; neither is declared. It has `Ord` only when it declares it, `struct Version: Ord { .. }`: values are ordered by the fields in declaration order, an enum's by its variants in declaration order and then their payloads. Every part must be ordered (`K0239`). A generic type that declares `Ord` has it for the instances whose type arguments have it.
 - `Option<T>` declares `Ord`: `None` comes first, then `Some` values by their contents.
 - Like `Ord`, `Show` is declared (`struct Point: Show { .. }`), so a type that holds a secret never prints by accident; base types and their refinements have it undeclared. Every part must have `Show` (`K0239`). `Option` and `Result` declare it.
 - `to_str(x)` writes the value as a Kei literal: `Point { x: 1, y: 2 }`, `Some("a")`, `None`, `1.5`; strings are quoted and escaped. It runs in code only; in a specification it takes an `Int`, and proofs know only that the result is a string.
-- `hash_of(x)` is an `Int` in `0..2^31`, the same for equal values. Nothing else about it is specified, so no proof can depend on its value.
-- Arrays, function values and recursive types have none of them in code.
+- `hash_of(x)` is an `Int` in `0..2^31`, the same for equal values. No proof can depend on its value.
+- `Json` is declared, in a file that imports `std/json`: `struct Config: Json { port: Port, note: Option<Str>, kind "type": Str }` (a string after a name is its name in JSON). `json.encode(c)` writes a value and `let c: Config = json.decode(text)?` reads one: a missing key, a value of another kind or one that breaks a `where` is an `Err`, and `json.describe(e)` says where (`db.port: missing`). An `Option` field may be missing or null. Unknown keys are ignored unless `json.Options` says `unknown_keys: false`. Variants are `"Dot"`, `{"Circle": v}` and `{"Rect": [a, b]}`. Parts may be `Int`, `F64`, `Bool`, `Str`, `json.Json`, arrays, `Option`, `strmap.Map` and types that declare `Json`, but no recursive type and no `where` with `forall` or a `spec fn`.
+- Arrays, function values and recursive types have none of the others in code.
 - Each type has one order. For another order, sort by a key: `arrays.sort_by_key(people, fn(p: Person) -> Int { return p.age })`; for several keys, use a key struct that declares `Ord`.
 
 ```kei
@@ -380,9 +381,9 @@ fn main(io: Io) {
 
 ### Secrets
 
-A key or anything else whose value must not show in what the program does has the type `Secret<T>`, where `T` is `Int`, `Bool`, `Str` or a refinement of one (`Secret<Byte>`). Keep the secret parts of a struct or an array in `Secret` fields or elements. In code, a secret may be added, subtracted, multiplied and negated, used in the fixed-width bit operations and wrapping arithmetic (not as the amount of a shift or rotation), concatenated, cut with `substr` and indexed at public positions; the result is secret. `len` of a secret string is public. A secret cannot decide `if`, `while`, `match`, `&&` or `||`, be an index or a `substr` bound, be compared or divided, or go where a public value is expected: a parameter, field, result or variable that is not `Secret`, `println` or `to_str` (`K0241`). A `Secret` has no `Show`, so a struct that holds one cannot declare `Show`. A public value goes where a secret is expected without a conversion.
+A key or anything else whose value must not show in what the program does has the type `Secret<T>`, where `T` is `Int`, `Bool`, `Str` or a refinement of one (`Secret<Byte>`). Keep the secret parts of a struct or an array in `Secret` fields or elements. In code, `+`, `-`, `*`, the fixed-width bit operations and wrapping arithmetic (not with a secret shift amount), concatenation, and `substr` and indexing at public positions give a secret result. `len` of a secret string is public. A secret cannot decide `if`, `while`, `match`, `&&` or `||`, be an index or a `substr` bound, be compared or divided, or go where a public value is expected: a parameter, field, result or variable that is not `Secret`, `println` or `to_str` (`K0241`). A `Secret` has no `Show`, so a struct that holds one cannot declare `Show`. A public value goes where a secret is expected without a conversion.
 
-`declassify(x)` returns the value of a secret on purpose: a tag check's outcome, a public key computed with a secret, a message the caller asked to decrypt. `kei cert` lists the lines of each function that does (`declassifies`), and `kei review` asks a person to read them. Specifications see the values themselves. Compare secret strings with `crypto.equal`, which takes the same time for every input. Its answer is a `Secret<Bool>` as well, so a tag check reads `declassify(crypto.equal(a, b))`. The type name `Secret` cannot be declared.
+`declassify(x)` returns the value of a secret on purpose, such as a tag check's outcome. `kei cert` lists the lines of each function that does (`declassifies`), and `kei review` asks a person to read them. Specifications see the values themselves. Compare secret strings with `declassify(crypto.equal(a, b))`, which takes the same time for every input.
 
 ```kei
 fn mask(k: Secret<Str>, c: Byte) -> Secret<Str>
@@ -731,13 +732,13 @@ fn merge(a: Recv<Int>, b: Recv<Int>, out: Send<Int>) -> Int {
 
 ### Simulation
 
-`kei test PATH --simulate [-n N] [--seed S]` runs the package's `main` once per seed (default 1000) on a deterministic scheduler: every task is a fiber on one thread, and at every channel operation, `select`, spawn, await, socket call and clock read a seeded generator picks the task that runs next. Time is virtual: it stands still while a task can run and jumps to the next deadline when none can, or when every task that can run only polls and finds nothing (`select` with a zero limit, `recv` with no data, `accept` with no connection). A loop that only reads the clock until it moves never ends. `std/net` is an in-memory network (listeners are found by port; reads and writes move a random part of the data, so handle short writes), and `std/rand` and `std/crypto.random` are seeded. A run fails when its exit status is not 0: 101 for a failed runtime check, 105 for a deadlock, 106 for more than 1,000,000 scheduling steps (`KEI_SIM_STEPS`), or that of `os.exit`. The smallest failing seed is `K0402` with `reproduce: kei test PATH --simulate --seed S -n 1`; a seed always gives the same interleaving. Files, environment variables and `os.run` are not simulated. Write the check in `main` (`os.exit(io, 1)` on a wrong outcome).
+`kei test PATH --simulate [-n N] [--seed S]` runs the package's `main` once per seed (default 1000) on a deterministic scheduler: every task is a fiber on one thread, and at every channel operation, `select`, spawn, await, socket call and clock read a seeded generator picks the task that runs next. Time is virtual: it stands still while a task can run and jumps to the next deadline when none can, or when every task that can run only polls and finds nothing. A loop that only reads the clock until it moves never ends. `std/net` is an in-memory network (reads and writes move a random part of the data), and `std/rand` and `std/crypto.random` are seeded. A run fails when its exit status is not 0: 101 for a failed runtime check, 105 for a deadlock, 106 for more than 1,000,000 scheduling steps (`KEI_SIM_STEPS`), or that of `os.exit`. The smallest failing seed is `K0402` with `reproduce: kei test PATH --simulate --seed S -n 1`; a seed always gives the same interleaving. Files, environment variables and `os.run` are not simulated. Write the check in `main` (`os.exit(io, 1)` on a wrong outcome).
 
 ## Protocols
 
 A `protocol` describes a state machine: its state is the variables declared with `var` (each with a type and an initial value), its transitions are `action`s, and its `invariant`s must hold in every reachable state. `kei check-protocol PATH` (also run by `kei test` and `kei cert`) explores the states breadth first from the initial one, by default up to traces of 10 actions (`--depth N`). It reports:
 
-- `K0232`: an invariant is false in a reachable state, an action's contract fails there (an index out of range, an overflow, a broken `requires` of a function it calls), or the initial state cannot be built; with the shortest trace of actions, each line showing the state variables the action changed;
+- `K0232`: an invariant is false in a reachable state, an action's contract fails there, or the initial state cannot be built; with the shortest trace of actions, each line showing the state variables the action changed;
 - `K0233`: an action is never taken within the depth, so nothing about it was checked;
 - `K0234` (warning): a mutant of the protocol in which one action ignores its guards still satisfies every invariant, so no invariant depends on those guards.
 
@@ -747,14 +748,14 @@ The protocol becomes ordinary declarations, which `kei verify` proves like any o
 
 ### Actors
 
-`actor A implements P { ... }` implements protocol `P` (declared in the same package) with a state of its own. It has `var` items as a protocol does, and exactly one `refines { x: expression, ... }`. That item gives, for each state of the actor, the state of `P` it stands for, called its view, with one entry for every state variable of `P`. Its `action`s are named after actions of `P` and take the same parameters (an `Int` for `x in lo..hi`), with no `requires`. Its `invariant`s are about its own state. An actor need not implement every action of `P`.
+`actor A implements P { ... }` implements protocol `P` (declared in the same package) with a state of its own. It has `var` items as a protocol does, and exactly one `refines { x: expression, ... }`. It gives the state of `P` that a state of the actor stands for, called its view, with one entry for every state variable of `P`. Its `action`s are named after actions of `P` and take the same parameters (an `Int` for `x in lo..hi`), with no `requires`. Its `invariant`s are about its own state. An actor need not implement every action of `P`.
 
 Two checks tie the actor to its protocol:
 
-- `kei verify` proves each action. The action starts in a state that satisfies the actor's invariants, whose view satisfies `P`'s invariants, and in which `P`'s action may run (its ranges and guards hold). It must keep the actor's invariants and leave the view equal to what `P`'s action makes of the old view. `kei verify` also proves that the initial view is `P`'s initial state. A failure names the state variable of `P` that differs ("the view's `x` is what `P.a` makes it").
-- `kei check-protocol` (also run by `kei test` and `kei cert`) generates random sequences of actions that `P` allows, runs each one on `P` and on the actor side by side, and compares the view with `P`'s state after each action. By default it runs 10000 sequences of up to 20 actions (`--sequences N`, `--steps N`, `--seed S`). A difference, a failing action or a view that cannot be computed (an index out of range in `refines`) is `K0236`; the sequence is shrunk, and its last line shows the variables that differ. An action of the actor that never ran is `K0233`.
+- `kei verify` proves each action. The action starts in a state that satisfies the actor's invariants, whose view satisfies `P`'s invariants, and in which `P`'s action may run (its ranges and guards hold). It must keep the actor's invariants and leave the view equal to what `P`'s action makes of the old view. `kei verify` also proves that the initial view is `P`'s initial state.
+- `kei check-protocol` (also run by `kei test` and `kei cert`) generates random sequences of actions that `P` allows, runs each one on `P` and on the actor side by side, and compares the view with `P`'s state after each action. By default it runs 10000 sequences of up to 20 actions (`--sequences N`, `--steps N`, `--seed S`). A difference, a failing action or a view that cannot be computed is `K0236`, with a shrunk sequence. An action of the actor that never ran is `K0233`.
 
-`K0235` reports an actor that does not match its protocol: the parameter types must be the protocol's exactly (a narrower refinement type would be assumed and never checked), and an actor needs at least one action. The proof assumes `P`'s invariants, which hold in every reachable state only when `kei check-protocol` proves them by induction (otherwise only as far as it explored); the random sequences assume nothing. The actor also becomes ordinary declarations: the struct `A`, `A@init`, the `spec fn A@abs` of its view, and a function `A@a` per action whose `inout` parameters are the actor's state.
+`K0235` reports an actor that does not match its protocol: the parameter types must be the protocol's exactly, and an actor needs at least one action. The proof assumes `P`'s invariants, which hold in every reachable state only when `kei check-protocol` proves them by induction (otherwise only as far as it explored). The actor also becomes ordinary declarations: the struct `A`, `A@init`, the `spec fn A@abs` of its view, and a function `A@a` per action whose `inout` parameters are the actor's state.
 
 The example has a protocol and an actor that implements it.
 
@@ -853,7 +854,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `std/fmt` | `pad_left`, `pad_right`, `zero_pad`, `columns` (no format strings) |
 | `std/hashmap` | the same functions as `std/strmap` with `Map<K, V>` and `Set<K>` for any key type with `Hash` |
 | `std/strmap`, `std/intmap` | `Map<V>` with `Str`/`Int` keys: `new`, `put`, `get` (`Option<V>`), `contains`, `remove`, `size`, `key_at`, `value_at`; `Set`: `new_set`, `set_add`, `set_has`, `set_remove`, `set_size`, `set_at`. |
-| `std/json` | `Json` (`Null`, `Bool`, `Num` keeping the number's text, `Text`, `Arr`, `Obj`), `parse` (rejects invalid UTF-8, duplicate keys, lone surrogates, deep nesting), `encode`, `get`, `at`, `size`, `as_str`, `as_bool`, `as_int`, `int`, `number`, `equal` |
+| `std/json` | `Json` (`Null`, `Bool`, `Num` keeping the number's text, `Text`, `Arr`, `Obj`), `parse` (strict), `encode`, `decode`, `to_json`, `from_json`, `describe`, `get`, `at`, `size`, `as_str`, `as_bool`, `as_int`, `int`, `number`, `equal` |
 | `std/encoding` | hex, base64 (padded), base64url (unpadded), `is_utf8`/`utf8_error`, percent encoding; decoders return `Result<Str, DecodeError>` and reject non-canonical input |
 | `std/path` | `clean`, `join`, `join_all`, `split`, `base`, `dir`, `ext`, `is_abs`, `local` (`LocalPath` that cannot escape with `..`) |
 | `std/fs` | `read`, `write`, `append`, `stat`, `is_file`, `is_dir`, `mkdir`, `mkdir_all`, `remove`, `rename`, `list`, `describe`; all take `Fs` and return `Result<_, fs.Error>` |
@@ -938,9 +939,9 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0234` | a guard that no protocol invariant needs (warning) |
 | `K0235` | an actor that does not match its protocol (no such protocol, an unknown action, other parameters, no action) |
 | `K0236` | an actor whose view parts from its protocol's state, or whose action fails, on a random action sequence |
-| `K0237` | a comparison, `hash_of` or `to_str` on a type parameter without the constraint it needs (`T: Ord`, `T: Eq`, `T: Hash`, `T: Show`) |
-| `K0238` | a comparison, `hash_of`, `to_str` or a type argument whose type lacks `Eq`, `Ord`, `Hash` or `Show` |
-| `K0239` | a malformed constraint (unknown name, `Eq` or `Hash` declared, a part without an order or `Show`, a recursive type declared `Ord` or `Show`) |
+| `K0237` | a comparison, `hash_of` or `to_str` on a type parameter without the constraint it needs (`T: Ord`) |
+| `K0238` | a comparison, `hash_of`, `to_str` or a type argument whose type lacks the constraint |
+| `K0239` | a malformed constraint (unknown name, `Eq` or `Hash` declared, a part that lacks it, a recursive type) |
 | `K0240` | protocol invariants not proved by induction: known only for the explored states (warning) |
 | `K0241` | a secret value decides a branch, an index, a comparison or a division, or goes where a public value is expected |
 | `K0242` | an unused private function or type (warning) |

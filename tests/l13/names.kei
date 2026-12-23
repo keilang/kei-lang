@@ -1,0 +1,6 @@
+// Two parts with one name in JSON.
+import "std/json"
+
+struct A: Json { x "y": Int, y: Int }
+
+enum E: Json { P, Q "P"(Int) }

@@ -1,6 +1,6 @@
 # Kei by Example
 
-Kei の機能を一つずつ、短く完結したプログラムで紹介する 20 本です。どれも `kei verify --strict` で証明され、末尾の `// Output:` コメントどおりに出力することを CI（`tests/cases/doc.json`）で確かめています。説明はプログラムの先頭のコメントにあります（英語）。
+Kei の機能を一つずつ、短く完結したプログラムで紹介する 21 本です。どれも `kei verify --strict` で証明され、末尾の `// Output:` コメントどおりに出力することを CI（`tests/cases/doc.json`）で確かめています。説明はプログラムの先頭のコメントにあります（英語）。
 
 ```bash
 kei run docs/by-example/01-hello            # 証明してから実行
@@ -30,5 +30,6 @@ kei test docs/by-example/18-tests           # 契約から作った性質テス�
 | 18 | `property` と `example` | [18-tests](18-tests/main.kei) |
 | 19 | 構造化並行（`scope`・`spawn`・`await`） | [19-concurrency](19-concurrency/main.kei) |
 | 20 | プロトコル（状態機械の検査） | [20-protocols](20-protocols/main.kei) |
+| 21 | JSON: 自分の型を読み書きする | [21-json](21-json/main.kei) |
 
 標準ライブラリの API は [docs/api](../api/README.md)（`kei doc std -o docs/api` で生成）、言語の全体は [docs/spec/kei.md](../spec/kei.md) にあります。

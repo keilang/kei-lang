@@ -5,6 +5,8 @@
 ## [Unreleased]
 
 ### 追加
+- 自分の型を JSON と相互に変換できるようにした（ロードマップ L13、ADR 0133）: `struct Config: Json { name: Str, port: Port }` と宣言すると、`let c: Config = json.decode(text)?` で読み、`json.encode(c)` で書ける。読んだ値は型の `where` をすべて満たし、エラーは `db.pool: expected an integer, found a string` のように場所を言う。JSON での名前は `kind "type": Str` のように変えられる。`std/json` の `JsonError` に `path`、`Options` に `unknown_keys` を加えた。`json.Options { .. }` を自分で組み立てているプログラムには `unknown_keys: true` を足す
+- `let x: T = f(..)?` で、`f` の型引数を `let` に書いた型から決めるようにした
 - `std/strconv` に `parse_float` を加えた（ロードマップ S12）: `2`・`-0.5`・`1.5e-9` のような文字列を、最も近い `F64` に読む。無限大になる数は `OutOfRange` になる
 - 構造体に `where` を付けられるようにした（ロードマップ L12、ADR 0131）: `struct Span { lo: Int, hi: Int } where self.lo <= self.hi`。値を渡す・返す・しまう所で条件を証明し、受け取った側では事実として使える。`std/strmap`・`std/intmap`・`std/hashmap` は、`ok(m)` を契約ではなく型に持つ。`requires strmap.ok(m)` や `invariant strmap.ok(m)` は要らなくなった（書いてあってもそのまま動く）。条件が自分自身を前提にすると `K0244` になる
 - `break` と `continue` を使えるようにした（ロードマップ L11、ADR 0130）。ループの外に書くと `K0243` になる

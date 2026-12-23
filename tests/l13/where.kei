@@ -1,0 +1,4 @@
+// A condition that only a proof can check, and one on the whole value.
+import "std/json"
+
+struct A: Json { xs: [Int] } where forall i in 0..len(self.xs): self.xs[i] > 0

@@ -1011,6 +1011,9 @@ fn step(inout units: [load.Unit], gs: [Gen], inst: Str, inout seen: [Str], inout
         return
     }
     let start = instantiate(&units, g, inst)
+    if head(inst) == "std/json.to_json" || head(inst) == "std/json.from_json" {
+        lower_json(&units, g.unit, start)
+    }
     if start >= 0 && 0 <= g.unit && g.unit < len(units) {
         let p = units[g.unit].p
         nested_arrays(p, start, units[g.unit].file, inst, &ds)
@@ -1032,7 +1035,7 @@ fn unused_fns(units: [load.Unit], gs: [Gen], seen: [Str]) -> [Str] {
         var is_fn = false
         if 0 <= g.unit && g.unit < len(units) {
             let u = units[g.unit]
-            is_fn = parse.node(u.p, g.node).kind == "fn" && !(len(u.file) > 0 && u.file[0] == '<')
+            is_fn = parse.node(u.p, g.node).kind == "fn" && !is_json_fn(g.name) && !(len(u.file) > 0 && u.file[0] == '<')
         }
         if is_fn {
             var used = false

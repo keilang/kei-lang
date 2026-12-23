@@ -274,7 +274,7 @@ fn main(io: Io) {
 ```
 
 More examples are in [`examples/`](examples) (`search.kei` binary search, `ledger.kei` structs and enums, `bank.kei` nested updates, `recursion.kei` recursion and termination, `strings.kei` strings, `wc/` files and arguments, `du/` directory walking and dates, `modules/` package layout, `todo/` and `webserver/` web servers).
-To learn Kei step by step, start with [Kei by Example](docs/by-example/README.md): 20 short programs whose proofs and output CI checks (the explanations are in the programs, in English). See the [language reference](docs/03-language.md) (Japanese) for details.
+To learn Kei step by step, start with [Kei by Example](docs/by-example/README.md): 21 short programs whose proofs and output CI checks (the explanations are in the programs, in English). See the [language reference](docs/03-language.md) (Japanese) for details.
 
 ## Standard library
 
@@ -446,7 +446,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **V7** `protocol` with bounded model checking (`kei check-protocol`, shortest counterexample traces, detection of actions never taken and of guards no invariant needs)
 - [x] **V8** `actor implements` (a proof that an implementation refines its protocol, and stateful testing with random action sequences)
 - [x] **D1, D2, D3** `kei fmt`, diagnostics with source lines and `kei fix`, `kei lsp` and a VS Code extension
-- [x] **D4** `kei doc` (API pages with contracts; the standard library's are in [docs/api](docs/api/README.md)) and the tutorial [Kei by Example](docs/by-example/README.md), 20 programs
+- [x] **D4** `kei doc` (API pages with contracts; the standard library's are in [docs/api](docs/api/README.md)) and the tutorial [Kei by Example](docs/by-example/README.md), 21 programs
 - [x] **D5** release archives with Z3 and Zig inside, `install.sh` (CI installs them on a bare Linux container and on macOS), a Homebrew formula
 - [x] **L8** the language spec `kei spec` with its grammar (EBNF; CI checks that the reference fits in 30 pages), the compatibility promise ([docs/07-compatibility.md](docs/07-compatibility.md), Japanese), a table of removed functions (`compiler/migrate`) from which diagnostics and `kei fix` rewrites are generated, and the language version in `kei.mod`
 - [x] **P1** ten benchmarks (numbers, strings, arrays, structs, recursive data, hash maps, JSON, HTTP) with C and Go versions, a CI warning on a 10% slowdown, and a [results table](bench/README.md#results) refreshed on every push to `main`
@@ -478,6 +478,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **L12** `struct Span { lo: Int, hi: Int } where self.lo <= self.hi`: a type can state a condition on several fields. Loops that use the maps of the standard library no longer need the invariant `strmap.ok(m)`
 - [x] **V24** averages, percentages, distances and other everyday `F64` arithmetic are proved to be finite within seconds, from the size of the values
 - [x] **S12** `strconv.parse_float` reads the nearest `F64` from text; it is written in Kei, without the C library
+- [x] **L13** `struct Config: Json { name: Str, port: Port }`: a type can be read from JSON and written as JSON. What was read satisfies the `where` of its types, and an error says where it is: `db.pool: expected an integer, found a string`
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D12** a function named like a built-in (`push` and the like) gets one error that says so

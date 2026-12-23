@@ -8,6 +8,13 @@
 // than `max_depth` are all rejected with the offset of the offending byte,
 // never repaired. Numbers keep their exact text (`Num("1.50")`), so nothing
 // is rounded; `as_int` converts integers.
+//
+// A type of your own that declares `Json` is read and written as it stands:
+//
+//     struct Config: Json { name: Str, port: Port, note: Option<Str> }
+//
+//     let c: Config = json.decode(text)?
+//     let s = json.encode(c)?
 
 import "std/encoding"
 import "std/strconv"
@@ -31,11 +38,14 @@ pub struct Member {
     value: Json,
 }
 
-// Why parsing or encoding failed: the offset of the offending byte in the
-// input (for `encode`, 0) and a short reason.
+// Why parsing, encoding or reading a value failed: a short reason, and where.
+// `at` is the offset of the offending byte in text that is not JSON, else 0;
+// `path` leads to the part of a value that is not what a type asks for
+// (`db.pool`, `tags[2]`), else it is empty.
 pub struct JsonError {
     at: Int,
     reason: Str,
+    path: Str,
 }
 
 pub struct Options {
@@ -43,17 +53,25 @@ pub struct Options {
     max_depth: Int,
     // longer input is rejected before parsing
     max_bytes: Int,
+    // members that a type has no field for are passed over; `false` makes
+    // them an error, which finds a misspelt key in a file written by hand
+    unknown_keys: Bool,
 }
 
-// 1000 levels of nesting and 16 MiB of input.
+// 1000 levels of nesting and 16 MiB of input; unknown keys are passed over.
 pub fn defaults() -> Options
     ensures 1 <= result.max_depth && result.max_depth <= 100000 && 0 <= result.max_bytes
 {
-    return Options { max_depth: 1000, max_bytes: 16777216 }
+    return Options { max_depth: 1000, max_bytes: 16777216, unknown_keys: true }
 }
 
 fn bad(at: Int, why: Str) -> JsonError {
-    return JsonError { at: at, reason: why }
+    return JsonError { at: at, reason: why, path: "" }
+}
+
+// An error that is not about a place in a text.
+fn unfit(why: Str) -> JsonError {
+    return bad(0, why)
 }
 
 // ---- scanning
@@ -494,11 +512,11 @@ fn quote_into(inout o: Str, s: Str) {
 // JSON number, a string or key that is not valid UTF-8, an object with a
 // duplicate key, or nesting deeper than 10000 levels, so the output always
 // parses back to the same value.
-pub fn encode(v: Json) -> Result<Str, JsonError> {
+pub fn encode<T: Json>(x: T) -> Result<Str, JsonError> {
     var o = ""
-    let r = encode_into(&o, v, 10000)
+    let r = encode_into(&o, to_json(x), 10000)
     if r != "" {
-        return Err(bad(0, r))
+        return Err(unfit(r))
     }
     return Ok(o)
 }
@@ -828,4 +846,335 @@ fn same_members(xs: [Member], ys: [Member], fuel: Int) -> Bool
         i = i + 1
     }
     return true
+}
+
+// ---- values of your own types
+//
+// The compiler writes the two functions of a struct or an enum that declares
+// `Json`, from its fields or variants, in terms of the functions below, and
+// `to_json` and `from_json` call the one for their type.
+
+// x as a JSON value.
+pub fn to_json<T: Json>(x: T) -> Json {
+    return __json_from(x)
+}
+
+// The value of type T that v stands for. It is an error for a field to be
+// missing (unless it is an `Option`), to have another kind of value, or not
+// to satisfy its type.
+pub fn from_json<T: Json>(v: Json, o: Options) -> Result<T, JsonError> {
+    return __json_into(v, o)
+}
+
+// Reads a value of type T from JSON text with the default options.
+pub fn decode<T: Json>(s: Str) -> Result<T, JsonError> {
+    return decode_with(s, defaults())
+}
+
+pub fn decode_with<T: Json>(s: Str, o: Options) -> Result<T, JsonError> {
+    let v = parse_with(s, o)?
+    return from_json(v, o)
+}
+
+// What went wrong, in one line for a person.
+pub fn describe(e: JsonError) -> Str {
+    if e.path != "" {
+        return e.path + ": " + e.reason
+    }
+    return if e.at == 0 { e.reason } else { e.reason + " at byte " + to_str(e.at) }
+}
+
+fn kind_of(v: Json) -> Str {
+    return match v {
+        Null => "null",
+        Bool(_) => "a boolean",
+        Num(_) => "a number",
+        Text(_) => "a string",
+        Arr(_) => "an array",
+        Obj(_) => "an object",
+    }
+}
+
+fn expected(what: Str, v: Json) -> JsonError {
+    return unfit("expected " + what + ", found " + kind_of(v))
+}
+
+// e, which is about a part of the value at hand: `part` is a key or `[k]`.
+fn within(e: JsonError, part: Str) -> JsonError {
+    var out = e
+    if e.path == "" {
+        out.path = part
+    } else if e.path[0] == '[' {
+        out.path = part + e.path
+    } else {
+        out.path = part + "." + e.path
+    }
+    return out
+}
+
+fn bool_from(x: Bool) -> Json {
+    return Bool(x)
+}
+
+fn int_from(x: Int) -> Json {
+    return int(x)
+}
+
+fn float_from(x: F64) -> Json {
+    return Num(to_str(x))
+}
+
+fn str_from(x: Str) -> Json {
+    return Text(x)
+}
+
+fn json_from(x: Json) -> Json {
+    return x
+}
+
+fn option_from<T: Json>(x: Option<T>) -> Json {
+    return match x {
+        Some(v) => to_json(v),
+        None => Null,
+    }
+}
+
+fn list_from<T: Json>(xs: [T]) -> Json {
+    var out: [Json] = []
+    for i in 0..len(xs) {
+        out = push(out, to_json(xs[i]))
+    }
+    return Arr(out)
+}
+
+fn map_from<T: Json>(m: strmap.Map<T>) -> Json {
+    var out: [Member] = []
+    for i in 0..strmap.size(m) {
+        out = push(out, Member { key: strmap.key_at(m, i), value: to_json(strmap.value_at(m, i)) })
+    }
+    return Obj(out)
+}
+
+// The members ms and one more for a field.
+fn with_field<T: Json>(ms: [Member], key: Str, x: T) -> [Member] {
+    return push(ms, Member { key: key, value: to_json(x) })
+}
+
+// The members ms and, unless x is `None`, one more for a field.
+fn with_option<T: Json>(ms: [Member], key: Str, x: Option<T>) -> [Member] {
+    return match x {
+        Some(v) => with_field(ms, key, v),
+        None => ms,
+    }
+}
+
+// A variant with values: `{"Circle": v}`.
+fn case_from(name: Str, v: Json) -> Json {
+    return Obj([Member { key: name, value: v }])
+}
+
+fn int_into(v: Json, o: Options) -> Result<Int, JsonError> {
+    return match as_int(v) {
+        Some(n) => Ok(n),
+        None => Err(if v is Num { unfit("expected an integer that fits in 64 bits") } else { expected("an integer", v) }),
+    }
+}
+
+fn float_into(v: Json, o: Options) -> Result<F64, JsonError> {
+    match v {
+        Num(t) => {
+            return match strconv.parse_float(t) {
+                Ok(x) => Ok(x),
+                Err(_) => Err(unfit("the number is out of range")),
+            }
+        }
+        _ => {
+            return Err(expected("a number", v))
+        }
+    }
+}
+
+fn bool_into(v: Json, o: Options) -> Result<Bool, JsonError> {
+    return match v {
+        Bool(b) => Ok(b),
+        _ => Err(expected("a boolean", v)),
+    }
+}
+
+fn str_into(v: Json, o: Options) -> Result<Str, JsonError> {
+    return match v {
+        Text(t) => Ok(t),
+        _ => Err(expected("a string", v)),
+    }
+}
+
+fn json_into(v: Json, o: Options) -> Result<Json, JsonError> {
+    return Ok(v)
+}
+
+fn option_into<T: Json>(v: Json, o: Options) -> Result<Option<T>, JsonError> {
+    if v is Null {
+        return Ok(None)
+    }
+    let x: T = from_json(v, o)?
+    return Ok(Some(x))
+}
+
+fn list_into<T: Json>(v: Json, o: Options) -> Result<[T], JsonError> {
+    match v {
+        Arr(xs) => {
+            var out: [T] = []
+            for i in 0..len(xs) {
+                let r: Result<T, JsonError> = from_json(xs[i], o)
+                match r {
+                    Ok(x) => {
+                        out = push(out, x)
+                    }
+                    Err(e) => {
+                        return Err(within(e, "[" + to_str(i) + "]"))
+                    }
+                }
+            }
+            return Ok(out)
+        }
+        _ => {
+            return Err(expected("an array", v))
+        }
+    }
+}
+
+fn map_into<T: Json>(v: Json, o: Options) -> Result<strmap.Map<T>, JsonError> {
+    let ms = members_of(v)?
+    var out: strmap.Map<T> = strmap.new()
+    for i in 0..len(ms) {
+        let x: T = part_of(ms[i], o)?
+        strmap.put(&out, ms[i].key, x)
+    }
+    return Ok(out)
+}
+
+fn part_of<T: Json>(m: Member, o: Options) -> Result<T, JsonError> {
+    let r: Result<T, JsonError> = from_json(m.value, o)
+    return match r {
+        Ok(x) => Ok(x),
+        Err(e) => Err(within(e, m.key)),
+    }
+}
+
+fn members_of(v: Json) -> Result<[Member], JsonError> {
+    return match v {
+        Obj(ms) => Ok(ms),
+        _ => Err(expected("an object", v)),
+    }
+}
+
+// Where the member called key is in ms, or -1.
+fn position(ms: [Member], key: Str) -> Int
+    ensures -1 <= result && result < len(ms)
+{
+    for i in 0..len(ms) {
+        if ms[i].key == key {
+            return i
+        }
+    }
+    return -1
+}
+
+fn field_into<T: Json>(ms: [Member], key: Str, o: Options) -> Result<T, JsonError> {
+    let i = position(ms, key)
+    if i < 0 {
+        return Err(within(unfit("missing"), key))
+    }
+    return part_of(ms[i], o)
+}
+
+fn option_field<T: Json>(ms: [Member], key: Str, o: Options) -> Result<Option<T>, JsonError> {
+    let i = position(ms, key)
+    if i < 0 {
+        return Ok(None)
+    }
+    return part_of(ms[i], o)
+}
+
+// `Ok` unless ms has a member other than `keys` and o does not allow that.
+fn only_keys(ms: [Member], keys: [Str], o: Options) -> Result<Bool, JsonError> {
+    if !o.unknown_keys {
+        for i in 0..len(ms) {
+            var found = false
+            for k in 0..len(keys) {
+                if keys[k] == ms[i].key {
+                    found = true
+                }
+            }
+            if !found {
+                return Err(within(unfit("unknown key"), ms[i].key))
+            }
+        }
+    }
+    return Ok(true)
+}
+
+// Whether v is the variant `name` without values: `"Dot"`.
+fn is_name(v: Json, name: Str) -> Bool {
+    return match v {
+        Text(t) => t == name,
+        _ => false,
+    }
+}
+
+// Whether v is the variant `name` with values: `{"Circle": ..}`.
+fn is_case(v: Json, name: Str) -> Bool {
+    match v {
+        Obj(ms) => {
+            return len(ms) == 1 && ms[0].key == name
+        }
+        _ => {
+            return false
+        }
+    }
+}
+
+// The value of a variant with one, `is_case(v, name)`.
+fn payload<T: Json>(v: Json, o: Options) -> Result<T, JsonError> {
+    let ms = members_of(v)?
+    if len(ms) != 1 {
+        return Err(expected("one member", v))
+    }
+    return part_of(ms[0], o)
+}
+
+// The k-th value of a variant with n of them, `is_case(v, name)`.
+fn payload_at<T: Json>(v: Json, k: Int, n: Int, o: Options) -> Result<T, JsonError>
+    requires 0 <= k && k < n
+{
+    let ms = members_of(v)?
+    if len(ms) != 1 {
+        return Err(expected("one member", v))
+    }
+    match ms[0].value {
+        Arr(xs) => {
+            if len(xs) == n {
+                let r: Result<T, JsonError> = part_of(Member { key: "[" + to_str(k) + "]", value: xs[k] }, o)
+                return match r {
+                    Ok(x) => Ok(x),
+                    Err(e) => Err(within(e, ms[0].key)),
+                }
+            }
+        }
+        _ => {}
+    }
+    return Err(within(unfit("expected an array of " + to_str(n) + " values"), ms[0].key))
+}
+
+// v is none of the variants, which are listed in `names`.
+fn no_case(v: Json, names: Str) -> JsonError {
+    return match v {
+        Text(t) => unfit("expected one of " + names + ", found " + strconv.quote(t)),
+        _ => unfit("expected one of " + names),
+    }
+}
+
+// The value of a type whose `where` does not hold.
+fn refused(what: Str) -> JsonError {
+    return unfit("the value is not a valid `" + what + "`")
 }

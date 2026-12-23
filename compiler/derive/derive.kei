@@ -1,0 +1,429 @@
+// The functions that read and write a type as JSON (roadmap L13, ADR 0133).
+//
+// A struct or an enum that declares `Json` gets two functions, which are Kei
+// like any other: they are checked, proved and tested with the package. For
+//
+//     struct Config: Json { name: Str, port: Port, note: Option<Str> }
+//
+// they are, with `json.` for the names of std/json:
+//
+//     fn Config$json(x: Config) -> json.Json {
+//         let m1 = json.with_field([], "name", x.name)
+//         let m2 = json.with_field(m1, "port", x.port)
+//         let m3 = json.with_option(m2, "note", x.note)
+//         return json.Obj(m3)
+//     }
+//
+//     fn Config$of_json(v: json.Json, o: json.Options) -> Result<Config, json.JsonError> {
+//         let ms = json.members_of(v)?
+//         let f_name: Str = json.field_into(ms, "name", o)?
+//         let f_port: Port = json.field_into(ms, "port", o)?
+//         let f_note: Option<Str> = json.option_field(ms, "note", o)?
+//         let ok = json.only_keys(ms, ["name", "port", "note"], o)?
+//         return Ok(Config { name: f_name, port: f_port, note: f_note })
+//     }
+//
+// The condition of a struct with `where` is checked before the value is made.
+//
+// Their text is written and parsed before the names of the package are
+// resolved. A name in it that the compiler adds starts with `zz_`: `name_of`
+// turns it into one that no program can write, so nothing of the package's
+// gets in its way.
+
+import "github.com/keilang/kei-lang/compiler/lex"
+import "github.com/keilang/kei-lang/compiler/parse"
+
+// p with the functions of its types that declare `Json`, or with `failed` and
+// an error: two names are the same in JSON, or a `where` cannot be checked.
+pub fn with_json(p: parse.P) -> parse.P {
+    var out = p
+    let head = imports(p)
+    for i in 0..len(p.decls) {
+        let k = p.decls[i]
+        let d = parse.node(p, k)
+        if (d.kind == "struct" || d.kind == "enum") && parse.declares(d.aux, "Json") {
+            let w = where_of(p, d)
+            let why = if w >= 0 { unreadable(p, w, 10000) } else { "" }
+            let again = repeated(p, d)
+            if again >= 0 {
+                let n = parse.node(p, again)
+                return wrong(out, "K0205", n, "two parts of `" + d.text + "` have the name " + key_of(n) + " in JSON")
+            }
+            if why != "" {
+                return wrong(out, "K0238", parse.node(p, w), "`" + d.text + "` cannot have `Json`: reading a value has to check its `where`, but " + why)
+            }
+            let text = if d.kind == "struct" { of_struct(p, k, d) } else { of_enum(p, k, d) }
+            out = grafted(out, head + text, d, w)
+        }
+    }
+    return out
+}
+
+// The imports of p as text: the parser reads `a.B` by the names they give.
+fn imports(p: parse.P) -> Str {
+    var out = ""
+    for i in 0..len(p.decls) {
+        let n = parse.node(p, p.decls[i])
+        if n.kind == "import" {
+            out = out + "import " + n.aux + " " + parse.quote(n.text) + "\n"
+        }
+    }
+    return out
+}
+
+// Whether the function called n is one of those that this package writes.
+pub fn is_written(n: Str) -> Bool {
+    for i in 0..len(n) {
+        if n[i] == '$' {
+            return true
+        }
+    }
+    return false
+}
+
+// The condition of the struct d, or -1.
+fn where_of(p: parse.P, d: parse.Node) -> Int {
+    if d.kind == "struct" && len(d.kids) > 0 {
+        let w = parse.node(p, d.kids[len(d.kids) - 1])
+        if w.kind == "where" && len(w.kids) > 0 {
+            return w.kids[0]
+        }
+    }
+    return -1
+}
+
+// The name a field or a variant has in JSON.
+fn key_of(n: parse.Node) -> Str {
+    return parse.quote(if n.aux == "" { n.text } else { n.aux })
+}
+
+// The type parameters of declaration k, `<T: zz_Json, U: zz_Json>` where they
+// are declared and `<T, U>` where they are used.
+fn params(p: parse.P, k: Int, bound: Str) -> Str {
+    let ps = parse.generic_params(p, k)
+    if ps == "" {
+        return ""
+    }
+    var out = "<"
+    for i in 0..len(ps) {
+        out = out + if ps[i] == ',' { bound + ", " } else { from_byte(ps[i]) }
+    }
+    return out + bound + ">"
+}
+
+// The type node k as text.
+fn type_text(p: parse.P, k: Int, fuel: Int) -> Str
+    requires 0 <= fuel
+    decreases fuel
+{
+    let n = parse.node(p, k)
+    if fuel == 0 {
+        return n.text
+    }
+    if n.kind == "tarr" && len(n.kids) == 1 {
+        return "[" + type_text(p, n.kids[0], fuel - 1) + "]"
+    }
+    if len(n.kids) == 0 {
+        return n.text
+    }
+    var out = n.text + "<"
+    for i in 0..len(n.kids) {
+        out = out + (if i > 0 { ", " } else { "" }) + type_text(p, n.kids[i], fuel - 1)
+    }
+    return out + ">"
+}
+
+// Whether the type written t is an `Option`.
+fn is_option(t: Str) -> Bool {
+    return len(t) > 7 && substr(t, 0, 7) == "Option<"
+}
+
+// The heads of the two functions of the type `name` with the parameters of
+// declaration k, up to their bodies.
+fn head_from(p: parse.P, k: Int, name: Str) -> Str {
+    return "fn zz_1" + name + params(p, k, ": Json") + "(zz_x: " + name + params(p, k, "") + ") -> zz_Json {\n"
+}
+
+fn head_into(p: parse.P, k: Int, name: Str) -> Str {
+    return "fn zz_2" + name + params(p, k, ": Json") + "(zz_v: zz_Json, zz_o: zz_Options) -> zz_Result<" + name + params(p, k, "") + ", zz_JsonError> {\n"
+}
+
+fn of_struct(p: parse.P, k: Int, d: parse.Node) -> Str {
+    var from = head_from(p, k, d.text) + "let zz_m0: [zz_Member] = []\n"
+    var into = head_into(p, k, d.text) + "let zz_ms = zz_members_of(zz_v)?\n"
+    var keys = ""
+    var parts = ""
+    var n = 0
+    for i in 0..len(d.kids)
+        invariant 0 <= n && n <= i
+    {
+        let f = parse.node(p, d.kids[i])
+        if f.kind == "fdecl" && len(f.kids) > 0 {
+            let t = type_text(p, f.kids[0], 100)
+            let key = key_of(f)
+            let at = to_str(n + 1)
+            let opt = is_option(t)
+            from = from + "let zz_m" + at + " = " + (if opt { "zz_with_option" } else { "zz_with_field" }) + "(zz_m" + to_str(n) + ", " + key + ", zz_x." + f.text + ")\n"
+            into = into + "let zz_f_" + f.text + ": " + t + " = " + (if opt { "zz_option_field" } else { "zz_field_into" }) + "(zz_ms, " + key + ", zz_o)?\n"
+            let sep = if n > 0 { ", " } else { "" }
+            keys = keys + sep + key
+            parts = parts + sep + f.text + ": zz_f_" + f.text
+            n = n + 1
+        }
+    }
+    from = from + "return zz_Obj(zz_m" + to_str(n) + ")\n}\n"
+    into = into + "let zz_known: [Str] = [" + keys + "]\nlet zz_ok = zz_only_keys(zz_ms, zz_known, zz_o)?\n"
+    let value = d.text + " { " + parts + " }"
+    if where_of(p, d) < 0 {
+        return from + into + "return zz_Ok(" + value + ")\n}\n"
+    }
+    return from + into + "if zz_where {\nreturn zz_Ok(" + value + ")\n}\nreturn zz_Err(zz_refused(" + parse.quote(d.text) + "))\n}\n"
+}
+
+fn of_enum(p: parse.P, k: Int, d: parse.Node) -> Str {
+    var from = head_from(p, k, d.text) + "return match zz_x {\n"
+    var into = head_into(p, k, d.text)
+    var names = ""
+    for i in 0..len(d.kids) {
+        let v = parse.node(p, d.kids[i])
+        let key = key_of(v)
+        let n = len(v.kids)
+        names = names + (if i > 0 { ", " } else { "" }) + key
+        if n == 0 {
+            from = from + v.text + " => zz_Text(" + key + "),\n"
+            into = into + "if zz_is_name(zz_v, " + key + ") {\nreturn zz_Ok(" + v.text + ")\n}\n"
+        } else {
+            var binds = ""
+            var values = ""
+            var gets = ""
+            for j in 0..n {
+                let a = "zz_a" + to_str(j)
+                let sep = if j > 0 { ", " } else { "" }
+                binds = binds + sep + a
+                values = values + sep + "zz_to_json(" + a + ")"
+                let t = type_text(p, v.kids[j], 100)
+                gets = gets + "let " + a + ": " + t + " = " + (if n == 1 { "zz_payload(zz_v, zz_o)?\n" } else { "zz_payload_at(zz_v, " + to_str(j) + ", " + to_str(n) + ", zz_o)?\n" })
+            }
+            from = from + v.text + "(" + binds + ") => zz_case_from(" + key + ", " + (if n == 1 { values } else { "zz_Arr([" + values + "])" }) + "),\n"
+            into = into + "if zz_is_case(zz_v, " + key + ") {\n" + gets + "return zz_Ok(" + v.text + "(" + binds + "))\n}\n"
+        }
+    }
+    return from + "}\n}\n" + into + "return zz_Err(zz_no_case(zz_v, " + parse.quote(names) + "))\n}\n"
+}
+
+// The name that `n` stands for in the text above. `zz_1T` and `zz_2T` are the
+// two functions of T.
+fn name_of(n: Str) -> Str {
+    if len(n) < 4 || substr(n, 0, 3) != "zz_" {
+        return n
+    }
+    let m = substr(n, 3, len(n))
+    if m[0] == '1' {
+        return substr(m, 1, len(m)) + "$json"
+    }
+    if m[0] == '2' {
+        return substr(m, 1, len(m)) + "$of_json"
+    }
+    if m == "Result" || m == "Ok" || m == "Err" {
+        return "std/core." + m
+    }
+    let first = m[0]
+    if (first >= 'A' && first <= 'Z') || is_part(m) {
+        return "std/json." + m
+    }
+    return "$" + m
+}
+
+// The functions of std/json that the text calls.
+fn is_part(m: Str) -> Bool {
+    return m == "members_of" || m == "with_field" || m == "with_option" || m == "field_into" || m == "option_field" || m == "only_keys" || m == "is_name" || m == "is_case"
+        || m == "payload" || m == "payload_at" || m == "case_from" || m == "no_case" || m == "refused" || m == "to_json"
+}
+
+// p with the declarations in text, which belong to the declaration d: that is
+// where an error in them is shown. `zz_where` in it is the condition w of d.
+fn grafted(p: parse.P, text: Str, d: parse.Node, w: Int) -> parse.P {
+    if len(text) > 1000000000 || len(p.nodes) > 1000000000 {
+        return broken(p, d, "it is too long")
+    }
+    match lex.lex(text) {
+        lex.Tokens(toks) => {
+            match parse.parse(toks) {
+                parse.Parsed(q) => {
+                    return joined(p, q, d, w)
+                }
+                parse.ParseError(code, line, col, msg) => {
+                    return broken(p, d, msg)
+                }
+            }
+        }
+        lex.LexError(code, line, col, msg) => {
+            return broken(p, d, msg)
+        }
+    }
+}
+
+fn broken(p: parse.P, d: parse.Node, msg: Str) -> parse.P {
+    return wrong(p, "K0101", d, "a bug in kei: the functions for `" + d.text + ": Json` cannot be read: " + msg)
+}
+
+// p with an error at n.
+fn wrong(p: parse.P, code: Str, n: parse.Node, msg: Str) -> parse.P {
+    var out = p
+    out.failed = true
+    out.ecode = code
+    out.eline = n.line
+    out.ecol = n.col
+    out.emsg = msg
+    return out
+}
+
+// The first field or variant of d with the name in JSON of an earlier one,
+// or -1.
+fn repeated(p: parse.P, d: parse.Node) -> Int {
+    for i in 0..len(d.kids) {
+        let n = parse.node(p, d.kids[i])
+        for j in 0..i {
+            let m = parse.node(p, d.kids[j])
+            // two parts with the same name are an error of their own
+            if n.kind == m.kind && n.text != m.text && key_of(n) == key_of(m) {
+                return d.kids[i]
+            }
+        }
+    }
+    return -1
+}
+
+fn joined(p: parse.P, q: parse.P, d: parse.Node, w: Int) -> parse.P
+    requires len(p.nodes) <= 1000000000
+{
+    var out = p
+    let base = len(p.nodes)
+    var nodes = p.nodes
+    for i in 0..len(q.nodes) {
+        var n = q.nodes[i]
+        n.line = d.line
+        n.col = d.col
+        n.text = name_of(n.text)
+        n.kids = shifted(n.kids, base)
+        nodes = push(nodes, n)
+    }
+    // the condition of the struct, about the value just made
+    if w >= 0 {
+        let end = len(nodes)
+        for i in base..end
+            invariant end <= len(nodes)
+        {
+            if nodes[i].kind == "var" && nodes[i].text == "$where" {
+                let c = about(&nodes, w, 10000)
+                if 0 <= c && c < len(nodes) {
+                    nodes[i] = nodes[c]
+                }
+            }
+        }
+    }
+    out.nodes = nodes
+    var added: [Int] = []
+    for i in 0..len(q.decls) {
+        if parse.node(q, q.decls[i]).kind != "import" {
+            added = push(added, q.decls[i])
+        }
+    }
+    out.decls = append(p.decls, shifted(added, base))
+    out.gdecl = append(p.gdecl, shifted(q.gdecl, base))
+    out.gparams = append_strs(p.gparams, q.gparams)
+    out.gbounds = append_strs(p.gbounds, q.gbounds)
+    return out
+}
+
+// A copy of the condition k in nodes, with the variable `$f_x` for `self.x`.
+fn about(inout nodes: [parse.Node], k: Int, fuel: Int) -> Int
+    requires 0 <= fuel
+    ensures len(old(nodes)) <= len(nodes)
+    decreases fuel
+{
+    if k < 0 || k >= len(nodes) || fuel == 0 {
+        return -1
+    }
+    var n = nodes[k]
+    let n0 = len(nodes)
+    if is_part_of_self(nodes, n) {
+        n.kind = "var"
+        n.text = "$f_" + n.text
+        n.kids = []
+        nodes = push(nodes, n)
+        return len(nodes) - 1
+    }
+    var kids: [Int] = []
+    for i in 0..len(n.kids)
+        invariant n0 <= len(nodes)
+    {
+        let c = about(&nodes, n.kids[i], fuel - 1)
+        kids = push(kids, c)
+    }
+    n.kids = kids
+    nodes = push(nodes, n)
+    return len(nodes) - 1
+}
+
+// Whether n is `self.x`.
+fn is_part_of_self(nodes: [parse.Node], n: parse.Node) -> Bool {
+    if n.kind != "field" || len(n.kids) != 1 || n.kids[0] < 0 || n.kids[0] >= len(nodes) {
+        return false
+    }
+    let of = nodes[n.kids[0]]
+    return of.kind == "var" && of.text == "self"
+}
+
+// Why the condition k of p cannot be checked when a value is read, or "".
+fn unreadable(p: parse.P, k: Int, fuel: Int) -> Str
+    requires 0 <= fuel
+    decreases fuel
+{
+    let n = parse.node(p, k)
+    if fuel == 0 {
+        return "it is too long"
+    }
+    if n.kind == "forall" || n.kind == "exists" || (n.kind == "bin" && n.text == "==>") {
+        return "it has `" + (if n.kind == "bin" { "==>" } else { n.kind }) + "`"
+    }
+    if n.kind == "var" && n.text == "self" {
+        return "it uses `self` as a whole"
+    }
+    if is_part_of_self(p.nodes, n) {
+        return ""
+    }
+    for i in 0..len(n.kids) {
+        let why = unreadable(p, n.kids[i], fuel - 1)
+        if why != "" {
+            return why
+        }
+    }
+    return ""
+}
+
+fn shifted(ks: [Int], by: Int) -> [Int]
+    requires 0 <= by && by <= 1000000000
+{
+    var out: [Int] = []
+    for i in 0..len(ks) {
+        out = push(out, if 0 <= ks[i] && ks[i] < 1000000000 { ks[i] + by } else { -1 })
+    }
+    return out
+}
+
+fn append(a: [Int], b: [Int]) -> [Int] {
+    var out = a
+    for i in 0..len(b) {
+        out = push(out, b[i])
+    }
+    return out
+}
+
+fn append_strs(a: [Str], b: [Str]) -> [Str] {
+    var out = a
+    for i in 0..len(b) {
+        out = push(out, b[i])
+    }
+    return out
+}

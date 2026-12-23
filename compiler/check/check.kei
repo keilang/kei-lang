@@ -88,8 +88,13 @@ struct Ck {
     tvars: [Str],
     tbounds: [Str],
     needs: [Need],
-    // the type the context expects of the expression being checked, or ""
+    // the type the context expects of the expression being checked, or "";
+    // whether the arguments of a generic call come before it
     want: Str,
+    args_first: Bool,
+    // the types that declare `Json` but cannot have it: nothing more is said
+    // about the functions that compiler/derive wrote for them
+    no_json: [Str],
     // instance names chosen for nodes: (unit, node, name), for compiler/mono
     ann_u: [Int],
     ann_k: [Int],
@@ -2490,6 +2495,8 @@ fn check_fn(inout c: Ck, f: FDecl, recursive: Bool) {
             errh(&c, "K0216", f.node, "`extern fn " + f.name + "` is only allowed in the standard library",
                 "extern functions are implemented by the Kei runtime; write the function in Kei instead")
         }
+    } else if mono.index_of(c.no_json, before_dollar(f.name)) >= 0 {
+        // see `no_json`
     } else {
         c.ghost = f.kind == "lemma"
         c.ex_assert = false
@@ -2511,6 +2518,16 @@ fn check_fn(inout c: Ck, f: FDecl, recursive: Bool) {
     c.tbounds = array(0, "")
     c.fname = ""
     c.pkg = ""
+}
+
+// `T` for the name `T$json`, "" for one without a `$`.
+fn before_dollar(n: Str) -> Str {
+    for i in 0..len(n) {
+        if n[i] == '$' {
+            return substr(n, 0, i)
+        }
+    }
+    return ""
 }
 
 // Does every path through the block end in `return`?
@@ -3764,7 +3781,7 @@ fn expr0(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
         return t
     }
     if n.kind == "try" {
-        let t = expr_try(&c, k, n, md, f)
+        let t = expr_try(&c, k, n, want, md, f)
         return t
     }
     if n.kind == "inout" {
@@ -3776,13 +3793,25 @@ fn expr0(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
 // `e?`: the value inside Ok/Some; on Err/None the function returns it.
 // compiler/mono turns it into a `match` (the annotation records the
 // operand's and the function's types).
-fn expr_try(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
+fn expr_try(inout c: Ck, k: Int, n: parse.Node, want0: Str, md: Int, g: Int) -> Str
     requires g >= 0
     decreases g * 8 + 9
 {
     let allowed = c.try_ok
     c.try_ok = false
+    // what the context expects says which type a generic call gives, unless
+    // its arguments do
+    let fr0 = base(c.prog, c.fn_ret)
+    let parts = mono.targs(fr0)
+    if want0 != "" && mono.head(fr0) == "std/core.Option" {
+        c.want = "std/core.Option<" + want0 + ">"
+        c.args_first = true
+    } else if want0 != "" && mono.head(fr0) == "std/core.Result" && len(parts) == 2 {
+        c.want = "std/core.Result<" + want0 + "," + parts[1] + ">"
+        c.args_first = true
+    }
     let t = expr(&c, kid(n, 0), md, g)
+    c.args_first = false
     if !allowed || md != 0 {
         errh(&c, "K0225", k, "`?` can only be applied to the whole value of a `let`, an assignment, a `return` or a call statement",
             "write `let v = f()?` and use `v` in the larger expression")
@@ -4266,18 +4295,19 @@ fn short_name(n: Str) -> Str {
 }
 
 fn constraint_names() -> Str {
-    return "`Eq`, `Ord`, `Hash` and `Show`"
+    return "`Eq`, `Ord`, `Hash`, `Show` and `Json`"
 }
 
 fn is_constraint(n: Str) -> Bool {
-    return n == "Eq" || n == "Ord" || n == "Hash" || n == "Show"
+    return n == "Eq" || n == "Ord" || n == "Hash" || n == "Show" || n == "Json"
 }
 
 // The constraints that a struct or enum has only when it declares them:
 // an order is a choice, and so is showing every part of a value (a type
-// that holds a secret should not print it).
+// that holds a secret should not print it). What a type looks like as JSON is
+// a promise to other programs.
 fn is_declared_con(n: Str) -> Bool {
-    return n == "Ord" || n == "Show"
+    return n == "Ord" || n == "Show" || n == "Json"
 }
 
 // Does the "+"-joined list of constraints bs give `cons`? (`Ord` and
@@ -4331,6 +4361,18 @@ fn has_con(c: Ck, t: Str, cons: Str, seen: [Str], fuel: Int) -> Bool
         return ti < len(c.tbounds) && gives(c.tbounds[ti], cons)
     }
     let b = base(c.prog, t)
+    if cons == "Json" {
+        if b == "std/json.Json" {
+            return true
+        }
+        if b == "std/core.U64" || !can_run(c, t) {
+            return false
+        }
+        let part = json_part(b)
+        if part != "" {
+            return has_con(c, part, cons, seen, fuel - 1)
+        }
+    }
     if b == "F64" {
         // equal floats can differ in their bits (0.0 and -0.0)
         return cons != "Hash"
@@ -4388,7 +4430,67 @@ fn has_con(c: Ck, t: Str, cons: Str, seen: [Str], fuel: Int) -> Bool
 }
 
 fn con_fuel(c: Ck) -> Int {
-    return small(len(c.prog.structs)) + small(len(c.prog.enums)) + 2
+    // arrays, options and maps of a type can be nested for `Json`
+    return small(len(c.prog.structs)) + small(len(c.prog.enums)) + 50
+}
+
+// The type of the parts of b, if b is an array, an `Option` or a map with
+// string keys, which are JSON when their parts are; "" for other types. An
+// `Option` of an `Option` is not: `None` and `Some(None)` would both be null.
+fn json_part(b: Str) -> Str {
+    if is_array(b) {
+        return elem(b)
+    }
+    let xs = mono.targs(b)
+    if len(xs) == 1 && (mono.head(b) == "std/strmap.Map" || (mono.head(b) == "std/core.Option" && mono.head(xs[0]) != "std/core.Option")) {
+        return xs[0]
+    }
+    return ""
+}
+
+// Whether a program can check the `where` of the type t (and of the types it
+// is made from), as reading a value from outside has to: not with `forall`, or
+// with a `spec fn`.
+fn can_run(c: Ck, t: Str) -> Bool {
+    var x = t
+    for steps in 0..100 {
+        let i = find_type(c.prog, x)
+        if i < 0 {
+            return true
+        }
+        let td = c.prog.types[i]
+        if td.unit < 0 || td.unit >= len(c.prog.units) || !runs(c, c.prog.units[td.unit].p, td.pred, 1000) {
+            return false
+        }
+        x = td.base
+    }
+    return false
+}
+
+// Whether the expression k of p can be computed by a program.
+fn runs(c: Ck, p: parse.P, k: Int, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return false
+    }
+    let n = parse.node(p, k)
+    if n.kind == "forall" || n.kind == "exists" || (n.kind == "bin" && n.text == "==>") {
+        return false
+    }
+    if n.kind == "call" {
+        let f = find_fn(c.prog, n.text)
+        if f >= 0 && c.prog.fns[f].kind != "function" {
+            return false
+        }
+    }
+    for i in 0..len(n.kids) {
+        if n.kids[i] >= 0 && !runs(c, p, n.kids[i], fuel - 1) {
+            return false
+        }
+    }
+    return true
 }
 
 // `a < b` (or `<=`, `>`, `>=`) on t, which is not Int or F64: the checker
@@ -4409,6 +4511,11 @@ fn order_cmp(inout c: Ck, k: Int, op: Str, t: Str, md: Int) {
 
 // What `what` needs is constraint `cons`, which type t does not have.
 fn lacks(inout c: Ck, k: Int, what: Str, t: Str, cons: Str) {
+    if cons == "Json" && json_part(t) != "" && json_part(t) != t {
+        // the reason is in the parts of an array, an option or a map
+        lacks_in(&c, k, what, json_part(t), 50)
+        return
+    }
     if mono.index_of(c.tvars, t) >= 0 {
         let tp = type_param(t)
         errh(&c, "K0237", k, what + " on type parameter " + q(tp) + " needs `" + tp + ": " + cons + "`",
@@ -4445,6 +4552,10 @@ fn lacks(inout c: Ck, k: Int, what: Str, t: Str, cons: Str) {
             "declare `" + kind + " " + mono.head(show_type(t)) + ": Ord` to order by " + by + ", or sort by a key with `arrays.sort_by_key`")
         return
     }
+    if cons == "Json" {
+        lacks_json(&c, k, what, t, kind, gives(decl, "Json"))
+        return
+    }
     if cons == "Show" && kind != "" && !gives(decl, "Show") {
         errh(&c, "K0238", k, what + " needs `Show`, which " + q(show_type(t)) + " does not declare",
             "declare `" + kind + " " + mono.head(show_type(t)) + ": Show` to show every part, or build the `Str` you mean from the parts")
@@ -4462,6 +4573,63 @@ fn lacks(inout c: Ck, k: Int, what: Str, t: Str, cons: Str) {
         hint = "a type that declares `" + cons + "` has it when every field and payload has `" + cons + "` too; arrays, function values and recursive types do not"
     }
     errh(&c, "K0238", k, what + " needs `" + cons + "`, which " + q(show_type(t)) + " does not have", hint)
+}
+
+// What `what` needs is `Json` for the type t of the parts of a value.
+fn lacks_in(inout c: Ck, k: Int, what: Str, t: Str, fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    let b = base(c.prog, t)
+    if fuel > 0 && json_part(b) != "" {
+        lacks_in(&c, k, what, json_part(b), fuel - 1)
+        return
+    }
+    if mono.index_of(c.tvars, t) >= 0 {
+        let tp = type_param(t)
+        errh(&c, "K0237", k, what + " on type parameter " + q(tp) + " needs `" + tp + ": Json`",
+            "declare the constraint where " + q(tp) + " is introduced, e.g. `fn f<" + tp + ": Json>(..)`")
+        return
+    }
+    let s = struct_inst(c.prog, b)
+    let e = enum_inst(c.prog, b)
+    let kind = if s.name != "" { "struct" } else if e.name != "" { "enum" } else { "" }
+    let decl = if s.name != "" { declared(c, s.unit, s.node) } else if e.name != "" { declared(c, e.unit, e.node) } else { "" }
+    lacks_json(&c, k, what, b, kind, gives(decl, "Json"))
+}
+
+// The type t, a struct or an enum by `kind` ("" for neither), has no `Json`.
+fn lacks_json(inout c: Ck, k: Int, what: Str, t: Str, kind: Str, has: Bool) {
+    if kind != "" && !has {
+        errh(&c, "K0238", k, what + " needs `Json`, which " + q(show_type(t)) + " does not declare",
+            "declare `" + kind + " " + mono.head(show_type(t)) + ": Json` to read and write every part under its own name, or build a `json.Json` yourself")
+        return
+    }
+    errh(&c, "K0238", k, what + " needs `Json`, which " + q(show_type(t)) + " does not have",
+        "`Int`, `F64`, `Bool`, `Str`, `json.Json`, arrays, `Option`, `strmap.Map` and the structs and enums that declare it have it; `U64`, function values, recursive types and types whose `where` only a proof can check do not")
+}
+
+// Why the type t0, or the type of its parts, has no `Json` whatever it
+// declares, or "".
+fn odd_json(c: Ck, t0: Str) -> Str {
+    var t = t0
+    for steps in 0..50 {
+        let part = json_part(base(c.prog, t))
+        if part != "" {
+            t = part
+        }
+    }
+    if !can_run(c, t) {
+        return "a program cannot check the `where` of `" + show_type(t) + "` when it reads a value: it has `forall`, `exists`, `==>` or a `spec fn`"
+    }
+    t = base(c.prog, t)
+    if t == "std/core.U64" {
+        return "`U64` has no `Json`: other programs read a number of 64 bits without a sign in different ways"
+    }
+    if mono.head(t) == "std/core.Option" {
+        return "an `Option` of an `Option` has no `Json`: `None` and `Some(None)` would both be `null`"
+    }
+    return ""
 }
 
 // How a struct or enum declared `Ord` would be ordered, for a hint.
@@ -4617,7 +4785,7 @@ fn check_declared(inout c: Ck, name: Str, unit: Int, node: Int, tps: [Str], tys:
             errh(&c, "K0239", node, "`Hash` is not declared: every type whose parts have a hash has it",
                 "remove `: Hash`")
         } else if !is_declared_con(x) {
-            errh(&c, "K0239", node, "unknown constraint " + q(x) + " on " + q(name), "a struct or enum can declare `Ord` and `Show`")
+            errh(&c, "K0239", node, "unknown constraint " + q(x) + " on " + q(name), "a struct or enum can declare `Ord`, `Show` and `Json`")
         } else {
             // the parts must have it too; a type parameter stands for a
             // type that has it (an instance has it when its arguments do)
@@ -4632,8 +4800,8 @@ fn check_declared(inout c: Ck, name: Str, unit: Int, node: Int, tps: [Str], tys:
                     let bt = base(c.prog, tys[j])
                     let pt = q(show_type(tys[j]))
                     var why = "its part of type " + pt + " has no order"
-                    if x == "Show" {
-                        why = "its part of type " + pt + " has no `Show`"
+                    if x == "Show" || x == "Json" {
+                        why = "its part of type " + pt + " has no `" + x + "`"
                     }
                     let ps = struct_inst(c.prog, bt)
                     let pe = enum_inst(c.prog, bt)
@@ -4645,8 +4813,8 @@ fn check_declared(inout c: Ck, name: Str, unit: Int, node: Int, tps: [Str], tys:
                     }
                     if mono.mentions_any(bt, [name]) {
                         why = "a recursive type has no order"
-                        if x == "Show" {
-                            why = "a recursive type has no `Show`"
+                        if x == "Show" || x == "Json" {
+                            why = "a recursive type has no `" + x + "`"
                         }
                     } else if pd != "-" && !gives(pd, x) {
                         why = "its part of type " + pt + " does not declare `" + x + "`"
@@ -4654,6 +4822,14 @@ fn check_declared(inout c: Ck, name: Str, unit: Int, node: Int, tps: [Str], tys:
                     var fix = "order its values by a key instead, with `arrays.sort_by_key`"
                     if x == "Show" {
                         fix = "build the `Str` you mean from the parts in a function of your own"
+                    } else if x == "Json" {
+                        fix = "declare `Json` on the type of the part too, or give the field the type `json.Json` and convert it yourself"
+                        c.no_json = push(c.no_json, name)
+                        let odd = odd_json(c, tys[j])
+                        if odd != "" || mono.mentions_any(bt, [name]) {
+                            why = if odd != "" { odd } else { why }
+                            fix = "give the field another type, or the type `json.Json` and convert it yourself"
+                        }
                     }
                     errh(&c, "K0239", node, q(name) + " declares `" + x + "`, but " + why, fix)
                     j = len(tys)
@@ -4879,7 +5055,7 @@ fn expr_lit(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, g: Int) -> S
             }
             m = m + 1
         }
-        let binds = infer(&c, s.tps, ftys, vals, name + "<" + mono.join(s.tps, ",") + ">", want, md, g)
+        let binds = infer(&c, s.tps, ftys, vals, name + "<" + mono.join(s.tps, ",") + ">", want, false, md, g)
         let ok = all_bound(&c, k, s.tps, binds, "struct " + q(name))
         if !ok {
             return ""
@@ -5051,13 +5227,14 @@ fn unbound(tps: [Str], binds: [Str]) -> [Str] {
 }
 
 // Infer the type arguments of a generic declaration from the type the
-// context expects of its result and from the arguments' types.
-fn infer(inout c: Ck, tps: [Str], ptys: [Str], args: [Int], ret: Str, want: Str, md: Int, g: Int) -> [Str]
+// context expects of its result and from the arguments' types, or from these
+// first.
+fn infer(inout c: Ck, tps: [Str], ptys: [Str], args: [Int], ret: Str, want: Str, args_first: Bool, md: Int, g: Int) -> [Str]
     requires g >= 0
     decreases g * 8 + 9
 {
     var binds = array(len(tps), "")
-    if want != "" {
+    if want != "" && !args_first {
         unify(ret, base(c.prog, want), tps, &binds, small(len(ret)) + 1)
     }
     var i = 0
@@ -5073,6 +5250,9 @@ fn infer(inout c: Ck, tps: [Str], ptys: [Str], args: [Int], ret: Str, want: Str,
             unify(pt, t, tps, &binds, small(len(pt)) + 1)
         }
         i = i + 1
+    }
+    if want != "" && args_first {
+        unify(ret, base(c.prog, want), tps, &binds, small(len(ret)) + 1)
     }
     return binds
 }
@@ -5197,6 +5377,8 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
     c.inout_ok = false
     let want = c.want
     c.want = ""
+    let args_first = c.args_first
+    c.args_first = false
     c.spawn_ok = false
     c.spawn_stmt = false
     let lv = lookup(c, name)
@@ -5251,6 +5433,10 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
         let t = call_str(&c, k, name, args, md, g)
         return t
     }
+    if (name == "__json_from" || name == "__json_into") && in_json(c) {
+        let t = call_json(&c, k, name, args, want, md, g)
+        return t
+    }
     if name == "array" {
         let t = call_array(&c, k, args, md, g)
         return t
@@ -5284,7 +5470,7 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
     }
     var f = c.prog.fns[fi]
     if len(f.tps) > 0 {
-        let binds = infer(&c, f.tps, param_types(f), args, f.ret, want, md, g)
+        let binds = infer(&c, f.tps, param_types(f), args, f.ret, want, args_first, md, g)
         let ok = all_bound(&c, k, f.tps, binds, q(name))
         if !ok {
             return ""
@@ -5494,6 +5680,41 @@ fn call_to_str(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
     }
     record(&c, k, "__showc<" + b + ">")
     return "Str"
+}
+
+// Whether the function being checked is one of std/json, which may be the
+// main package (`kei verify std/json`).
+fn in_json(c: Ck) -> Bool {
+    if c.pkg != "" || c.cur < 0 || c.cur >= len(c.prog.units) {
+        return c.pkg == "std/json"
+    }
+    let f = c.prog.units[c.cur].file
+    let own = "std/json/json.kei"
+    return len(f) >= len(own) && substr(f, len(f) - len(own), len(f)) == own
+}
+
+// The bodies of `to_json` and `from_json` in std/json, for compiler/mono: the
+// mark says which type is written or read.
+fn call_json(inout c: Ck, k: Int, name: Str, args: [Int], want: Str, md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 8
+{
+    var t = ""
+    for i in 0..len(args) {
+        let a = expr(&c, args[i], md, g)
+        if i == 0 {
+            t = a
+        }
+    }
+    if name == "__json_from" {
+        record(&c, k, name + "<" + t + ">")
+        return if c.pkg == "" { "Json" } else { "std/json.Json" }
+    }
+    let xs = mono.targs(want)
+    if len(xs) == 2 {
+        record(&c, k, name + "<" + xs[0] + ">")
+    }
+    return want
 }
 
 fn call_str(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
@@ -5759,7 +5980,7 @@ fn call_variant(inout c: Ck, k: Int, name: Str, e0: EDecl, args: [Int], want: St
     }
     if len(e0.tps) > 0 {
         let ret = e0.name + "<" + mono.join(e0.tps, ",") + ">"
-        let binds = infer(&c, e0.tps, e0.variants[vi0].fields, args, ret, want, md, g)
+        let binds = infer(&c, e0.tps, e0.variants[vi0].fields, args, ret, want, false, md, g)
         let ok = all_bound(&c, k, e0.tps, binds, q(name))
         if !ok {
             return ""
@@ -6226,7 +6447,7 @@ pub fn check_all(units: [load.Unit]) -> Checked {
     let g = program_of(units)
     var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }), vars: array(0, frame()),
         result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, ghost: false, ex_assert: false, ex_call: false, in_ensures: false, cur: 0, io_fn: false, loops: 0,
-        tvars: array(0, ""), tbounds: array(0, ""), needs: array(0, Need { name: "", param: 0, con: "" }), want: "", ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "", pkg: "",
+        tvars: array(0, ""), tbounds: array(0, ""), needs: array(0, Need { name: "", param: 0, con: "" }), want: "", args_first: false, no_json: array(0, ""), ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "", pkg: "",
         arr_f: array(0, ""), arr_t: array(0, ""), gc_u: array(0, 0), gc_k: array(0, 0), gc_f: array(0, ""), gc_i: array(0, ""),
         fn_ret: "", try_ok: false, fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
         scopes: array(0, ""), scope_cancel: array(0, 0), spawn_ok: false, spawn_stmt: false,

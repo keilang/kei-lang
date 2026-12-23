@@ -219,7 +219,7 @@ let e: Option<Str> = None                // None だけでは T が決まらな�
 
 ### 制約
 
-型パラメータに `Eq`（コードの中の `==`・`!=`）か `Ord`（`<`・`<=`・`>`・`>=` と `Eq`）を書くと、その値を比べられます。`Hash`（`hash_of(x)` と `Eq`）を書くと、ハッシュを取れます。`Show`（`to_str(x)`）を書くと、値を文字列にできます。複数は `+` でつなぎます。
+型パラメータに `Eq`（コードの中の `==`・`!=`）か `Ord`（`<`・`<=`・`>`・`>=` と `Eq`）を書くと、その値を比べられます。`Hash`（`hash_of(x)` と `Eq`）を書くと、ハッシュを取れます。`Show`（`to_str(x)`）を書くと、値を文字列にできます。`Json` を書くと、`std/json` で読み書きできます。複数は `+` でつなぎます。
 
 ```kei fragment
 fn larger<T: Ord>(a: T, b: T) -> T {
@@ -237,9 +237,34 @@ let v = larger(Version { major: 1, minor: 2 }, Version { major: 1, minor: 10 }) 
 - `Show` も `Ord` と同じく、`struct Point: Show { .. }` のように宣言したときだけ持ちます（秘密を持つ型が、うっかりログに出ないようにするためです）。基本型とその篩型は宣言なしで持ちます。`Show` を持たない部品があれば宣言の誤りです（K0239）。`Option` と `Result` は宣言済みで、中身が `Show` なら持ちます。
 - `to_str(x)` は値を Kei のリテラルの形で書きます。`Point { x: 1, y: 2 }`、`Some("a")`、`None`、`1.5` のようになり、文字列は引用符で囲んでエスケープします（`to_str("a")` は `"a"` の 3 文字）。`to_str` を使えるのはコードの中だけで、契約の中で使えるのは `Int` だけです。
 - `hash_of(x)` は `0..2^31` の `Int` で、等しい値には同じ値を返します。それ以外は決めていないので、証明はハッシュの値に頼れません。`std/hashmap` の `Map<K, V>` と `Set<K>` は、`Hash` を持つどの型もキーにできます。
-- 配列・関数値・再帰型はどれも持ちません。
+- `Json` も、`import "std/json"` のあるファイルで `struct Config: Json { .. }` のように宣言したときだけ持ちます（次の節）。
+- 配列・関数値・再帰型は、`Json` のほかはどれも持ちません（関数値と再帰型は `Json` も持ちません）。
 - 制約のない型パラメータを比べると K0237、制約を満たさない型を渡すと K0238 になります。メッセージは、宣言する `Ord` か `arrays.sort_by_key` のような代わりを示します。
 - 比較はインスタンスごとに通常の関数になり、検証器はその定義で証明します。`std/arrays` の `sort` と `sort_by_key` は、結果が整列済みで元の配列の並べ替えであることをインスタンスごとに証明します（[ADR 0052](adr/0052-built-in-constraints-eq-ord.md)、`Hash` は [ADR 0062](adr/0062-hash-and-generic-maps.md)、`Show` は [ADR 0063](adr/0063-show.md)）。
+
+### JSON との変換
+
+構造体と列挙型に `Json` を宣言すると、JSON と相互に変換できます。変換の関数はコンパイラが Kei のソースとして書くので、手で書いた関数と同じように証明とテストの対象になります（[ADR 0133](adr/0133-json-of-your-own-types.md)）。
+
+```kei fragment
+import "std/json"
+
+type Port = Int where 0 < self && self < 65536
+
+struct Config: Json { name: Str, port: Port, note: Option<Str>, kind "type": Str }
+
+fn load(text: Str) -> Result<Config, json.JsonError> {
+    let c: Config = json.decode(text)?
+    return Ok(c)
+}
+```
+
+- 読んだ値は、型の `where` も含めて、型が言うことをすべて満たします。キーがない、値の種類が違う、`where` を満たさない、のどれも `Err` になります。`json.describe(e)` は、場所と理由を `db.port: the value is not a valid \`Port\`` のような 1 行にします。
+- `Option` のフィールドは、キーがないか `null` なら `None` です。書くときは、`None` ならキーを省きます。
+- 名前のあとの文字列は、JSON での名前です（`kind "type": Str`、列挙型なら `Circle "circle"(Int)`）。
+- 列挙型の値は、`"Dot"`（値なし）、`{"Circle": 3}`（1 つ）、`{"Rect": [1, 2]}`（2 つ以上）になります。
+- 知らないキーは読み飛ばします。`json.decode_with` に `unknown_keys: false` を渡すと `Err` になり、人が書いた設定ファイルのつづりの間違いを見つけられます。
+- 部品にできるのは、`Int`・`F64`・`Bool`・`Str`・`json.Json`、`Json` を持つ型の配列・`Option`・`strmap.Map`、`Json` を宣言した型です。`U64`、`Option` の `Option`、再帰する型、`where` に `forall` や `spec fn` がある型は、宣言の誤りになります（K0239、K0238）。
 
 ### 関数値（クロージャ）
 
@@ -779,7 +804,7 @@ for i in lo..hi
 ## 既知の制限
 
 - 直接の入れ子配列（`[[T]]`）は未対応です。構造体で包めば使えます（配列への末尾追記は組み込み `push` で行えます）。
-- 制約は `Eq`・`Ord`・`Hash`・`Show` の 4 つだけで、ユーザー定義の制約はありません。
+- 制約は `Eq`・`Ord`・`Hash`・`Show`・`Json` の 5 つだけで、ユーザー定義の制約はありません。
 - `extern fn`（`std/os` などの外部関数）の契約は検証されず、信頼基盤に含まれます（`kei cert` の `trusted_externs`）。
 - パフォーマンス上の挙動: `s = s + t`（文字列）と `xs = push(xs, v)`（構造体フィールドへの同様の代入を含む）は、バッファが共有されていなければその場で追記します。`s = s + a + b + c` も a, b, c を順に追記します（ただし a〜c のどれかが s を読むときは、普通に連結してから代入します）。一方、入れ子の代入（`x.items[i] = v` など）は一時変数を経由するため、内側の配列がコピーされます（O(n)）。ループ内で多用する場合は配列をローカル変数に取り出して更新してください。
 
@@ -809,7 +834,7 @@ for i in lo..hi
 | `std/fmt` | `pad_left`、`pad_right`、`zero_pad`、`columns`。書式文字列は持たない（書式と引数の食い違いを型で防げないため） |
 | `std/strmap` | `Str` キーのハッシュマップ `Map<V>`（`new`、`put`、`get`（`Option<V>`）、`contains`、`remove`、`size`、`key_at`、`value_at`）と集合 `Set`（`new_set`、`set_add`、`set_has`、`set_remove`、`set_size`、`set_at`）。エントリは挿入順に並び、`remove` は最後のエントリを空いた位置に移す。マップの内部の条件は型の `where` にあるので、使う側が契約や不変条件に書くことはない（[ADR 0014](adr/0014-hash-maps-strmap-intmap.md)） |
 | `std/intmap` | `Int` キー版（API は `std/strmap` と同じ） |
-| `std/json` | JSON の値 `Json`（`Null`・`Bool`・`Num`（数値のテキスト）・`Text`・`Arr`・`Obj`）、`parse`/`parse_with`（`Result<Json, JsonError>`。不正な UTF-8・重複キー・単独サロゲート・深すぎる入れ子を拒否）、`encode`（`Result<Str, JsonError>`。出力は必ず同じ値に解析し直せる）、`get`・`at`・`size`・`as_str`・`as_bool`・`as_int`・`int`・`number`・`equal`（[ADR 0016](adr/0016-json-values-and-strict-parsing.md)） |
+| `std/json` | JSON の値 `Json`（`Null`・`Bool`・`Num`（数値のテキスト）・`Text`・`Arr`・`Obj`）、`parse`/`parse_with`（`Result<Json, JsonError>`。不正な UTF-8・重複キー・単独サロゲート・深すぎる入れ子を拒否）、`encode`（`Result<Str, JsonError>`。出力は必ず同じ値に解析し直せる）、`Json` を宣言した型の `encode`・`decode`・`decode_with`・`to_json`・`from_json`、`describe`（エラーを 1 行にする）、`get`・`at`・`size`・`as_str`・`as_bool`・`as_int`・`int`・`number`・`equal`（[ADR 0016](adr/0016-json-values-and-strict-parsing.md)、[ADR 0133](adr/0133-json-of-your-own-types.md)） |
 | `std/crypto` | `sha256`・`sha384`・`sha512`・`hash`（`Hash` は `Sha256`・`Sha384`・`Sha512`）、`hmac`、`hkdf_extract`/`hkdf_expand`、ChaCha20-Poly1305 の `seal`/`open`（`open` は改ざんを検出すると `None`）、`x25519_public`/`x25519`（全ゼロの共有鍵は `None`）、`ed25519_public`/`ed25519_sign`/`ed25519_verify`、証明書チェーンの署名検証用の `p256_verify`・`rsa_pss_verify`・`rsa_pkcs1_verify`・`rsa_key_ok`（RSA は 2048〜8192 ビット、[ADR 0019](adr/0019-certificate-chain-signatures.md)）、TLS サーバーの署名用の `rsa_pss_sign`、耐量子の鍵カプセル化 ML-KEM-768（`mlkem768_keygen`/`mlkem768_generate`/`mlkem768_encaps`/`mlkem768_decaps`）と `sha3_256`、定数時間の `equal`、`random(rng, n)`（`Rand` が必要）。鍵・共有秘密・平文・乱数は `Secret<Str>`。鍵と nonce の長さは `requires` の証明義務。プリミティブは同梱の HACL\*（検証済み C）、ML-KEM と SHA-3 は同梱の libcrux（検証済み C）、HMAC・HKDF は Kei 製（[ADR 0018](adr/0018-bundled-hacl-crypto.md)、[ADR 0026](adr/0026-hybrid-key-exchange.md)） |
 | `std/tls` | TLS 1.3（RFC 8446）の鍵スケジュール（`expand_label`、`derive_secret`、`early_secret`/`handshake_secret`/`master_secret`、`traffic_keys`、`finished`、`next_traffic_secret`）、レコード保護（`seal_record`/`open_record`（ChaCha20-Poly1305）、`record_length`、`nonce`、`alert_for`）、クライアントとサーバー（純粋な状態機械 `Session`（`client_roots`/`client`/`server`/`input`/`seal`/`close`）と、ブロッキングの `dial`/`dial_pinned`/`accept`/`write`/`read`/`shutdown`）、サーバーの身元 `identity`、ルートストア `system_roots`/`roots_of`、使われた鍵交換 `key_exchange`。暗号スイートは現在 `TLS_CHACHA20_POLY1305_SHA256` のみ。鍵交換は X25519MLKEM768 を優先し、相手が対応しなければ X25519 にフォールバック（[ADR 0026](adr/0026-hybrid-key-exchange.md)）。`dial` はサーバーの証明書チェーンを `std/x509` で検証し、ハンドシェイクの署名は Ed25519 と 3072 ビット以上の RSA-PSS だけを受け入れる（[ADR 0019](adr/0019-certificate-chain-signatures.md)）。`dial_pinned` は固定した Ed25519 公開鍵（ピン）でサーバーを信頼する。サーバーも Ed25519 と 3072 ビット以上の RSA-PSS だけで署名する（[ADR 0025](adr/0025-tls-server.md)）。セッション再開・クライアント証明書は今後（[ADR 0021](adr/0021-tls-protocol-in-kei.md)） |
 | `std/x509` | X.509 証明書（RFC 5280）: 厳格な DER 解析 `parse`（`Cert`: 署名対象部分・署名アルゴリズム `SigAlg`・発行者と主体の DER・有効期間・公開鍵 `PublicKey`・拡張 `Ext`）、`pem_certs`/`pem_blocks`、秘密鍵の `private_key`（`PrivateKey`）/`key_matches`、`check_signature`（[ADR 0019](adr/0019-certificate-chain-signatures.md) の一覧）、SAN の DNS 名による `matches_host`、チェーン検証 `verify(chain, roots, host, now)`、`time_of_unix`、`der_read`。I/O を持たず全関数を証明済み（[ADR 0023](adr/0023-x509-validation.md)） |

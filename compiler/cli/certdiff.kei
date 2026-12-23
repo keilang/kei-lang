@@ -171,7 +171,7 @@ fn read_certs(io: Fs, file: Str) -> Certs {
         invariant 0 <= i
         decreases len(pieces) - i
     {
-        match json.parse_with(pieces[i].text, json.Options { max_depth: 1000, max_bytes: 1073741824 }) {
+        match json.parse_with(pieces[i].text, json.Options { max_depth: 1000, max_bytes: 1073741824, unknown_keys: true }) {
             Ok(v) => {
                 out = push(out, v)
             }
@@ -343,6 +343,8 @@ fn some_json(v: json.Json) -> Option<json.Json> {
 // each named `PATH::NAME`.
 struct Index {
     fns: JMap,
+    // the generic functions that their own package does not use
+    generics: [Str],
     escapes: [Str],
     externs: [Str],
 }
@@ -350,6 +352,7 @@ struct Index {
 fn index_of_certs(certs: [json.Json]) -> Index
 {
     var fns = jmap()
+    var generics: [Str] = []
     var escapes = array(0, "")
     var externs = array(0, "")
     var c = 0
@@ -366,6 +369,10 @@ fn index_of_certs(certs: [json.Json]) -> Index
         {
             jput(&fns, path + "::" + member_text(fs_[i], "name"), fs_[i])
             i = i + 1
+        }
+        let gs = strings_of(items(certs[c], "not_instantiated"))
+        for j in 0..len(gs) {
+            generics = push(generics, path + "::" + gs[j])
         }
         let es = items(certs[c], "escapes")
         i = 0
@@ -387,7 +394,7 @@ fn index_of_certs(certs: [json.Json]) -> Index
         }
         c = c + 1
     }
-    return Index { fns: fns, escapes: escapes, externs: externs }
+    return Index { fns: fns, generics: generics, escapes: escapes, externs: externs }
 }
 
 // The elements of the array `key` of v; none when it is not an array.
@@ -458,7 +465,7 @@ fn assurance_rank(a: Str) -> Int {
 fn cert_changes(old: [json.Json], new: [json.Json]) -> [json.Json] {
     let o = index_of_certs(old)
     let n = index_of_certs(new)
-    var out = function_changes(o.fns, n.fns)
+    var out = function_changes(o.fns, n)
     out = append_all(out, lock_changes(old, new))
     out = append_all(out, definition_changes(old, new))
     out = append_all(out, protocol_changes(old, new))
@@ -539,11 +546,12 @@ fn after_colons(s: Str) -> Str {
     return ""
 }
 
-fn function_changes(ofns: JMap, nfns: JMap) -> [json.Json]
+fn function_changes(ofns: JMap, n: Index) -> [json.Json]
 {
+    let nfns = n.fns
     var out = array(0, json.Null)
     out = []
-    let rest = what_is_left(ofns, nfns)
+    let rest = what_is_left(ofns, nfns, n.generics)
     let keys = sorted_keys(ofns, nfns)
     var i = 0
     while i < len(keys)
@@ -587,15 +595,21 @@ struct Rest {
     // the functions that are listed only as instances `f<Int>` or as copies
     // `f@g` for a function value, each named `PATH::f`
     instantiated: strmap.Map<Bool>,
+    // the generic functions that their own package does not use
+    generics: strmap.Map<Bool>,
     // the least proved function that is new or rewritten, "" when every one
     // is proved
     weakest: Str,
     level: Str,
 }
 
-fn what_is_left(ofns: JMap, nfns: JMap) -> Rest
+fn what_is_left(ofns: JMap, nfns: JMap, generics: [Str]) -> Rest
 {
     var instantiated: strmap.Map<Bool> = strmap.new()
+    var unused: strmap.Map<Bool> = strmap.new()
+    for i in 0..len(generics) {
+        strmap.put(&unused, generics[i], true)
+    }
     var weakest = ""
     var level = "proved"
     let ks = keys_of(nfns)
@@ -616,7 +630,7 @@ fn what_is_left(ofns: JMap, nfns: JMap) -> Rest
             None => {}
         }
     }
-    return Rest { instantiated: instantiated, weakest: weakest, level: level }
+    return Rest { instantiated: instantiated, generics: unused, weakest: weakest, level: level }
 }
 
 // The key of the function as it is written, for the entry f under k.
@@ -654,7 +668,10 @@ fn removed(k: Str, f: json.Json, rest: Rest) -> json.Json
     let level = value_of(f, "level")
     let kind = member_text(f, "kind")
     let source = source_key(k, f)
-    let still_there = source != k && strmap.contains(rest.instantiated, source)
+    // a function that others may use for more types than before: whoever
+    // uses it proves it for theirs, and `kei review` shows the new contract
+    let now_generic = source == k && strmap.contains(rest.generics, k)
+    let still_there = now_generic || strmap.contains(rest.instantiated, source)
     var why = ""
     if kind == "property" || kind == "example" {
         why = "the package no longer promises what it states"
@@ -663,7 +680,13 @@ fn removed(k: Str, f: json.Json, rest: Rest) -> json.Json
     } else if proof_rank(rest.level) < proof_rank(str_or_empty(level)) {
         why = "what it did may have moved to `" + rest.weakest + "`, whose level is only `" + rest.level + "`"
     }
-    let note = if why == "" { "what called it is proved again" } else { why }
+    let note = if why != "" {
+        why
+    } else if now_generic {
+        "it is generic now: whoever uses it proves it for their types"
+    } else {
+        "what called it is proved again"
+    }
     return made("removed", k, some_json(level), no_json(), why != "", note)
 }
 

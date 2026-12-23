@@ -1,0 +1,17 @@
+import "std/json"
+import "example.com/m/line"
+
+struct Box: Json { order: line.Order<Int>, last: Option<line.Line> }
+
+fn main(io: Io) {
+    let r: Result<Box, json.JsonError> = json.decode("{\"order\":{\"id\":1,\"lines\":[{\"sku\":\"a\",\"n\":2}],\"state\":{\"closed\":\"x\"},\"more\":7}}")
+    match r {
+        Ok(b) => {
+            match json.encode(b) {
+                Ok(t) => { println(io, t) }
+                Err(e) => { println(io, json.describe(e)) }
+            }
+        }
+        Err(e) => { println(io, json.describe(e)) }
+    }
+}

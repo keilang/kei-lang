@@ -32,12 +32,14 @@ When using the MCP server (`kei mcp`), use the tools `kei_check`, `kei_verify`, 
 ## Language in one screen
 
 ```kei
+import "std/json"
 import "std/math"                    // packages: a directory of .kei files; `pub` exports
 
 type Port = Int where 1 <= self && self <= 65535   // refinement type
 
 struct Account { id: Int, balance: Int }           // value types: copies never alias
 struct Span { lo: Int, hi: Int } where self.lo <= self.hi   // holds of every Span; proved where one is made, passed, returned or stored
+struct Config: Json { port: Port, note: Option<Str> }       // `let c: Config = json.decode(text)?` reads one, `json.encode(c)` writes it
 enum Tx { Deposit(Int), Withdraw(Int), Freeze }
 struct Pair<A, B> { a: A, b: B }                   // generics; type arguments are inferred
 // Option<T> (Some/None) and Result<T, E> (Ok/Err) need no import;
