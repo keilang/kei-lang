@@ -1,0 +1,264 @@
+// std/log: what a program tells its operator, one line for each event, with
+// named values that a tool can search for (roadmap S14, ADR 0136).
+//
+//     let l = log.new(log.Info, log.Text)
+//     log.info(io, l, "listening", [log.field("port", p), log.field("host", h)])
+//
+//     time=2026-12-13T15:04:05.250Z level=info msg=listening port=8080 host=localhost
+//
+// - The lines go to standard error, so they do not mix with what the program
+//   prints as its answer.
+// - Every event is exactly one line, whatever its values hold: a line break
+//   in a name that a stranger sent cannot start a line of its own.
+// - A value is anything that declares `Json`. A `Secret` does not, so a key
+//   or a password cannot be logged.
+// - A logger is a value. Pass it to the functions that log; there is no
+//   global one.
+
+import "std/encoding"
+import "std/json"
+import "std/os"
+import "std/strings"
+import "std/time"
+
+// What writing a log needs: standard error and the time.
+pub capability Output = Console + Clock
+
+// How much an event matters. A logger leaves out the events below its level.
+// `Option<log.Level>` in the arguments of a program (`std/cli`) gives it
+// `--level debug`.
+pub enum Level: Json {
+    // For the people who write the program
+    Debug "debug",
+    // What the program does
+    Info "info",
+    // Unexpected, but the program goes on as it should
+    Warn "warn",
+    // Something was not done
+    Error "error",
+}
+
+// How a line is written.
+pub enum Format: Json {
+    // `level=info msg=started port=8080` (logfmt)
+    Text "text",
+    // `{"level":"info","msg":"started","port":8080}`
+    Lines "json",
+}
+
+// The names that every line has.
+pub spec fn reserved(name: Str) -> Bool {
+    return name == "time" || name == "level" || name == "msg"
+}
+
+// A named value of an event.
+pub struct Field {
+    name: Str,
+    value: json.Json,
+} where !reserved(self.name)
+
+// Which events to write, how, and the values that all of them have.
+pub struct Logger {
+    level: Level,
+    format: Format,
+    fields: [Field],
+}
+
+pub fn new(level: Level, format: Format) -> Logger {
+    return Logger { level: level, format: format, fields: [] }
+}
+
+// A value to log under a name.
+pub fn field<T: Json>(name: Str, value: T) -> Field
+    requires !reserved(name)
+{
+    return Field { name: name, value: json.to_json(value) }
+}
+
+// The logger l whose events all have these values too, such as the number of
+// the request that a part of the program works on.
+pub fn with_fields(l: Logger, fields: [Field]) -> Logger {
+    return Logger { level: l.level, format: l.format, fields: joined(l.fields, fields) }
+}
+
+pub fn debug(out: Output, l: Logger, msg: Str, fields: [Field]) {
+    write(out, l, Debug, msg, fields)
+}
+
+pub fn info(out: Output, l: Logger, msg: Str, fields: [Field]) {
+    write(out, l, Info, msg, fields)
+}
+
+pub fn warn(out: Output, l: Logger, msg: Str, fields: [Field]) {
+    write(out, l, Warn, msg, fields)
+}
+
+pub fn error(out: Output, l: Logger, msg: Str, fields: [Field]) {
+    write(out, l, Error, msg, fields)
+}
+
+// Whether l writes the events of a level. Ask before you compute something
+// only to log it.
+pub fn enabled(l: Logger, level: Level) -> Bool {
+    return rank(level) >= rank(l.level)
+}
+
+fn rank(level: Level) -> Int {
+    return match level { Debug => 0, Info => 1, Warn => 2, Error => 3 }
+}
+
+fn write(out: Output, l: Logger, level: Level, msg: Str, fields: [Field]) {
+    if enabled(l, level) {
+        os.eprint(out, line(l, time.unix_millis(out), level, msg, fields) + "\n")
+    }
+}
+
+// Whether s has no line break and no other control character.
+pub spec fn one_line(s: Str) -> Bool {
+    return forall i in 0..len(s): s[i] >= 32
+}
+
+// The line of an event at a time in milliseconds since 1970, without the
+// line break that ends it.
+pub fn line(l: Logger, millis: Int, level: Level, msg: Str, fields: [Field]) -> Str
+    requires time.min_seconds() * 1000 <= millis && millis <= time.max_seconds() * 1000 + 999
+    ensures one_line(result)
+{
+    let start = [
+        json.Member { key: "time", value: json.Text(moment(millis)) },
+        json.Member { key: "level", value: json.to_json(level) },
+        json.Member { key: "msg", value: json.Text(msg) },
+    ]
+    return match l.format {
+        Text => plain(as_words(start, joined(l.fields, fields))),
+        Lines => plain(as_json(start, joined(l.fields, fields))),
+    }
+}
+
+// The fields of a and b. Where both have a name, or b has it twice, the last
+// value stays: a line has each name once.
+fn joined(a: [Field], b: [Field]) -> [Field] {
+    var out: [Field] = []
+    for i in 0..len(a) {
+        out = with_field(out, a[i])
+    }
+    for i in 0..len(b) {
+        out = with_field(out, b[i])
+    }
+    return out
+}
+
+fn with_field(fs: [Field], f: Field) -> [Field] {
+    var out = fs
+    for i in 0..len(fs)
+        invariant len(out) == len(fs)
+    {
+        if out[i].name == f.name {
+            out[i] = f
+            return out
+        }
+    }
+    return push(out, f)
+}
+
+// `2026-12-13T15:04:05.250Z`.
+fn moment(millis: Int) -> Str
+    requires time.min_seconds() * 1000 <= millis && millis <= time.max_seconds() * 1000 + 999
+{
+    let part = (millis % 1000 + 1000) % 1000
+    let s = time.format((millis - part) / 1000)
+    let zeros = if part < 10 { "00" } else if part < 100 { "0" } else { "" }
+    return strings.trim_suffix(s, "Z") + "." + zeros + to_str(part) + "Z"
+}
+
+fn as_words(start: [json.Member], fs: [Field]) -> Str {
+    var o = ""
+    for i in 0..len(start) {
+        o = o + if i > 0 { " " } else { "" } + start[i].key + "=" + word(start[i].value)
+    }
+    for i in 0..len(fs) {
+        o = o + " " + word(json.Text(fs[i].name)) + "=" + word(fs[i].value)
+    }
+    return o
+}
+
+fn as_json(start: [json.Member], fs: [Field]) -> Str {
+    var o = "{"
+    for i in 0..len(start) {
+        o = o + if i > 0 { "," } else { "" } + encoded(json.Text(start[i].key)) + ":" + encoded(start[i].value)
+    }
+    for i in 0..len(fs) {
+        o = o + "," + encoded(json.Text(fs[i].name)) + ":" + encoded(fs[i].value)
+    }
+    return o + "}"
+}
+
+// A value as one word: a text that reads as one stays as it is, everything
+// else is in quotes.
+fn word(v: json.Json) -> Str {
+    let s = match v { json.Text(t) => readable(t), _ => encoded(v) }
+    for i in 0..len(s) {
+        let c = s[i]
+        if c <= 32 || c == '"' || c == '=' || c == '\\' || c == 127 {
+            return encoded(json.Text(s))
+        }
+    }
+    return if s == "" { "\"\"" } else { s }
+}
+
+// A value that cannot be written as JSON, such as one that is nested too
+// deeply, must not stop the program that logs it: the reason is logged.
+fn encoded(v: json.Json) -> Str {
+    let w = match v { json.Text(t) => json.Text(readable(t)), _ => v }
+    match json.encode(w) {
+        Ok(s) => {
+            return s
+        }
+        Err(e) => {
+            return "\"(not written: " + e.reason + ")\""
+        }
+    }
+}
+
+// s, with U+FFFD for every byte that is not part of valid UTF-8, so that a
+// text from outside is logged whatever it holds.
+fn readable(s: Str) -> Str {
+    if encoding.is_utf8(s) {
+        return s
+    }
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        let w = encoding.utf8_width(s, i)
+        if w < 1 {
+            o = o + "�"
+            i = i + 1
+        } else {
+            o = o + substr(s, i, i + w)
+            i = i + w
+        }
+    }
+    return o
+}
+
+// s, with a space for every control character. The texts made above have
+// none; looking once more is what proves it.
+fn plain(s: Str) -> Str
+    ensures one_line(result)
+{
+    var o = ""
+    var run = 0
+    for i in 0..len(s)
+        invariant 0 <= run && run <= i && one_line(o)
+        invariant forall k in run..i: s[k] >= 32
+    {
+        if s[i] < 32 {
+            o = o + substr(s, run, i) + " "
+            run = i + 1
+        }
+    }
+    return o + substr(s, run, len(s))
+}

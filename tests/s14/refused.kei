@@ -1,0 +1,14 @@
+import "std/log"
+
+// A name that every line has is refused, and so is a value that is secret.
+fn taken(io: Io, l: log.Logger, m: Str) {
+    log.info(io, l, "received", [log.field("msg", m)])
+}
+
+fn any_name(io: Io, l: log.Logger, name: Str) {
+    log.info(io, l, "received", [log.field(name, 1)])
+}
+
+fn main(io: Io) {
+    taken(io, log.new(log.Info, log.Text), "x")
+}

@@ -481,6 +481,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **L13** `struct Config: Json { name: Str, port: Port }`: a type can be read from JSON and written as JSON. What was read satisfies the `where` of its types, and an error says where it is: `db.pool: expected an integer, found a string`
 - [x] **L14** `json.schema()` makes the JSON Schema of a type. Comments become descriptions and a `where` its limits, so the tools for an AI model need no schema written by hand
 - [x] **S13** `std/cli`: write a struct for the arguments and `cli.parse` returns it. `--help` comes from the types and comments, and the value satisfies the `where` of its types
+- [x] **S14** `std/log`: logs with named values (logfmt or JSON). Every event is proved to be one line whatever its values hold, and a `Secret` cannot be logged
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D12** a function named like a built-in (`push` and the like) gets one error that says so
@@ -533,7 +534,7 @@ kei build tests/fuzz -o target/fuzz && target/fuzz run --kei kei 1 1000 target/f
 ```
 
 ```
-std/                            bundled standard library (Kei; std/core, std/math, std/arrays, std/strings, std/strconv, std/fmt, std/strmap, std/intmap, std/hashmap, std/json, std/cli, std/encoding, std/http, std/tls and std/x509 are proved; std/os, std/net and std/crypto include trusted externs)
+std/                            bundled standard library (Kei; std/core, std/math, std/arrays, std/strings, std/strconv, std/fmt, std/strmap, std/intmap, std/hashmap, std/json, std/cli, std/log, std/encoding, std/http, std/tls and std/x509 are proved; std/os, std/net and std/crypto include trusted externs)
 compiler/                       the Kei compiler written in Kei (fully proved)
 compiler/seed/keifront.c        the C that keifront generated from itself (tools/bootstrap.sh builds kei from it)
 runtime/                        the C runtime for generated programs

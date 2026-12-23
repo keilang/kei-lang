@@ -40,7 +40,7 @@ jobs:
           # std/os, std/net and std/crypto are trusted externs, not proofs
           python3 tools/spec_strength.py --kei target/kei --out docs/spec-strength.md \
             --readme README.md --readme README.en.md --json-dir spec-strength \
-            std/arrays std/cli std/encoding std/fmt std/hashmap std/http std/intmap std/json \
+            std/arrays std/cli std/encoding std/fmt std/hashmap std/http std/intmap std/json std/log \
             std/math std/path std/strconv std/strings std/strmap std/tls std/x509 \
             compiler/check compiler/cli compiler/decls compiler/doc compiler/fmt compiler/gen \
             compiler/lex compiler/load compiler/migrate compiler/mono compiler/parse compiler/verify compiler/testrun

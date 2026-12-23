@@ -1,0 +1,21 @@
+import "std/json"
+import "std/log"
+import "std/os"
+
+struct Address: Json { host: Str, port: Int }
+
+fn show(io: Io, l: log.Logger) {
+    let t = 1765638245250
+    os.print(io, log.line(l, t, log.Info, "listening", [log.field("port", 8080), log.field("host", "localhost")]) + "\n")
+    os.print(io, log.line(l, t - 247, log.Warn, "two words", [log.field("name", "x\nlevel=error msg=forged"), log.field("q", "a\"b"), log.field("empty", "")]) + "\n")
+    os.print(io, log.line(l, t, log.Error, "", [log.field("at", Address { host: "a b", port: 1 }), log.field("some", Some(1.5)), log.field("none", if len(l.fields) > 5 { Some(1) } else { None }), log.field("xs", [1, 2]), log.field("ok", true)]) + "\n")
+    os.print(io, log.line(l, 0 - 1, log.Debug, "twice", [log.field("n", 1), log.field("m", 2), log.field("n", 3)]) + "\n")
+}
+
+fn main(io: Io) {
+    show(io, log.new(log.Info, log.Text))
+    let l = log.with_fields(log.new(log.Info, log.Lines), [log.field("request", 7), log.field("n", 0)])
+    show(io, l)
+    log.debug(io, l, "not shown", [])
+    log.info(io, l, "shown", [])
+}
