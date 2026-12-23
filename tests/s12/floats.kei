@@ -1,0 +1,63 @@
+// Text to `F64` and back (roadmap S12).
+import "std/strconv"
+
+fn shown(s: Str) -> Str
+{
+    return match strconv.parse_float(s) {
+        Ok(v) => to_str(v),
+        Err(e) => match e {
+            strconv.Empty => "empty",
+            strconv.Invalid(at) => "invalid at " + to_str(at),
+            strconv.OutOfRange => "out of range",
+        },
+    }
+}
+
+// The next float of a walk over the whole range: every call multiplies or
+// divides by less than 23.
+fn step(x: F64, seed: Int) -> F64
+    requires 0 <= seed && seed < 2147483648
+{
+    let by = 1.0 + f64_from(seed) / 1.0e8
+    if by < 1.0 || by > 30.0 || x < 0.0 || x > 1.0e290 || (x < 1.0e-310 && seed % 2 == 0) {
+        return by
+    }
+    return if seed % 7 < 3 { x / by } else { x * by }
+}
+
+// How many of n floats from all over the range are read back from their text.
+fn read_back(n: Int) -> Int
+    requires 0 <= n && n <= 100000
+{
+    var good = 0
+    var seed = 1
+    var x = 1.0
+    for i in 0..n
+        invariant 0 <= seed && seed < 2147483648 && 0 <= good && good <= i
+    {
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        x = step(x, seed)
+        match strconv.parse_float(to_str(x)) {
+            Ok(v) => {
+                if v == x {
+                    good = good + 1
+                }
+            }
+            Err(e) => {}
+        }
+    }
+    return good
+}
+
+fn main(io: Io) {
+    let good = ["0", "-0", "2", "-0.5", "1.5e-9", "1E3", "0.1", "9007199254740993", "4.9e-324", "2.2250738585072011e-308", "1e-400", "1.7976931348623157e308",
+        "0.500000000000000166533453693773481063544750213623046875", "123456789012345678901234567890123456789012345678901234567890123456789012345678.5"]
+    for i in 0..len(good) {
+        println(io, shown(good[i]))
+    }
+    let wrong = ["", "-", "+1", "01", "-01", ".5", "1.", "1.e3", "1e", "1e+", "1 ", " 1", "1e999", "-1e999", "0x10", "inf", "nan", "1_000", "--1", "1.2.3"]
+    for i in 0..len(wrong) {
+        println(io, shown(wrong[i]))
+    }
+    println(io, read_back(20000))
+}
