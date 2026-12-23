@@ -20,8 +20,8 @@ fn locals(x: Int) -> Int
     let v_x = __place1 + 1
     let kl_result = v_x + 1
     let a_x2e_b = kl_result + 1
-    let _ = a_x2e_b + 1
-    return _
+    let _ = a_x2e_b
+    return a_x2e_b + 1
 }
 
 fn params(static: Int, EOF: Int, self: Int, v_static: Int, a_x2e_b: Int, x__box1: Int) -> Int

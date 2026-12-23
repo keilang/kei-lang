@@ -1,0 +1,6 @@
+[
+  {"name": "the body of a spec fn has the type that the function says, and `_` stands for any number of values", "args": ["run", "tests/d16/expected.kei", "--strict"], "exit": 0, "stdout": "2\n12\nSome(7)\n1\n"},
+  {"name": "a counterexample writes values as a program does", "args": ["verify", "tests/d16/shown.kei"], "exit": 1, "stderr_has": ["counterexample: a = Some(Link { to: ", "s = Line(Link { to: ", ", r = Node("], "stderr_lacks": ["std/core.Some", "$"]},
+  {"name": "a spec fn whose body has another type, and uses of `_`", "args": ["check", "tests/d16/wrong.kei"], "exit": 1, "stderr_has": ["wrong.kei:4:17: error[K0202]", "wrong.kei:10:17: error[K0201]: `_` has no value to use", "wrong.kei:13:9: error[K0201]", "hint: give the value a name"], "stderr_lacks": ["did you mean", "$"]},
+  {"name": "what `_` stands for is still proved", "args": ["verify", "tests/d16/ignored.kei"], "exit": 1, "stderr_has": ["cannot prove precondition of `half`"]}
+]

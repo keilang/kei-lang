@@ -637,9 +637,9 @@ fn render(g: Prog, ns: [SN], i: Int, t: Str, fuel: Int) -> Str
                 o = o + fs[k].name + ": " + render(g, ns, n.kids[k + 1], fs[k].ty, fuel - 1)
                 k = k + 1
             }
-            return b + " { " + o + " }"
+            return source_name(b) + " { " + o + " }"
         }
-        return b + " {}"
+        return source_name(b) + " {}"
     }
     let ei = enum_of(g, b)
     if ei >= 0 {
@@ -676,7 +676,7 @@ fn render(g: Prog, ns: [SN], i: Int, t: Str, fuel: Int) -> Str
             if vs[k].name == vname {
                 let fts = vs[k].fields
                 if len(fts) == 0 {
-                    return vname
+                    return source_name(vname)
                 }
                 var o = ""
                 var j = 0
@@ -690,12 +690,21 @@ fn render(g: Prog, ns: [SN], i: Int, t: Str, fuel: Int) -> Str
                     o = o + render(g, ns, rest[j], fts[j], fuel - 1)
                     j = j + 1
                 }
-                return vname + "(" + o + ")"
+                return source_name(vname) + "(" + o + ")"
             }
             k = k + 1
         }
     }
     return sx_show(ns, i, 1000)
+}
+
+// The name of a struct or a variant as a program writes it: `geo.Dot` for
+// `example.com/app/geo.Dot<Int>`, `Some` for `std/core.Some<Int>`, as `std/core`
+// needs no import.
+fn source_name(n: Str) -> Str {
+    let w = written_name(n)
+    let core = "std/core."
+    return if starts(n, core) && len(w) > 5 { substr(w, 5, len(w)) } else { w }
 }
 
 // ---- counterexamples as test inputs (roadmap X10)

@@ -251,6 +251,20 @@ fn ident(toks: [lex.Token], inout p: P, what: Str) -> Str
     return ""
 }
 
+// The name of a new variable: `_` says that the value is not needed. It is no
+// name, so each one gets its own, which nothing can read (ADR 0127).
+fn new_name(toks: [lex.Token], inout p: P, what: Str) -> Str
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p)
+    ensures p.failed || p.pos == old(p).pos + 1
+    ensures p.failed ==> p.pos == old(p).pos
+    ensures len(p.nodes) == len(old(p).nodes) && (tree(old(p)) ==> tree(p))
+{
+    let t = toks[p.pos]
+    let w = ident(toks, &p, what)
+    return if w == "_" { "$_" + to_str(t.line) + "_" + to_str(t.col) } else { w }
+}
+
 fn contains(xs: [Str], w: Str) -> Bool {
     var i = 0
     while i < len(xs)
@@ -1117,7 +1131,7 @@ fn pattern(toks: [lex.Token], inout p: P) -> Int
                 decreases len(toks) - p.pos
             {
                 let bt = toks[p.pos]
-                let b = ident(toks, &p, "binding name")
+                let b = new_name(toks, &p, "binding name")
                 if p.failed {
                     return -1
                 }
@@ -1786,7 +1800,7 @@ fn stmt(toks: [lex.Token], inout p: P) -> Int
     if is_sym(toks, p.pos, "let") || is_sym(toks, p.pos, "var") {
         let kind = if_var(toks, p.pos)
         bump(toks, &p)
-        let name = ident(toks, &p, "variable name")
+        let name = new_name(toks, &p, "variable name")
         if p.failed {
             return -1
         }
@@ -2052,7 +2066,7 @@ fn for_stmt(toks: [lex.Token], inout p: P) -> Int
     let n0 = len(p.nodes)
     let t = toks[p.pos]
     bump(toks, &p)
-    let v = ident(toks, &p, "loop variable")
+    let v = new_name(toks, &p, "loop variable")
     if p.failed {
         return -1
     }
