@@ -495,6 +495,39 @@ static kei_arr *kei_x_fs_read(kei_arr *path) {
     kei_fs_err = 0;
     return a;
 }
+/* Up to n bytes of a file from an offset, "" at its end. What has no offsets
+   (a pipe, a terminal) is read to its end at offset 0 and is empty after
+   that. The file is opened for each call, so nothing stays open between them. */
+static kei_arr *kei_x_fs_read_at(kei_arr *path, int64_t at, int64_t n) {
+    char *p = kei_cstr(path);
+    FILE *fp = fopen(p, "rb");
+    free(p);
+    if (!fp) { kei_fs_err = errno; return kei_str_lit("", 0); }
+    kei_arr *a;
+    errno = 0;
+#ifdef _WIN32
+    int moved = _fseeki64(fp, at, SEEK_SET) == 0;
+#else
+    int moved = (int64_t)(off_t)at == at && fseeko(fp, (off_t)at, SEEK_SET) == 0;
+#endif
+    if (moved) {
+        unsigned char *buf = (unsigned char *)malloc((size_t)n);
+        if (!buf) kei_no_memory();
+        setvbuf(fp, NULL, _IONBF, 0);
+        size_t r = fread(buf, 1, (size_t)n, fp);
+        a = ferror(fp) ? NULL : kei_str_lit((const char *)buf, (int64_t)r);
+        free(buf);
+    } else if (errno == ESPIPE) {
+        a = at == 0 ? kei_read_all(fp) : kei_str_lit("", 0);
+    } else {
+        a = NULL;
+    }
+    int e = errno;
+    fclose(fp);
+    if (!a) { kei_fs_err = e ? e : EIO; return kei_str_lit("", 0); }
+    kei_fs_err = 0;
+    return a;
+}
 static int64_t kei_fs_put(kei_arr *path, kei_arr *data, const char *mode) {
     char *p = kei_cstr(path);
     FILE *fp = fopen(p, mode);

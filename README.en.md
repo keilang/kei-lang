@@ -482,6 +482,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **L14** `json.schema()` makes the JSON Schema of a type. Comments become descriptions and a `where` its limits, so the tools for an AI model need no schema written by hand
 - [x] **S13** `std/cli`: write a struct for the arguments and `cli.parse` returns it. `--help` comes from the types and comments, and the value satisfies the `where` of its types
 - [x] **S14** `std/log`: logs with named values (logfmt or JSON). Every event is proved to be one line whatever its values hold, and a `Secret` cannot be logged
+- [x] **S15** `fs.next_line`: read a large file with the memory of one line. No file stays open between two lines, so none can be left open
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D12** a function named like a built-in (`push` and the like) gets one error that says so

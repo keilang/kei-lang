@@ -581,7 +581,7 @@ property abs_idempotent(x: Int)
 
 ### example
 
-An `example` is a concrete case of the contracts, for people to read. It has a name and no parameters; its body sets up inputs, calls functions and `assert`s the outcome (it needs both a call and an `assert`, `K0230`). `kei verify` proves the `assert`s from the contracts of the called functions alone, as any caller would, so a proved example shows that the contracts decide that case. A failed example (`K0301`) either contradicts the contracts (no outcome they allow satisfies the assertion) or is not decided by them (the counterexample is another outcome they allow); running it then shows whether the code agrees with it. A function whose body is a single `return` counts its definition as part of its contract. `kei test` runs each example once, an unproved example blocks `kei build`, examples cannot be called, and `kei cert` records for each function the number of examples that call it.
+An `example` is a concrete case of the contracts, for people to read. It has a name and no parameters; its body calls functions and `assert`s the outcome (it needs both, `K0230`). `kei verify` proves the `assert`s from the contracts of the called functions alone, as any caller would, so a proved example shows that the contracts decide that case. A failed example (`K0301`) either contradicts the contracts or is not decided by them (the counterexample is another outcome they allow); running it shows whether the code agrees with it. A function whose body is a single `return` counts its definition as part of its contract. `kei test` runs each example once, an unproved example blocks `kei build`, examples cannot be called, and `kei cert` records for each function the number of examples that call it.
 
 ```kei
 fn fee(amount: Int) -> Int
@@ -859,7 +859,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `std/log` | `log.info(io, l, "started", [log.field("port", p)])` writes one line to standard error (`debug`, `info`, `warn`, `error`); `log.new(log.Info, log.Text)` or `log.Lines` (JSON), `log.with_fields`; needs `log.Output` (`Console + Clock`) |
 | `std/encoding` | hex, base64 (padded), base64url (unpadded), `is_utf8`/`utf8_error`, percent encoding; decoders return `Result<Str, DecodeError>` and reject non-canonical input |
 | `std/path` | `clean`, `join`, `join_all`, `split`, `base`, `dir`, `ext`, `is_abs`, `local` (`LocalPath` that cannot escape with `..`) |
-| `std/fs` | `read`, `write`, `append`, `stat`, `is_file`, `is_dir`, `mkdir`, `mkdir_all`, `remove`, `rename`, `list`, `describe`; all take `Fs` and return `Result<_, fs.Error>` |
+| `std/fs` | `read`, `lines` with `next_line(io, &ls)` (`None` at the end; nothing to close), `read_at`, `write`, `append`, `stat`, `is_file`, `is_dir`, `mkdir`, `mkdir_all`, `remove`, `rename`, `list`, `describe`; all take `Fs` and return `Result<_, fs.Error>` |
 | `std/time` | `unix_seconds`, `unix_millis`, `monotonic_millis`, `sleep_millis` (`Clock`); `utc`, `unix_of`, `weekday`, `format`, `parse` (strict RFC 3339) |
 | `std/rand` | `bytes`, `below`, `range`, `shuffle` (`Rand`, OS cryptographic randomness) |
 | `std/os` | `read_file`, `write_file`, `read_stdin`, `print`, `eprint`, `args` (without the program name), `exit`, `list_dir`, `real_path`, `run`, `env` |

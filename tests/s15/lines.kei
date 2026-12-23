@@ -1,0 +1,42 @@
+// Prints the lines of the files named by the arguments in brackets, then how
+// many there were.
+import "std/fs"
+import "std/os"
+
+fn each(io: Io, p: Str) -> Result<Int, fs.Error> {
+    var ls = fs.lines(p)
+    var n = 0
+    while true
+        invariant 0 <= n
+        decreases *
+    {
+        let read = fs.next_line(io, &ls)
+        let next = read?
+        match next {
+            Some(line) => {
+                os.print(io, "[" + line + "]\n")
+                if n < 1000000000 {
+                    n = n + 1
+                }
+            }
+            None => {
+                break
+            }
+        }
+    }
+    return Ok(n)
+}
+
+fn main(io: Io) {
+    let a = os.args(io)
+    for i in 0..len(a) {
+        match each(io, a[i]) {
+            Ok(n) => {
+                println(io, n)
+            }
+            Err(e) => {
+                println(io, fs.describe(e))
+            }
+        }
+    }
+}

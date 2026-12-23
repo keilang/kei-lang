@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- ファイルを 1 行ずつ読む `fs.lines`・`fs.next_line` と、位置を指定して読む `fs.read_at` を加えた（ロードマップ S15、ADR 0137）。メモリーは 1 行分だけ使い、閉じる必要がない。
 - ログを書く `std/log` を加えた（ロードマップ S14、ADR 0136）: `log.info(io, l, "listening", [log.field("port", p)])` が、名前つきの値を 1 行（logfmt か JSON）で標準エラーに書く。値に改行が混ざっていても行は分かれず、`Secret` の値は渡せない。
 - コマンドの引数を構造体に読む `std/cli` を加えた（ロードマップ S13、ADR 0135）: `Json` を宣言した構造体を書き、`cli.parse("top", os.args(io))` で読む。`Option` と `Bool` のフィールドは `--name` で、ほかは位置で渡す。値を持つ列挙型は `todo add` のようなコマンドになる。`--help` の文は型とコメントから作る。`core.unwrap_or(ポート番号の Option, 80)` と `array(n, None)` の型引数も、注釈なしで決まるようにした。
 - 型から JSON Schema を作る `json.schema` を加えた（ロードマップ L14、ADR 0134）: `let s: json.Schema<Config> = json.schema()` の `s.value` を `json.encode` で書き出すと、AI のモデルに渡す道具の定義や OpenAPI 文書に使える。型・フィールド・バリアントの上のコメントが `description` に、`where` の範囲が `minimum`・`exclusiveMaximum`・`maxLength` などになる。
