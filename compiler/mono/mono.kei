@@ -1091,7 +1091,9 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
         ds = cat_diags(ds, d0.diags)
         fill_empty_arrays(&units)
         gen_cmps(&units, &ds)
+        check_where(units, &ds)
         box_recursive(&units)
+        split_where(&units)
         return Mono { units: units, diags: ds, unused: d0.unused }
     }
     // instances used outside generic declarations
@@ -1126,7 +1128,9 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
     ds = cat_diags(ds, d.diags)
     fill_empty_arrays(&units)
     gen_cmps(&units, &ds)
+    check_where(units, &ds)
     box_recursive(&units)
+    split_where(&units)
     var unused = unused_fns(units0, gs, seen)
     var i = 0
     while i < len(d.unused)

@@ -1,16 +1,12 @@
-// Pattern: maps keep an invariant. Every `std/strmap` (and `std/intmap`)
-// operation on an existing map requires and preserves `ok(m)`, so a loop
-// that changes a map states `strmap.ok(m)` in its invariant, and a function
-// that returns a map promises it.
+// Pattern: a loop that builds a map. No invariant about the map itself is
+// needed: what keeps it in order is the `where` of its type.
 
 import "std/strmap"
 
 fn tally(words: [Str]) -> strmap.Map<Int>
-    ensures strmap.ok(result)
 {
     var m: strmap.Map<Int> = strmap.new()
     for i in 0..len(words)
-        invariant strmap.ok(m)
     {
         match strmap.get(m, words[i]) {
             Some(n) => {

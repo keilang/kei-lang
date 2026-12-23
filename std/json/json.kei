@@ -394,7 +394,7 @@ fn object_at(s: Str, i: Int, depth: Int, o: Options) -> Result<Step, JsonError>
         return Ok(Step { v: Obj(ms), end: j + 1 })
     }
     while j < len(s)
-        invariant i < j && j <= len(s) && strmap.set_ok(seen)
+        invariant i < j && j <= len(s)
         decreases len(s) - j
     {
         if s[j] != '"' {
@@ -580,7 +580,7 @@ fn object_into(inout o: Str, ms: [Member], fuel: Int) -> Str
     o = o + "{"
     var i = 0
     while i < len(ms)
-        invariant 0 <= i && i <= len(ms) && strmap.set_ok(seen)
+        invariant 0 <= i && i <= len(ms)
         decreases len(ms) - i
     {
         let m = ms[i]

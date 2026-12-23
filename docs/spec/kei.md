@@ -35,7 +35,7 @@ import    = "import" [name] string
 decl      = ["spec" | "opaque" "spec" | "lemma"] "fn" sig block | "extern" "fn" sig
           | "property" sig block | "example" name block
           | "type" name "=" type "where" expr | "capability" name "=" qname { "+" qname }
-          | "struct" name [tparams] [":" bounds] "{" [field { "," field } [","]] "}"
+          | "struct" name [tparams] [":" bounds] "{" [field { "," field } [","]] "}" ["where" expr]
           | "enum" name [tparams] [":" bounds] "{" [variant { "," variant } [","]] "}"
           | protocol | actor
 sig       = name [tparams] "(" [param { "," param }] ")" ["->" type] { contract }
@@ -135,18 +135,20 @@ replace github.com/alice/vec => ../vec
 | `Str` | Immutable byte string. `len(s)` is its length in bytes, `s[i]` the byte at `i` as an `Int`. |
 | `F64` | Finite IEEE 754 binary64 value (no `NaN`, no infinities). |
 | `[T]` | Array with value semantics (reference counted, copied on write). Element types: `Int`, `Bool`, `Str`, `F64`, structs, enums and refinements of them. `[[T]]` is not supported directly; wrap the inner array in a struct. |
-| `struct S { f: T, ... }` | Struct, a value type. |
+| `struct S { f: T, ... }` | Struct, a value type. `struct Span { lo: Int, hi: Int } where self.lo <= self.hi`: the condition holds of every `Span`. |
 | `enum E { A(T, ...), B }` | Enum (algebraic data type). |
 | `type T = B where P` | Refinement type: a base type (`Int`, `Bool`, `Str`, `F64`, `U64` or another refinement) restricted by a predicate over `self`. Storing a value into it is a proof obligation. |
 | `Byte`, `U16`, `U32`, `I32` | Fixed-width integers: refinements of `Int` from the prelude. |
-| `U64` | 64-bit unsigned integer stored as a bit pattern; a separate base type, never an `Int`. |
+| `U64` | 64-bit unsigned integer stored as a bit pattern, never an `Int`. |
 | `Option<T>`, `Result<T, E>` | From `std/core`, available without import: `Some(x)`, `None`, `Ok(x)`, `Err(e)`. |
 | `fn(A, B) -> R` | Function type, only for parameters. |
 | `Io`, `Fs`, `Net`, `Clock`, `Rand`, `Env`, `Proc`, `Console` | Capabilities, only as parameters (and named sets of them, `capability T = Net + Clock`). |
 | `Chan<T>`, `Send<T>`, `Recv<T>` | Channel and its ends, inside a `scope`. |
 | `Secret<T>` | A secret `Int`, `Bool` or `Str` (or a refinement of one): code cannot branch on it, index with it, compare or print it (see Secrets). |
 
-There are no implicit conversions: `Int`, `F64` and `U64` never mix (`K0202`), and the error hint names the conversion function.
+There are no implicit conversions: `Int`, `F64` and `U64` never mix (`K0202`).
+
+A struct's `where` is proved where a value is made, passed, returned or stored. After `x.f = v` it may fail until `x` is next used whole, a loop round ends or, for `inout`, the function returns, so fields can change in turn, and no `invariant` repeats it. A `spec fn` does not assume it of its arguments.
 
 Use a refinement type for a range every value keeps; reject values that may arrive out of range (input, a growing sum) with an `if`, before the overflow.
 
@@ -849,8 +851,8 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `std/strings` | `has_prefix`, `index` (`Option<Int>`), `contains`, `count`, `split`, `cut`, `join`, `trim_space`, `trim_prefix`, `fields`, `replace_all`, `to_lower`, `to_upper`, `equal_fold`, `repeat` |
 | `std/strconv` | `parse_int` (strict, `Result<Int, ParseError>`), `format_int`, `parse_bool`, `quote`, `unquote` |
 | `std/fmt` | `pad_left`, `pad_right`, `zero_pad`, `columns` (no format strings) |
-| `std/hashmap` | `Map<K, V>` for any key type with `Hash` and `Set<K>`, with the same functions and `ok(m)` as `std/strmap` (`hashmap.Map<Point, Str>`, `hashmap.new()`). |
-| `std/strmap`, `std/intmap` | `Map<V>` with `Str`/`Int` keys: `new`, `put`, `get` (`Option<V>`), `contains`, `remove`, `size`, `key_at`, `value_at`; `Set`: `new_set`, `set_add`, `set_has`, `set_remove`, `set_size`, `set_at`. Every operation requires and preserves `ok(m)` (`set_ok(s)`), so loops that change a map need `invariant strmap.ok(m)`. |
+| `std/hashmap` | the same functions as `std/strmap` with `Map<K, V>` and `Set<K>` for any key type with `Hash` |
+| `std/strmap`, `std/intmap` | `Map<V>` with `Str`/`Int` keys: `new`, `put`, `get` (`Option<V>`), `contains`, `remove`, `size`, `key_at`, `value_at`; `Set`: `new_set`, `set_add`, `set_has`, `set_remove`, `set_size`, `set_at`. |
 | `std/json` | `Json` (`Null`, `Bool`, `Num` keeping the number's text, `Text`, `Arr`, `Obj`), `parse` (rejects invalid UTF-8, duplicate keys, lone surrogates, deep nesting), `encode`, `get`, `at`, `size`, `as_str`, `as_bool`, `as_int`, `int`, `number`, `equal` |
 | `std/encoding` | hex, base64 (padded), base64url (unpadded), `is_utf8`/`utf8_error`, percent encoding; decoders return `Result<Str, DecodeError>` and reject non-canonical input |
 | `std/path` | `clean`, `join`, `join_all`, `split`, `base`, `dir`, `ext`, `is_abs`, `local` (`LocalPath` that cannot escape with `..`) |
@@ -943,6 +945,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `K0241` | a secret value decides a branch, an index, a comparison or a division, or goes where a public value is expected |
 | `K0242` | an unused private function or type (warning) |
 | `K0243` | `break` or `continue` outside of a loop |
+| `K0244` | a struct's `where` about values that hold the struct |
 | `K0301` | counterexample found |
 | `K0302` | solver limit reached, or unknown |
 | `K0303` | solver not found or failed |

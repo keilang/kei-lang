@@ -23,7 +23,7 @@ pub fn has_abs(xs: [Int], x: Int) -> Bool { return arr.contains(xs, math.abs(x))
 | `Bool` | 真偽値 |
 | `Str` | 不変のバイト列 |
 | `[T]` | 配列（値セマンティクス。参照カウント + コピーオンライト）。要素は `Int` / `Bool` / `Str` / 構造体 / 列挙型（篩型も含む）。直接の入れ子配列（`[[T]]`）は未対応（構造体で包めば可） |
-| `struct S { f: T, ... }` | 構造体（値型） |
+| `struct S { f: T, ... }` | 構造体（値型）。`where` で、フィールドにまたがる条件を付けられる |
 | `enum E { A(T, ...), B }` | 列挙型（代数的データ型） |
 | `type T = <型> where <式>` | 篩型（`Int` / `Bool` / `Str` / `F64` / `U64` または別の篩型を制約）。`self` で値を参照。引数・戻り値・代入・フィールド初期化時に証明義務になる |
 | `Byte`・`U16`・`U32`・`I32` | 固定幅整数。`std/core` の篩型（`Byte` は `0 <= self && self < 256` の `Int`）で、import なしで使える。広げる方向は常に可能で、狭める方向は値が範囲に収まることが証明義務になる。`+ - *` の結果は `Int`（[ADR 0017](adr/0017-fixed-width-integers.md)） |
@@ -164,6 +164,28 @@ let msg = match t {
 }
 if t is Freeze { ... }
 ```
+
+構造体には、値がいつも満たす条件を `where` で付けられます。`self` がその値です。
+
+```kei
+struct Span { lo: Int, hi: Int } where self.lo <= self.hi
+
+fn shift(s: Span, d: Int) -> Span
+    requires 0 <= d && d <= 1000 && s.hi <= 1000000 && -1000000 <= s.lo
+{
+    var t = s
+    t.lo = t.lo + d
+    t.hi = t.hi + d
+    return t
+}
+```
+
+- 条件が証明義務になるのは、値を `Span` として使う所です。`Span { .. }` と書く所、引数に渡す所、返す所、ほかの値に入れる所で証明します。受け取った側では、`s.lo <= s.hi` を書かなくても使えます。
+- 変数のフィールドを変えた直後は、条件が崩れていてもかまいません。上の `shift` では、`t.lo` を変えてから `t.hi` を変えるまでの間、`t` は条件を満たさないことがあります。その変数を次に `Span` として使う所で証明します。
+- `inout` の引数は関数が終わる所で、ループが変える変数はループに入る所と次の回に進む所で証明します。ループの `invariant` に条件を書く必要はありません。
+- `t.span.lo = 5` や `xs[0].lo = 5` のように、別の値の中にある構造体を変えるときは、その場で条件を満たす必要があります。まとめて変えるには `t.span = Span { .. }` か `with` を使います。
+- 条件には `spec fn` を使えます。`spec fn` は条件を満たさない値についても定義されるので、引数が `Span` でも `s.lo <= s.hi` を使えません。条件を、その構造体自身を中に持つものについて書くと K0244 です。
+- `kei test` が作る入力も、条件を満たす値だけです。`std/strmap` などのマップは、この仕組みで内部の条件を持っています（[ADR 0131](adr/0131-where-on-structs.md)）。
 
 `match` は網羅的でなければなりません（K0214）。`_` で残りをまとめて受けられます。
 
@@ -785,7 +807,7 @@ for i in lo..hi
 | `std/strings` | `has_prefix`、`index`（`Option<Int>`）、`contains`、`count`、`split`、`cut`（`Option<Cut>`）、`join`、`trim_space`、`trim_prefix`、`fields`、`replace_all`、`to_lower`/`to_upper`、`equal_fold`、`repeat`（上限付き、`Option<Str>`）。`Str` はバイト列なので、バイト列操作もこのパッケージで行う |
 | `std/strconv` | `parse_int`（`Result<Int, ParseError>`、前後の空白や `+` は受け付けない厳格な形式）、`format_int`、`parse_bool`（`"true"`/`"false"` のみ）、`quote`（制御文字を必ずエスケープし、ログ注入を防ぐ）、`unquote` |
 | `std/fmt` | `pad_left`、`pad_right`、`zero_pad`、`columns`。書式文字列は持たない（書式と引数の食い違いを型で防げないため） |
-| `std/strmap` | `Str` キーのハッシュマップ `Map<V>`（`new`、`put`、`get`（`Option<V>`）、`contains`、`remove`、`size`、`key_at`、`value_at`）と集合 `Set`（`new_set`、`set_add`、`set_has`、`set_remove`、`set_size`、`set_at`）。エントリは挿入順に並び、`remove` は最後のエントリを空いた位置に移す。各操作が不変条件 `ok(m)`（Set は `set_ok(s)`）を前提として保つため、Map を変更するループの不変条件には `strmap.ok(m)` を書く（[ADR 0014](adr/0014-hash-maps-strmap-intmap.md)） |
+| `std/strmap` | `Str` キーのハッシュマップ `Map<V>`（`new`、`put`、`get`（`Option<V>`）、`contains`、`remove`、`size`、`key_at`、`value_at`）と集合 `Set`（`new_set`、`set_add`、`set_has`、`set_remove`、`set_size`、`set_at`）。エントリは挿入順に並び、`remove` は最後のエントリを空いた位置に移す。マップの内部の条件は型の `where` にあるので、使う側が契約や不変条件に書くことはない（[ADR 0014](adr/0014-hash-maps-strmap-intmap.md)） |
 | `std/intmap` | `Int` キー版（API は `std/strmap` と同じ） |
 | `std/json` | JSON の値 `Json`（`Null`・`Bool`・`Num`（数値のテキスト）・`Text`・`Arr`・`Obj`）、`parse`/`parse_with`（`Result<Json, JsonError>`。不正な UTF-8・重複キー・単独サロゲート・深すぎる入れ子を拒否）、`encode`（`Result<Str, JsonError>`。出力は必ず同じ値に解析し直せる）、`get`・`at`・`size`・`as_str`・`as_bool`・`as_int`・`int`・`number`・`equal`（[ADR 0016](adr/0016-json-values-and-strict-parsing.md)） |
 | `std/crypto` | `sha256`・`sha384`・`sha512`・`hash`（`Hash` は `Sha256`・`Sha384`・`Sha512`）、`hmac`、`hkdf_extract`/`hkdf_expand`、ChaCha20-Poly1305 の `seal`/`open`（`open` は改ざんを検出すると `None`）、`x25519_public`/`x25519`（全ゼロの共有鍵は `None`）、`ed25519_public`/`ed25519_sign`/`ed25519_verify`、証明書チェーンの署名検証用の `p256_verify`・`rsa_pss_verify`・`rsa_pkcs1_verify`・`rsa_key_ok`（RSA は 2048〜8192 ビット、[ADR 0019](adr/0019-certificate-chain-signatures.md)）、TLS サーバーの署名用の `rsa_pss_sign`、耐量子の鍵カプセル化 ML-KEM-768（`mlkem768_keygen`/`mlkem768_generate`/`mlkem768_encaps`/`mlkem768_decaps`）と `sha3_256`、定数時間の `equal`、`random(rng, n)`（`Rand` が必要）。鍵・共有秘密・平文・乱数は `Secret<Str>`。鍵と nonce の長さは `requires` の証明義務。プリミティブは同梱の HACL\*（検証済み C）、ML-KEM と SHA-3 は同梱の libcrux（検証済み C）、HMAC・HKDF は Kei 製（[ADR 0018](adr/0018-bundled-hacl-crypto.md)、[ADR 0026](adr/0026-hybrid-key-exchange.md)） |

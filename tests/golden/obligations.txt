@@ -387,9 +387,7 @@ fn main
 fn example.com/todo/api.max_items
 fn example.com/todo/api.max_title
 fn example.com/todo/api.new_app
-  specification reads within bounds 25:37
-  postcondition 25:13
-  postcondition 25:55
+  postcondition 25:28
 fn example.com/todo/api.member
 fn example.com/todo/api.todo_json
 fn example.com/todo/api.reply_json
@@ -452,675 +450,578 @@ fn example.com/todo/api.is_json
   loop measure (decreases) strictly decreases 158:27
   substring bounds 162:42
 fn example.com/todo/api.list
-  specification reads within bounds 168:14
-  array length is non-negative 170:30
-  loop invariant on entry 173:26
-  precondition of `std/intmap.size<example.com/todo/api.Todo>` 172:15
-  loop measure (decreases) is non-negative 174:31
-  precondition of `std/intmap.value_at<example.com/todo/api.Todo>` 176:39
-  integer overflow 177:15
-  loop invariant preserved 173:26
-  loop measure (decreases) strictly decreases 174:31
-  argument `status` of `example.com/todo/api.reply_json` satisfies its type 179:12
-  argument `status` of `example.com/todo/api.reply_json` satisfies its type 179:12
-  return value satisfies its type 179:5
-  return value satisfies its type 179:5
-  return value satisfies its type 179:5
-  return value satisfies its type 179:5
-  return value satisfies its type 179:5
-  return value satisfies its type 179:5
-  return value satisfies its type 179:5
-  return value satisfies its type 179:5
-  return value satisfies its type 179:5
+  array length is non-negative 169:30
+  loop invariant on entry 172:26
+  loop measure (decreases) is non-negative 173:31
+  precondition of `std/intmap.value_at<example.com/todo/api.Todo>` 175:39
+  integer overflow 176:15
+  loop invariant preserved 172:26
+  loop measure (decreases) strictly decreases 173:31
+  argument `status` of `example.com/todo/api.reply_json` satisfies its type 178:12
+  argument `status` of `example.com/todo/api.reply_json` satisfies its type 178:12
+  return value satisfies its type 178:5
+  return value satisfies its type 178:5
+  return value satisfies its type 178:5
+  return value satisfies its type 178:5
+  return value satisfies its type 178:5
+  return value satisfies its type 178:5
+  return value satisfies its type 178:5
+  return value satisfies its type 178:5
+  return value satisfies its type 178:5
 fn example.com/todo/api.create
-  specification reads within bounds 183:55
-  argument `status` of `example.com/todo/api.error` satisfies its type 190:24
-  argument `status` of `example.com/todo/api.error` satisfies its type 190:24
-  return value satisfies its type 190:17
-  return value satisfies its type 190:17
-  return value satisfies its type 190:17
-  return value satisfies its type 190:17
-  return value satisfies its type 190:17
-  return value satisfies its type 190:17
-  return value satisfies its type 190:17
-  return value satisfies its type 190:17
-  return value satisfies its type 190:17
-  specification reads within bounds 184:69
-  postcondition 184:13
-  postcondition 184:54
-  postcondition 184:84
-  precondition of `std/intmap.size<example.com/todo/api.Todo>` 192:16
-  argument `status` of `example.com/todo/api.error` satisfies its type 193:24
-  argument `status` of `example.com/todo/api.error` satisfies its type 193:24
-  return value satisfies its type 193:17
-  return value satisfies its type 193:17
-  return value satisfies its type 193:17
-  return value satisfies its type 193:17
-  return value satisfies its type 193:17
-  return value satisfies its type 193:17
-  return value satisfies its type 193:17
-  return value satisfies its type 193:17
-  return value satisfies its type 193:17
-  specification reads within bounds 184:69
-  postcondition 184:13
-  postcondition 184:54
-  postcondition 184:84
-  precondition of `example.com/todo/api.store` 196:13
-  integer overflow 197:39
-  argument `status` of `example.com/todo/api.reply_json` satisfies its type 198:32
-  argument `status` of `example.com/todo/api.reply_json` satisfies its type 198:32
-  argument `r` of `example.com/todo/api.with_header` satisfies its type 198:20
-  argument `r` of `example.com/todo/api.with_header` satisfies its type 198:20
-  argument `r` of `example.com/todo/api.with_header` satisfies its type 198:20
-  argument `r` of `example.com/todo/api.with_header` satisfies its type 198:20
-  argument `r` of `example.com/todo/api.with_header` satisfies its type 198:20
-  argument `r` of `example.com/todo/api.with_header` satisfies its type 198:20
-  argument `r` of `example.com/todo/api.with_header` satisfies its type 198:20
-  argument `r` of `example.com/todo/api.with_header` satisfies its type 198:20
-  argument `r` of `example.com/todo/api.with_header` satisfies its type 198:20
-  argument `name` of `example.com/todo/api.with_header` satisfies its type 198:20
-  argument `name` of `example.com/todo/api.with_header` satisfies its type 198:20
-  argument `name` of `example.com/todo/api.with_header` satisfies its type 198:20
-  return value satisfies its type 198:13
-  return value satisfies its type 198:13
-  return value satisfies its type 198:13
-  return value satisfies its type 198:13
-  return value satisfies its type 198:13
-  return value satisfies its type 198:13
-  return value satisfies its type 198:13
-  return value satisfies its type 198:13
-  return value satisfies its type 198:13
-  specification reads within bounds 184:69
-  postcondition 184:13
-  postcondition 184:54
-  postcondition 184:84
-  argument `status` of `example.com/todo/api.error` satisfies its type 201:20
-  argument `status` of `example.com/todo/api.error` satisfies its type 201:20
-  return value satisfies its type 201:13
-  return value satisfies its type 201:13
-  return value satisfies its type 201:13
-  return value satisfies its type 201:13
-  return value satisfies its type 201:13
-  return value satisfies its type 201:13
-  return value satisfies its type 201:13
-  return value satisfies its type 201:13
-  return value satisfies its type 201:13
-  specification reads within bounds 184:69
-  postcondition 184:13
-  postcondition 184:54
-  postcondition 184:84
+  argument `status` of `example.com/todo/api.error` satisfies its type 189:24
+  argument `status` of `example.com/todo/api.error` satisfies its type 189:24
+  return value satisfies its type 189:17
+  return value satisfies its type 189:17
+  return value satisfies its type 189:17
+  return value satisfies its type 189:17
+  return value satisfies its type 189:17
+  return value satisfies its type 189:17
+  return value satisfies its type 189:17
+  return value satisfies its type 189:17
+  return value satisfies its type 189:17
+  postcondition 183:30
+  postcondition 183:60
+  argument `status` of `example.com/todo/api.error` satisfies its type 192:24
+  argument `status` of `example.com/todo/api.error` satisfies its type 192:24
+  return value satisfies its type 192:17
+  return value satisfies its type 192:17
+  return value satisfies its type 192:17
+  return value satisfies its type 192:17
+  return value satisfies its type 192:17
+  return value satisfies its type 192:17
+  return value satisfies its type 192:17
+  return value satisfies its type 192:17
+  return value satisfies its type 192:17
+  postcondition 183:30
+  postcondition 183:60
+  integer overflow 196:39
+  argument `status` of `example.com/todo/api.reply_json` satisfies its type 197:32
+  argument `status` of `example.com/todo/api.reply_json` satisfies its type 197:32
+  argument `r` of `example.com/todo/api.with_header` satisfies its type 197:20
+  argument `r` of `example.com/todo/api.with_header` satisfies its type 197:20
+  argument `r` of `example.com/todo/api.with_header` satisfies its type 197:20
+  argument `r` of `example.com/todo/api.with_header` satisfies its type 197:20
+  argument `r` of `example.com/todo/api.with_header` satisfies its type 197:20
+  argument `r` of `example.com/todo/api.with_header` satisfies its type 197:20
+  argument `r` of `example.com/todo/api.with_header` satisfies its type 197:20
+  argument `r` of `example.com/todo/api.with_header` satisfies its type 197:20
+  argument `r` of `example.com/todo/api.with_header` satisfies its type 197:20
+  argument `name` of `example.com/todo/api.with_header` satisfies its type 197:20
+  argument `name` of `example.com/todo/api.with_header` satisfies its type 197:20
+  argument `name` of `example.com/todo/api.with_header` satisfies its type 197:20
+  return value satisfies its type 197:13
+  return value satisfies its type 197:13
+  return value satisfies its type 197:13
+  return value satisfies its type 197:13
+  return value satisfies its type 197:13
+  return value satisfies its type 197:13
+  return value satisfies its type 197:13
+  return value satisfies its type 197:13
+  return value satisfies its type 197:13
+  postcondition 183:30
+  postcondition 183:60
+  argument `status` of `example.com/todo/api.error` satisfies its type 200:20
+  argument `status` of `example.com/todo/api.error` satisfies its type 200:20
+  return value satisfies its type 200:13
+  return value satisfies its type 200:13
+  return value satisfies its type 200:13
+  return value satisfies its type 200:13
+  return value satisfies its type 200:13
+  return value satisfies its type 200:13
+  return value satisfies its type 200:13
+  return value satisfies its type 200:13
+  return value satisfies its type 200:13
+  postcondition 183:30
+  postcondition 183:60
 fn example.com/todo/api.show
-  specification reads within bounds 207:14
-  precondition of `std/intmap.get<example.com/todo/api.Todo>` 209:13
-  argument `status` of `example.com/todo/api.reply_json` satisfies its type 212:20
-  argument `status` of `example.com/todo/api.reply_json` satisfies its type 212:20
-  return value satisfies its type 212:13
-  return value satisfies its type 212:13
-  return value satisfies its type 212:13
-  return value satisfies its type 212:13
-  return value satisfies its type 212:13
-  return value satisfies its type 212:13
-  return value satisfies its type 212:13
-  return value satisfies its type 212:13
-  return value satisfies its type 212:13
-  argument `status` of `example.com/todo/api.error` satisfies its type 215:20
-  argument `status` of `example.com/todo/api.error` satisfies its type 215:20
-  return value satisfies its type 215:13
-  return value satisfies its type 215:13
-  return value satisfies its type 215:13
-  return value satisfies its type 215:13
-  return value satisfies its type 215:13
-  return value satisfies its type 215:13
-  return value satisfies its type 215:13
-  return value satisfies its type 215:13
-  return value satisfies its type 215:13
+  argument `status` of `example.com/todo/api.reply_json` satisfies its type 210:20
+  argument `status` of `example.com/todo/api.reply_json` satisfies its type 210:20
+  return value satisfies its type 210:13
+  return value satisfies its type 210:13
+  return value satisfies its type 210:13
+  return value satisfies its type 210:13
+  return value satisfies its type 210:13
+  return value satisfies its type 210:13
+  return value satisfies its type 210:13
+  return value satisfies its type 210:13
+  return value satisfies its type 210:13
+  argument `status` of `example.com/todo/api.error` satisfies its type 213:20
+  argument `status` of `example.com/todo/api.error` satisfies its type 213:20
+  return value satisfies its type 213:13
+  return value satisfies its type 213:13
+  return value satisfies its type 213:13
+  return value satisfies its type 213:13
+  return value satisfies its type 213:13
+  return value satisfies its type 213:13
+  return value satisfies its type 213:13
+  return value satisfies its type 213:13
+  return value satisfies its type 213:13
 fn example.com/todo/api.patched
 fn example.com/todo/api.store
-  specification reads within bounds 234:14
-  precondition of `std/intmap.put<example.com/todo/api.Todo>` 238:5
-  specification reads within bounds 235:34
-  postcondition 235:13
-  postcondition 235:49
+  postcondition 232:25
 fn example.com/todo/api.update
-  specification reads within bounds 243:14
-  precondition of `std/intmap.get<example.com/todo/api.Todo>` 246:17
-  precondition of `example.com/todo/api.store` 253:21
-  argument `status` of `example.com/todo/api.reply_json` satisfies its type 254:28
-  argument `status` of `example.com/todo/api.reply_json` satisfies its type 254:28
-  return value satisfies its type 254:21
-  return value satisfies its type 254:21
-  return value satisfies its type 254:21
-  return value satisfies its type 254:21
-  return value satisfies its type 254:21
-  return value satisfies its type 254:21
-  return value satisfies its type 254:21
-  return value satisfies its type 254:21
-  return value satisfies its type 254:21
-  specification reads within bounds 244:34
-  postcondition 244:13
-  postcondition 244:49
-  argument `status` of `example.com/todo/api.error` satisfies its type 257:28
-  argument `status` of `example.com/todo/api.error` satisfies its type 257:28
-  return value satisfies its type 257:21
-  return value satisfies its type 257:21
-  return value satisfies its type 257:21
-  return value satisfies its type 257:21
-  return value satisfies its type 257:21
-  return value satisfies its type 257:21
-  return value satisfies its type 257:21
-  return value satisfies its type 257:21
-  return value satisfies its type 257:21
-  specification reads within bounds 244:34
-  postcondition 244:13
-  postcondition 244:49
-  argument `status` of `example.com/todo/api.error` satisfies its type 262:20
-  argument `status` of `example.com/todo/api.error` satisfies its type 262:20
-  return value satisfies its type 262:13
-  return value satisfies its type 262:13
-  return value satisfies its type 262:13
-  return value satisfies its type 262:13
-  return value satisfies its type 262:13
-  return value satisfies its type 262:13
-  return value satisfies its type 262:13
-  return value satisfies its type 262:13
-  return value satisfies its type 262:13
-  specification reads within bounds 244:34
-  postcondition 244:13
-  postcondition 244:49
+  argument `status` of `example.com/todo/api.reply_json` satisfies its type 250:28
+  argument `status` of `example.com/todo/api.reply_json` satisfies its type 250:28
+  return value satisfies its type 250:21
+  return value satisfies its type 250:21
+  return value satisfies its type 250:21
+  return value satisfies its type 250:21
+  return value satisfies its type 250:21
+  return value satisfies its type 250:21
+  return value satisfies its type 250:21
+  return value satisfies its type 250:21
+  return value satisfies its type 250:21
+  postcondition 240:25
+  argument `status` of `example.com/todo/api.error` satisfies its type 253:28
+  argument `status` of `example.com/todo/api.error` satisfies its type 253:28
+  return value satisfies its type 253:21
+  return value satisfies its type 253:21
+  return value satisfies its type 253:21
+  return value satisfies its type 253:21
+  return value satisfies its type 253:21
+  return value satisfies its type 253:21
+  return value satisfies its type 253:21
+  return value satisfies its type 253:21
+  return value satisfies its type 253:21
+  postcondition 240:25
+  argument `status` of `example.com/todo/api.error` satisfies its type 258:20
+  argument `status` of `example.com/todo/api.error` satisfies its type 258:20
+  return value satisfies its type 258:13
+  return value satisfies its type 258:13
+  return value satisfies its type 258:13
+  return value satisfies its type 258:13
+  return value satisfies its type 258:13
+  return value satisfies its type 258:13
+  return value satisfies its type 258:13
+  return value satisfies its type 258:13
+  return value satisfies its type 258:13
+  postcondition 240:25
 fn example.com/todo/api.delete
-  specification reads within bounds 268:14
-  precondition of `std/intmap.remove<example.com/todo/api.Todo>` 272:16
-  argument `status` of `example.com/todo/api.error` satisfies its type 275:16
-  argument `status` of `example.com/todo/api.error` satisfies its type 275:16
-  return value satisfies its type 275:9
-  return value satisfies its type 275:9
-  return value satisfies its type 275:9
-  return value satisfies its type 275:9
-  return value satisfies its type 275:9
-  return value satisfies its type 275:9
-  return value satisfies its type 275:9
-  return value satisfies its type 275:9
-  return value satisfies its type 275:9
-  specification reads within bounds 269:34
-  postcondition 269:13
-  postcondition 269:49
-  field `status` satisfies its type 277:36
-  field `status` satisfies its type 277:36
-  array length is non-negative 277:50
-  return value satisfies its type 277:5
-  return value satisfies its type 277:5
-  return value satisfies its type 277:5
-  return value satisfies its type 277:5
-  return value satisfies its type 277:5
-  return value satisfies its type 277:5
-  return value satisfies its type 277:5
-  return value satisfies its type 277:5
-  return value satisfies its type 277:5
-  specification reads within bounds 269:34
-  postcondition 269:13
-  postcondition 269:49
+  argument `status` of `example.com/todo/api.error` satisfies its type 270:16
+  argument `status` of `example.com/todo/api.error` satisfies its type 270:16
+  return value satisfies its type 270:9
+  return value satisfies its type 270:9
+  return value satisfies its type 270:9
+  return value satisfies its type 270:9
+  return value satisfies its type 270:9
+  return value satisfies its type 270:9
+  return value satisfies its type 270:9
+  return value satisfies its type 270:9
+  return value satisfies its type 270:9
+  postcondition 264:25
+  field `status` satisfies its type 272:36
+  field `status` satisfies its type 272:36
+  array length is non-negative 272:50
+  return value satisfies its type 272:5
+  return value satisfies its type 272:5
+  return value satisfies its type 272:5
+  return value satisfies its type 272:5
+  return value satisfies its type 272:5
+  return value satisfies its type 272:5
+  return value satisfies its type 272:5
+  return value satisfies its type 272:5
+  return value satisfies its type 272:5
+  postcondition 264:25
 fn example.com/todo/api.with_header
-  argument `r` of `std/http.with_header` satisfies its type 284:16
-  argument `r` of `std/http.with_header` satisfies its type 284:16
-  argument `r` of `std/http.with_header` satisfies its type 284:16
-  argument `r` of `std/http.with_header` satisfies its type 284:16
-  argument `r` of `std/http.with_header` satisfies its type 284:16
-  argument `r` of `std/http.with_header` satisfies its type 284:16
-  argument `r` of `std/http.with_header` satisfies its type 284:16
-  argument `r` of `std/http.with_header` satisfies its type 284:16
-  argument `r` of `std/http.with_header` satisfies its type 284:16
-  argument `name` of `std/http.with_header` satisfies its type 284:16
-  argument `name` of `std/http.with_header` satisfies its type 284:16
-  argument `name` of `std/http.with_header` satisfies its type 284:16
-  argument `value` of `std/http.with_header` satisfies its type 284:16
-  argument `value` of `std/http.with_header` satisfies its type 284:16
-  argument `value` of `std/http.with_header` satisfies its type 284:16
-  return value satisfies its type 284:9
-  return value satisfies its type 284:9
-  return value satisfies its type 284:9
-  return value satisfies its type 284:9
-  return value satisfies its type 284:9
-  return value satisfies its type 284:9
-  return value satisfies its type 284:9
-  return value satisfies its type 284:9
-  return value satisfies its type 284:9
-  return value satisfies its type 286:5
-  return value satisfies its type 286:5
-  return value satisfies its type 286:5
-  return value satisfies its type 286:5
-  return value satisfies its type 286:5
-  return value satisfies its type 286:5
-  return value satisfies its type 286:5
-  return value satisfies its type 286:5
-  return value satisfies its type 286:5
+  argument `r` of `std/http.with_header` satisfies its type 279:16
+  argument `r` of `std/http.with_header` satisfies its type 279:16
+  argument `r` of `std/http.with_header` satisfies its type 279:16
+  argument `r` of `std/http.with_header` satisfies its type 279:16
+  argument `r` of `std/http.with_header` satisfies its type 279:16
+  argument `r` of `std/http.with_header` satisfies its type 279:16
+  argument `r` of `std/http.with_header` satisfies its type 279:16
+  argument `r` of `std/http.with_header` satisfies its type 279:16
+  argument `r` of `std/http.with_header` satisfies its type 279:16
+  argument `name` of `std/http.with_header` satisfies its type 279:16
+  argument `name` of `std/http.with_header` satisfies its type 279:16
+  argument `name` of `std/http.with_header` satisfies its type 279:16
+  argument `value` of `std/http.with_header` satisfies its type 279:16
+  argument `value` of `std/http.with_header` satisfies its type 279:16
+  argument `value` of `std/http.with_header` satisfies its type 279:16
+  return value satisfies its type 279:9
+  return value satisfies its type 279:9
+  return value satisfies its type 279:9
+  return value satisfies its type 279:9
+  return value satisfies its type 279:9
+  return value satisfies its type 279:9
+  return value satisfies its type 279:9
+  return value satisfies its type 279:9
+  return value satisfies its type 279:9
+  return value satisfies its type 281:5
+  return value satisfies its type 281:5
+  return value satisfies its type 281:5
+  return value satisfies its type 281:5
+  return value satisfies its type 281:5
+  return value satisfies its type 281:5
+  return value satisfies its type 281:5
+  return value satisfies its type 281:5
+  return value satisfies its type 281:5
 fn example.com/todo/api.id_of
-  postcondition 291:26
-  integer overflow in negation 299:20
-  postcondition 291:26
-  integer overflow in negation 302:20
-  postcondition 291:26
+  postcondition 286:26
+  integer overflow in negation 294:20
+  postcondition 286:26
+  integer overflow in negation 297:20
+  postcondition 286:26
 fn example.com/todo/api.routes
-  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 319:9
-  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 319:9
-  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 319:9
-  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 320:9
-  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 320:9
-  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 320:9
-  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 321:9
-  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 321:9
-  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 321:9
-  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 322:9
-  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 322:9
-  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 322:9
-  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 323:9
-  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 323:9
-  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 323:9
-  return value satisfies its type 318:5
-  return value satisfies its type 318:5
-  return value satisfies its type 318:5
-  return value satisfies its type 318:5
-  return value satisfies its type 318:5
-  return value satisfies its type 318:5
+  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 314:9
+  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 314:9
+  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 314:9
+  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 315:9
+  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 315:9
+  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 315:9
+  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 316:9
+  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 316:9
+  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 316:9
+  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 317:9
+  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 317:9
+  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 317:9
+  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 318:9
+  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 318:9
+  argument `method` of `std/http.route<example.com/todo/api.Endpoint>` satisfies its type 318:9
+  return value satisfies its type 313:5
+  return value satisfies its type 313:5
+  return value satisfies its type 313:5
+  return value satisfies its type 313:5
+  return value satisfies its type 313:5
+  return value satisfies its type 313:5
 fn example.com/todo/api.api
-  specification reads within bounds 329:55
-  argument `routes` of `std/http.match_route<example.com/todo/api.Endpoint>` satisfies its type 332:17
-  argument `routes` of `std/http.match_route<example.com/todo/api.Endpoint>` satisfies its type 332:17
-  argument `routes` of `std/http.match_route<example.com/todo/api.Endpoint>` satisfies its type 332:17
-  argument `routes` of `std/http.match_route<example.com/todo/api.Endpoint>` satisfies its type 332:17
-  argument `routes` of `std/http.match_route<example.com/todo/api.Endpoint>` satisfies its type 332:17
-  argument `routes` of `std/http.match_route<example.com/todo/api.Endpoint>` satisfies its type 332:17
-  `found` satisfies its type 332:5
-  `found` satisfies its type 332:5
-  `found` satisfies its type 332:5
-  `found` satisfies its type 332:5
-  `found` satisfies its type 332:5
-  `found` satisfies its type 332:5
-  `found` satisfies its type 332:5
-  precondition of `example.com/todo/api.endpoint` 335:21
-  `r` satisfies its type 335:13
-  `r` satisfies its type 335:13
-  `r` satisfies its type 335:13
-  `r` satisfies its type 335:13
-  `r` satisfies its type 335:13
-  `r` satisfies its type 335:13
-  `r` satisfies its type 335:13
-  `r` satisfies its type 335:13
-  `r` satisfies its type 335:13
-  return value satisfies its type 336:13
-  return value satisfies its type 336:13
-  return value satisfies its type 336:13
-  return value satisfies its type 336:13
-  return value satisfies its type 336:13
-  return value satisfies its type 336:13
-  return value satisfies its type 336:13
-  return value satisfies its type 336:13
-  return value satisfies its type 336:13
-  specification reads within bounds 330:69
-  postcondition 330:13
-  postcondition 330:54
-  postcondition 330:84
-  argument `status` of `example.com/todo/api.error` satisfies its type 339:20
-  argument `status` of `example.com/todo/api.error` satisfies its type 339:20
-  return value satisfies its type 339:13
-  return value satisfies its type 339:13
-  return value satisfies its type 339:13
-  return value satisfies its type 339:13
-  return value satisfies its type 339:13
-  return value satisfies its type 339:13
-  return value satisfies its type 339:13
-  return value satisfies its type 339:13
-  return value satisfies its type 339:13
-  specification reads within bounds 330:69
-  postcondition 330:13
-  postcondition 330:54
-  postcondition 330:84
-  argument `status` of `example.com/todo/api.error` satisfies its type 342:31
-  argument `status` of `example.com/todo/api.error` satisfies its type 342:31
-  argument `r` of `std/http.allow` satisfies its type 342:20
-  argument `r` of `std/http.allow` satisfies its type 342:20
-  argument `r` of `std/http.allow` satisfies its type 342:20
-  argument `r` of `std/http.allow` satisfies its type 342:20
-  argument `r` of `std/http.allow` satisfies its type 342:20
-  argument `r` of `std/http.allow` satisfies its type 342:20
-  argument `r` of `std/http.allow` satisfies its type 342:20
-  argument `r` of `std/http.allow` satisfies its type 342:20
-  argument `r` of `std/http.allow` satisfies its type 342:20
-  argument `methods` of `std/http.allow` satisfies its type 342:20
-  argument `methods` of `std/http.allow` satisfies its type 342:20
-  argument `methods` of `std/http.allow` satisfies its type 342:20
-  argument `methods` of `std/http.allow` satisfies its type 342:20
-  return value satisfies its type 342:13
-  return value satisfies its type 342:13
-  return value satisfies its type 342:13
-  return value satisfies its type 342:13
-  return value satisfies its type 342:13
-  return value satisfies its type 342:13
-  return value satisfies its type 342:13
-  return value satisfies its type 342:13
-  return value satisfies its type 342:13
-  specification reads within bounds 330:69
-  postcondition 330:13
-  postcondition 330:54
-  postcondition 330:84
+  argument `routes` of `std/http.match_route<example.com/todo/api.Endpoint>` satisfies its type 327:17
+  argument `routes` of `std/http.match_route<example.com/todo/api.Endpoint>` satisfies its type 327:17
+  argument `routes` of `std/http.match_route<example.com/todo/api.Endpoint>` satisfies its type 327:17
+  argument `routes` of `std/http.match_route<example.com/todo/api.Endpoint>` satisfies its type 327:17
+  argument `routes` of `std/http.match_route<example.com/todo/api.Endpoint>` satisfies its type 327:17
+  argument `routes` of `std/http.match_route<example.com/todo/api.Endpoint>` satisfies its type 327:17
+  `found` satisfies its type 327:5
+  `found` satisfies its type 327:5
+  `found` satisfies its type 327:5
+  `found` satisfies its type 327:5
+  `found` satisfies its type 327:5
+  `found` satisfies its type 327:5
+  `found` satisfies its type 327:5
+  precondition of `example.com/todo/api.endpoint` 330:21
+  `r` satisfies its type 330:13
+  `r` satisfies its type 330:13
+  `r` satisfies its type 330:13
+  `r` satisfies its type 330:13
+  `r` satisfies its type 330:13
+  `r` satisfies its type 330:13
+  `r` satisfies its type 330:13
+  `r` satisfies its type 330:13
+  `r` satisfies its type 330:13
+  return value satisfies its type 331:13
+  return value satisfies its type 331:13
+  return value satisfies its type 331:13
+  return value satisfies its type 331:13
+  return value satisfies its type 331:13
+  return value satisfies its type 331:13
+  return value satisfies its type 331:13
+  return value satisfies its type 331:13
+  return value satisfies its type 331:13
+  postcondition 325:30
+  postcondition 325:60
+  argument `status` of `example.com/todo/api.error` satisfies its type 334:20
+  argument `status` of `example.com/todo/api.error` satisfies its type 334:20
+  return value satisfies its type 334:13
+  return value satisfies its type 334:13
+  return value satisfies its type 334:13
+  return value satisfies its type 334:13
+  return value satisfies its type 334:13
+  return value satisfies its type 334:13
+  return value satisfies its type 334:13
+  return value satisfies its type 334:13
+  return value satisfies its type 334:13
+  postcondition 325:30
+  postcondition 325:60
+  argument `status` of `example.com/todo/api.error` satisfies its type 337:31
+  argument `status` of `example.com/todo/api.error` satisfies its type 337:31
+  argument `r` of `std/http.allow` satisfies its type 337:20
+  argument `r` of `std/http.allow` satisfies its type 337:20
+  argument `r` of `std/http.allow` satisfies its type 337:20
+  argument `r` of `std/http.allow` satisfies its type 337:20
+  argument `r` of `std/http.allow` satisfies its type 337:20
+  argument `r` of `std/http.allow` satisfies its type 337:20
+  argument `r` of `std/http.allow` satisfies its type 337:20
+  argument `r` of `std/http.allow` satisfies its type 337:20
+  argument `r` of `std/http.allow` satisfies its type 337:20
+  argument `methods` of `std/http.allow` satisfies its type 337:20
+  argument `methods` of `std/http.allow` satisfies its type 337:20
+  argument `methods` of `std/http.allow` satisfies its type 337:20
+  argument `methods` of `std/http.allow` satisfies its type 337:20
+  return value satisfies its type 337:13
+  return value satisfies its type 337:13
+  return value satisfies its type 337:13
+  return value satisfies its type 337:13
+  return value satisfies its type 337:13
+  return value satisfies its type 337:13
+  return value satisfies its type 337:13
+  return value satisfies its type 337:13
+  return value satisfies its type 337:13
+  postcondition 325:30
+  postcondition 325:60
 fn example.com/todo/api.endpoint
-  specification reads within bounds 348:55
-  precondition of `example.com/todo/api.list` 353:20
-  return value satisfies its type 353:13
-  return value satisfies its type 353:13
-  return value satisfies its type 353:13
-  return value satisfies its type 353:13
-  return value satisfies its type 353:13
-  return value satisfies its type 353:13
-  return value satisfies its type 353:13
-  return value satisfies its type 353:13
-  return value satisfies its type 353:13
-  specification reads within bounds 349:69
-  postcondition 349:13
-  postcondition 349:54
-  postcondition 349:84
-  precondition of `example.com/todo/api.create` 356:21
-  `r` satisfies its type 356:13
-  `r` satisfies its type 356:13
-  `r` satisfies its type 356:13
-  `r` satisfies its type 356:13
-  `r` satisfies its type 356:13
-  `r` satisfies its type 356:13
-  `r` satisfies its type 356:13
-  `r` satisfies its type 356:13
-  `r` satisfies its type 356:13
-  return value satisfies its type 357:13
-  return value satisfies its type 357:13
-  return value satisfies its type 357:13
-  return value satisfies its type 357:13
-  return value satisfies its type 357:13
-  return value satisfies its type 357:13
-  return value satisfies its type 357:13
-  return value satisfies its type 357:13
-  return value satisfies its type 357:13
-  specification reads within bounds 349:69
-  postcondition 349:13
-  postcondition 349:54
-  postcondition 349:84
-  argument `status` of `example.com/todo/api.error` satisfies its type 362:24
-  argument `status` of `example.com/todo/api.error` satisfies its type 362:24
-  return value satisfies its type 362:17
-  return value satisfies its type 362:17
-  return value satisfies its type 362:17
-  return value satisfies its type 362:17
-  return value satisfies its type 362:17
-  return value satisfies its type 362:17
-  return value satisfies its type 362:17
-  return value satisfies its type 362:17
-  return value satisfies its type 362:17
-  specification reads within bounds 349:69
-  postcondition 349:13
-  postcondition 349:54
-  postcondition 349:84
-  precondition of `example.com/todo/api.show` 364:20
-  return value satisfies its type 364:13
-  return value satisfies its type 364:13
-  return value satisfies its type 364:13
-  return value satisfies its type 364:13
-  return value satisfies its type 364:13
-  return value satisfies its type 364:13
-  return value satisfies its type 364:13
-  return value satisfies its type 364:13
-  return value satisfies its type 364:13
-  specification reads within bounds 349:69
-  postcondition 349:13
-  postcondition 349:54
-  postcondition 349:84
-  argument `status` of `example.com/todo/api.error` satisfies its type 369:24
-  argument `status` of `example.com/todo/api.error` satisfies its type 369:24
-  return value satisfies its type 369:17
-  return value satisfies its type 369:17
-  return value satisfies its type 369:17
-  return value satisfies its type 369:17
-  return value satisfies its type 369:17
-  return value satisfies its type 369:17
-  return value satisfies its type 369:17
-  return value satisfies its type 369:17
-  return value satisfies its type 369:17
-  specification reads within bounds 349:69
-  postcondition 349:13
-  postcondition 349:54
-  postcondition 349:84
-  precondition of `example.com/todo/api.update` 371:21
-  `r` satisfies its type 371:13
-  `r` satisfies its type 371:13
-  `r` satisfies its type 371:13
-  `r` satisfies its type 371:13
-  `r` satisfies its type 371:13
-  `r` satisfies its type 371:13
-  `r` satisfies its type 371:13
-  `r` satisfies its type 371:13
-  `r` satisfies its type 371:13
-  return value satisfies its type 372:13
-  return value satisfies its type 372:13
-  return value satisfies its type 372:13
-  return value satisfies its type 372:13
-  return value satisfies its type 372:13
-  return value satisfies its type 372:13
-  return value satisfies its type 372:13
-  return value satisfies its type 372:13
-  return value satisfies its type 372:13
-  specification reads within bounds 349:69
-  postcondition 349:13
-  postcondition 349:54
-  postcondition 349:84
-  argument `status` of `example.com/todo/api.error` satisfies its type 377:24
-  argument `status` of `example.com/todo/api.error` satisfies its type 377:24
-  return value satisfies its type 377:17
-  return value satisfies its type 377:17
-  return value satisfies its type 377:17
-  return value satisfies its type 377:17
-  return value satisfies its type 377:17
-  return value satisfies its type 377:17
-  return value satisfies its type 377:17
-  return value satisfies its type 377:17
-  return value satisfies its type 377:17
-  specification reads within bounds 349:69
-  postcondition 349:13
-  postcondition 349:54
-  postcondition 349:84
-  precondition of `example.com/todo/api.delete` 379:21
-  `r` satisfies its type 379:13
-  `r` satisfies its type 379:13
-  `r` satisfies its type 379:13
-  `r` satisfies its type 379:13
-  `r` satisfies its type 379:13
-  `r` satisfies its type 379:13
-  `r` satisfies its type 379:13
-  `r` satisfies its type 379:13
-  `r` satisfies its type 379:13
-  return value satisfies its type 380:13
-  return value satisfies its type 380:13
-  return value satisfies its type 380:13
-  return value satisfies its type 380:13
-  return value satisfies its type 380:13
-  return value satisfies its type 380:13
-  return value satisfies its type 380:13
-  return value satisfies its type 380:13
-  return value satisfies its type 380:13
-  specification reads within bounds 349:69
-  postcondition 349:13
-  postcondition 349:54
-  postcondition 349:84
+  return value satisfies its type 348:13
+  return value satisfies its type 348:13
+  return value satisfies its type 348:13
+  return value satisfies its type 348:13
+  return value satisfies its type 348:13
+  return value satisfies its type 348:13
+  return value satisfies its type 348:13
+  return value satisfies its type 348:13
+  return value satisfies its type 348:13
+  postcondition 344:30
+  postcondition 344:60
+  precondition of `example.com/todo/api.create` 351:21
+  `r` satisfies its type 351:13
+  `r` satisfies its type 351:13
+  `r` satisfies its type 351:13
+  `r` satisfies its type 351:13
+  `r` satisfies its type 351:13
+  `r` satisfies its type 351:13
+  `r` satisfies its type 351:13
+  `r` satisfies its type 351:13
+  `r` satisfies its type 351:13
+  return value satisfies its type 352:13
+  return value satisfies its type 352:13
+  return value satisfies its type 352:13
+  return value satisfies its type 352:13
+  return value satisfies its type 352:13
+  return value satisfies its type 352:13
+  return value satisfies its type 352:13
+  return value satisfies its type 352:13
+  return value satisfies its type 352:13
+  postcondition 344:30
+  postcondition 344:60
+  argument `status` of `example.com/todo/api.error` satisfies its type 357:24
+  argument `status` of `example.com/todo/api.error` satisfies its type 357:24
+  return value satisfies its type 357:17
+  return value satisfies its type 357:17
+  return value satisfies its type 357:17
+  return value satisfies its type 357:17
+  return value satisfies its type 357:17
+  return value satisfies its type 357:17
+  return value satisfies its type 357:17
+  return value satisfies its type 357:17
+  return value satisfies its type 357:17
+  postcondition 344:30
+  postcondition 344:60
+  return value satisfies its type 359:13
+  return value satisfies its type 359:13
+  return value satisfies its type 359:13
+  return value satisfies its type 359:13
+  return value satisfies its type 359:13
+  return value satisfies its type 359:13
+  return value satisfies its type 359:13
+  return value satisfies its type 359:13
+  return value satisfies its type 359:13
+  postcondition 344:30
+  postcondition 344:60
+  argument `status` of `example.com/todo/api.error` satisfies its type 364:24
+  argument `status` of `example.com/todo/api.error` satisfies its type 364:24
+  return value satisfies its type 364:17
+  return value satisfies its type 364:17
+  return value satisfies its type 364:17
+  return value satisfies its type 364:17
+  return value satisfies its type 364:17
+  return value satisfies its type 364:17
+  return value satisfies its type 364:17
+  return value satisfies its type 364:17
+  return value satisfies its type 364:17
+  postcondition 344:30
+  postcondition 344:60
+  `r` satisfies its type 366:13
+  `r` satisfies its type 366:13
+  `r` satisfies its type 366:13
+  `r` satisfies its type 366:13
+  `r` satisfies its type 366:13
+  `r` satisfies its type 366:13
+  `r` satisfies its type 366:13
+  `r` satisfies its type 366:13
+  `r` satisfies its type 366:13
+  return value satisfies its type 367:13
+  return value satisfies its type 367:13
+  return value satisfies its type 367:13
+  return value satisfies its type 367:13
+  return value satisfies its type 367:13
+  return value satisfies its type 367:13
+  return value satisfies its type 367:13
+  return value satisfies its type 367:13
+  return value satisfies its type 367:13
+  postcondition 344:30
+  postcondition 344:60
+  argument `status` of `example.com/todo/api.error` satisfies its type 372:24
+  argument `status` of `example.com/todo/api.error` satisfies its type 372:24
+  return value satisfies its type 372:17
+  return value satisfies its type 372:17
+  return value satisfies its type 372:17
+  return value satisfies its type 372:17
+  return value satisfies its type 372:17
+  return value satisfies its type 372:17
+  return value satisfies its type 372:17
+  return value satisfies its type 372:17
+  return value satisfies its type 372:17
+  postcondition 344:30
+  postcondition 344:60
+  `r` satisfies its type 374:13
+  `r` satisfies its type 374:13
+  `r` satisfies its type 374:13
+  `r` satisfies its type 374:13
+  `r` satisfies its type 374:13
+  `r` satisfies its type 374:13
+  `r` satisfies its type 374:13
+  `r` satisfies its type 374:13
+  `r` satisfies its type 374:13
+  return value satisfies its type 375:13
+  return value satisfies its type 375:13
+  return value satisfies its type 375:13
+  return value satisfies its type 375:13
+  return value satisfies its type 375:13
+  return value satisfies its type 375:13
+  return value satisfies its type 375:13
+  return value satisfies its type 375:13
+  return value satisfies its type 375:13
+  postcondition 344:30
+  postcondition 344:60
 fn example.com/todo/api.id_arg
-  integer overflow in negation 390:16
-  postcondition 387:26
-  array index in bounds 392:22
-  postcondition 387:26
+  integer overflow in negation 385:16
+  postcondition 382:26
+  array index in bounds 387:22
+  postcondition 382:26
 fn starts
-  substring bounds 40:32
+  substring bounds 39:32
 fn handle
-  specification reads within bounds 44:55
-  precondition of `example.com/todo/api.api` 48:17
-  `r` satisfies its type 48:9
-  `r` satisfies its type 48:9
-  `r` satisfies its type 48:9
-  `r` satisfies its type 48:9
-  `r` satisfies its type 48:9
-  `r` satisfies its type 48:9
-  `r` satisfies its type 48:9
-  `r` satisfies its type 48:9
-  `r` satisfies its type 48:9
-  return value satisfies its type 49:9
-  return value satisfies its type 49:9
-  return value satisfies its type 49:9
-  return value satisfies its type 49:9
-  return value satisfies its type 49:9
-  return value satisfies its type 49:9
-  return value satisfies its type 49:9
-  return value satisfies its type 49:9
-  return value satisfies its type 49:9
-  specification reads within bounds 45:69
-  postcondition 45:13
-  postcondition 45:54
-  postcondition 45:84
-  argument `status` of `example.com/todo/api.reply_json` satisfies its type 52:16
-  argument `status` of `example.com/todo/api.reply_json` satisfies its type 52:16
-  return value satisfies its type 52:9
-  return value satisfies its type 52:9
-  return value satisfies its type 52:9
-  return value satisfies its type 52:9
-  return value satisfies its type 52:9
-  return value satisfies its type 52:9
-  return value satisfies its type 52:9
-  return value satisfies its type 52:9
-  return value satisfies its type 52:9
-  specification reads within bounds 45:69
-  postcondition 45:13
-  postcondition 45:54
-  postcondition 45:84
-  argument `status` of `example.com/todo/api.error` satisfies its type 55:27
-  argument `status` of `example.com/todo/api.error` satisfies its type 55:27
-  argument `r` of `std/http.allow` satisfies its type 55:16
-  argument `r` of `std/http.allow` satisfies its type 55:16
-  argument `r` of `std/http.allow` satisfies its type 55:16
-  argument `r` of `std/http.allow` satisfies its type 55:16
-  argument `r` of `std/http.allow` satisfies its type 55:16
-  argument `r` of `std/http.allow` satisfies its type 55:16
-  argument `r` of `std/http.allow` satisfies its type 55:16
-  argument `r` of `std/http.allow` satisfies its type 55:16
-  argument `r` of `std/http.allow` satisfies its type 55:16
-  argument `methods` of `std/http.allow` satisfies its type 55:16
-  argument `methods` of `std/http.allow` satisfies its type 55:16
-  argument `methods` of `std/http.allow` satisfies its type 55:16
-  argument `methods` of `std/http.allow` satisfies its type 55:16
-  return value satisfies its type 55:9
-  return value satisfies its type 55:9
-  return value satisfies its type 55:9
-  return value satisfies its type 55:9
-  return value satisfies its type 55:9
-  return value satisfies its type 55:9
-  return value satisfies its type 55:9
-  return value satisfies its type 55:9
-  return value satisfies its type 55:9
-  specification reads within bounds 45:69
-  postcondition 45:13
-  postcondition 45:54
-  postcondition 45:84
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  specification reads within bounds 45:69
-  postcondition 45:13
-  postcondition 45:54
-  postcondition 45:84
-  return value satisfies its type 63:9
-  return value satisfies its type 63:9
-  return value satisfies its type 63:9
-  return value satisfies its type 63:9
-  return value satisfies its type 63:9
-  return value satisfies its type 63:9
-  return value satisfies its type 63:9
-  return value satisfies its type 63:9
-  return value satisfies its type 63:9
-  specification reads within bounds 45:69
-  postcondition 45:13
-  postcondition 45:54
-  postcondition 45:84
-  argument `status` of `example.com/todo/api.error` satisfies its type 65:12
-  argument `status` of `example.com/todo/api.error` satisfies its type 65:12
-  return value satisfies its type 65:5
-  return value satisfies its type 65:5
-  return value satisfies its type 65:5
-  return value satisfies its type 65:5
-  return value satisfies its type 65:5
-  return value satisfies its type 65:5
-  return value satisfies its type 65:5
-  return value satisfies its type 65:5
-  return value satisfies its type 65:5
-  specification reads within bounds 45:69
-  postcondition 45:13
-  postcondition 45:54
-  postcondition 45:84
+  precondition of `example.com/todo/api.api` 47:17
+  `r` satisfies its type 47:9
+  `r` satisfies its type 47:9
+  `r` satisfies its type 47:9
+  `r` satisfies its type 47:9
+  `r` satisfies its type 47:9
+  `r` satisfies its type 47:9
+  `r` satisfies its type 47:9
+  `r` satisfies its type 47:9
+  `r` satisfies its type 47:9
+  return value satisfies its type 48:9
+  return value satisfies its type 48:9
+  return value satisfies its type 48:9
+  return value satisfies its type 48:9
+  return value satisfies its type 48:9
+  return value satisfies its type 48:9
+  return value satisfies its type 48:9
+  return value satisfies its type 48:9
+  return value satisfies its type 48:9
+  postcondition 44:30
+  postcondition 44:60
+  argument `status` of `example.com/todo/api.reply_json` satisfies its type 51:16
+  argument `status` of `example.com/todo/api.reply_json` satisfies its type 51:16
+  return value satisfies its type 51:9
+  return value satisfies its type 51:9
+  return value satisfies its type 51:9
+  return value satisfies its type 51:9
+  return value satisfies its type 51:9
+  return value satisfies its type 51:9
+  return value satisfies its type 51:9
+  return value satisfies its type 51:9
+  return value satisfies its type 51:9
+  postcondition 44:30
+  postcondition 44:60
+  argument `status` of `example.com/todo/api.error` satisfies its type 54:27
+  argument `status` of `example.com/todo/api.error` satisfies its type 54:27
+  argument `r` of `std/http.allow` satisfies its type 54:16
+  argument `r` of `std/http.allow` satisfies its type 54:16
+  argument `r` of `std/http.allow` satisfies its type 54:16
+  argument `r` of `std/http.allow` satisfies its type 54:16
+  argument `r` of `std/http.allow` satisfies its type 54:16
+  argument `r` of `std/http.allow` satisfies its type 54:16
+  argument `r` of `std/http.allow` satisfies its type 54:16
+  argument `r` of `std/http.allow` satisfies its type 54:16
+  argument `r` of `std/http.allow` satisfies its type 54:16
+  argument `methods` of `std/http.allow` satisfies its type 54:16
+  argument `methods` of `std/http.allow` satisfies its type 54:16
+  argument `methods` of `std/http.allow` satisfies its type 54:16
+  argument `methods` of `std/http.allow` satisfies its type 54:16
+  return value satisfies its type 54:9
+  return value satisfies its type 54:9
+  return value satisfies its type 54:9
+  return value satisfies its type 54:9
+  return value satisfies its type 54:9
+  return value satisfies its type 54:9
+  return value satisfies its type 54:9
+  return value satisfies its type 54:9
+  return value satisfies its type 54:9
+  postcondition 44:30
+  postcondition 44:60
+  return value satisfies its type 59:9
+  return value satisfies its type 59:9
+  return value satisfies its type 59:9
+  return value satisfies its type 59:9
+  return value satisfies its type 59:9
+  return value satisfies its type 59:9
+  return value satisfies its type 59:9
+  return value satisfies its type 59:9
+  return value satisfies its type 59:9
+  postcondition 44:30
+  postcondition 44:60
+  return value satisfies its type 62:9
+  return value satisfies its type 62:9
+  return value satisfies its type 62:9
+  return value satisfies its type 62:9
+  return value satisfies its type 62:9
+  return value satisfies its type 62:9
+  return value satisfies its type 62:9
+  return value satisfies its type 62:9
+  return value satisfies its type 62:9
+  postcondition 44:30
+  postcondition 44:60
+  argument `status` of `example.com/todo/api.error` satisfies its type 64:12
+  argument `status` of `example.com/todo/api.error` satisfies its type 64:12
+  return value satisfies its type 64:5
+  return value satisfies its type 64:5
+  return value satisfies its type 64:5
+  return value satisfies its type 64:5
+  return value satisfies its type 64:5
+  return value satisfies its type 64:5
+  return value satisfies its type 64:5
+  return value satisfies its type 64:5
+  return value satisfies its type 64:5
+  postcondition 44:30
+  postcondition 44:60
 fn port_arg
-  postcondition 69:15
-  postcondition 69:35
-  array index in bounds 75:32
-  postcondition 69:15
-  postcondition 69:35
-  postcondition 69:15
-  postcondition 69:35
-  postcondition 69:15
-  postcondition 69:35
+  postcondition 68:15
+  postcondition 68:35
+  array index in bounds 74:32
+  postcondition 68:15
+  postcondition 68:35
+  postcondition 68:15
+  postcondition 68:35
+  postcondition 68:15
+  postcondition 68:35
 fn main
-  precondition of `std/http.defaults` 90:15
-  precondition of `std/http.serve` 91:15
-  loop invariant on entry 97:60
-  specification reads within bounds 97:60
-  precondition of `handle` 107:28
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  precondition of `handle` 107:28
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  `resp` satisfies its type 107:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  argument `resp` of `std/http.reply` satisfies its type 108:17
-  integer overflow 109:52
-  integer overflow 109:52
-  loop invariant preserved 97:60
-  loop invariant preserved 97:60
-  loop invariant preserved 97:60
-  precondition of `std/os.exit` 117:9
+  precondition of `std/http.defaults` 89:15
+  precondition of `std/http.serve` 90:15
+  loop invariant on entry 96:36
+  precondition of `handle` 106:28
+  `resp` satisfies its type 106:17
+  `resp` satisfies its type 106:17
+  `resp` satisfies its type 106:17
+  `resp` satisfies its type 106:17
+  `resp` satisfies its type 106:17
+  `resp` satisfies its type 106:17
+  `resp` satisfies its type 106:17
+  `resp` satisfies its type 106:17
+  `resp` satisfies its type 106:17
+  argument `resp` of `std/http.reply` satisfies its type 107:17
+  argument `resp` of `std/http.reply` satisfies its type 107:17
+  argument `resp` of `std/http.reply` satisfies its type 107:17
+  argument `resp` of `std/http.reply` satisfies its type 107:17
+  argument `resp` of `std/http.reply` satisfies its type 107:17
+  argument `resp` of `std/http.reply` satisfies its type 107:17
+  argument `resp` of `std/http.reply` satisfies its type 107:17
+  argument `resp` of `std/http.reply` satisfies its type 107:17
+  argument `resp` of `std/http.reply` satisfies its type 107:17
+  integer overflow 108:52
+  loop invariant preserved 96:36
+  loop invariant preserved 96:36
+  precondition of `std/os.exit` 116:9
 == examples/twophase.kei
 fn TwoPhase@init
   postcondition 6:1

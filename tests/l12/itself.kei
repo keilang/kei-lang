@@ -1,0 +1,17 @@
+// The condition of a struct may not rest on values that hold the struct.
+
+struct Tree { left: Option<Tree>, size: Int } where self.size > 0
+
+struct Leaf { n: Int } where fine(Some(Leaf { n: self.n }))
+
+spec fn fine(o: Option<Leaf>) -> Bool {
+    return match o { Some(l) => l.n > 0, None => true }
+}
+
+struct Pair { a: Int, b: Int } where above(self)
+
+spec fn above(p: Pair) -> Bool {
+    return p.a <= p.b
+}
+
+fn main() {}

@@ -7,7 +7,7 @@ fn main(io: Io) {
     var m: hashmap.Map<Str, Int> = hashmap.new()
     var i = 0
     while i < 2000000
-        invariant 0 <= i && i <= 2000000 && hashmap.ok(m)
+        invariant 0 <= i && i <= 2000000
         decreases 2000000 - i
     {
         let k = "w" + to_str(i % 200000)
@@ -26,7 +26,7 @@ fn main(io: Io) {
     var im: hashmap.Map<Int, Int> = hashmap.new()
     var j = 0
     while j < 1000000
-        invariant 0 <= j && j <= 1000000 && hashmap.ok(im)
+        invariant 0 <= j && j <= 1000000
         decreases 1000000 - j
     {
         hashmap.put(&im, j * 7919 % 1000003, j)
@@ -35,7 +35,7 @@ fn main(io: Io) {
     var hits = 0
     j = 0
     while j < 1000000
-        invariant 0 <= j && j <= 1000000 && hashmap.ok(im) && 0 <= hits && hits <= j
+        invariant 0 <= j && j <= 1000000 && 0 <= hits && hits <= j
         decreases 1000000 - j
     {
         if hashmap.contains(im, j) {

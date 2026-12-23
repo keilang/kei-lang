@@ -220,22 +220,22 @@ fn testable(g: Prog) -> [Int] {
     return out
 }
 
-fn scalar_alias(g: Prog, n: Str) -> Bool {
+fn own_gen(g: Prog, n: Str) -> Bool {
     if find_type(g, n) < 0 {
         return false
     }
     let b = base(g, n)
-    return b == "Int" || b == "Bool" || b == "Str" || b == "F64"
+    return b == "Int" || b == "Bool" || b == "Str" || b == "F64" || find_struct(g, b) >= 0
 }
 
 // The id of what makes, prints, reads and shrinks the values of a type
 // (tid). A type with a `where` has its own, and so has an array of such
-// integers, booleans or strings.
+// values.
 fn gname(g: Prog, t: Str) -> Str {
     if find_type(g, t) >= 0 {
         return "n_" + t
     }
-    if is_array(t) && scalar_alias(g, elem(t)) {
+    if is_array(t) && own_gen(g, elem(t)) {
         return "a_n_" + elem(t)
     }
     return tid(g, t)
@@ -268,7 +268,7 @@ pub fn harness_types(g: Prog) -> Str {
         invariant 0 <= i
         decreases len(types) - i
     {
-        if find_type(g, types[i]) < 0 || scalar_alias(g, types[i]) {
+        if find_type(g, types[i]) < 0 || own_gen(g, types[i]) {
             elems = push(elems, types[i])
         }
         i = i + 1

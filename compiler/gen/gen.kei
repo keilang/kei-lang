@@ -385,6 +385,19 @@ fn base(g: Prog, t: Str) -> Str {
     return base_f(g, t, small(len(g.types)) + 64)
 }
 
+// The type of a variable that is given a value of type t: S for the S$bare that
+// a literal `S { .. }` makes (ADR 0131).
+fn given(g: Prog, t: Str) -> Str {
+    if find_struct(g, t) >= 0 {
+        for i in 0..len(g.types) {
+            if g.types[i].base == t {
+                return g.types[i].name
+            }
+        }
+    }
+    return t
+}
+
 // The element type of the array type t or of the array type that t refines, as
 // written: `Nat` for `[Nat]`, where `base` says `[Int]`.
 fn elem_of(g: Prog, t: Str) -> Str {
@@ -2391,7 +2404,7 @@ fn stmt_let(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     } else {
         v = owned(&g, kid(s, 1), false, f)
     }
-    var t = v.t
+    var t = given(g.prog, v.t)
     if x >= 0 {
         t = tstr(cur_p(g), x)
     }
@@ -3485,6 +3498,11 @@ fn checked_wrapper(inout g: Cg, fi: Int, f: FDecl, sc: Frame, ret: Str, params: 
         if p.byref {
             let a1851_1 = cty(g.prog, p.ty) + " v_" + p.name + " = *pp_" + p.name + "; (void)v_" + p.name + ";"
             line(&g, 1, a1851_1)
+            if find_struct(g.prog, base(g.prog, p.ty)) >= 0 {
+                // a struct with a `where`: the body changed it field by field
+                let ln = fn_line(g, fi)
+                type_checks(&g, 1, p.ty, "v_" + p.name, "`" + kei_ident(p.name) + "` satisfies its type at the end", ln)
+            }
         }
         q = q + 1
     }
@@ -4474,8 +4492,9 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
         let p = expr(&g, t.pred, true, a2257_2)
         pop_scope(&g)
         var parent = ""
-        if !is_array(t.base) && t.base != "Int" && t.base != "F64" && t.base != "Bool" && t.base != "Str" && !is_cap(t.base) && t.base != "()" {
-            parent = "kok_" + t.base + "(v_self) && "
+        let above = refinement_check(g.prog, t.base)
+        if above != "" {
+            parent = above + "(v_self) && "
         }
         let code = returns(&g, "bool", parent + p.c)
         g.out = g.out + "static bool kok_" + t.name + "(" + bt + " v_self) { " + code + " }\n"

@@ -130,6 +130,9 @@ pub fn explanation(code: Str) -> Str {
     if code == "K0243" {
         return "`break` or `continue` outside of a loop (roadmap L11, ADR 0130). They end the innermost `while` or `for`, or its current iteration. An arm of a `match` or a `select` ends by itself and needs no `break`; `return` leaves the function."
     }
+    if code == "K0244" {
+        return "The `where` of a struct rests on values that hold the struct itself (roadmap L12, ADR 0131). `struct S { .. } where P` says that P holds of every S, so P cannot be used to show itself: S may not hold values of its own type (a tree), and a `spec fn` that P is made of may not take or return a value that holds an S. Let P speak of the fields, and state what connects several values in the contracts of the functions that need it."
+    }
     if code == "K0309" {
         return "An example that restates the contracts (spec check, warning; roadmap V15): its assertions are proved even when each call it makes is given any other input that its `requires` allows, so they follow from the `ensures` alone and say nothing about these arguments. Such an example adds no evidence and reads as a test while checking nothing new. Assert what the contracts leave open for these arguments, such as the exact result (`assert abs(-3) == 3` rather than `assert abs(-3) >= 0`)."
     }

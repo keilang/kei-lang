@@ -1,0 +1,177 @@
+// A `struct S .. where P` is a value whose fields satisfy P wherever it is used
+// as an S. A variable may break P for a moment, and nothing may be concluded
+// from P until it holds again.
+
+import "std/strmap"
+
+struct Pair { a: Int, b: Int } where self.a <= self.b
+
+struct Two { p: Pair, q: Pair, xs: [Pair] } where self.p.a <= self.q.a
+
+struct Few<T> { xs: [T] } where len(self.xs) <= 3
+
+struct Part { t: Few<Int>, m: strmap.Map<Pair> }
+
+spec fn gap(p: Pair) -> Int { return p.b - p.a }
+
+lemma fn gap_positive(p: Pair)
+    ensures gap(p) >= 0
+{}
+
+fn order(p: Pair)
+    ensures p.a <= p.b
+{}
+
+fn touch(inout p: Pair)
+    ensures p == old(p)
+{}
+
+// The value that a function gives back, however it is made.
+fn wrong_literal(x: Int) -> Pair { return Pair { a: x, b: 0 } }
+fn wrong_let(x: Int) -> Int { let p = Pair { a: x, b: 0 } return p.a }
+fn wrong_unused(x: Int) { let p = Pair { a: x, b: 0 } }
+fn wrong_with(p: Pair) -> Pair { return p with { a = 5 } }
+fn wrong_with_deep(t: Two) -> Two { return t with { p.a = 5 } }
+fn wrong_with_other(t: Two, p: Pair) -> Two { return t with { p = p } }
+fn wrong_if(p: Pair, c: Bool) -> Pair { return if c { p } else { Pair { a: 1, b: 0 } } }
+fn wrong_match(o: Option<Int>, p: Pair) -> Pair { return match o { Some(x) => Pair { a: x, b: 0 }, None => p } }
+fn wrong_array(x: Int) -> [Pair] { return [Pair { a: x, b: 0 }] }
+fn wrong_fill(n: Int) -> [Pair] requires n > 0 { return array(n, Pair { a: 1, b: 0 }) }
+fn wrong_push(inout xs: [Pair]) { xs = push(xs, Pair { a: 1, b: 0 }) }
+fn wrong_some() -> Option<Pair> { return Some(Pair { a: 1, b: 0 }) }
+fn wrong_generic(inout f: Few<Int>) { f.xs = push(f.xs, 1) }
+fn wrong_generic_of(inout f: Few<Pair>) requires len(f.xs) > 0 { f.xs[0].a = 5 }
+fn wrong_generic_literal(xs: [Pair]) -> Few<Pair> { return Few { xs: xs } }
+fn wrong_map(inout m: strmap.Map<Pair>) { strmap.put(&m, "a", Pair { a: 1, b: 0 }) }
+fn wrong_map_field(inout m: strmap.Map<Pair>) { m.cap = 0 }
+fn wrong_part(inout p: Part) { p.t.xs = [1, 2, 3, 4] }
+fn wrong_part_map(inout p: Part) { p.m.slots = [] }
+
+// A variable whose fields changed.
+fn wrong_field(p: Pair) -> Pair { var q = p q.a = 5 return q }
+fn wrong_field_some(p: Pair) -> Option<Pair> { var q = p q.a = 5 return Some(q) }
+fn wrong_field_push(p: Pair) -> [Pair] { var q = p q.a = 5 return [q] }
+fn wrong_field_store(inout t: Two, p: Pair) { var q = p q.a = 5 t.xs = [q] }
+fn wrong_field_part(inout t: Two) { t.p.a = 5 }
+fn wrong_field_other(inout t: Two) { t.q.a = t.p.a - 1 }
+fn wrong_field_index(inout t: Two) requires len(t.xs) > 0 { t.xs[0].a = 5 }
+fn wrong_inout(inout p: Pair) { p.a = 5 }
+fn wrong_early(inout p: Pair, c: Bool) { p.a = 5 if c { return } p.b = 6 }
+fn wrong_element(inout xs: [Pair]) requires len(xs) > 0 { xs[0].a = 7 }
+fn wrong_copy(p: Pair) -> Pair { var q = p q.a = 5 let r = q return r }
+fn wrong_copy_var(p: Pair) -> Int { var q = p q.a = 5 var r = q return r.b }
+fn wrong_assign(p: Pair, x: Pair) -> Pair { var q = p q.a = 5 var r = x r = q return r }
+fn wrong_swap(p: Pair) -> Pair { var q = p let a = q.a q.a = q.b q.b = a return q }
+fn wrong_call(p: Pair) { var q = p q.a = 5 order(q) }
+fn wrong_call_inout(p: Pair) { var q = p q.a = 5 touch(&q) }
+
+// What may not be concluded while P does not hold.
+fn wrong_assert(p: Pair) { var q = p q.a = 5 assert q.a <= q.b }
+fn wrong_assert_part(t: Two) { var u = t u.p.a = 5 assert u.p.a <= u.p.b }
+fn wrong_assert_other(t: Two) { var u = t u.p.a = 5 u.p.b = 5 assert u.p.a <= u.q.a }
+fn wrong_lemma(p: Pair) ensures false { var q = p q.a = 1 q.b = 0 gap_positive(q) }
+fn wrong_lemma_forall(p: Pair) ensures false { var q = p q.a = 1 q.b = 0 assert forall r in 0..1: gap(q) >= 0 }
+fn wrong_spec(p: Pair) { var q = p q.a = 5 assert gap(q) >= 0 }
+fn wrong_literal_spec() { assert gap(Pair { a: 1, b: 0 }) >= 0 }
+fn wrong_with_spec(p: Pair) { assert gap(p with { a = 5 }) >= 0 }
+lemma fn wrong_all(a: Int, b: Int) ensures gap(Pair { a: a, b: b }) >= 0 {}
+fn wrong_result(x: Int) -> Pair ensures false { return Pair { a: 1, b: 0 } }
+
+// Loops: the variable may be open when a round starts, and after the loop.
+fn wrong_loop(p: Pair) -> Int
+    ensures result >= 0
+{
+    var q = p
+    q.a = 5
+    var i = 0
+    while i < 3
+        invariant 0 <= i && i <= 3
+        decreases 3 - i
+    {
+        q.b = q.b
+        i = i + 1
+    }
+    return if q.a <= q.b { 1 } else { -1 }
+}
+
+fn wrong_round(p: Pair) -> Pair {
+    var q = p
+    for i in 0..3 { q.a = i }
+    return q
+}
+
+fn wrong_skip(p: Pair) -> Pair {
+    var q = p
+    for i in 0..3 {
+        if i == 1 { q.a = 5 continue }
+        q = p
+    }
+    return q
+}
+
+fn wrong_leave(p: Pair) -> Pair {
+    var q = p
+    for i in 0..3 {
+        if i == 2 { q.a = 5 break }
+    }
+    return q
+}
+
+fn wrong_never(p: Pair) -> Int
+    ensures result >= 0
+{
+    var q = p
+    q.a = 5
+    while false
+        decreases 0
+    { q.a = 6 }
+    return if q.a <= q.b { 1 } else { -1 }
+}
+
+fn wrong_join(p: Pair, c: Bool) -> Pair {
+    var q = p
+    if c { q.a = 5 } else { q = p }
+    return q
+}
+
+fn wrong_join_arm(p: Pair, o: Option<Int>) -> Pair {
+    var q = p
+    match o {
+        Some(x) => { q.a = x }
+        None => {}
+    }
+    return q
+}
+
+fn wrong_join_known(p: Pair, c: Bool) -> Int
+    ensures result >= 0
+{
+    var q = p
+    if c { q.a = 5 }
+    return if q.a <= q.b { 1 } else { -1 }
+}
+
+// Tasks and equality.
+fn give(p: Pair) -> Int
+    ensures p.a <= p.b
+{ return p.a }
+
+fn wrong_spawn(p: Pair) -> Int {
+    var q = p
+    q.a = 5
+    var r = 0
+    scope s {
+        let t = s.spawn(give, q)
+        r = t.await
+    }
+    return r
+}
+
+fn wrong_send(tx: Send<Pair>, n: Int) { let sent = tx.send(Pair { a: n, b: 0 }) }
+
+fn wrong_equal(p: Pair) {
+    var q = p
+    q.a = 5
+    assert forall i in 0..1: q == p ==> p.a <= p.b
+    assert q == p
+}

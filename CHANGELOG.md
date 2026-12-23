@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- 構造体に `where` を付けられるようにした（ロードマップ L12、ADR 0131）: `struct Span { lo: Int, hi: Int } where self.lo <= self.hi`。値を渡す・返す・しまう所で条件を証明し、受け取った側では事実として使える。`std/strmap`・`std/intmap`・`std/hashmap` は、`ok(m)` を契約ではなく型に持つ。`requires strmap.ok(m)` や `invariant strmap.ok(m)` は要らなくなった（書いてあってもそのまま動く）。条件が自分自身を前提にすると `K0244` になる
 - `break` と `continue` を使えるようにした（ロードマップ L11、ADR 0130）。ループの外に書くと `K0243` になる
 - `kei run PATH -- 引数` でプログラムに引数を渡せるようにした（ロードマップ D17、ADR 0129）。`kei verify` の表示は、証明できた関数のうち、読み込んだパッケージのものを数だけにした（`--json` は変わらない）。標準ライブラリの関数をパッケージ名なしで呼ぶと、`import` を足す修正案か、候補のパッケージを示すヒントが出る
 - `kei test --erased` を加えた（ロードマップ R7、ADR 0128）: テストの入力ごとに、実行時の検査を消したコード（`kei build` が作るもの）も動かし、結果が違えば失敗にする。`std` と `compiler/` の全関数で週に 1 度動かす。main の CI では、seed を gcc・clang・zig でビルドした 3 つの `kei` が、同じ seed を書き出すことも確かめる

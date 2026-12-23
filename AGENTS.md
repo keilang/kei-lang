@@ -37,6 +37,7 @@ import "std/math"                    // packages: a directory of .kei files; `pu
 type Port = Int where 1 <= self && self <= 65535   // refinement type
 
 struct Account { id: Int, balance: Int }           // value types: copies never alias
+struct Span { lo: Int, hi: Int } where self.lo <= self.hi   // holds of every Span; proved where one is made, passed, returned or stored
 enum Tx { Deposit(Int), Withdraw(Int), Freeze }
 struct Pair<A, B> { a: A, b: B }                   // generics; type arguments are inferred
 // Option<T> (Some/None) and Result<T, E> (Ok/Err) need no import;
@@ -86,7 +87,7 @@ Capabilities: `main(io: Io)` receives the root capability. Functions that touch 
 
 Function values: a parameter can have a function type `fn(Int) -> Bool`; pass a named function or a lambda `fn(x: Int) -> Bool { return x > k }` (parameter and result types are required, the body is a single `return`, and outer variables are copied in). Function values exist only as arguments: no `let`, fields or return values (`K0227`), and no recursion through them (`K0228`). In contracts, `pre(f, x)` states that `f`'s `requires` holds for `x`. `std/arrays` has `map`, `filter`, `fold`, `any` and `all` (see `tests/closures/ok.kei`).
 
-Maps and sets: `std/strmap` (`Str` keys) and `std/intmap` (`Int` keys) provide `Map<V>` (`new`, `put`, `get`, `contains`, `remove`, `size`, `key_at`, `value_at`) and `Set` (`new_set`, `set_add`, `set_has`, ...); `std/hashmap` provides `Map<K, V>` and `Set<K>` with the same functions for any key type with `Hash` (every base type but `F64`, and the structs and enums made of them). Every operation on an existing map requires and preserves the invariant `ok(m)` (`set_ok(s)` for `Set`), so a loop that modifies a map needs `invariant strmap.ok(m)` (see `tests/maps/words.kei`).
+Maps and sets: `std/strmap` (`Str` keys) and `std/intmap` (`Int` keys) provide `Map<V>` (`new`, `put`, `get`, `contains`, `remove`, `size`, `key_at`, `value_at`) and `Set` (`new_set`, `set_add`, `set_has`, ...); `std/hashmap` provides `Map<K, V>` and `Set<K>` with the same functions for any key type with `Hash` (every base type but `F64`, and the structs and enums made of them). What keeps a map in order is the `where` of its type: write nothing about it in contracts or invariants (see `tests/maps/words.kei`).
 
 Things that do not exist, on purpose: null, exceptions, implicit conversions, overloading, macros, global mutable state and shadowing. There is one way to write each thing.
 

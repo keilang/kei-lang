@@ -1,0 +1,22 @@
+// At run time a value is checked where it is used as the struct, also in
+// `kei test`, which is what finds a mistake without the solver.
+struct Span { lo: Int, hi: Int } where self.lo <= self.hi
+
+fn made(a: Int, b: Int) -> Span { return Span { lo: a, hi: b } }
+
+fn moved(s: Span) -> Span {
+    var t = s
+    t.lo = 5
+    return t
+}
+
+fn kept(inout s: Span) { s.hi = 5 }
+
+fn mended(s: Span) -> Span {
+    var t = s
+    t.lo = 5
+    if t.hi < 5 { t.hi = 5 }
+    return t
+}
+
+fn main() {}

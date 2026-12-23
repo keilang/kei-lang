@@ -46,7 +46,7 @@ pub fn unused_decls(path: Str, units: [load.Unit]) -> [load.Diag] {
     out = []
     var i = 0
     while i < len(cands)
-        invariant 0 <= i && strmap.set_ok(known)
+        invariant 0 <= i
         decreases len(cands) - i
     {
         let c = cands[i]
@@ -114,14 +114,14 @@ fn used_names(units: [load.Unit]) -> [Str] {
     var seen = strmap.new_set()
     var u = 0
     while u < len(units)
-        invariant 0 <= u && strmap.set_ok(seen)
+        invariant 0 <= u
         decreases len(units) - u
     {
         let p = units[u].p
         let decls = variant_decls(p)
         var k = 0
         while k < len(p.nodes)
-            invariant 0 <= k && strmap.set_ok(seen)
+            invariant 0 <= k
             decreases len(p.nodes) - k
         {
             if is_reference(p.nodes[k].kind) && !(p.nodes[k].kind == "variant" && has_int(decls, k)) && !strmap.set_has(seen, p.nodes[k].text) {
@@ -136,12 +136,11 @@ fn used_names(units: [load.Unit]) -> [Str] {
 }
 
 fn set_of(xs: [Str]) -> strmap.Set
-    ensures strmap.set_ok(result)
 {
     var out = strmap.new_set()
     var i = 0
     while i < len(xs)
-        invariant 0 <= i && strmap.set_ok(out)
+        invariant 0 <= i
         decreases len(xs) - i
     {
         let new = strmap.set_add(&out, xs[i])

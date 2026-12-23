@@ -16,7 +16,7 @@ import "github.com/keilang/kei-lang/compiler/parse"
 
 struct Field { name: Str, ty: Str }
 // `tps` are the type parameters of a generic declaration (empty otherwise)
-struct SDecl { name: Str, unit: Int, node: Int, fields: [Field], tps: [Str] }
+struct SDecl { name: Str, unit: Int, node: Int, fields: [Field], tps: [Str], pred: Int }
 struct VDecl { name: Str, fields: [Str] }
 struct EDecl { name: Str, unit: Int, node: Int, variants: [VDecl], tps: [Str] }
 struct TDecl { name: Str, unit: Int, node: Int, base: Str, pred: Int }
@@ -56,6 +56,10 @@ struct Var { ty: Str, can_set: Bool, found: Bool }
 // Edges of one node of a graph (by node index).
 struct Adj { to: [Int] }
 
+// The `where` of the generic struct `name` needs constraint `con` of its type
+// parameter number `param`: `Map<K, V>` needs `Hash` of `K` (ADR 0131).
+struct Need { name: Str, param: Int, con: Str }
+
 struct Ck {
     prog: Prog,
     diags: [load.Diag],
@@ -83,6 +87,7 @@ struct Ck {
     // type parameters in scope, and the constraints of each ("Ord+Eq", "")
     tvars: [Str],
     tbounds: [Str],
+    needs: [Need],
     // the type the context expects of the expression being checked, or ""
     want: Str,
     // instance names chosen for nodes: (unit, node, name), for compiler/mono
@@ -220,6 +225,7 @@ fn expr_body(p: parse.P, body: Int) -> Int {
 
 fn struct_of(p: parse.P, ui: Int, k: Int) -> SDecl {
     let n = parse.node(p, k)
+    var pred = -1
     var fs = array(0, Field { name: "", ty: "" })
     var j = 0
     while j < len(n.kids)
@@ -227,10 +233,14 @@ fn struct_of(p: parse.P, ui: Int, k: Int) -> SDecl {
         decreases len(n.kids) - j
     {
         let fd = parse.node(p, n.kids[j])
-        fs = push(fs, Field { name: fd.text, ty: tstr(p, kid(fd, 0)) })
+        if fd.kind == "where" {
+            pred = kid(fd, 0)
+        } else {
+            fs = push(fs, Field { name: fd.text, ty: tstr(p, kid(fd, 0)) })
+        }
         j = j + 1
     }
-    return SDecl { name: n.text, unit: ui, node: k, fields: fs, tps: tps_of(p, k) }
+    return SDecl { name: n.text, unit: ui, node: k, fields: fs, tps: tps_of(p, k), pred: pred }
 }
 
 fn enum_of(p: parse.P, ui: Int, k: Int) -> EDecl {
@@ -316,7 +326,7 @@ fn empty_fn() -> FDecl {
 }
 
 fn empty_struct() -> SDecl {
-    return SDecl { name: "", unit: 0, node: -1, fields: array(0, Field { name: "", ty: "" }), tps: array(0, "") }
+    return SDecl { name: "", unit: 0, node: -1, fields: array(0, Field { name: "", ty: "" }), tps: array(0, ""), pred: -1 }
 }
 
 fn empty_enum() -> EDecl {
@@ -478,7 +488,7 @@ fn struct_inst(g: Prog, t: Str) -> SDecl {
         fs = push(fs, Field { name: s.fields[j].name, ty: mono.subst(s.fields[j].ty, s.tps, args) })
         j = j + 1
     }
-    return SDecl { name: t, unit: s.unit, node: s.node, fields: fs, tps: array(0, "") }
+    return SDecl { name: t, unit: s.unit, node: s.node, fields: fs, tps: array(0, ""), pred: -1 }
 }
 
 // The enum a type names, with the type arguments of an instance substituted.
@@ -1565,17 +1575,9 @@ fn check_aliases(inout c: Ck) {
         if !(b == "Int" || b == "Bool" || b == "Str" || b == "F64" || b == "std/core.U64") {
             err(&c, "K0202", t.node, "refinement types must refine Int, Bool, Str, F64, U64, or another refinement")
         }
-        c.self_ty = b
         c.pkg = package_of(t.name)
-        push_frame(&c)
-        let fuel = fuel_of(c)
-        let pt = expr(&c, t.pred, 1, fuel)
-        pop_frame(&c)
+        self_pred(&c, b, t.pred)
         c.pkg = ""
-        c.self_ty = ""
-        if pt != "" && !compatible(c, "Bool", pt) {
-            err(&c, "K0202", t.pred, "refinement predicate must be Bool")
-        }
         i = i + 1
     }
 }
@@ -1684,6 +1686,7 @@ fn named_type(inout c: Ck, t: Str, k: Int, fuel: Int)
         value_type(&c, args[i], k, fuel - 1)
         i = i + 1
     }
+    needs_met(&c, t, k)
     let fts = inst_field_types(c.prog, t)
     i = 0
     while i < len(fts)
@@ -1695,6 +1698,7 @@ fn named_type(inout c: Ck, t: Str, k: Int, fuel: Int)
             return
         }
         note_array(&c, fts[i])
+        needs_met(&c, fts[i], k)
         i = i + 1
     }
 }
@@ -1725,10 +1729,105 @@ fn check_structs(inout c: Ck) {
             check_value_type(&c, f.ty, s.node)
             j = j + 1
         }
+        if s.pred >= 0 {
+            // what it needs of a type parameter is asked of each type argument
+            c.tbounds = array(len(s.tps), all_constraints())
+            self_pred(&c, self_type(s), s.pred)
+            c.tbounds = array(0, "")
+        }
         i = i + 1
     }
     c.pkg = ""
     c.tvars = array(0, "")
+}
+
+fn all_constraints() -> Str {
+    return "Eq+Ord+Hash+Show"
+}
+
+// What each `where` of a generic struct needs of the type parameters: a
+// constraint without which it has an error.
+fn note_needs(inout c: Ck) {
+    let g = c.prog
+    for i in 0..len(g.structs) {
+        let s = g.structs[i]
+        if s.pred >= 0 && len(s.tps) > 0 {
+            var probe = c
+            probe.cur = s.unit
+            probe.pkg = package_of(s.name)
+            probe.tvars = s.tps
+            probe.tbounds = array(len(s.tps), all_constraints())
+            var all = probe
+            self_pred(&all, self_type(s), s.pred)
+            let cons = split_plus(all_constraints())
+            for j in 0..len(s.tps) {
+                for m in 0..len(cons) {
+                    var one = probe
+                    if j < len(one.tbounds) {
+                        one.tbounds[j] = without(cons, m)
+                    }
+                    self_pred(&one, self_type(s), s.pred)
+                    if len(one.diags) > len(all.diags) {
+                        c.needs = push(c.needs, Need { name: s.name, param: j, con: cons[m] })
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The constraints cons but number m, as a type parameter declares them.
+fn without(cons: [Str], m: Int) -> Str {
+    var out = array(0, "")
+    for i in 0..len(cons) {
+        if i != m {
+            out = push(out, cons[i])
+        }
+    }
+    return mono.join(out, "+")
+}
+
+// Reports the type arguments of t, at node k, that lack what the `where` of
+// its struct needs. That of a type parameter is asked where it is known.
+fn needs_met(inout c: Ck, t: Str, k: Int) {
+    if len(c.needs) == 0 || !mono.has_args(t) {
+        return
+    }
+    let h = mono.head(t)
+    let args = mono.targs(t)
+    let needs = c.needs
+    for i in 0..len(needs) {
+        let x = needs[i]
+        if x.name == h && 0 <= x.param && x.param < len(args) {
+            let a = args[x.param]
+            if !mono.mentions_any(a, c.tvars) && !has_con(c, a, x.con, array(0, ""), con_fuel(c)) {
+                lacks(&c, k, "the `where` of " + q(show_type(h)), a, x.con)
+                return
+            }
+        }
+    }
+}
+
+// The type of `self` in the `where` of s: `S`, or `S<A,B>` with the type
+// parameters of a generic one.
+fn self_type(s: SDecl) -> Str {
+    if len(s.tps) == 0 {
+        return s.name
+    }
+    return s.name + "<" + mono.join(s.tps, ",") + ">"
+}
+
+// Checks the condition of a `where`, about a `self` of type t.
+fn self_pred(inout c: Ck, t: Str, pred: Int) {
+    c.self_ty = t
+    push_frame(&c)
+    let fuel = fuel_of(c)
+    let pt = expr(&c, pred, 1, fuel)
+    pop_frame(&c)
+    c.self_ty = ""
+    if pt != "" && !compatible(c, "Bool", pt) {
+        err(&c, "K0202", pred, "refinement predicate must be Bool")
+    }
 }
 
 fn check_enums(inout c: Ck) {
@@ -3741,7 +3840,7 @@ fn expr_var(inout c: Ck, k: Int, name: Str, want: Str, fn_ok: Bool, md: Int, g: 
         if c.self_ty != "" {
             return c.self_ty
         }
-        err(&c, "K0201", k, "`self` is only valid in a refinement type predicate")
+        err(&c, "K0201", k, "`self` is only valid in the `where` of a type")
         return ""
     }
     if v.found && is_task(v.ty) {
@@ -4788,6 +4887,7 @@ fn expr_lit(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, g: Int) -> S
         let inst = name + "<" + mono.join(binds, ",") + ">"
         s = struct_inst(c.prog, inst)
         record(&c, k, inst)
+        needs_met(&c, inst, k)
     }
     var given = array(0, "")
     var i = 0
@@ -6126,7 +6226,7 @@ pub fn check_all(units: [load.Unit]) -> Checked {
     let g = program_of(units)
     var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }), vars: array(0, frame()),
         result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, ghost: false, ex_assert: false, ex_call: false, in_ensures: false, cur: 0, io_fn: false, loops: 0,
-        tvars: array(0, ""), tbounds: array(0, ""), want: "", ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "", pkg: "",
+        tvars: array(0, ""), tbounds: array(0, ""), needs: array(0, Need { name: "", param: 0, con: "" }), want: "", ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "", pkg: "",
         arr_f: array(0, ""), arr_t: array(0, ""), gc_u: array(0, 0), gc_k: array(0, 0), gc_f: array(0, ""), gc_i: array(0, ""),
         fn_ret: "", try_ok: false, fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
         scopes: array(0, ""), scope_cancel: array(0, 0), spawn_ok: false, spawn_stmt: false,
@@ -6136,6 +6236,7 @@ pub fn check_all(units: [load.Unit]) -> Checked {
     check_generics(&c)
     check_constraints(&c)
     check_aliases(&c)
+    note_needs(&c)
     check_structs(&c)
     check_enums(&c)
     check_recursive_types(&c)

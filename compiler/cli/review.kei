@@ -16,7 +16,6 @@ import "std/fs"
 import "std/json"
 import "std/rand"
 import "std/encoding"
-import "std/strmap"
 import "github.com/keilang/kei-lang/compiler/decls"
 import "github.com/keilang/kei-lang/compiler/lex"
 
@@ -666,7 +665,6 @@ fn flag_true(v: json.Json, key: Str) -> Bool {
 
 // The entries of v[key] by name (a later one replaces an earlier one).
 fn by_name(c: MaybeJson, key: Str) -> JMap
-    ensures strmap.ok(result.idx)
 {
     var m = jmap()
     if !c.has {
@@ -675,7 +673,7 @@ fn by_name(c: MaybeJson, key: Str) -> JMap
     let xs = items(c.v, key)
     var i = 0
     while i < len(xs)
-        invariant 0 <= i && strmap.ok(m.idx)
+        invariant 0 <= i
         decreases len(xs) - i
     {
         jput(&m, jtext(xs[i], "name"), xs[i])
@@ -685,7 +683,6 @@ fn by_name(c: MaybeJson, key: Str) -> JMap
 }
 
 fn jat(m: JMap, k: Str) -> json.Json
-    requires strmap.ok(m.idx)
 {
     match jget(m, k) {
         Some(v) => {
@@ -698,7 +695,6 @@ fn jat(m: JMap, k: Str) -> json.Json
 }
 
 fn sorted_names(m: JMap) -> [Str]
-    requires strmap.ok(m.idx)
 {
     return sort_strs(keys_of(m))
 }
@@ -1382,7 +1378,6 @@ fn extern_keys(c: MaybeJson) -> [Str] {
 }
 
 fn protocol_map(c: MaybeJson) -> JMap
-    ensures strmap.ok(result.idx)
 {
     var m = jmap()
     if !c.has {
@@ -1391,7 +1386,7 @@ fn protocol_map(c: MaybeJson) -> JMap
     let xs = items(c.v, "protocols")
     var i = 0
     while i < len(xs)
-        invariant 0 <= i && strmap.ok(m.idx)
+        invariant 0 <= i
         decreases len(xs) - i
     {
         jput(&m, jtext(xs[i], "name"), json.Text(jtext(xs[i], "assurance")))
@@ -1527,7 +1522,6 @@ struct LockRecord {
 
 // The entries of a record by name, each as its lines.
 fn record_entries(t: Str) -> LockRecord
-    ensures strmap.ok(result.m.idx)
 {
     var m = jmap()
     if t == "" {
@@ -1545,14 +1539,14 @@ fn record_entries(t: Str) -> LockRecord
     let groups = ["functions", "definitions", "types"]
     var g = 0
     while g < len(groups)
-        invariant 0 <= g && strmap.ok(m.idx)
+        invariant 0 <= g
         decreases len(groups) - g
     {
         match jfield(v, groups[g]) {
             json.Arr(xs) => {
                 var i = 0
                 while i < len(xs)
-                    invariant 0 <= i && strmap.ok(m.idx)
+                    invariant 0 <= i
                     decreases len(xs) - i
                 {
                     let it = xs[i]

@@ -935,9 +935,9 @@ fn replay_verdict(nt: Note, name: Str, run: Ran, res: [json.Json], seed: Int, ob
     let pbt_fail = pbt >= 0 && pbt < len(res) && member_text(res[pbt], "status") == "fail"
     // a run that stopped at another check says nothing yet about
     // this one
-    let post = contains(nt.d.msg, "cannot prove postcondition")
-    let own_here = own_fail && same_check(res[own], dline, post)
-    let pbt_here = pbt_fail && same_check(res[pbt], dline, post)
+    let at_end = checked_at_end(nt.d.msg)
+    let own_here = own_fail && same_check(res[own], dline, at_end)
+    let pbt_here = pbt_fail && same_check(res[pbt], dline, at_end)
     if own_here && own >= 0 && own < len(res) {
         let r = res[own]
         confirmed = confirm(confirmed, name, input, r)
@@ -1072,7 +1072,7 @@ fn undecided(nt: Note, name: Str, run: Ran, res: [json.Json], seed: Int, obj: St
     for i in 0..2 {
         let k = if i == 0 { own } else { tested }
         if 0 <= k && k < len(res) && member_text(res[k], "status") == "fail" {
-            let same = same_check(res[k], dline, false)
+            let same = same_check(res[k], dline, "")
                 || (contains(nt.d.msg, "could not decide postcondition") && same_clause(infos, name, res[k], nt.d.line))
             if at < 0 || (same && !here) {
                 at = k
@@ -1134,11 +1134,21 @@ fn when_run(r: json.Json) -> Str {
     return "took longer than " + field_shown(r, "seconds") + " s when run"
 }
 
-// Whether a failed run r stopped at the diagnostic's check: at its line,
-// or, for a postcondition (whose parts may sit on other lines than the one
-// the run names), at any postcondition.
-fn same_check(r: json.Json, dline: Str, post: Bool) -> Bool {
-    return field_shown(r, "line") == dline || (post && starts(member_text(r, "message"), "postcondition"))
+// What a run says of a check that it makes when the function has returned, for
+// the diagnostic msg, or "" for the check of a line. The proof names the
+// `return` or the part of the `ensures`; the run names the function.
+fn checked_at_end(msg: Str) -> Str {
+    if contains(msg, "cannot prove postcondition") {
+        return "postcondition"
+    }
+    let typed = "return value satisfies its type"
+    return if contains(msg, "cannot prove " + typed) { typed } else { "" }
+}
+
+// Whether a failed run r stopped at the diagnostic's check: at its line, or at
+// what is checked at the end (`checked_at_end`).
+fn same_check(r: json.Json, dline: Str, at_end: Str) -> Bool {
+    return field_shown(r, "line") == dline || (at_end != "" && starts(member_text(r, "message"), at_end))
 }
 
 // Whether a run r of function `name` failed at the `ensures` clause that has a
