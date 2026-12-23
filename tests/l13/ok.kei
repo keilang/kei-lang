@@ -1,0 +1,136 @@
+// Structs and enums that declare `Json` (roadmap L13, ADR 0133).
+import "std/json"
+import "std/strmap"
+
+type Port = Int where 0 < self && self < 65536
+
+struct Db: Json {
+    url: Str,
+    pool: Int,
+}
+
+struct Config: Json {
+    name: Str,
+    port: Port,
+    rate: F64,
+    debug: Bool,
+    tags: [Str],
+    db: Db,
+    note: Option<Str>,
+    env: strmap.Map<Int>,
+    extra: json.Json,
+}
+
+// the condition is checked before the value is made
+struct Span: Json {
+    lo: Int,
+    hi: Int,
+} where self.lo <= self.hi
+
+struct Page<T>: Json {
+    items: [T],
+    next: Option<Int>,
+}
+
+enum Shape: Json {
+    Dot,
+    Circle "circle"(Int),
+    Rect(F64, F64),
+}
+
+struct Item: Json {
+    kind "type": Str,
+    size: Int,
+}
+
+// `Config` holds: the type of `port` is part of what was read
+fn load(text: Str) -> Result<Port, json.JsonError> {
+    let c: Config = json.decode(text)?
+    return Ok(c.port)
+}
+
+fn width(text: Str) -> Result<Int, json.JsonError>
+    ensures match result { Ok(n) => n >= 0, Err(_) => true }
+{
+    let s: Span = json.decode(text)?
+    if s.lo < -1000 || s.hi > 1000 {
+        return Ok(0)
+    }
+    return Ok(s.hi - s.lo)
+}
+
+// text read as a T and written again
+fn again<T: Json>(io: Io, x: Result<T, json.JsonError>) {
+    match x {
+        Ok(v) => {
+            match json.encode(v) {
+                Ok(t) => {
+                    println(io, t)
+                }
+                Err(e) => {
+                    println(io, "cannot write: " + json.describe(e))
+                }
+            }
+        }
+        Err(e) => {
+            println(io, json.describe(e))
+        }
+    }
+}
+
+fn config(io: Io, text: Str) {
+    let r: Result<Config, json.JsonError> = json.decode(text)
+    again(io, r)
+}
+
+fn shapes(io: Io, text: Str) {
+    let r: Result<Page<Shape>, json.JsonError> = json.decode(text)
+    again(io, r)
+}
+
+fn main(io: Io) {
+    config(io, "{\"name\":\"a\",\"port\":80,\"rate\":1.5,\"debug\":true,\"tags\":[\"x\",\"y\"],\"db\":{\"url\":\"u\",\"pool\":3},\"env\":{\"a\":1},\"extra\":[1,null],\"more\":1}")
+    config(io, "{\"name\":\"a\",\"port\":80,\"rate\":2,\"debug\":true,\"tags\":[],\"db\":{\"url\":\"u\",\"pool\":3},\"note\":\"n\",\"env\":{},\"extra\":0.10}")
+    // the port is out of range, a key is missing, a kind is wrong
+    config(io, "{\"name\":\"a\",\"port\":0,\"rate\":1.5}")
+    config(io, "{\"name\":\"a\",\"port\":80}")
+    config(io, "{\"name\":\"a\",\"port\":80,\"rate\":1,\"debug\":true,\"tags\":[\"x\",1]}")
+    config(io, "{\"name\":\"a\",\"port\":80,\"rate\":1,\"debug\":true,\"tags\":[],\"db\":{\"url\":\"u\",\"pool\":\"3\"}}")
+    config(io, "{\"name\":")
+    config(io, "[]")
+    shapes(io, "{\"items\":[\"Dot\",{\"circle\":3},{\"Rect\":[1,2.5]}],\"next\":2}")
+    shapes(io, "{\"items\":[\"dot\"]}")
+    shapes(io, "{\"items\":[{\"Rect\":[1]}]}")
+    shapes(io, "{\"items\":[{\"Rect\":[1,\"\"]}],\"next\":null}")
+    let spans: Result<[Span], json.JsonError> = json.decode("[{\"lo\":1,\"hi\":2},{\"lo\":3,\"hi\":2}]")
+    again(io, spans)
+    let items: Result<[Item], json.JsonError> = json.decode("[{\"type\":\"a\",\"size\":2}]")
+    again(io, items)
+    // an unknown key is passed over, or refused when asked to
+    var o = json.defaults()
+    let loose: Result<Item, json.JsonError> = json.decode_with("{\"type\":\"a\",\"siz\":1,\"size\":2}", o)
+    again(io, loose)
+    o.unknown_keys = false
+    let strict: Result<Item, json.JsonError> = json.decode_with("{\"type\":\"a\",\"siz\":1,\"size\":2}", o)
+    again(io, strict)
+    match load("{\"port\":99999}") {
+        Ok(p) => {
+            println(io, to_str(p))
+        }
+        Err(e) => {
+            println(io, json.describe(e))
+        }
+    }
+    match width("{\"lo\":3,\"hi\":10}") {
+        Ok(n) => {
+            println(io, to_str(n))
+        }
+        Err(e) => {
+            println(io, json.describe(e))
+        }
+    }
+    let ns: Result<[Int], json.JsonError> = json.decode("[1,2.5]")
+    again(io, ns)
+    let big: Result<[Int], json.JsonError> = json.decode("[9223372036854775807,9223372036854775808]")
+    again(io, big)
+}

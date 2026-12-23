@@ -1,0 +1,41 @@
+// What is written is read again as the same value: `kei test` tries it on
+// values of every kind of part.
+import "std/json"
+
+type Percent = Int where 0 <= self && self <= 100
+
+struct Span: Json { lo: Int, hi: Int } where self.lo <= self.hi
+
+enum Shape: Json { Dot "a point", Circle(F64), Named "named \"x\""(Str, Option<Int>, Bool) }
+
+struct All<T>: Json {
+    i: Int,
+    f: F64,
+    s "the text": Str,
+    b: Bool,
+    p: Percent,
+    xs: [Str],
+    span: Option<Span>,
+    shape: Shape,
+    more: T,
+}
+
+fn floats(x: F64) -> Result<F64, json.JsonError>
+    ensures result == Ok(x)
+{
+    return json.from_json(json.to_json(x), json.defaults())
+}
+
+fn values(x: All<Option<Shape>>) -> Result<All<Option<Shape>>, json.JsonError>
+    ensures result == Ok(x)
+{
+    return json.from_json(json.to_json(x), json.defaults())
+}
+
+// also through text, which is always valid Unicode
+fn texts(x: All<[Span]>) -> Result<All<[Span]>, json.JsonError>
+    ensures match result { Ok(y) => y == x, Err(e) => e.reason == "string is not valid UTF-8" }
+{
+    let t = json.encode(x)?
+    return json.decode(t)
+}

@@ -1,0 +1,70 @@
+// Kei by Example: JSON
+//
+// A struct or an enum that declares `Json` can be read from JSON and
+// written as JSON. Reading checks everything the type says: a missing key,
+// a value of another kind and a value that breaks a `where` are all an
+// `Err` that says where the mistake is. So once a `Config` is there, the
+// prover knows that its port is a `Port`.
+
+import "std/json"
+
+type Port = Int where 0 < self && self < 65536
+
+struct Server: Json {
+    host: Str,
+    port: Port,
+}
+
+struct Config: Json {
+    name: Str,
+    // `kind` in Kei, `type` in JSON
+    kind "type": Str,
+    servers: [Server],
+    // may be left out
+    note: Option<Str>,
+}
+
+fn load(text: Str) -> Result<Config, json.JsonError> {
+    let c: Config = json.decode(text)?
+    return Ok(c)
+}
+
+// No check is needed here: every `Port` is below 65536.
+fn next(s: Server) -> Int
+    ensures result <= 65536
+{
+    return s.port + 1
+}
+
+fn show(io: Io, text: Str) {
+    match load(text) {
+        Ok(c) => {
+            for i in 0..len(c.servers) {
+                println(io, c.servers[i].host + " " + to_str(next(c.servers[i])))
+            }
+            match json.encode(c) {
+                Ok(t) => {
+                    println(io, t)
+                }
+                Err(e) => {
+                    println(io, json.describe(e))
+                }
+            }
+        }
+        Err(e) => {
+            println(io, "error: " + json.describe(e))
+        }
+    }
+}
+
+fn main(io: Io) {
+    show(io, "{\"name\": \"shop\", \"type\": \"web\", \"servers\": [{\"host\": \"a\", \"port\": 8080}]}")
+    show(io, "{\"name\": \"shop\", \"type\": \"web\", \"servers\": [{\"host\": \"a\", \"port\": 0}]}")
+    show(io, "{\"name\": \"shop\", \"servers\": []}")
+}
+
+// Output:
+// a 8081
+// {"name":"shop","type":"web","servers":[{"host":"a","port":8080}]}
+// error: servers[0].port: the value is not a valid `Port`
+// error: type: missing

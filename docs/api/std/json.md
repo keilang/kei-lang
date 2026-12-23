@@ -11,6 +11,13 @@ than `max_depth` are all rejected with the offset of the offending byte,
 never repaired. Numbers keep their exact text (`Num("1.50")`), so nothing
 is rounded; `as_int` converts integers.
 
+A type of your own that declares `Json` is read and written as it stands:
+
+    struct Config: Json { name: Str, port: Port, note: Option<Str> }
+
+    let c: Config = json.decode(text)?
+    let s = json.encode(c)?
+
 ## Contents
 
 - [`Json`](#json)
@@ -32,6 +39,11 @@ is rounded; `as_int` converts integers.
 - [`as_int`](#as_int)
 - [`is_null`](#is_null)
 - [`equal`](#equal)
+- [`to_json`](#to_json)
+- [`from_json`](#from_json)
+- [`decode`](#decode)
+- [`decode_with`](#decode_with)
+- [`describe`](#describe)
 
 ## Types
 
@@ -67,11 +79,14 @@ pub struct Member {
 pub struct JsonError {
     at: Int,
     reason: Str,
+    path: Str,
 }
 ```
 
-Why parsing or encoding failed: the offset of the offending byte in the
-input (for `encode`, 0) and a short reason.
+Why parsing, encoding or reading a value failed: a short reason, and where.
+`at` is the offset of the offending byte in text that is not JSON, else 0;
+`path` leads to the part of a value that is not what a type asks for
+(`db.pool`, `tags[2]`), else it is empty.
 
 ### `Options`
 
@@ -81,6 +96,9 @@ pub struct Options {
     max_depth: Int,
     // longer input is rejected before parsing
     max_bytes: Int,
+    // members that a type has no field for are passed over; `false` makes
+    // them an error, which finds a misspelt key in a file written by hand
+    unknown_keys: Bool,
 }
 ```
 
@@ -92,11 +110,11 @@ pub struct Options {
 pub fn defaults() -> Options
     ensures 1 <= result.max_depth && result.max_depth <= 100000 && 0 <= result.max_bytes
 {
-    return Options { max_depth: 1000, max_bytes: 16777216 }
+    return Options { max_depth: 1000, max_bytes: 16777216, unknown_keys: true }
 }
 ```
 
-1000 levels of nesting and 16 MiB of input.
+1000 levels of nesting and 16 MiB of input; unknown keys are passed over.
 
 ### `is_number`
 
@@ -130,7 +148,7 @@ Parses one JSON value, optionally surrounded by whitespace.
 ### `encode`
 
 ```kei
-pub fn encode(v: Json) -> Result<Str, JsonError>
+pub fn encode<T: Json>(x: T) -> Result<Str, JsonError>
 ```
 
 The value as compact JSON text. Fails for a number whose text is not a
@@ -219,3 +237,49 @@ pub fn equal(a: Json, b: Json) -> Bool {
 
 Whether a and b are the same value (numbers compare by text; object
 members in order). Values nested deeper than 10000 levels compare unequal.
+
+### `to_json`
+
+```kei
+pub fn to_json<T: Json>(x: T) -> Json {
+    return __json_from(x)
+}
+```
+
+x as a JSON value.
+
+### `from_json`
+
+```kei
+pub fn from_json<T: Json>(v: Json, o: Options) -> Result<T, JsonError> {
+    return __json_into(v, o)
+}
+```
+
+The value of type T that v stands for. It is an error for a field to be
+missing (unless it is an `Option`), to have another kind of value, or not
+to satisfy its type.
+
+### `decode`
+
+```kei
+pub fn decode<T: Json>(s: Str) -> Result<T, JsonError> {
+    return decode_with(s, defaults())
+}
+```
+
+Reads a value of type T from JSON text with the default options.
+
+### `decode_with`
+
+```kei
+pub fn decode_with<T: Json>(s: Str, o: Options) -> Result<T, JsonError>
+```
+
+### `describe`
+
+```kei
+pub fn describe(e: JsonError) -> Str
+```
+
+What went wrong, in one line for a person.

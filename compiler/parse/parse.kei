@@ -2594,6 +2594,44 @@ fn capability_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     return k
 }
 
+// The name that a field or a variant has in JSON, when a string follows its
+// own: `kind "type": Str`. "" if none does.
+fn json_name(toks: [lex.Token], inout p: P, derives: Str) -> Str
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures len(p.nodes) == len(old(p).nodes)
+{
+    match toks[p.pos].tok {
+        lex.StrLit(s) => {
+            if s == "" || !declares(derives, "Json") {
+                fail(toks, &p, if s == "" { "the name in JSON is empty" } else { "a name in JSON needs `: Json` after the name of the type" })
+                return ""
+            }
+            bump(toks, &p)
+            return s
+        }
+        _ => {
+            return ""
+        }
+    }
+}
+
+// Whether the list of constraints cs, joined by "+", has c.
+pub fn declares(cs: Str, c: Str) -> Bool {
+    var from = 0
+    for i in 0..len(cs)
+        invariant 0 <= from && from <= i
+    {
+        if cs[i] == '+' {
+            if substr(cs, from, i) == c {
+                return true
+            }
+            from = i + 1
+        }
+    }
+    return substr(cs, from, len(cs)) == c
+}
+
 fn struct_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
@@ -2643,6 +2681,10 @@ fn struct_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
         if p.failed {
             return -1
         }
+        let key = json_name(toks, &p, derives)
+        if p.failed {
+            return -1
+        }
         expect(toks, &p, ":", "`:`")
         if p.failed {
             return -1
@@ -2651,7 +2693,9 @@ fn struct_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
         if p.failed {
             return -1
         }
-        let fk = add(&p, mk("fdecl", f, ft.line, ft.col, [ty]))
+        var fd = mk("fdecl", f, ft.line, ft.col, [ty])
+        fd.aux = key
+        let fk = add(&p, fd)
         fields = push(fields, fk)
         more = eat(toks, &p, ",")
     }
@@ -2735,6 +2779,10 @@ fn enum_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
         if p.failed {
             return -1
         }
+        let key = json_name(toks, &p, derives)
+        if p.failed {
+            return -1
+        }
         var tys = none()
         let open = eat(toks, &p, "(")
         if open {
@@ -2759,7 +2807,9 @@ fn enum_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
                 return -1
             }
         }
-        let vk = add(&p, mk("variant", v, vt.line, vt.col, tys))
+        var vd = mk("variant", v, vt.line, vt.col, tys)
+        vd.aux = key
+        let vk = add(&p, vd)
         variants = push(variants, vk)
         more = eat(toks, &p, ",")
     }

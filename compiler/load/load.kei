@@ -8,6 +8,7 @@
 // other packages from the module (kei.mod) the main package belongs to.
 // Dependencies on other modules are not supported here yet.
 import "std/os"
+import "github.com/keilang/kei-lang/compiler/derive"
 import "github.com/keilang/kei-lang/compiler/lex"
 import "github.com/keilang/kei-lang/compiler/parse"
 import "github.com/keilang/kei-lang/compiler/stdlib"
@@ -28,6 +29,35 @@ pub struct Diag {
     // a stable name for the kind of error, for codes that cover several
     // ("" when the code alone says it; ADR 0058)
     reason: Str,
+}
+
+// The first type of p that declares `Json`, or -1.
+fn json_type(p: parse.P) -> Int {
+    for i in 0..len(p.decls) {
+        let n = parse.node(p, p.decls[i])
+        if (n.kind == "struct" || n.kind == "enum") && parse.declares(n.aux, "Json") {
+            return p.decls[i]
+        }
+    }
+    return -1
+}
+
+// A file with a type that declares `Json` has to import std/json.
+fn needs_json(inout l: L, file: Str, p: parse.P) {
+    let k = json_type(p)
+    if k < 0 {
+        return
+    }
+    let imps = imports(p)
+    for i in 0..len(imps) {
+        if imps[i].text == "std/json" {
+            return
+        }
+    }
+    let n = parse.node(p, k)
+    var d = diag("K0239", file, n.line, n.col, "`" + n.text + "` declares `Json`, but the file does not import `std/json`")
+    d.hint = "add `import \"std/json\"`"
+    add_diag(&l, d)
 }
 
 // The top-level names of a package and whether each is public.
@@ -724,8 +754,17 @@ fn load_pkg(io: Io, inout l: L, key: Str, srcs: [Src], is_main: Bool, fuel: Int)
                 lex.Tokens(toks) => {
                     match parse.parse(toks) {
                         parse.Parsed(p) => {
-                            parsed = push(parsed, p)
+                            let made = derive.with_json(p)
+                            if made.failed {
+                                var d = diag(made.ecode, s.path, made.eline, made.ecol, made.emsg)
+                                if made.ecode == "K0238" {
+                                    d.hint = "write it with `self.field`, comparisons, arithmetic and functions that are not `spec`, or convert the value in functions of your own"
+                                }
+                                add_diag(&l, d)
+                            }
+                            parsed = push(parsed, made)
                             files = push(files, s.path)
+                            needs_json(&l, s.path, p)
                         }
                         parse.ParseError(code, line, col, msg) => {
                             add_diag(&l, diag(code, s.path, line, col, msg))
@@ -830,7 +869,7 @@ fn load_pkg(io: Io, inout l: L, key: Str, srcs: [Src], is_main: Bool, fuel: Int)
             decreases len(imps) - j
         {
             let imp = imps[j]
-            if index_of(used, imp.aux) < 0 {
+            if index_of(used, imp.aux) < 0 && !(imp.text == "std/json" && json_type(p) >= 0) {
                 var d = diag("K0223", files[g], imp.line, imp.col, "package \"" + imp.text + "\" is imported but not used")
                 d.hint = "remove the import; unused imports are errors so every dependency is intentional"
                 add_diag(&l, d)

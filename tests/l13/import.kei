@@ -1,0 +1,2 @@
+// `Json` without its package.
+struct A: Json { x: Int }

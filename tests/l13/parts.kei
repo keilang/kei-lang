@@ -1,0 +1,40 @@
+// Types that cannot have `Json`, and uses of types that do not.
+import "std/json"
+
+type Letters = Str where forall i in 0..len(self): self[i] >= 65
+
+spec fn small(n: Int) -> Bool {
+    return n < 10
+}
+
+struct Plain { x: Int }
+
+struct Big: Json { x: [U64] }
+
+struct Holds: Json { x: Plain }
+
+struct Proof: Json { name: Letters }
+
+struct Twice: Json { x: Option<Option<Int>> }
+
+struct Spec: Json { x: Int } where small(self.x)
+
+enum Tree: Json { Leaf, Node(Tree, Tree) }
+
+fn write(p: Plain) -> Result<Str, json.JsonError> {
+    return json.encode([p])
+}
+
+fn read(s: Str) -> Result<Plain, json.JsonError> {
+    let p: Plain = json.decode(s)?
+    return Ok(p)
+}
+
+fn unknown(s: Str) -> Result<Int, json.JsonError> {
+    let p = json.decode(s)?
+    return Ok(1)
+}
+
+fn any<T>(x: T) -> json.Json {
+    return json.to_json(x)
+}

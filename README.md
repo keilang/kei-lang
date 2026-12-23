@@ -274,7 +274,7 @@ fn main(io: Io) {
 ```
 
 例題は [`examples/`](examples) にあります（`search.kei` 二分探索、`ledger.kei` 構造体と列挙型、`bank.kei` 入れ子の更新、`recursion.kei` 再帰と停止性、`strings.kei` 文字列、`wc/` ファイルと引数、`du/` ディレクトリの走査と日時、`modules/` パッケージ構成、`todo/`・`webserver/` Web サーバー）。
-Kei を順を追って学ぶには、証明と実行を CI で確かめている 20 本の短いプログラム [Kei by Example](docs/by-example/README.md) から始めてください。詳しくは [言語リファレンス](docs/03-language.md) を参照してください。
+Kei を順を追って学ぶには、証明と実行を CI で確かめている 21 本の短いプログラム [Kei by Example](docs/by-example/README.md) から始めてください。詳しくは [言語リファレンス](docs/03-language.md) を参照してください。
 
 ## 標準ライブラリ
 
@@ -448,7 +448,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **V7** `protocol` と有界モデル検査（`kei check-protocol`、最短の反例列、実行されない action とどの不変条件も必要としないガードの検出）
 - [x] **V8** `actor implements`（実装がプロトコルの精緻化であることの証明と、ランダムな操作列による状態付きテスト）
 - [x] **D1・D2・D3** `kei fmt`、ソース行付きの診断と `kei fix`、`kei lsp` と VS Code 拡張
-- [x] **D4** `kei doc`（契約付きの API ページ、std は [docs/api](docs/api/README.md)）とチュートリアル [Kei by Example](docs/by-example/README.md) 20 本
+- [x] **D4** `kei doc`（契約付きの API ページ、std は [docs/api](docs/api/README.md)）とチュートリアル [Kei by Example](docs/by-example/README.md) 21 本
 - [x] **D5** Z3 と Zig を同梱した配布物と `install.sh`（素の Linux コンテナと macOS でのインストールを CI で確認）、Homebrew の formula
 - [x] **L8** 文法（EBNF）を含む言語仕様 `kei spec`（参照部分が 30 ページ以内であることを CI で確認）、互換性の約束（[docs/07-compatibility.md](docs/07-compatibility.md)）、削除した関数の表（`compiler/migrate`）による診断と `kei fix` での自動移行、`kei.mod` の言語の版
 - [x] **P1** ベンチ 10 本（数値・文字列・配列・構造体・再帰的なデータ・ハッシュ表・JSON・HTTP）と C・Go 版、10% 以上の悪化を CI で警告、[結果の表](bench/README.md#results)を `main` への push で自動更新
@@ -480,6 +480,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **L12** `struct Span { lo: Int, hi: Int } where self.lo <= self.hi` のように、フィールドにまたがる条件を型に書ける。標準ライブラリのマップを使うループに、不変条件 `strmap.ok(m)` を書かなくてよくなった
 - [x] **V24** 平均・割合・距離のような `F64` の計算が有限であることを、値の大きさから数秒以内に証明する
 - [x] **S12** `strconv.parse_float` は文字列を最も近い `F64` に読む。C のライブラリは使わず、Kei だけで書いてある
+- [x] **L13** `struct Config: Json { name: Str, port: Port }` と宣言した型は、JSON と相互に変換できる。読んだ値は型の `where` を満たし、エラーは `db.pool: expected an integer, found a string` のように場所を言う
 - [x] **R7** 証明の外にある部分を確かめる: `kei test --erased` は、実行時の検査を消したコードも同じ入力で動かして結果を比べる。CI は、gcc・clang・zig で作った 3 つの `kei` が同じ seed を書き出すことを確かめる
 - [x] **D13** 試用で残った 3 点: `kei fix` が `main` の結果型と `con.println(x)` も直す、後ろの `ensures` の反例を実行して前の `ensures` で止まったら、そう示す、`install.sh` が最新版を調べられないときに `KEI_VERSION` の指定を案内する
 - [x] **D12** 組み込みと同じ名前の関数（`push` など）には、その旨を伝えるエラーを 1 つだけ出す

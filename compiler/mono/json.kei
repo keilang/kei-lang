@@ -1,0 +1,203 @@
+// ---- JSON (roadmap L13, ADR 0133)
+//
+// `to_json<T>` and `from_json<T>` of std/json are what every reader and writer
+// of JSON goes through. Their bodies are `__json_from(x)` and
+// `__json_into(v, o)`, which the checker marks with T. In an instance, each
+// becomes a call of the function for that type:
+//
+//   Int, F64, Bool, Str, Json        one of std/json's own
+//   [E], Option<E>, strmap.Map<E>    a generic one of std/json, for E
+//   struct S, enum S                 S$json and S$of_json (see compiler/derive)
+//   type A = B where P               the one for B; reading checks P as well
+
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/parse"
+
+// The function of std/json called n, for the type argument e ("" for none).
+fn json_fn(n: Str, e: Str) -> Str {
+    if e == "" {
+        return "std/json." + n
+    }
+    return "std/json." + n + "<" + e + ">"
+}
+
+// What std/json calls the type t that it reads and writes itself, and the
+// type of the parts of t.
+struct OwnJson { name: Str, elem: Str }
+
+fn own_json(t: Str) -> OwnJson {
+    if is_array(t) && len(t) >= 2 {
+        return OwnJson { name: "list", elem: substr(t, 1, len(t) - 1) }
+    }
+    let h = head(t)
+    let xs = targs(t)
+    if len(xs) == 1 && (h == "std/core.Option" || h == "std/strmap.Map") {
+        return OwnJson { name: if h == "std/core.Option" { "option" } else { "map" }, elem: xs[0] }
+    }
+    let n = if t == "Int" { "int" } else if t == "F64" { "float" } else if t == "Bool" { "bool" } else if t == "Str" { "str" } else if t == "std/json.Json" { "json" } else { "" }
+    return OwnJson { name: n, elem: "" }
+}
+
+// The function that turns a value of type t into JSON (way "from"), or JSON
+// into such a value (way "into").
+fn json_target(units: [load.Unit], way: Str, t: Str) -> Str {
+    let b = if way == "from" { unalias(units, t) } else { t }
+    let own = own_json(b)
+    if own.name != "" {
+        return json_fn(own.name + "_" + way, own.elem)
+    }
+    if unalias(units, b) != b {
+        return "std/json.type_into<" + b + ">"
+    }
+    let h = head(b)
+    let args = if len(h) <= len(b) { substr(b, len(h), len(b)) } else { "" }
+    return h + (if way == "from" { "$json" } else { "$of_json" }) + args
+}
+
+// The type in the name of a `__json_WAY<T>` call.
+fn json_arg(text: Str, way: Str) -> Str {
+    let xs = targs(text)
+    if len(xs) == 1 && head(text) == "__json_" + way {
+        return xs[0]
+    }
+    return ""
+}
+
+// Turn the marked calls from node `from` of unit u on into calls of the
+// functions they stand for, adding the ones that read a `type .. where ..`.
+fn lower_json(inout units: [load.Unit], u: Int, from: Int) {
+    if u < 0 || u >= len(units) || from < 0 {
+        return
+    }
+    var p = units[u].p
+    var need: [Str] = []
+    let end = len(p.nodes)
+    if from > end {
+        return
+    }
+    for k in from..end
+        invariant len(p.nodes) == end
+    {
+        let n = p.nodes[k]
+        if n.kind == "call" && len(n.text) > 7 && substr(n.text, 0, 7) == "__json_" {
+            let t = json_arg(n.text, "from")
+            let r = json_arg(n.text, "into")
+            if t != "" {
+                p.nodes[k].text = json_target(units, "from", t)
+            } else if r != "" {
+                let f = json_target(units, "into", r)
+                p.nodes[k].text = f
+                if head(f) == "std/json.type_into" {
+                    need = push(need, r)
+                }
+            }
+        }
+    }
+    for i in 0..len(need) {
+        let at = find_decl(units, need[i])
+        if 0 <= at.unit && at.unit < len(units) {
+            p = with_type_into(p, need[i], units[at.unit].p, at.node)
+        }
+    }
+    units[u].p = p
+}
+
+// p with the function that reads the type a, declared at node k of q:
+//
+//   fn type_into<A>(v: Json, o: Options) -> Result<A, JsonError> {
+//       match from_json<B>(v, o) {
+//           Ok(x) => { if P { return Ok(x) } }
+//           Err(e) => { return Err(e) }
+//       }
+//       return Err(refused("A"))
+//   }
+fn with_type_into(p: parse.P, a: Str, q: parse.P, k: Int) -> parse.P {
+    let d = parse.node(q, k)
+    if d.kind != "type" || len(d.kids) != 2 {
+        return p
+    }
+    let b = ty_of(q, d.kids[0])
+    let err = "std/json.JsonError"
+    let got = "std/core.Result<" + b + "," + err + ">"
+    let ret = "std/core.Result<" + a + "," + err + ">"
+    var g = Gen2 { nodes: p.nodes, line: 1 }
+    let v = var_n(&g, "$v")
+    let o = var_n(&g, "$o")
+    let read = nd(&g, "call", json_fn("from_json", b), [v, o])
+    let x = var_n(&g, "$x")
+    let ok = nd(&g, "call", variant_of(ret, "Ok"), [x])
+    let ret_ok = nd(&g, "return", "", [ok])
+    let then = nd(&g, "block", "", [ret_ok])
+    let other = nd(&g, "block", "", [])
+    let cond = pred_n(&g, q, d.kids[1], 10000)
+    let test = nd(&g, "if", "", [cond, then, other])
+    let ok_b = nd(&g, "block", "", [test])
+    let bind_x = nd(&g, "bind", "$x", [])
+    let ok_p = nd(&g, "pat", variant_of(got, "Ok"), [bind_x])
+    let ok_arm = nd(&g, "arm", "", [ok_p, ok_b])
+    let e = var_n(&g, "$e")
+    let fail = nd(&g, "call", variant_of(ret, "Err"), [e])
+    let ret_fail = nd(&g, "return", "", [fail])
+    let err_b = nd(&g, "block", "", [ret_fail])
+    let bind_e = nd(&g, "bind", "$e", [])
+    let err_p = nd(&g, "pat", variant_of(got, "Err"), [bind_e])
+    let err_arm = nd(&g, "arm", "", [err_p, err_b])
+    let m = nd(&g, "smatch", "", [read, ok_arm, err_arm])
+    let name = nd(&g, "str", literal_name(a), [])
+    let why = nd(&g, "call", json_fn("refused", ""), [name])
+    let bad = nd(&g, "call", variant_of(ret, "Err"), [why])
+    let ret_bad = nd(&g, "return", "", [bad])
+    let body = nd(&g, "block", "", [m, ret_bad])
+    let tv = ty_n(&g, "std/json.Json")
+    let pv = nd(&g, "param", "$v", [tv])
+    let to = ty_n(&g, "std/json.Options")
+    let po = nd(&g, "param", "$o", [to])
+    let ps = nd(&g, "params", "", [pv, po])
+    let tr = ty_n(&g, ret)
+    let rs = nd(&g, "requires", "", [])
+    let es = nd(&g, "ensures", "", [])
+    var f = mk_node("fn", "std/json.type_into<" + a + ">", 1, 0, [ps, tr, rs, es, -1, body])
+    f.aux = "function"
+    var ns = g.nodes
+    let root = add_node(&ns, f)
+    var out = p
+    out.nodes = ns
+    out.decls = push(p.decls, root)
+    return out
+}
+
+// A copy of the condition at node k of q as code, about `$x` in place of
+// `self`.
+fn pred_n(inout g: Gen2, q: parse.P, k: Int, fuel: Int) -> Int
+    requires 0 <= fuel
+    decreases fuel
+{
+    if k < 0 || fuel == 0 {
+        return -1
+    }
+    var n = parse.node(q, k)
+    var kids: [Int] = []
+    for i in 0..len(n.kids) {
+        let c = pred_n(&g, q, n.kids[i], fuel - 1)
+        kids = push(kids, c)
+    }
+    n.kids = kids
+    if n.kind == "var" && n.text == "self" {
+        n.text = "$x"
+    }
+    var ns = g.nodes
+    let r = add_node(&ns, n)
+    g.nodes = ns
+    return r
+}
+
+// Whether n is a function that compiler/derive wrote: only the compiler can
+// instantiate it.
+fn is_json_fn(n: Str) -> Bool {
+    for i in 0..len(n) {
+        if n[i] == '$' {
+            return true
+        }
+    }
+    return false
+}

@@ -1,0 +1,8 @@
+import "std/json"
+
+// One line of an order.
+pub struct Line: Json { sku: Str, count "n": Int }
+
+pub enum State: Json { Open "open", Closed "closed"(Str) }
+
+pub struct Order<T>: Json { id: Int, lines: [Line], state: State, more: T }

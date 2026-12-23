@@ -19,6 +19,8 @@ pub struct Front {
     // warnings that do not stop the command (K0242: unused private
     // declarations)
     warns: [load.Diag],
+    // the generic functions of the package that nothing in it instantiates
+    generics: [Str],
 }
 
 // Load, type-check and monomorphize the program at `path`, with the build
@@ -34,11 +36,11 @@ pub fn front(io: Io, path: Str) -> Front {
         load.Loaded(units) => {
             let r = check.check_all(units)
             if len(r.diags) > 0 {
-                return Front { ok: false, core: "", notes: notes, diags: r.diags, units: [], warns: none }
+                return Front { ok: false, core: "", notes: notes, diags: r.diags, units: [], warns: none, generics: [] }
             }
             let m = mono.mono(units, r.ann_u, r.ann_k, r.ann_t)
             if len(m.diags) > 0 {
-                return Front { ok: false, core: "", notes: notes, diags: m.diags, units: [], warns: none }
+                return Front { ok: false, core: "", notes: notes, diags: m.diags, units: [], warns: none, generics: [] }
             }
             var j = 0
             while j < len(m.unused)
@@ -48,17 +50,17 @@ pub fn front(io: Io, path: Str) -> Front {
                 notes = push(notes, "generic function `" + m.unused[j] + "` is not verified: nothing instantiates it")
                 j = j + 1
             }
-            return Front { ok: true, core: load.dump_core(path, m.units), notes: notes, diags: none, units: m.units, warns: unused_decls(path, units) }
+            return Front { ok: true, core: load.dump_core(path, m.units), notes: notes, diags: none, units: m.units, warns: unused_decls(path, units), generics: m.unused }
         }
         load.LoadFailed(ds) => {
-            return Front { ok: false, core: "", notes: notes, diags: ds, units: [], warns: none }
+            return Front { ok: false, core: "", notes: notes, diags: ds, units: [], warns: none, generics: [] }
         }
     }
 }
 
 // What a program that could not be loaded gives: `d` says why.
 fn no_front(d: load.Diag) -> Front {
-    return Front { ok: false, core: "", notes: array(0, ""), diags: [d], units: [], warns: [] }
+    return Front { ok: false, core: "", notes: array(0, ""), diags: [d], units: [], warns: [], generics: [] }
 }
 
 // The diagnostics with their source lines and repairs.

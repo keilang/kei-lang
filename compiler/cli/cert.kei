@@ -139,7 +139,7 @@ fn certify(io: Io, a: CertArgs, o: Opened, texts: [Str]) -> Int {
     let xs = extern_rows(g, ev, a.seed)
     // the exit status and the certificate's `ok` are one value (ADR 0081)
     let ok = fe.ok && xs.ok && !has_error(ev.ns)
-    os.print(io, pretty(certificate(io, a, g, tab, ev, fe, xs)) + "\n")
+    os.print(io, pretty(certificate(io, a, g, tab, ev, fe, xs, f.generics)) + "\n")
     if ok {
         return 0
     }
@@ -780,7 +780,7 @@ fn trusted_base(g: Prog, reps: [Rep]) -> [json.Json] {
 }
 
 // The certificate itself.
-fn certificate(io: Io, a: CertArgs, g: Prog, tab: Tab, ev: Evidence, fe: FnEntries, xs: Externs) -> json.Json {
+fn certificate(io: Io, a: CertArgs, g: Prog, tab: Tab, ev: Evidence, fe: FnEntries, xs: Externs, generics: [Str]) -> json.Json {
     var err = false
     var ds = array(0, json.Null)
     ds = []
@@ -818,6 +818,8 @@ fn certificate(io: Io, a: CertArgs, g: Prog, tab: Tab, ev: Evidence, fe: FnEntri
     c = push(c, member("assumed", json.Arr(none)))
     c = push(c, member("escapes", json.Arr(fe.escapes)))
     c = push(c, member("functions", json.Arr(fe.v)))
+    // generic functions that nothing here uses: whoever uses one proves it
+    c = push(c, member("not_instantiated", texts_json(generics)))
     c = push(c, member("protocols", protocol_summary(ev.e, a.b.depth)))
     c = push(c, member("actors", actor_summary(ev.e)))
     c = push(c, member("definitions", definitions(g, tab)))
