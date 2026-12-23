@@ -1,3 +1,4 @@
 [
-  {"name": "refined arrays speak of their elements only", "args": ["verify", "tests/arrays/refined.kei", "--json"], "json": {"functions": {"$each": {"$any": [{"name": {"$has": "bad"}, "status": {"$not": "proved"}}, {"name": {"$not": {"$has": "bad"}}, "status": "proved"}]}}}}
+  {"name": "refined arrays speak of their elements only", "args": ["verify", "tests/arrays/refined.kei", "--json"], "json": {"functions": {"$each": {"$any": [{"name": {"$has": "bad"}, "status": {"$not": "proved"}}, {"name": {"$not": {"$has": "bad"}}, "status": "proved"}]}}}},
+  {"name": "a value stored in an element is checked where the program runs, too", "sh": "for v in 'xs[0] = -1' 'xs = push(xs, -1)'; do\n    printf 'type Nat = Int where self >= 0\\n\\nfn main(io: Io) {\\n    var xs: [Nat] = array(2, 0)\\n    %s\\n    println(io, to_str(xs[0]))\\n}\\n' \"$v\" > $T/a.kei\n    $KEI run --no-verify $T/a.kei 2>&1\ndone", "exit": 101, "stdout": "kei: runtime check failed at line 5: element of `xs` satisfies its type\nkei: runtime check failed at line 5: pushed element satisfies its type\n"}
 ]

@@ -1,0 +1,76 @@
+// `?` in the body of a `for` loop, also in nested ones, and in generic
+// functions that nothing uses.
+fn digit(b: Byte) -> Result<Int, Str>
+    ensures match result { Ok(d) => 0 <= d && d <= 9, Err(_) => true }
+{
+    if b < 48 || b > 57 {
+        return Err("not a digit: " + from_byte(b))
+    }
+    return Ok(b - 48)
+}
+
+fn sum(s: Str) -> Result<Int, Str>
+    requires len(s) <= 1000
+{
+    var total = 0
+    for i in 0..len(s)
+        invariant 0 <= total && total <= i * 9
+    {
+        let d = digit(s[i])?
+        assert 0 <= d && d <= 9
+        total = total + d
+    }
+    return Ok(total)
+}
+
+fn last(rows: [Str]) -> Result<Int, Str> {
+    var out = 0
+    for i in 0..len(rows) {
+        for j in 0..len(rows[i]) {
+            out = digit(rows[i][j])?
+        }
+    }
+    return Ok(out)
+}
+
+fn first<T>(x: T, n: Int) -> Option<T> {
+    if n > 0 {
+        return Some(x)
+    }
+    return None
+}
+
+fn all<T>(x: T, n: Int) -> Option<[T]> {
+    var out: [T] = []
+    for i in 0..3 {
+        let y: T = first(x, n)?
+        out = push(out, y)
+    }
+    return Some(out)
+}
+
+fn maybe<T>(x: T, n: Int) -> Option<Option<T>> {
+    if n == 1 {
+        return Some(None)
+    }
+    let y: T = first(x, n)?
+    return Some(Some(y))
+}
+
+fn show(io: Io, r: Result<Int, Str>) {
+    match r {
+        Ok(n) => {
+            println(io, to_str(n))
+        }
+        Err(e) => {
+            println(io, e)
+        }
+    }
+}
+
+fn main(io: Io) {
+    show(io, sum("1234"))
+    show(io, sum("12x4"))
+    show(io, last(["12", "7"]))
+    show(io, last(["1", "-"]))
+}

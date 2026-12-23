@@ -381,6 +381,24 @@ fn base(g: Prog, t: Str) -> Str {
     return base_f(g, t, small(len(g.types)) + 64)
 }
 
+// The element type of the array type t or of the array type that t refines, as
+// written: `Nat` for `[Nat]`, where `base` says `[Int]`.
+fn elem_of(g: Prog, t: Str) -> Str {
+    var cur = t
+    var f = small(len(g.types)) + 64
+    while f > 0 && !is_array(cur)
+        decreases f
+    {
+        f = f - 1
+        let i = find_type(g, cur)
+        if i < 0 {
+            return elem(cur)
+        }
+        cur = g.types[i].base
+    }
+    return elem(cur)
+}
+
 // Whether a value of type b is reference counted itself.
 fn rc_leaf(b: Str) -> Bool {
     return is_array(b) || b == "Str" || is_box(b)
@@ -1931,7 +1949,7 @@ fn expr_with(inout g: Cg, n: parse.Node, inspec: Bool, f: Int) -> CE
                     lv = "(" + lv + ").f_" + pn.text
                     ty = field_type(g.prog, ty, pn.text)
                 } else {
-                    let e = elem(base(g.prog, ty))
+                    let e = elem_of(g.prog, ty)
                     var se = "0"
                     if has_rc(g.prog, e) {
                         se = "kse_" + tid(g.prog, e)
@@ -2409,8 +2427,8 @@ fn stmt_assign(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     let t = lookup(g, name)
     if ak == 1 {
         let arg = kid(nd(g, x), 1)
-        let a1393_1 = elem(base(g.prog, t))
-        let code = push_code(&g, "v_" + name, a1393_1, arg, ln, f)
+        let e = elem_of(g.prog, t)
+        let code = push_code(&g, "v_" + name, e, arg, ln, f)
         emit(&g, ind, code)
         return
     }
@@ -2450,7 +2468,7 @@ fn stmt_assign_index(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     let i = borrow(&g, x, false, f)
     let v = owned(&g, kid(s, 1), false, f)
     let t = lookup(g, name)
-    let e = elem(base(g.prog, t))
+    let e = elem_of(g.prog, t)
     let ct = cty(g.prog, e)
     let ti = fresh(&g, "kl_i")
     let tv = fresh(&g, "kl_v")
@@ -2486,8 +2504,8 @@ fn stmt_assign_field(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     let place = "v_" + name + ".f_" + field
     if fk == 1 {
         let arg = kid(nd(g, x), 1)
-        let a1446_1 = elem(base(g.prog, ft))
-        let code = push_code(&g, place, a1446_1, arg, ln, f)
+        let e = elem_of(g.prog, ft)
+        let code = push_code(&g, place, e, arg, ln, f)
         emit(&g, ind, code)
         type_checks(&g, ind, ft, place, "field `" + field + "` satisfies its type", ln)
         return
