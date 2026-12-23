@@ -138,6 +138,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0134](0134-schema-of-a-type.md) | 型から JSON Schema を作る | 採用 |
 | [0135](0135-arguments-as-a-struct.md) | コマンドの引数を構造体に読む | 採用 |
 | [0136](0136-one-line-for-each-event.md) | ログは 1 つの出来事を 1 行で書く | 採用 |
+| [0137](0137-reading-a-file-by-lines.md) | ファイルを開いたままにせずに 1 行ずつ読む | 採用 |
 
 ## 書き方
 

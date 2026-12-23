@@ -15,8 +15,12 @@ recursive delete: removing a tree is written out with `list` and `remove`.
 - [`Error`](#error)
 - [`FileKind`](#filekind)
 - [`Info`](#info)
+- [`Lines`](#lines)
 - [`valid`](#valid)
 - [`read`](#read)
+- [`read_at`](#read_at)
+- [`lines`](#lines-1)
+- [`next_line`](#next_line)
 - [`write`](#write)
 - [`append`](#append)
 - [`stat`](#stat)
@@ -84,6 +88,25 @@ pub struct Info {
 }
 ```
 
+### `Lines`
+
+```kei
+pub struct Lines {
+    path: Str,
+    // where the bytes that were not read yet start in the file
+    at: Int,
+    // bytes that were read, and how many of them earlier lines used
+    held: Str,
+    used: Int,
+    // how much to read next
+    step: Int,
+    ended: Bool,
+} where 0 <= self.at && 0 <= self.used && self.used <= len(self.held) && 1 <= self.step && self.step <= 1073741824
+```
+
+A file that is read line by line, and how far. Nothing stays open between
+two lines, so there is nothing to close.
+
 ## Functions
 
 ### `valid`
@@ -102,6 +125,47 @@ pub fn read(fs: Fs, p: Str) -> Result<Str, Error>
 ```
 
 The whole contents of a file.
+
+### `read_at`
+
+```kei
+pub fn read_at(fs: Fs, p: Str, at: Int, n: Int) -> Result<Str, Error>
+    requires 0 <= at && 1 <= n && n <= 1073741824
+    ensures match result { Ok(s) => len(s) <= 4611686018427387904, Err(_) => true }
+```
+
+Up to n bytes of a file from the offset at, "" at its end. A pipe or a
+terminal has no offsets: it is read to its end at offset 0, whatever n is.
+
+### `lines`
+
+```kei
+pub fn lines(p: Str) -> Lines {
+    return Lines { path: p, at: 0, held: "", used: 0, step: 65536, ended: false }
+}
+```
+
+The lines of a file, for `next_line`. A file that does not exist is an
+error of the first `next_line`.
+
+### `next_line`
+
+```kei
+pub fn next_line(fs: Fs, inout ls: Lines) -> Result<Option<Str>, Error>
+```
+
+The next line of a file without its line break (`\n` or `\r\n`), or `None`
+after the last one. Memory is needed for one line, not for the file; a line
+of more than 1 GiB is an error.
+
+    var ls = fs.lines("access.log")
+    while true
+        decreases *
+    {
+        let read = fs.next_line(io, &ls)
+        let next = read?
+        match next { Some(line) => { .. } None => { break } }
+    }
 
 ### `write`
 

@@ -1,0 +1,6 @@
+[
+  {"name": "the lines of files, and why a file has none", "sh": "$KEI build --strict tests/s15/lines.kei -o $T/lines > $T/b 2>&1 || { cat $T/b; exit 1; }\nprintf 'a\\r\\nb\\n\\nc' > $T/1\n: > $T/2\nprintf 'x\\n' > $T/3\nprintf '\\n\\r\\n\\r' > $T/4\ncd $T\n./lines 1 2 3 4 5 .\n./lines ''", "exit": 0, "stdout": "[a]\n[b]\n[]\n[c]\n4\n0\n[x]\n1\n[]\n[]\n[]\n3\nread 5: No such file or directory\nread .: Is a directory\nread : empty path or NUL byte in path\n"},
+  {"name": "the lines of a pipe", "sh": "$KEI build --strict tests/s15/lines.kei -o $T/lines > $T/b 2>&1 || { cat $T/b; exit 1; }\nprintf 'in\\nput' | $T/lines /dev/stdin", "exit": 0, "stdout": "[in]\n[put]\n2\n"},
+  {"name": "lines longer than what is read at once, and shorter ones across its ends", "sh": "$KEI build --strict tests/s15/lines.kei -o $T/lines > $T/b 2>&1 || { cat $T/b; exit 1; }\nawk 'BEGIN { for (i = 0; i < 20000; i++) printf \"%0\" (i % 97 + 1) \"d\\n\", i; for (i = 0; i < 300000; i++) printf \"y\"; printf \"\\nend\" }' > $T/f\n{ sed 's/.*/[&]/' $T/f; echo; echo 20002; } > $T/want\n$T/lines $T/f > $T/got\ncmp $T/want $T/got && echo same", "exit": 0, "stdout": "same\n"},
+  {"name": "std/fs is proved", "args": ["verify", "tests/s15/lines.kei", "--strict"], "exit": 0, "stderr_has": ["verification succeeded"]}
+]

@@ -47,6 +47,9 @@ extern fn fs_error(fs: Fs) -> Int
 extern fn fs_kind(e: Int) -> Int
 extern fn fs_message(e: Int) -> Str
 extern fn fs_read(fs: Fs, path: Str) -> Str
+extern fn fs_read_at(fs: Fs, path: Str, at: Int, n: Int) -> Str
+    requires 0 <= at && 1 <= n && n <= 1073741824
+    ensures len(result) <= 4611686018427387904
 extern fn fs_write(fs: Fs, path: Str, data: Str) -> Int
 extern fn fs_append(fs: Fs, path: Str, data: Str) -> Int
 extern fn fs_stat(fs: Fs, path: Str) -> [Int]
@@ -120,6 +123,116 @@ pub fn read(fs: Fs, p: Str) -> Result<Str, Error> {
         return Err(fail("read", p, e))
     }
     return Ok(data)
+}
+
+// Up to n bytes of a file from the offset at, "" at its end. A pipe or a
+// terminal has no offsets: it is read to its end at offset 0, whatever n is.
+pub fn read_at(fs: Fs, p: Str, at: Int, n: Int) -> Result<Str, Error>
+    requires 0 <= at && 1 <= n && n <= 1073741824
+    ensures match result { Ok(s) => len(s) <= 4611686018427387904, Err(_) => true }
+{
+    if !valid(p) {
+        return Err(invalid("read", p))
+    }
+    let data = fs_read_at(fs, p, at, n)
+    let e = fs_error(fs)
+    if e != 0 {
+        return Err(fail("read", p, e))
+    }
+    return Ok(data)
+}
+
+// A file that is read line by line, and how far. Nothing stays open between
+// two lines, so there is nothing to close.
+pub struct Lines {
+    path: Str,
+    // where the bytes that were not read yet start in the file
+    at: Int,
+    // bytes that were read, and how many of them earlier lines used
+    held: Str,
+    used: Int,
+    // how much to read next
+    step: Int,
+    ended: Bool,
+} where 0 <= self.at && 0 <= self.used && self.used <= len(self.held) && 1 <= self.step && self.step <= 1073741824
+
+// The lines of a file, for `next_line`. A file that does not exist is an
+// error of the first `next_line`.
+pub fn lines(p: Str) -> Lines {
+    return Lines { path: p, at: 0, held: "", used: 0, step: 65536, ended: false }
+}
+
+// The next line of a file without its line break (`\n` or `\r\n`), or `None`
+// after the last one. Memory is needed for one line, not for the file; a line
+// of more than 1 GiB is an error.
+//
+//     var ls = fs.lines("access.log")
+//     while true
+//         decreases *
+//     {
+//         let read = fs.next_line(io, &ls)
+//         let next = read?
+//         match next { Some(line) => { .. } None => { break } }
+//     }
+pub fn next_line(fs: Fs, inout ls: Lines) -> Result<Option<Str>, Error> {
+    var seen = ls.used
+    while len(ls.held) - ls.used <= 1073741824 && ls.at <= 4000000000000000000
+        invariant ls.used <= seen && seen <= len(ls.held)
+        decreases 1073741824 - (len(ls.held) - ls.used) + if ls.ended { 0 } else { 1 }
+    {
+        let end = line_end(ls.held, seen)
+        if end < len(ls.held) {
+            let line = text_of(ls.held, ls.used, end)
+            ls.used = end + 1
+            return Ok(Some(line))
+        }
+        if ls.ended {
+            if ls.used == len(ls.held) {
+                return Ok(None)
+            }
+            let line = text_of(ls.held, ls.used, end)
+            ls.used = len(ls.held)
+            return Ok(Some(line))
+        }
+        let more = read_at(fs, ls.path, ls.at, ls.step)?
+        let left = len(ls.held) - ls.used
+        // where nothing that was read held a line break, more is read at
+        // once, so that a long line is not copied again for every 64 KiB
+        let step = if ls.used > 0 || left == 0 { 65536 } else if ls.step > 536870912 { ls.step } else { ls.step * 2 }
+        ls = Lines {
+            path: ls.path,
+            at: ls.at + len(more),
+            held: substr(ls.held, ls.used, len(ls.held)) + more,
+            used: 0,
+            step: step,
+            ended: more == "",
+        }
+        seen = left
+    }
+    return Err(Error { op: "read", path: ls.path, kind: Other, message: "a line, or input that cannot be read in parts, is longer than 1 GiB" })
+}
+
+// The offset of the first line break in s from i on, or the length of s.
+fn line_end(s: Str, i: Int) -> Int
+    requires 0 <= i && i <= len(s)
+    ensures i <= result && result <= len(s) && (result == len(s) || s[result] == '\n')
+{
+    for k in i..len(s) {
+        if s[k] == '\n' {
+            return k
+        }
+    }
+    return len(s)
+}
+
+// s from i to j, without a carriage return at its end.
+fn text_of(s: Str, i: Int, j: Int) -> Str
+    requires 0 <= i && i <= j && j <= len(s)
+{
+    if i < j && s[j - 1] == '\r' {
+        return substr(s, i, j - 1)
+    }
+    return substr(s, i, j)
 }
 
 // Creates or truncates a file and writes data to it; the result is the
