@@ -1,0 +1,377 @@
+// The functions of std/os that deal with programs, standard input and output,
+// and the clocks of std/time, against a model (roadmap V27).
+//
+//     processes N SEED
+//
+// runs itself N times as another program, with random input, arguments and
+// variables, talks to several of its copies at once, and stops at the first
+// answer that is not the one they must give. Built with `--no-verify`, the
+// program also checks the contract of every `extern` at each call.
+
+import "std/os"
+import "std/strconv"
+import "std/strings"
+import "std/time"
+
+// ---- random choices
+
+struct Dice {
+    s: Int,
+}
+
+// A number from 0 to n - 1.
+fn roll(inout d: Dice, n: Int) -> Int {
+    d.s = (d.s * 1103515245 + 12345) % 2147483648
+    return d.s / 65536 % n
+}
+
+// Up to n bytes, each at least `least`.
+fn bytes(inout d: Dice, n: Int, least: Int) -> Str {
+    let size = roll(&d, n + 1)
+    var out = ""
+    for i in 0..size {
+        let b = roll(&d, 256 - least)
+        out = out + from_byte(least + b)
+    }
+    return out
+}
+
+// Up to n lines, and maybe a last one without its line break.
+fn lines(inout d: Dice, n: Int) -> Str {
+    let count = roll(&d, n + 1)
+    var out = ""
+    for i in 0..count {
+        let l = roll(&d, 8)
+        out = out + substr("a line\t.", 0, l) + "\n"
+    }
+    let open = roll(&d, 2)
+    return if open == 0 { out } else { out + "last" }
+}
+
+fn number(s: Str) -> Int {
+    return match strconv.parse_int(s) {
+        Ok(n) => n,
+        Err(e) => 0,
+    }
+}
+
+// ---- the copies
+
+// What this program does when it is run by itself, as args[0] says.
+fn copy(io: Io, args: [Str]) {
+    let what = args[0]
+    if what == "echo" {
+        os.print(io, os.read_stdin(io))
+    } else if what == "args" {
+        for a in args {
+            os.print(io, to_str(len(a)) + ":" + a)
+        }
+    } else if what == "exit" {
+        os.print(io, "leaving")
+        os.exit(io, number(args[1]))
+    } else if what == "both" {
+        os.print(io, args[1])
+        os.eprint(io, args[2])
+        os.print(io, args[1])
+    } else if what == "lines" {
+        copy_lines(io)
+    } else if what == "bytes" {
+        match os.read_bytes(io, number(args[1])) {
+            os.Bytes(s) => {
+                os.print(io, "all " + s + "|" + os.read_stdin(io))
+            }
+            os.InputEnded(s) => {
+                os.print(io, "end " + s + "|" + os.read_stdin(io))
+            }
+        }
+    } else if what == "env" {
+        os.print(io, os.env(io, args[1]))
+    } else if what == "self" {
+        os.print(io, os.self_path(io))
+    } else if what == "wait" {
+        os.print(io, "kept")
+        if args[1] == "flush" {
+            os.flush(io)
+        }
+        time.sleep_millis(io, 60000)
+    } else if what == "serve" {
+        serve(io)
+    }
+}
+
+// Each line in brackets, then the word `end`.
+fn copy_lines(io: Io) {
+    while true
+        decreases *
+    {
+        match os.read_line(io) {
+            os.Line(l) => {
+                os.print(io, "[" + l + "]")
+            }
+            os.EndOfInput => {
+                os.print(io, "end")
+                return
+            }
+        }
+    }
+}
+
+// Answers a line that says a number n with n lines `x` and the line `.`, and
+// ends with the status n for the line `quit n`.
+fn serve(io: Io) {
+    while true
+        decreases *
+    {
+        match os.read_line(io) {
+            os.Line(l) => {
+                if len(l) > 5 && substr(l, 0, 5) == "quit " {
+                    os.print(io, "bye\n")
+                    os.exit(io, number(substr(l, 5, len(l))))
+                }
+                os.print(io, answer(number(strings.trim_space(l))) + ".\n")
+            }
+            os.EndOfInput => {
+                return
+            }
+        }
+    }
+}
+
+fn answer(n: Int) -> Str {
+    var out = ""
+    for i in 0..n {
+        out = out + ".x\n"
+    }
+    return out
+}
+
+// The string s, n times.
+fn copies(s: Str, n: Int) -> Str {
+    var out = ""
+    for i in 0..n {
+        out = out + s
+    }
+    return out
+}
+
+// ---- the model
+
+// A copy that serves: the answers that it owes, and whether it has given a
+// wrong one.
+struct Served {
+    c: os.Child,
+    owes: [Int],
+    wrong: Bool,
+}
+
+// What `copy_lines` prints for the input s.
+fn in_brackets(s: Str) -> Str {
+    var out = ""
+    var from = 0
+    for i, b in s {
+        if b == '\n' {
+            out = out + "[" + substr(s, from, i) + "]"
+            from = i + 1
+        }
+    }
+    return (if from < len(s) { out + "[" + substr(s, from, len(s)) + "]" } else { out }) + "end"
+}
+
+struct Step {
+    did: Str,
+    ok: Bool,
+}
+
+fn gave(o: os.Output, status: Int, out: Str) -> Bool {
+    return o.status == status && o.out == out
+}
+
+// One run of a copy.
+fn once(io: Io, me: Str, inout d: Dice) -> Step {
+    let what = roll(&d, 12)
+    if what == 0 {
+        var s = bytes(&d, 300, 0)
+        let long = roll(&d, 10)
+        if long == 0 {
+            // more than a pipe holds
+            for i in 0..10 {
+                s = s + s
+            }
+        }
+        return Step { did: "print and read_stdin", ok: gave(os.run_io(io, [me, "echo"], s), 0, s) }
+    }
+    if what == 1 {
+        let a = bytes(&d, 20, 1)
+        let b = bytes(&d, 20, 1)
+        let want = "4:args" + to_str(len(a)) + ":" + a + to_str(len(b)) + ":" + b
+        return Step { did: "args", ok: gave(os.run_io(io, [me, "args", a, b], ""), 0, want) }
+    }
+    if what == 2 {
+        let n = roll(&d, 256)
+        return Step { did: "exit " + to_str(n), ok: gave(os.run_io(io, [me, "exit", to_str(n)], ""), n, "leaving") }
+    }
+    if what == 3 {
+        let n = roll(&d, 256)
+        return Step { did: "run, status " + to_str(n), ok: os.run(io, ["sh", "-c", "exit " + to_str(n)]) == n }
+    }
+    if what == 4 {
+        let a = bytes(&d, 20, 1)
+        let b = bytes(&d, 20, 1)
+        let o = os.run_io(io, ["sh", "-c", "exec \"$0\" \"$@\" 2>&1", me, "both", a, b], "")
+        return Step { did: "print and eprint", ok: gave(o, 0, a + b + a) }
+    }
+    if what == 5 {
+        let s = lines(&d, 5)
+        return Step { did: "read_line", ok: gave(os.run_io(io, [me, "lines"], s), 0, in_brackets(s)) }
+    }
+    if what == 6 {
+        let s = bytes(&d, 40, 0)
+        let n = roll(&d, 50)
+        let k = if n < len(s) { n } else { len(s) }
+        let want = (if n <= len(s) { "all " } else { "end " }) + substr(s, 0, k) + "|" + substr(s, k, len(s))
+        return Step { did: "read_bytes " + to_str(n), ok: gave(os.run_io(io, [me, "bytes", to_str(n)], s), 0, want) }
+    }
+    if what == 7 {
+        let v = bytes(&d, 30, 1)
+        let o = os.run_io(io, ["env", "KEI_V=" + v, me, "env", "KEI_V"], "")
+        let none = os.run_io(io, ["env", "KEI_V=" + v, me, "env", "KEI_W"], "")
+        return Step { did: "env", ok: gave(o, 0, v) && gave(none, 0, "") && os.env(io, "KEI_V\0") == "" }
+    }
+    if what == 8 {
+        return Step { did: "self_path", ok: gave(os.run_io(io, [me, "self"], ""), 0, me) && os.real_path(io, me) == me }
+    }
+    if what == 9 {
+        // a string that the system would cut at its NUL byte
+        let bad = [me, "args", "a\0b"]
+        let c = os.start(io, bad)
+        let ended = match os.exchange(io, c, "", ".") {
+            os.Answer(s) => false,
+            os.Ended(s) => s == "",
+        }
+        let ok = os.run(io, bad) == -1 && gave(os.run_io(io, bad, ""), -1, "") && ended && os.stop(io, c) == -1
+        return Step { did: "an argument with a NUL byte", ok: ok }
+    }
+    if what == 10 {
+        let t = roll(&d, 4)
+        let from = time.monotonic_millis(io)
+        time.sleep_millis(io, t)
+        let took = time.monotonic_millis(io) - from
+        let apart = time.unix_millis(io) - time.unix_seconds(io) * 1000
+        return Step { did: "the clocks", ok: t <= took && -1000 <= apart && apart <= 1000 }
+    }
+    let killed = os.run(io, ["sh", "-c", "kill -9 $$"]) == -1
+    let missing = os.run(io, ["/no such program"]) == 127
+    return Step { did: "a program that is killed or missing", ok: killed && missing && os.run(io, []) == -1 }
+}
+
+// One exchange with the copy s that serves: it is asked for up to three more
+// answers, and must give the first one that it owes.
+fn talk(io: Io, s: Served, inout d: Dice) -> Served {
+    var owes = s.owes
+    var input = ""
+    let more = roll(&d, 4)
+    for i in 0..more {
+        let n = roll(&d, 5)
+        let big = roll(&d, 12)
+        let k = if big == 0 { n * 9000 } else { n }
+        // now and then more than a pipe holds
+        let spaces = if big == 1 { 100000 } else { 0 }
+        input = input + copies(" ", spaces) + to_str(k) + "\n"
+        owes = push(owes, k)
+    }
+    if len(owes) == 0 {
+        return s
+    }
+    let ok = match os.exchange(io, s.c, input, ".") {
+        os.Answer(t) => t == answer(owes[0]),
+        os.Ended(t) => false,
+    }
+    var left: [Int] = []
+    for i in 1..len(owes) {
+        left = push(left, owes[i])
+    }
+    return s with { owes = left, wrong = !ok }
+}
+
+// Ends the copy s: what it still owes comes first, then its last words.
+fn end(io: Io, s: Served, inout d: Dice) -> Bool {
+    let n = roll(&d, 256)
+    var rest = ""
+    for k in s.owes {
+        rest = rest + answer(k) + ".\n"
+    }
+    let asked = roll(&d, 2)
+    if asked == 0 {
+        // a copy whose answers nobody reads any more may be killed for it
+        let status = os.stop(io, s.c)
+        return status == 0 || (status == -1 && len(s.owes) > 0)
+    }
+    let ok = match os.exchange(io, s.c, "quit " + to_str(n) + "\n", "no such line") {
+        os.Answer(t) => false,
+        os.Ended(t) => t == rest + "bye\n",
+    }
+    let again = match os.exchange(io, s.c, "1\n", ".") {
+        os.Answer(t) => false,
+        os.Ended(t) => t == "",
+    }
+    return ok && again && os.stop(io, s.c) == n && os.stop(io, s.c) == -1
+}
+
+fn failed(io: Io, i: Int, did: Str) {
+    println(io, "run " + to_str(i) + " differs from the model: " + did)
+    os.exit(io, 1)
+}
+
+fn main(io: Io) {
+    let args = os.args(io)
+    if len(args) != 2 || number(args[0]) == 0 {
+        if len(args) > 0 {
+            copy(io, args)
+        }
+        return
+    }
+    let me = os.self_path(io)
+    var d = Dice { s: number(args[1]) }
+    var ss: [Served] = []
+    for i in 0..number(args[0]) {
+        let what = roll(&d, 4)
+        if what == 0 && len(ss) < 4 {
+            ss = push(ss, Served { c: os.start(io, [me, "serve"]), owes: [], wrong: false })
+        } else if what == 1 && len(ss) > 0 {
+            let last = len(ss) - 1
+            let which = roll(&d, len(ss))
+            let ended = end(io, ss[which], &d)
+            if !ended {
+                failed(io, i, "stop")
+            }
+            var left: [Served] = []
+            for k, s in ss {
+                if k != which {
+                    left = push(left, s)
+                }
+            }
+            ss = left
+        } else if what == 2 && len(ss) > 0 {
+            let which = roll(&d, len(ss))
+            let s = talk(io, ss[which], &d)
+            if s.wrong {
+                failed(io, i, "exchange")
+            }
+            ss[which] = s
+        } else {
+            let s = once(io, me, &d)
+            if !s.ok {
+                failed(io, i, s.did)
+            }
+        }
+    }
+    // what is printed is kept back until it is flushed
+    let late = "\"$0\" wait $1 & sleep 0.3; kill -9 $!; wait"
+    if os.run_io(io, ["sh", "-c", late, me, "flush"], "").out != "kept" {
+        failed(io, 0, "flush")
+    }
+    if os.run_io(io, ["sh", "-c", late, me, "no"], "").out != "" {
+        failed(io, 0, "print without flush")
+    }
+    println(io, args[0] + " runs, as in the model")
+}

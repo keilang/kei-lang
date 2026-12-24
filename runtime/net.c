@@ -150,6 +150,7 @@ static void kei_fmt_u32(char *out, int v) {
 }
 static int64_t kei_x_sys_listen(kei_arr *host, int64_t port, int64_t backlog, bool reuseport) {
     kei_net_init();
+    if (kei_has_nul(host)) return -EINVAL;
     char *h = kei_cstr(host), ps[16];
     kei_fmt_u32(ps, (int)port);
     struct addrinfo hints, *res = 0;
@@ -456,6 +457,7 @@ static kei_arr *kei_x_sys_wait(int64_t timeout_ms) {
    negative errno. */
 static int64_t kei_x_sys_connect(kei_arr *host, int64_t port, int64_t timeout_ms) {
     kei_net_init();
+    if (kei_has_nul(host)) return -EHOSTUNREACH;
     char *h = kei_cstr(host), ps[16];
     kei_fmt_u32(ps, (int)port);
     struct addrinfo hints, *res = 0;
@@ -575,9 +577,12 @@ static kei_arr *kei_x_sys_peer(int64_t h) {
     return r;
 }
 static bool kei_x_sys_stopping(void) { return __atomic_load_n(&kei_net_stop, __ATOMIC_SEQ_CST) != 0; }
+static void kei_net_on_child(int s) { (void)s; }
 /* Runs n worker processes. Each returns from here with its index; the parent
    restarts workers that die, and on SIGTERM / SIGINT forwards the signal,
-   waits for the workers to finish and exits. With n <= 1 there is no fork. */
+   waits for the workers to finish and exits. With n <= 1 there is no fork.
+   The parent takes these signals only while it sleeps in sigsuspend, so one
+   that arrives while it starts a worker is not lost. */
 static int64_t kei_x_sys_workers(int64_t n) {
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
@@ -596,21 +601,43 @@ static int64_t kei_x_sys_workers(int64_t n) {
     kei_sched_share = n;
 #endif
     pid_t *kids = (pid_t *)calloc((size_t)n, sizeof(pid_t));
+    sigset_t held, before;
+    sigemptyset(&held);
+    sigaddset(&held, SIGTERM);
+    sigaddset(&held, SIGINT);
+    sigaddset(&held, SIGCHLD);
+    sigprocmask(SIG_BLOCK, &held, &before);
+    sigset_t open = before; /* the signals held back while the parent sleeps */
+    sigdelset(&open, SIGTERM);
+    sigdelset(&open, SIGINT);
+    sigdelset(&open, SIGCHLD);
+    struct sigaction child_before;
+    sa.sa_handler = kei_net_on_child; /* so that a worker's end wakes the parent */
+    sigaction(SIGCHLD, &sa, &child_before);
     fflush(stdout); fflush(stderr);
+    int64_t live = 0;
     for (int64_t i = 0; i < n; i++) {
         pid_t p = fork();
-        if (p == 0) { free(kids); return i; }
+        if (p == 0) {
+            free(kids);
+            sigaction(SIGCHLD, &child_before, NULL);
+            sigprocmask(SIG_SETMASK, &before, NULL);
+            return i;
+        }
         kids[i] = p;
+        if (p > 0) live++;
     }
-    int64_t live = n;
+    bool told = false;
     while (live > 0) {
+        if (kei_net_stop && !told) {
+            told = true;
+            for (int64_t i = 0; i < n; i++) if (kids[i] > 0) kill(kids[i], SIGTERM);
+        }
         int st;
-        pid_t p = wait(&st);
+        pid_t p = waitpid(-1, &st, WNOHANG);
+        if (p == 0) { sigsuspend(&open); continue; }
         if (p < 0) {
-            if (errno == EINTR) {
-                if (kei_net_stop) for (int64_t i = 0; i < n; i++) if (kids[i] > 0) kill(kids[i], SIGTERM);
-                continue;
-            }
+            if (errno == EINTR) continue;
             break;
         }
         for (int64_t i = 0; i < n; i++) {
@@ -627,7 +654,12 @@ static int64_t kei_x_sys_workers(int64_t n) {
                 nanosleep(&d, NULL);
                 fflush(stdout); fflush(stderr);
                 pid_t q = fork();
-                if (q == 0) { free(kids); return i; }
+                if (q == 0) {
+                    free(kids);
+                    sigaction(SIGCHLD, &child_before, NULL);
+                    sigprocmask(SIG_SETMASK, &before, NULL);
+                    return i;
+                }
                 if (q > 0) { kids[i] = q; live++; }
             }
         }

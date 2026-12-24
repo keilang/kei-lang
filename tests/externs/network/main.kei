@@ -1,0 +1,408 @@
+// std/net against a model (roadmap V27).
+//
+//     network N SEED
+//
+// does N random operations on connections of this program to itself, does the
+// same to a model of them, and stops at the first difference. Built with
+// `--no-verify`, the program also checks the contract of every `extern` at
+// each call.
+
+import "std/net"
+import "std/os"
+import "std/strconv"
+import "std/time"
+
+// ---- random choices
+
+struct Dice {
+    s: Int,
+}
+
+// A number from 0 to n - 1.
+fn roll(inout d: Dice, n: Int) -> Int {
+    d.s = (d.s * 1103515245 + 12345) % 2147483648
+    return d.s / 65536 % n
+}
+
+// Up to n bytes, of any value.
+fn bytes(inout d: Dice, n: Int) -> Str {
+    let size = roll(&d, n + 1)
+    var out = ""
+    for i in 0..size {
+        let b = roll(&d, 256)
+        out = out + from_byte(b)
+    }
+    return out
+}
+
+fn number(s: Str) -> Int {
+    return match strconv.parse_int(s) {
+        Ok(n) => n,
+        Err(e) => 0,
+    }
+}
+
+// ---- the model
+
+// One end of a connection. The other end is at the index `other` of the same
+// array.
+struct End {
+    c: net.Conn,
+    other: Int,
+    accepted: Bool,
+    open: Bool,
+    // sent by the other end and not yet read by this one
+    coming: Str,
+    // this end closed while bytes were still coming, or bytes were sent to an
+    // end that is closed: the system may drop what is on the way
+    broken: Bool,
+    watched: Bool,
+}
+
+// What a read must give: bytes from the front of `coming`, or word of the end
+// once there are none. `patient`: the read waited long enough for bytes that
+// were sent to arrive.
+fn read_ok(e: End, peer_open: Bool, r: net.Recv, patient: Bool) -> Bool {
+    return match r {
+        net.Data(s) => len(s) <= len(e.coming) && substr(e.coming, 0, len(s)) == s,
+        net.Pending => e.open && (!patient || (e.coming == "" && peer_open)),
+        net.Closed => e.open && !peer_open && (e.coming == "" || e.broken),
+        net.RecvFailed => !e.open || e.broken,
+    }
+}
+
+fn after_read(e: End, r: net.Recv) -> End {
+    return match r {
+        net.Data(s) => if len(s) <= len(e.coming) { e with { coming = substr(e.coming, len(s), len(e.coming)) } } else { e },
+        _ => e,
+    }
+}
+
+// Must a wait for bytes on e end because there is something to read?
+fn readable(es: [End], e: End) -> Bool {
+    return e.coming != "" || !es[e.other].open
+}
+
+fn accepted_open(es: [End]) -> Int {
+    var n = 0
+    for e in es {
+        if e.open && e.accepted {
+            n = n + 1
+        }
+    }
+    return n
+}
+
+// ---- the operations
+
+struct Step {
+    es: [End],
+    did: Str,
+    ok: Bool,
+}
+
+// Opens up to three connections at once and finds out which accepted end
+// belongs to which dialed one: each dialed end says its number first.
+fn connect(io: Io, l: net.Listener, port: Int, es: [End], inout d: Dice) -> Step {
+    let more = roll(&d, 3)
+    var out = es
+    var dialed: [net.Conn] = []
+    for i in 0..more + 1 {
+        match net.dial(io, "127.0.0.1", port, 2000) {
+            Ok(c) => {
+                dialed = push(dialed, c)
+                if net.send(io, c, to_str(i), 0) != 1 {
+                    return Step { es: es, did: "the first byte", ok: false }
+                }
+            }
+            Err(why) => {
+                return Step { es: es, did: "dial: " + why, ok: false }
+            }
+        }
+    }
+    for i in 0..more + 1 {
+        if net.accept_ready(io, l, 2000) != 1 {
+            return Step { es: es, did: "accept_ready", ok: false }
+        }
+        match net.accept(io, l) {
+            net.Accepted(c) => {
+                let k = match net.recv_wait(io, c, 1, 2000) {
+                    net.Data(s) => number(s),
+                    _ => -1,
+                }
+                if k < 0 || k >= len(dialed) || net.peer(io, c) != "127.0.0.1" {
+                    return Step { es: es, did: "accept", ok: false }
+                }
+                let n = len(out)
+                let e = End { c: c, other: n + 1, accepted: true, open: true, coming: "", broken: false, watched: false }
+                out = push(out, e)
+                out = push(out, e with { c = dialed[k], other = n, accepted = false })
+            }
+            _ => {
+                return Step { es: es, did: "accept", ok: false }
+            }
+        }
+    }
+    let none = match net.accept(io, l) {
+        net.NoConn => true,
+        _ => false,
+    }
+    return Step { es: out, did: "accept with nobody waiting", ok: none && net.accept_ready(io, l, 0) == 0 }
+}
+
+fn send(io: Io, es: [End], i: Int, inout d: Dice) -> Step {
+    let e = es[i]
+    var data = bytes(&d, 60)
+    let long = roll(&d, 20)
+    if long == 0 {
+        for k in 0..12 {
+            data = data + data
+        }
+    }
+    let from = roll(&d, len(data) + 1)
+    let n = net.send(io, e.c, data, from)
+    let other = es[e.other]
+    var out = es
+    if !e.open {
+        return Step { es: es, did: "send on a closed connection", ok: n == -1 }
+    }
+    if !other.open {
+        // the first bytes may still go out; the answer to them breaks it
+        out[i].broken = true
+        return Step { es: out, did: "send to a closed end", ok: true }
+    }
+    if n < 0 {
+        return Step { es: es, did: "send", ok: e.broken }
+    }
+    out[e.other].coming = other.coming + substr(data, from, from + n)
+    // a few bytes always fit
+    return Step { es: out, did: "send", ok: n == len(data) - from || len(out[e.other].coming) > 4096 }
+}
+
+fn close(io: Io, es: [End], i: Int) -> Step {
+    let e = es[i]
+    net.close(io, e.c)
+    var out = es
+    if e.open {
+        out[i].open = false
+        out[i].watched = false
+        if e.coming != "" || e.broken {
+            out[e.other].broken = true
+        }
+    }
+    return Step { es: out, did: "close", ok: net.accepted_conns(io) == accepted_open(out) && net.peer(io, e.c) == "" }
+}
+
+fn read(io: Io, es: [End], i: Int, inout d: Dice) -> Step {
+    let e = es[i]
+    let more = roll(&d, 100)
+    let wide = roll(&d, 3)
+    let max = if wide == 0 { 65536 } else { more + 1 }
+    let patient = roll(&d, 2)
+    let ms = if readable(es, e) { 2000 } else { 1 }
+    let r = if patient == 1 { net.recv_wait(io, e.c, max, ms) } else { net.recv(io, e.c, max) }
+    var out = es
+    out[i] = after_read(e, r)
+    return Step { es: out, did: "recv", ok: read_ok(e, es[e.other].open, r, patient == 1) }
+}
+
+fn ready(io: Io, es: [End], i: Int, inout d: Dice) -> Step {
+    let e = es[i]
+    let write = roll(&d, 2)
+    if write == 1 {
+        let r = net.ready(io, e.c, true, 0)
+        let free = len(es[e.other].coming) < 4096
+        return Step { es: es, did: "ready to write", ok: if e.open { r == 1 || !free } else { r == -1 } }
+    }
+    let r = net.ready(io, e.c, false, if readable(es, e) { 2000 } else { 1 })
+    let ok = if !e.open {
+        r == -1
+    } else if e.broken {
+        r >= 0
+    } else {
+        r == (if readable(es, e) { 1 } else { 0 })
+    }
+    return Step { es: es, did: "ready to read", ok: ok }
+}
+
+// Watches some connections for bytes, waits, and finds exactly those that
+// have some.
+fn poll(io: Io, es: [End], inout d: Dice) -> Step {
+    var out = es
+    var due = 0
+    for i, e in es {
+        let on = roll(&d, 2)
+        if e.open && !e.broken {
+            if !net.watch(io, e.c, on == 1, false) {
+                return Step { es: es, did: "watch", ok: false }
+            }
+            out[i].watched = on == 1
+            if on == 1 && readable(es, e) {
+                due = due + 1
+            }
+        } else if e.open {
+            let gone = net.unwatch(io, e.c)
+            out[i].watched = false
+        } else if net.watch(io, e.c, true, false) {
+            return Step { es: es, did: "watch of a closed connection", ok: false }
+        }
+    }
+    var tries = 0
+    while tries < 200 {
+        let evs = net.wait(io, if due > 0 { 10 } else { 0 })
+        var found = 0
+        for ev in evs {
+            var known = false
+            for e in out {
+                if e.open && net.conn_id(e.c) == ev.id {
+                    known = e.watched && readable(out, e) && ev.readable && !ev.writable
+                }
+            }
+            if !known {
+                return Step { es: out, did: "wait: an event for nothing", ok: false }
+            }
+            found = found + 1
+        }
+        if found == due {
+            return Step { es: out, did: "wait", ok: true }
+        }
+        tries = tries + 1
+    }
+    return Step { es: out, did: "wait: no event for bytes that came", ok: false }
+}
+
+fn refused(r: Result<net.Conn, Str>) -> Bool {
+    return match r {
+        Ok(c) => false,
+        Err(why) => len(why) > 0,
+    }
+}
+
+// Listening and dialing where it cannot work.
+fn wrong(io: Io, port: Int) -> Bool {
+    let taken = match net.listen(io, "127.0.0.1", port, 8, false) {
+        Ok(l) => false,
+        Err(why) => len(why) > 0,
+    }
+    // to the system, this name would end at the NUL byte
+    let cut = match net.listen(io, "127.0.0.1\0.example", 0, 8, false) {
+        Ok(l) => false,
+        Err(why) => len(why) > 0,
+    }
+    return taken && cut && refused(net.dial(io, "127.0.0.1\0.example", port, 1000))
+}
+
+fn step(io: Io, l: net.Listener, port: Int, es: [End], inout d: Dice) -> Step {
+    let what = roll(&d, 24)
+    if len(es) == 0 || (what == 0 && len(es) < 60) {
+        return connect(io, l, port, es, &d)
+    }
+    if what == 1 {
+        return Step { es: es, did: "listen and dial where it cannot work", ok: wrong(io, port) }
+    }
+    if what <= 4 {
+        return poll(io, es, &d)
+    }
+    let i = roll(&d, len(es))
+    if what <= 11 {
+        return send(io, es, i, &d)
+    }
+    if what <= 19 {
+        return read(io, es, i, &d)
+    }
+    if what <= 21 {
+        return ready(io, es, i, &d)
+    }
+    return close(io, es, i)
+}
+
+// ---- worker processes
+
+// Runs as n workers. Each says its number, and says it again once it is
+// asked to stop.
+fn work(io: Io, n: Int) {
+    let i = net.workers(io, n)
+    println(io, "at " + to_str(i))
+    os.flush(io)
+    while !net.stopping(io)
+        decreases *
+    {
+        time.sleep_millis(io, 5)
+    }
+    println(io, "stopping " + to_str(i))
+}
+
+// Starts n workers and asks the first process to stop as soon as one of them
+// runs, when others may not have started yet. All of them must run and stop.
+fn workers_ok(io: Io, n: Int) -> Bool {
+    let start = "f=$(mktemp); \"$0\" workers $1 > \"$f\" & p=$!; "
+    let first = "i=0; while [ ! -s \"$f\" ] && [ $i -lt 1000000 ]; do i=$((i + 1)); done; "
+    let stop = "kill -TERM $p; wait $p; sort \"$f\"; rm \"$f\""
+    let out = os.run_io(io, ["sh", "-c", start + first + stop, os.self_path(io), to_str(n)], "").out
+    var want = ""
+    for i in 0..n {
+        want = want + "at " + to_str(i) + "\n"
+    }
+    for i in 0..n {
+        want = want + "stopping " + to_str(i) + "\n"
+    }
+    return out == want
+}
+
+fn start(io: Io, inout d: Dice) -> Int {
+    for i in 0..100 {
+        let p = roll(&d, 20000)
+        match net.listen(io, "127.0.0.1", 20000 + p, 16, false) {
+            Ok(l) => {
+                net.close_listener(io, l)
+                return 20000 + p
+            }
+            Err(why) => {}
+        }
+    }
+    return 0
+}
+
+fn main(io: Io) {
+    let args = os.args(io)
+    if len(args) != 2 {
+        os.eprint(io, "usage: network N SEED\n")
+        os.exit(io, 2)
+    }
+    if args[0] == "workers" {
+        work(io, number(args[1]))
+        return
+    }
+    var d = Dice { s: number(args[1]) }
+    var chance = Dice { s: time.unix_millis(io) % 2147483648 }
+    let port = start(io, &chance)
+    match net.listen(io, "127.0.0.1", port, 16, false) {
+        Err(why) => {
+            println(io, "listen: " + why)
+            os.exit(io, 1)
+        }
+        Ok(l) => {
+            var es: [End] = []
+            for i in 0..number(args[0]) {
+                let s = step(io, l, port, es, &d)
+                if !s.ok {
+                    println(io, "operation " + to_str(i) + " differs from the model: " + s.did)
+                    os.exit(io, 1)
+                }
+                es = s.es
+            }
+            net.close_listener(io, l)
+            if !refused(net.dial(io, "127.0.0.1", port, 1000)) {
+                println(io, "a closed listener still answers")
+                os.exit(io, 1)
+            }
+        }
+    }
+    for i in 0..20 {
+        if !workers_ok(io, i % 5 + 1) {
+            println(io, "the workers differ from the model")
+            os.exit(io, 1)
+        }
+    }
+    println(io, args[0] + " operations, as in the model")
+}

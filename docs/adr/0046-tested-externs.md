@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用。関連: ロードマップ V9、[ADR 0003](0003-errors-as-values-and-safe-types.md)、[ADR 0024](0024-replay-counterexamples.md)
+採用。`Fs`・`Net`・`Console`・`Proc`・`Env` を受け取る extern と `sleep` を呼ばないという決定は、[ADR 0151](0151-externs-of-the-os-are-tested-against-a-model.md) が補う（kei 自身のテストで確かめ、証明書にそのテストの名前を載せる）。関連: ロードマップ V9、[ADR 0003](0003-errors-as-values-and-safe-types.md)、[ADR 0024](0024-replay-counterexamples.md)
 
 ## 背景
 

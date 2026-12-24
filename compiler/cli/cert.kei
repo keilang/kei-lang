@@ -727,7 +727,10 @@ fn extern_rows(g: Prog, ev: Evidence, seed: Str) -> Externs {
             } else {
                 let why = untestable(g.c, d.node)
                 let row = find_row(ev.rows, d.name, true)
-                if why != "" {
+                let model = if why != "" { model_test(d.name) } else { "" }
+                if model != "" {
+                    evidence = model
+                } else if why != "" {
                     evidence = "untested: " + why
                 } else if row < 0 || row >= len(ev.rows) {
                     ok = false
@@ -1709,6 +1712,28 @@ fn after_dot(n: Str) -> Str {
         i = i - 1
     }
     return n
+}
+
+// An extern that acts on the outside world is not called with random
+// arguments on the machine that makes the certificate. Those of std are tested
+// with kei itself: a program under tests/externs does random operations inside
+// a directory, processes and connections of its own, with every contract
+// checked, and compares the results with a model (roadmap V27). The case "each
+// extern of std" in tests/cases/v27.json runs what this text says and checks
+// that the program calls the extern.
+fn model_test(name: Str) -> Str {
+    if starts(name, "std/fs.") || name == "std/os.read_file" || name == "std/os.write_file"
+        || name == "std/os.list_dir" || name == "std/os.real_path"
+    {
+        return "tested(20000, 1) by tests/externs/files of kei"
+    }
+    if starts(name, "std/net.") {
+        return "tested(5000, 1) by tests/externs/network of kei"
+    }
+    if starts(name, "std/os.") || name == "std/time.time_sleep_ms" {
+        return "tested(1000, 1) by tests/externs/processes of kei"
+    }
+    return ""
 }
 
 // Why an extern cannot be tested against its contract, or "".

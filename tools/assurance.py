@@ -19,7 +19,8 @@ names it:
 The job fails when a package has no certificate, when a certificate is not
 `ok`, when a function in one is not proved, when a function is proved in no
 certificate at all (a generic function that nothing calls), when a `via`
-function is found unproved, or when tools/assurance-scope.txt names a package
+function is found unproved, when no certificate says that an `extern fn` was
+tested (roadmap V27), or when tools/assurance-scope.txt names a package
 that does not exist. The summary (Markdown, for the job summary) lists every
 package with its functions and levels, and every exception with its reason.
 With --certs, each certificate is kept as DIR/PKG.json (slashes as dashes)
@@ -241,12 +242,13 @@ def base(short):
     return short.split("<", 1)[0]
 
 
-def declared(root, pkg):
-    """The functions with a body declared in pkg's sources."""
+def declared(root, pkg, what="fn"):
+    """The functions with a body (or, for "extern fn", without one) declared
+    in pkg's sources."""
     names = set()
     for f in glob.glob(os.path.join(root, pkg, "*.kei")):
         for line in open(f):
-            m = re.match(r"(pub )?fn ([A-Za-z_][A-Za-z0-9_]*)", line)
+            m = re.match(rf"(pub )?{what} ([A-Za-z_][A-Za-z0-9_]*)", line)
             if m:
                 names.add(m.group(2))
     return names
@@ -348,6 +350,22 @@ def main():
             problems.append(f"`{pkg}`: proved in no certificate: " + ", ".join(f"`{m}`" for m in missing)
                             + "; call them in a package that is certified, such as tests/instances")
 
+    def tested(pkg):
+        """The externs of pkg that every certificate naming them says were
+        tested."""
+        seen = {}
+        for c in all_certs:
+            for x in c.get("trusted_externs", []):
+                q, short = split(x["name"])
+                if q == pkg or q.endswith("/" + pkg):
+                    seen[short] = seen.get(short, True) and x["evidence"].startswith("tested(")
+        return {x for x, good in seen.items() if good}
+
+    for pkg in pkgs if not a.only else []:
+        missing = sorted(declared(a.root, pkg, "extern fn") - tested(pkg))
+        if missing:
+            problems.append(f"`{pkg}`: no certificate says that these externs were tested: "
+                            + ", ".join(f"`{m}`" for m in missing) + "; see tests/externs")
     via_rows = []
     for pkg, own in rows:
         if own is None:

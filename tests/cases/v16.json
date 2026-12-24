@@ -92,5 +92,13 @@
    "empty or incomplete base certificates: compiler/b",
    "compiler/a: duplicate, unexpected or invalid base certificate"
   ]
+ },
+ {
+  "name": "an extern that no certificate says was tested fails",
+  "sh": "set -e\nR=$PWD\ncd \"$T\"\nmkdir -p compiler/cli std/fs tools parts\ncp \"$R/tests/v16/good.kei\" compiler/cli/a.kei\nprintf 'extern fn good(fs: Fs)\\nextern fn bad(fs: Fs)\\npub extern fn absent(fs: Fs)\\n' > std/fs/fs.kei\nprintf 'std/fs via externs\\n' > tools/assurance-scope.txt\nkei=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], \"rb\").read()).hexdigest())' \"$KEI\")\npart() { echo \"{\\\"kei\\\":\\\"$kei\\\",\\\"packages\\\":[$2]}\" > \"parts/$1.json\"; }\nfor name in compiler std; do part $name; done\npart cli '{\"certificate\":{\"path\":\"compiler/cli\",\"kei_cert_version\":1,\"ok\":true,\"functions\":[],\"trusted_externs\":[{\"name\":\"std/fs.good\",\"evidence\":\"tested(9, 1) by tests/externs/files of kei\"},{\"name\":\"std/fs.bad\",\"evidence\":\"untested: takes the capability Fs\"}]},\"imported\":[]}'\npython3 \"$R/tools/assurance.py\" --kei \"$KEI\" --collect parts",
+  "exit": 1,
+  "stdout_has": [
+   "`std/fs`: no certificate says that these externs were tested: `absent`, `bad`; see tests/externs"
+  ]
  }
 ]

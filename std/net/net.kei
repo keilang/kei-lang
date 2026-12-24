@@ -31,6 +31,7 @@ extern fn sys_poll_one(net: Net, h: Int, writable: Bool, timeout_ms: Int) -> Int
     ensures -1 <= result && result <= 1
 extern fn sys_conns(net: Net) -> Int
 extern fn sys_recv_wait(net: Net, h: Int, max: Int, timeout_ms: Int) -> Str
+    requires 1 <= max
     ensures len(result) <= max
 extern fn sys_workers(proc: Proc, n: Int) -> Int
     ensures 0 <= result && (n <= 1 ==> result == 0) && (n > 1 ==> result < n)

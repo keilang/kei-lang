@@ -58,7 +58,8 @@ pub extern fn list_dir(fs: Fs, path: Str) -> DirResult
 pub extern fn real_path(fs: Fs, path: Str) -> Str
 
 // Runs a program (searched in PATH) with arguments and waits for it. The
-// result is its exit status, or -1 if it could not be run or was killed.
+// result is its exit status, or -1 if it could not be run or was killed. No
+// program can be given an argument with a NUL byte in it: that gives -1 too.
 pub extern fn run(proc: Proc, argv: [Str]) -> Int
     ensures -1 <= result && result <= 255
 
@@ -158,7 +159,8 @@ pub fn start(proc: Proc, argv: [Str]) -> Child {
 
 // Writes `input` to the child's standard input and reads its standard
 // output up to the first line equal to `until`, which is not part of the
-// answer. Output after that line is kept for the next exchange.
+// answer. Output after that line is kept for the next exchange. All of
+// `input` is written, unless the child stops reading it.
 pub fn exchange(proc: Proc, c: Child, input: Str, until: Str) -> Reply {
     let out = sys_child_exchange(proc, c.id, input, until)
     if sys_child_answered(proc) == 1 {
