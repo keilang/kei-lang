@@ -183,9 +183,9 @@ fn is_imported(name: Str) -> Bool {
     return false
 }
 
-// Functions eligible for property-based testing: no capabilities, channels
-// or inout parameters (except the wrappers of externs), not imported, and
-// not the initial state of a protocol or actor (the explorer checks those).
+// Functions eligible for property-based testing: no capabilities or channels
+// (except the wrappers of externs), not imported, and not the initial state
+// of a protocol or actor (the explorer checks those).
 fn testable(g: Prog) -> [Int] {
     var out = array(0, 0)
     let init = c_ident("@init")
@@ -206,7 +206,7 @@ fn testable(g: Prog) -> [Int] {
                 decreases len(f.params) - j
             {
                 let t = f.params[j].ty
-                if is_cap(t) || is_chan(t) || f.params[j].byref {
+                if is_cap(t) || is_chan(t) {
                     ok = false
                 }
                 j = j + 1
@@ -1046,6 +1046,9 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds, cases: Int, outputs: Bool, erased
     let name = f.name
     var fields = ""
     var args = ""
+    // what a call takes: the address of a copy for an `inout` parameter
+    // (held_result), so that the input stays as it was made
+    var given = ""
     var drop = ""
     var i = 0
     while i < len(f.params)
@@ -1056,8 +1059,14 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds, cases: Int, outputs: Bool, erased
         drop = drop + release(g, "a->v_" + f.params[i].name, f.params[i].ty) + " "
         if i > 0 {
             args = args + ", "
+            given = given + ", "
         }
         args = args + "a->v_" + f.params[i].name
+        if f.params[i].byref {
+            given = given + "&w_" + f.params[i].name
+        } else {
+            given = given + "a->v_" + f.params[i].name
+        }
         i = i + 1
     }
     var most = cases
@@ -1141,12 +1150,12 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds, cases: Int, outputs: Bool, erased
         mode = "true"
         // an input that does not come back leaves its row open
         o = o + "static void krun_" + name + "(const void *p) { " + from + "printf(\",\\\"input\\\":\"); kprint_" + name + "(p); fflush(stdout); ktest_row = KTEST_INPUT; " + r.keep
-            + "k_" + name + "(" + args + "); ktest_disarm(); ktest_row = KTEST_OUTPUT; printf(\"\\t,\\\"out\\\":\"); " + r.show + " " + r.done + "}\n"
+            + "k_" + name + "(" + given + "); ktest_disarm(); ktest_row = KTEST_OUTPUT; printf(\"\\t,\\\"out\\\":\"); " + r.show + " " + r.done + "}\n"
     } else if erased && is_compared(g, f) {
-        o = o + erased_proto(g, f) + ";\nstatic void krun_" + name + "(const void *p) { " + from + "{ " + r.keep + "k_" + name + "(" + args + "); ktest_listen(0); " + r.show + " ktest_heard(); " + r.done
-            + "} { " + r.keep + "ke_" + name + "(" + args + "); ktest_listen(1); " + r.show + " ktest_heard(); " + r.done + "} ktest_compare(" + to_str(line_of(g, f)) + "); }\n"
+        o = o + erased_proto(g, f) + ";\nstatic void krun_" + name + "(const void *p) { " + from + "{ " + r.keep + "k_" + name + "(" + given + "); ktest_listen(0); " + r.show + " ktest_heard(); " + r.done
+            + "} { " + r.keep + "ke_" + name + "(" + given + "); ktest_listen(1); " + r.show + " ktest_heard(); " + r.done + "} ktest_compare(" + to_str(line_of(g, f)) + "); }\n"
     } else {
-        o = o + "static void krun_" + name + "(const void *p) { " + from + r.keep + "k_" + name + "(" + args + "); " + r.done + "}\n"
+        o = o + "static void krun_" + name + "(const void *p) { " + from + r.keep + "k_" + name + "(" + given + "); " + r.done + "}\n"
     }
     // solver seeds (scalar-only functions) and saved regressions
     let rows = seed_rows(g, f, seeds)
@@ -1156,15 +1165,47 @@ fn fn_harness(g: Prog, f: FDecl, seeds: Seeds, cases: Int, outputs: Bool, erased
         + " };\n"
 }
 
-// The C that keeps the result `r` of a call of f, prints it and gives its
-// memory back.
+// The C that keeps the result `r` of a call of f and what it leaves in its
+// `inout` parameters (`w_X`, copies of the arguments), prints them and gives
+// their memory back. A function with such parameters gives an object: its
+// result as "return" (a keyword, so no parameter has that name) and each
+// parameter by its name.
 struct Held { keep: Str, show: Str, done: Str }
 
 fn held_result(g: Prog, f: FDecl) -> Held {
-    if base(g, f.ret) == "()" {
-        return Held { keep: "", show: "printf(\"null\");", done: "" }
+    var keep = ""
+    var show = ""
+    var done = ""
+    var i = 0
+    while i < len(f.params)
+        invariant 0 <= i
+        decreases len(f.params) - i
+    {
+        let p = f.params[i]
+        if p.byref {
+            let w = "w_" + p.name
+            keep = keep + cty(g, p.ty) + " " + w + " = " + share(g, "a->v_" + p.name, p.ty) + "; "
+            if show != "" {
+                show = show + " printf(\",\"); "
+            }
+            show = show + "printf(\"\\\"" + kei_ident(p.name) + "\\\":\"); kp_" + gname(g, p.ty) + "(" + w + ");"
+            done = done + release(g, w, p.ty) + " "
+        }
+        i = i + 1
     }
-    return Held { keep: cty(g, f.ret) + " r = ", show: "kp_" + gname(g, f.ret) + "(r);", done: release(g, "r", f.ret) + " " }
+    if base(g, f.ret) == "()" {
+        if show == "" {
+            return Held { keep: "", show: "printf(\"null\");", done: "" }
+        }
+        return Held { keep: keep, show: "printf(\"{\"); " + show + " printf(\"}\");", done: done }
+    }
+    keep = keep + cty(g, f.ret) + " r = "
+    done = release(g, "r", f.ret) + " " + done
+    let r = "kp_" + gname(g, f.ret) + "(r);"
+    if show == "" {
+        return Held { keep: keep, show: r, done: done }
+    }
+    return Held { keep: keep, show: "printf(\"{\\\"return\\\":\"); " + r + " printf(\",\"); " + show + " printf(\"}\");", done: done }
 }
 
 // The harness: the types' generators, what each testable function's test

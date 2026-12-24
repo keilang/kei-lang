@@ -483,6 +483,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **V25** a tree that holds its children in arrays, such as JSON or a syntax tree, can be walked by a recursion inside `for x in xs`: `decreases t` is all it takes to prove that it ends
 - [x] **V26** every generic function of `std` is proved at least once in CI; a type parameter that is neither in a parameter nor in the result, which no call could decide, is an error where it is declared
 - [x] **V27** the 49 externs that work on files, connections and processes are tested as well, by kei's own tests, which compare them with a model; the certificate names the test
+- [x] **V28** `kei test` runs functions with `inout` parameters as well and shrinks an input that breaks their contract; `kei verify` runs their counterexamples
 - [x] **S12** `strconv.parse_float` reads the nearest `F64` from text; it is written in Kei, without the C library
 - [x] **L13** `struct Config: Json { name: Str, port: Port }`: a type can be read from JSON and written as JSON. What was read satisfies the `where` of its types, and an error says where it is: `db.pool: expected an integer, found a string`
 - [x] **L14** `json.schema()` makes the JSON Schema of a type. Comments become descriptions and a `where` its limits, so the tools for an AI model need no schema written by hand

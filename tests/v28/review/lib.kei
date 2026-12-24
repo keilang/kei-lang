@@ -1,0 +1,18 @@
+fn shift(inout xs: [Int], by: Int) -> Int
+    requires len(xs) > 0 && by < 100
+{
+    let first = xs[0]
+    xs[0] = by
+    return first
+}
+
+pub fn shifted(xs: [Int]) -> [Int]
+    ensures len(result) == len(xs)
+{
+    var ys = xs
+    if len(ys) > 0 {
+        let was = shift(&ys, 7)
+        ys[0] = was
+    }
+    return ys
+}

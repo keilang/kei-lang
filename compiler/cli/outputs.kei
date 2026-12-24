@@ -130,7 +130,7 @@ pub fn outputs_cmd(io: Io, args: [Str]) -> Int {
         decreases len(rest) - n
     {
         if !testee_named(ts, rest[n]) {
-            os.print(io, compact(json.Obj([member("fn", text(rest[n])), member("not_run", text("its inputs cannot be generated (a capability, channel or inout parameter)"))])) + "\n")
+            os.print(io, compact(json.Obj([member("fn", text(rest[n])), member("not_run", text("its inputs cannot be generated (a capability or channel parameter)"))])) + "\n")
         }
         n = n + 1
     }

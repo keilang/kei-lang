@@ -56,8 +56,9 @@ struct ktest_loop {
                                    precondition, */
     uint64_t unchecked, unmade; /* or a check said nothing, or no value of a
                                    type with a `where` was found */
-    uint64_t slow, big;         /* those that did not end: out of time, and out
-                                   of stack or memory */
+    uint64_t slow, big, full;   /* those that did not end: out of time, and out
+                                   of stack or memory; how many of the latter
+                                   ran out of memory */
     uint64_t spent;             /* the time, in ms, that the processes before
                                    this one gave to cases that ended */
     uint64_t end;               /* which of these ended the last process, 1 +
@@ -276,12 +277,12 @@ static bool ktest_begin(const struct ktest_fn *f, const struct ktest_start *s) {
     return true;
 }
 
-/* Such an input mostly has a large number in it. So after a slow case, or
-   KR_BIG of the others, which take less time, the random numbers are at most
-   1,000, and after the second slow case at most 10: for some functions, like
+/* Such an input mostly has a large number in it. So after a slow case, one that
+   ran out of memory, which takes about as long, or KR_BIG that ran out of
+   stack, the random numbers are at most 1,000, and after the second slow case at most 10: for some functions, like
    a Fibonacci number by its definition, each step doubles the work. */
 #define KR_BIG 10
-static void ktest_choose(void) { ktest_tame = ktest_now.slow > 1 ? 2 : ktest_now.slow > 0 || ktest_now.big >= KR_BIG; }
+static void ktest_choose(void) { ktest_tame = ktest_now.slow > 1 ? 2 : ktest_now.slow > 0 || ktest_now.full > 0 || ktest_now.big >= KR_BIG; }
 /* Goes on after the case that ended the last process: makes its input again
    and says what it was. The tests of the function end here (false) after more
    than KEI_SLOW_CASES slow cases, or when many of its cases do not end even
@@ -294,6 +295,7 @@ static bool ktest_go_on(const struct ktest_fn *f, uint64_t firsts, void *a) {
     else { ktest_state = now->state; ktest_make(f, !now->random, now->code - 1, a); }
     if (!now->told) printf("{\"fn\":\"%s\",\"replay\":%llu,\"status\":\"timeout\"%s}\n", f->name, (unsigned long long)now->it, end);
     if (now->end - 1 == KTEST_TIME) now->slow++; else now->big++;
+    if (now->end - 1 == KTEST_MEMORY) now->full++;
     now->end = 0; now->it++;
     ktest_choose();
     bool over = now->slow > (slow ? strtoull(slow, 0, 10) : 0) || (now->big >= 2 * KR_BIG && now->big * 4 > now->tests);

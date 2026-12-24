@@ -1,0 +1,37 @@
+// `kei test` and `kei verify` run functions with `inout` parameters, on
+// copies of their inputs (ADR 0154).
+import "std/arrays"
+
+pub struct Queue { name: Str, items: [Int] }
+
+pub fn take(inout q: Queue, or: Int) -> Int
+    ensures len(old(q).items) == 0 ==> result == or
+    ensures len(old(q).items) > 0 ==> result == old(q).items[len(old(q).items) - 1] && len(q.items) == len(old(q).items) - 1
+    ensures q.name == old(q).name
+{
+    let n = len(q.items)
+    if n == 0 {
+        return or
+    }
+    let last = q.items[n - 1]
+    q.items = arrays.slice(q.items, 0, n - 1)
+    return last
+}
+
+pub fn swap(inout a: Str, inout b: Str)
+    ensures a == old(b) && b == old(a)
+{
+    let kept = a
+    a = b
+    b = kept
+}
+
+// Any large `n` takes all the memory there is.
+pub fn fill(inout xs: [Int], n: Int)
+    requires n >= 0
+    ensures len(xs) == n
+{
+    xs = array(n, 1)
+}
+
+fn main() {}

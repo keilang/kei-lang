@@ -54,5 +54,15 @@ pub fn label(row: Row, rest: Option<Str>) -> Option<Str>
     return rest
 }
 
+// The test gives it copies: what they hold in the end is given back too.
+pub fn move_rows(inout from: [Row], inout into: Tree, name: Str) -> Shape
+    ensures len(from) == 0
+{
+    let rows = from
+    from = []
+    into = Node(into, name, Leaf)
+    return Group(rows)
+}
+
 fn main() {
 }

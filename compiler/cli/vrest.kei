@@ -651,9 +651,8 @@ fn replay(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n: Int
     return r
 }
 
-// A function that takes a capability, a channel or an `inout` parameter is
-// not a test entry, so it is not run: say so, rather than leave the reader to
-// guess (roadmap D9).
+// A function that takes a capability or a channel is not a test entry, so it
+// is not run: say so, rather than leave the reader to guess (roadmap D9).
 fn not_testable(units: [load.Unit], infos: [verify.FnInfo], ns: [Note]) -> [Note] {
     let ts = gen.testees(units)
     var out = ns
@@ -668,7 +667,7 @@ fn not_testable(units: [load.Unit], infos: [verify.FnInfo], ns: [Note]) -> [Note
         if wants_run(nt) && !nt.proof.has_replay && name != ""
             && 0 <= fi && fi < len(infos) && infos[fi].kind == "function" && testee_of(ts, name) < 0
         {
-            let why = "`" + name + "` takes a capability, a channel or an `inout` parameter, so it cannot be run as a test"
+            let why = "`" + name + "` takes a capability or a channel, so it cannot be run as a test"
             let on = if nt.d.code == "K0301" { "on the counterexample " } else { "" }
             nt.proof.has_replay = true
             nt.proof.replay = obj3("status", text("not_run"), "reason", text(why), "note",

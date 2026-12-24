@@ -42,10 +42,11 @@ pub fn halves(n: Int) -> Int
 }
 
 // A test cannot call it.
-pub fn clear(inout xs: [Int])
-    ensures len(xs) == 0
+pub fn clear(io: Io) -> [Int]
+    ensures len(result) == 0
 {
-    xs = []
+    println(io, "clear")
+    return []
 }
 
 // Hardly any input is allowed.
