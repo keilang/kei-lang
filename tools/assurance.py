@@ -11,12 +11,16 @@ names it:
                         them (a package with `extern fn`s cannot be checked on
                         its own); they must appear, proved, in those
                         certificates
+    PKG  add   REASON   a package elsewhere that is certified as well: it
+                        calls the generic functions of std/, which are proved
+                        for the types that a program uses them with
     PKG  skip  REASON   not certified at all; the reason is printed
 
 The job fails when a package has no certificate, when a certificate is not
-`ok`, when a function in one is not proved, when a `via` function is
-found unproved, or when tools/assurance-scope.txt names a package that does
-not exist. The summary (Markdown, for the job summary) lists every
+`ok`, when a function in one is not proved, when a function is proved in no
+certificate at all (a generic function that nothing calls), when a `via`
+function is found unproved, or when tools/assurance-scope.txt names a package
+that does not exist. The summary (Markdown, for the job summary) lists every
 package with its functions and levels, and every exception with its reason.
 With --certs, each certificate is kept as DIR/PKG.json (slashes as dashes)
 and all of them as DIR/all.json, which `kei cert --diff` reads. Naming
@@ -54,7 +58,7 @@ SCOPE = "tools/assurance-scope.txt"
 def certified(root):
     """The packages of the assurance scope."""
     rules = scope(root)
-    return [p for p in packages(root) if p not in rules]
+    return [p for p in packages(root) if rules.get(p, ("add",))[0] == "add"]
 
 
 def packages(root):
@@ -63,6 +67,8 @@ def packages(root):
         for d in sorted(glob.glob(os.path.join(root, top, "*"))):
             if os.path.isdir(d) and glob.glob(os.path.join(d, "*.kei")):
                 out.append(os.path.relpath(d, root))
+    out += [p for p, (kind, _) in sorted(scope(root).items())
+            if kind == "add" and glob.glob(os.path.join(root, p, "*.kei"))]
     return out
 
 
@@ -76,8 +82,8 @@ def scope(root):
         if not line:
             continue
         parts = line.split(None, 2)
-        if len(parts) < 3 or parts[1] not in ("via", "skip"):
-            sys.exit(f"{SCOPE}:{n}: expected `PKG via|skip REASON`")
+        if len(parts) < 3 or parts[1] not in ("via", "add", "skip"):
+            sys.exit(f"{SCOPE}:{n}: expected `PKG via|add|skip REASON`")
         rules[parts[0]] = (parts[1], parts[2])
     return rules
 
@@ -91,8 +97,8 @@ def shard_for(pkg):
     if pkg in ("compiler/cli", "compiler/keifront"):
         return "cli"
     # the C generator goes with std, which leaves the shards about as long
-    # as each other
-    if pkg in ("compiler/gen", "compiler/genrt", "compiler/keic", "compiler/keigen"):
+    # as each other, and so do the packages outside std/ and compiler/
+    if not pkg.startswith("compiler/") or pkg in ("compiler/gen", "compiler/genrt", "compiler/keic", "compiler/keigen"):
         return "std"
     return pkg.split("/")[0]
 
@@ -277,7 +283,7 @@ def main():
     for name in rules:
         if name not in pkgs:
             problems.append(f"`{name}` is in {SCOPE} but is not a package")
-    expected = set(pkgs) - set(rules)
+    expected = set(certified(a.root))
     if a.check_base and problems:
         sys.exit("\n".join(problems))
     if a.collect and not expected:
@@ -288,7 +294,7 @@ def main():
         results = collect(kei, a.collect, expected) if a.collect else {}
     except (OSError, KeyError, TypeError, ValueError) as e:
         sys.exit(f"cannot read certificates from {a.check_base or a.collect}: {e}")
-    todo = [pkg for pkg in pkgs if pkg not in rules and (not a.only or pkg in a.only)
+    todo = [pkg for pkg in pkgs if pkg in expected and (not a.only or pkg in a.only)
             and (not a.shard or shard_for(pkg) == a.shard)]
     if todo and not a.collect:
         results = certify(kei, a.root, todo, problems)
@@ -337,15 +343,18 @@ def main():
                 seen[b] = seen.get(b, True) and f.get("status") == "proved"
         return seen
 
-    via_rows, unreached = [], []
+    def unproved(pkg, missing):
+        if missing and not a.only:
+            problems.append(f"`{pkg}`: proved in no certificate: " + ", ".join(f"`{m}`" for m in missing)
+                            + "; call them in a package that is certified, such as tests/instances")
+
+    via_rows = []
     for pkg, own in rows:
         if own is None:
             continue
         seen = reached(pkg)
         names = {base(f["name"]) for f in own} | set(seen)
-        missing = sorted(declared(a.root, pkg) - names)
-        if missing:
-            unreached.append((pkg, missing))
+        unproved(pkg, sorted(declared(a.root, pkg) - names))
     for pkg, (kind, why) in sorted(rules.items()):
         if kind != "via" or pkg not in pkgs or a.only:
             continue
@@ -354,7 +363,8 @@ def main():
             if not good:
                 problems.append(f"`{pkg}.{short}` is not proved where it is imported")
         missing = sorted(declared(a.root, pkg) - set(seen))
-        via_rows.append((pkg, why, len(seen), missing))
+        unproved(pkg, missing)
+        via_rows.append((pkg, why, len(seen)))
     if a.certs:
         with open(os.path.join(a.certs, "all.json"), "w") as f:
             for c in all_certs:
@@ -371,14 +381,7 @@ def main():
         out.append(f"| `{pkg}` | {len(own)} | {pt} | {pr} | {len(own) - pt - pr} |")
     if via_rows:
         out += ["", "Proved through their importers:", ""]
-        for pkg, why, n, missing in via_rows:
-            line = f"- `{pkg}`: {n} functions proved where imported ({why})"
-            if missing:
-                line += "; not reached from any certified package: " + ", ".join(f"`{m}`" for m in missing)
-            out.append(line)
-    if unreached and not a.only:
-        out += ["", "Declared but in no certificate (generic functions with no instance):", ""]
-        out += [f"- `{p}`: " + ", ".join(f"`{m}`" for m in ms) for p, ms in unreached]
+        out += [f"- `{pkg}`: {n} functions proved where imported ({why})" for pkg, why, n in via_rows]
     skips = [(p, w) for p, (k, w) in sorted(rules.items()) if k == "skip"]
     if skips:
         out += ["", "Not certified:", ""]

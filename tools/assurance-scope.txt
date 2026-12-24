@@ -3,6 +3,7 @@
 # by tools/assurance.py; a new package is included without editing anything.
 #
 #   PKG  via   REASON   proved where other packages import it
+#   PKG  add   REASON   certified as well, though it is outside both
 #   PKG  skip  REASON   not certified (say why)
 
 std/crypto  via  declares extern fns (C code), so it is not checked on its own
@@ -11,3 +12,4 @@ std/net     via  declares extern fns (OS calls), so it is not checked on its own
 std/os      via  declares extern fns (OS calls), so it is not checked on its own
 std/rand    via  declares extern fns (OS calls), so it is not checked on its own
 std/time    via  declares extern fns (OS calls), so it is not checked on its own
+tests/instances  add  calls every generic function of std/, which is proved for the types it is used with
