@@ -1,0 +1,53 @@
+// Task: customers can now reserve items before they pay. Give `Shelf` a
+// field `held: [Int]`, how many of each item are reserved: never below zero
+// and never more than are there. `new` starts with none held. Add two
+// functions:
+//
+//   pub fn reserve(inout s: Shelf, item: Int, n: Int) -> Bool
+//   pub fn release(inout s: Shelf, item: Int, n: Int)
+//
+// `reserve` takes any `item` and `n`. It holds `n` more of the item and
+// answers `true` if the item exists, `n` is above zero and that many are
+// there and not held yet; otherwise it answers `false` and changes nothing.
+// `release` requires that the item exists and that `n`, from 0, are held,
+// and gives them back. `sell` must not sell what is held: it answers
+// `false` then. Their contracts must say all this. What the functions of
+// today promise about `counts` must still hold, except that `sell` may
+// answer `false` in one more case.
+
+type Size = Int where 0 <= self && self <= 1000000000
+
+struct Shelf {
+    counts: [Int],
+} where forall i in 0..len(self.counts): 0 <= self.counts[i] && self.counts[i] <= 1000000000
+
+pub fn new(items: Int) -> Shelf
+    requires 0 <= items && items <= 1000000
+    ensures len(result.counts) == items && forall i in 0..items: result.counts[i] == 0
+{
+    return Shelf { counts: array(items, 0) }
+}
+
+pub fn receive(inout s: Shelf, item: Int, n: Size) -> Bool
+    ensures result == (0 <= item && item < len(old(s).counts) && old(s).counts[item] + n <= 1000000000)
+    ensures result ==> s.counts == old(s).counts with { [item] = old(s).counts[item] + n }
+    ensures !result ==> s == old(s)
+{
+    if item < 0 || item >= len(s.counts) || s.counts[item] > 1000000000 - n {
+        return false
+    }
+    s.counts[item] = s.counts[item] + n
+    return true
+}
+
+pub fn sell(inout s: Shelf, item: Int, n: Size) -> Bool
+    ensures result == (0 <= item && item < len(old(s).counts) && n <= old(s).counts[item])
+    ensures result ==> s.counts == old(s).counts with { [item] = old(s).counts[item] - n }
+    ensures !result ==> s == old(s)
+{
+    if item < 0 || item >= len(s.counts) || s.counts[item] < n {
+        return false
+    }
+    s.counts[item] = s.counts[item] - n
+    return true
+}

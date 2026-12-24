@@ -1,0 +1,56 @@
+// Task: add redo to this editor. Give `Editor` a field `undone: [Str]`, the
+// texts that `undo` took back, the last one at the end. `undo` puts the text
+// it leaves there. `write` empties `undone`. Add
+//
+//   pub fn redo(inout e: Editor) -> Bool
+//
+// which goes back to the text that the last `undo` left: it answers `false`
+// and changes nothing if there is none, and otherwise takes it from `undone`
+// and puts the text it leaves at the end of `past`. The contracts must say
+// all this, so that a caller can prove that `redo` after a successful `undo`
+// gives back the editor of before. What the functions promise about `now`
+// and `past` must still hold.
+
+struct Editor { now: Str, past: [Str] }
+
+pub fn open(text: Str) -> Editor
+    ensures result.now == text && len(result.past) == 0
+{
+    return Editor { now: text, past: [] }
+}
+
+pub fn write(inout e: Editor, text: Str)
+    requires len(e.past) < 1000000
+    ensures e.now == text
+    ensures e.past == push(old(e).past, old(e).now)
+{
+    e.past = push(e.past, e.now)
+    e.now = text
+}
+
+fn without_last(xs: [Str]) -> [Str]
+    requires len(xs) > 0
+    ensures len(result) == len(xs) - 1
+    ensures forall i in 0..len(result): result[i] == xs[i]
+{
+    var out: [Str] = []
+    for i in 0..len(xs) - 1
+        invariant len(out) == i && forall k in 0..i: out[k] == xs[k]
+    {
+        out = push(out, xs[i])
+    }
+    return out
+}
+
+pub fn undo(inout e: Editor) -> Bool
+    ensures result == (len(old(e).past) > 0)
+    ensures result ==> old(e).past == push(e.past, e.now)
+    ensures !result ==> e == old(e)
+{
+    if len(e.past) == 0 {
+        return false
+    }
+    e.now = e.past[len(e.past) - 1]
+    e.past = without_last(e.past)
+    return true
+}

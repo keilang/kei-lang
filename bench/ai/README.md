@@ -5,7 +5,8 @@ the body and its proof. The fifty in `tasks/` cover arrays, strings, structs
 and enums, recursion over numbers and recursive data, the standard library
 with function values, structured concurrency and fixed-width integers. The
 thirty-two in `hard/` need longer proofs, such as stable matching, shortest
-paths, inserting into a balanced tree and the tower of Hanoi.
+paths, inserting into a balanced tree and the tower of Hanoi. In a third set,
+`upkeep/`, a model [changes a file that works](#changing-a-file-that-works).
 
 Each file is a reference solution that `kei verify --strict` proves and
 `kei test --strict` passes. `score.py` turns it into a prompt and scores
@@ -42,6 +43,37 @@ that a contract uses, or skipping the proof. `tests/cases/bench_ai.json` checks 
 every reference in `tasks/` passes and that answers which change the task
 fail. CI does not prove `hard/`, which would add most of a minute to it, so
 run that selftest after a change to the prover.
+
+## Changing a file that works
+
+The thirteen tasks in `upkeep/` start from a proved file. Its first comment
+asks for a change: fix behaviour that the contracts leave open, make a
+contract stronger, add a feature or split a long function. The reference in
+`upkeep/after/` is the same file after the change, followed by code that
+checks an answer and that no prompt shows.
+
+```bash
+bench/ai/score.py prompt 02-transfer
+bench/ai/score.py score 02-transfer answer.kei
+bench/ai/score.py selftest bench/ai/upkeep/*.kei   # 40 seconds
+```
+
+A contract may change here, so it is not compared as text. The scorer adds a
+function with the old contract for each public function, which only calls it,
+and proves that. An answer passes if
+
+- `kei cert --strict` on it reports `ok`, without escapes or `extern`,
+- every public function still promises what it did, and asks no more of its
+  callers,
+- the new contracts are strong enough to prove what the task asks for,
+- the program of the checks prints what it prints with the reference,
+- types, `spec fn`s and functions that contracts use are unchanged, unless the
+  task asks for it.
+
+`report` also counts the answers that weakened a contract and those that
+`kei review` would ask a person to read. CI scores two of these tasks. The
+design is in [ADR 0146](../../docs/adr/0146-ai-benchmark-for-upkeep.md)
+(Japanese).
 
 ## Running models
 

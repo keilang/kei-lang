@@ -23,7 +23,7 @@ decides whether that passes.
   run.py serve DIR N      the server of `check`, started by the CLI
 
 `claude` must be on PATH and signed in; KEI names the kei to use (default:
-target/kei). DIR is `tasks` (the default) or `hard`.
+target/kei). DIR is `tasks` (the default), `hard` or `upkeep`.
 """
 
 import argparse
@@ -46,9 +46,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 SYSTEM = """You write programs in Kei, a small language whose compiler proves every contract with an SMT solver. You have not used it before; its complete reference is below.
 
-The user gives you a Kei file in which some function bodies are missing. Complete it so that every function is proved. You have one tool, `check`: pass it the complete file, and it runs `kei verify --strict` on it, then `kei test --strict` if everything was proved, and returns their JSON output. You can call it at most {checks} times. The last file you pass to `check` is your answer, so call it at least once, and stop when it reports no errors.
+{work} You have one tool, `check`: pass it the complete file, and it runs `kei verify --strict` on it, then `kei test --strict` if everything was proved, and returns their JSON output. You can call it at most {checks} times. The last file you pass to `check` is your answer, so call it at least once, and stop when it reports no errors.
 
 {spec}"""
+
+WRITE = "The user gives you a Kei file in which some function bodies are missing. Complete it so that every function is proved."
+CHANGE = "The user gives you a Kei file that works and asks for a change. Make the change so that every function is still proved."
 
 TOOL = {
     "name": "check",
@@ -248,7 +251,7 @@ def collect(out):
         if ".incomplete" in d or os.path.exists(os.path.join(d, "run.json")) or not os.path.exists(config):
             continue
         effort, model, name, rep = d.split(os.sep)[-4:]
-        task = next(p for p in (os.path.join(HERE, f, name + ".kei") for f in ("tasks", "hard")) if os.path.exists(p))
+        task = next(p for p in (os.path.join(HERE, f, name + ".kei") for f in ("tasks", "hard", "upkeep")) if os.path.exists(p))
         with open(config) as f:
             checks = int(json.load(f)["mcpServers"]["kei"]["args"][-1])
         seconds = os.path.getmtime(os.path.join(d, "stream.jsonl")) - os.path.getmtime(config)
@@ -269,8 +272,7 @@ def run(args):
         names = [f for f in names if any(f == w or f == w + ".kei" or f.startswith(w + "-") for w in want)]
     tasks = [os.path.join(folder, f) for f in names]
     args.out = os.path.abspath(args.out)
-    spec = subprocess.run([scorer.kei(), "spec"], capture_output=True, text=True, check=True).stdout
-    system = SYSTEM.format(checks=args.checks, spec=spec)
+    system = SYSTEM.format(work=CHANGE if args.dir == "upkeep" else WRITE, checks=args.checks, spec=scorer.kei_spec())
     jobs = []
     order = random.Random(1)
     for rep in range(1, args.reps + 1):
@@ -294,14 +296,18 @@ def run(args):
 
 
 def score_run(d, task):
-    def problems(n):
-        return scorer.score(task, os.path.join(d, f"attempt-{n}", "answer.kei"), seconds=KEI_SECONDS)["problems"]
+    def score(n):
+        return scorer.score(task, os.path.join(d, f"attempt-{n}", "answer.kei"), seconds=KEI_SECONDS)
 
     checks = [json.loads(l) for l in open(os.path.join(d, "checks.jsonl"))] if os.path.exists(os.path.join(d, "checks.jsonl")) else []
     clean = [c["clean"] for c in checks]
-    why = problems(len(checks)) if checks else ["no answer"]
-    first = bool(clean and clean[0]) and not (why if len(clean) == 1 else problems(1))
-    return {"pass": not why, "problems": why, "first": first, "clean": clean, "kei_seconds": round(sum(c["seconds"] for c in checks), 1)}
+    last = score(len(checks)) if checks else {"problems": ["no answer"]}
+    why = last["problems"]
+    first = bool(clean and clean[0]) and not (why if len(clean) == 1 else score(1)["problems"])
+    row = {"pass": not why, "problems": why, "first": first, "clean": clean, "kei_seconds": round(sum(c["seconds"] for c in checks), 1)}
+    # what only the tasks in upkeep/ have
+    row.update({k: last[k] for k in ("weakened", "person", "person_reference") if k in last})
+    return row
 
 
 def records(out):
@@ -395,6 +401,10 @@ def report(out):
 
         line("passed", lambda rs: f"{sum(r['pass'] for r in rs)}/{len(rs)}")
         line("passed on the first check", lambda rs: f"{sum(r['first'] for r in rs)}/{len(rs)}")
+        if any("person" in r for r in rows):
+            line("weakened a contract", lambda rs: f"{sum(bool(r.get('weakened')) for r in rs)}/{len(rs)}")
+            line("needs a person", lambda rs: f"{sum(bool(r.get('person')) for r in rs)}/{len(rs)}")
+            line("needs a person where the reference does not", lambda rs: f"{sum(bool(set(r.get('person', [])) - set(r.get('person_reference', []))) for r in rs)}/{len(rs)}")
         line("checks per run", lambda rs: f"{sum(len(r['clean']) for r in rs) / len(rs):.2f}")
         line("output tokens per run", mean("output_tokens", 0))
         line("API seconds per run", mean("api_seconds", 1))

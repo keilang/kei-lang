@@ -1,0 +1,29 @@
+// Task: when a bill does not divide evenly, `split` loses the rest: 100
+// among 3 gives [33, 33, 33]. The parts must add up to the bill, and no two
+// of them may differ by more than 1. Say so in the contract of `split` too,
+// with the given `sum_to`, so that callers can rely on it. What `split`
+// promises today must still hold.
+
+type Amount = Int where 0 <= self && self <= 1000000000
+
+spec fn sum_to(xs: [Amount], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 0 } else { sum_to(xs, n - 1) + xs[n - 1] }
+}
+
+// The parts of a bill for `n` people.
+pub fn split(bill: Amount, n: Int) -> [Amount]
+    requires 1 <= n && n <= 100
+    ensures len(result) == n
+{
+    return array(n, bill / n)
+}
+
+// What each of `n` people pays when everyone also gives a tip.
+pub fn with_tip(bill: Amount, tip: Amount, n: Int) -> [Amount]
+    requires 1 <= n && n <= 100 && bill + tip <= 1000000000
+    ensures len(result) == n
+{
+    return split(bill + tip, n)
+}

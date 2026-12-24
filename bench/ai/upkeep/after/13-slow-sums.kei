@@ -1,0 +1,113 @@
+// Task: `moving_sums` takes half a minute for a list of 1000000 values and a
+// window of 500000, because it adds up every window from the start. Make its
+// time grow with the length of the list only, whatever the window: it has to
+// take well under a second for that list. The contracts stay as they are.
+
+type Level = Int where 0 <= self && self <= 1000000
+
+spec fn sum_of(xs: [Level], lo: Int, hi: Int) -> Int
+    decreases if hi > lo { hi - lo } else { 0 }
+{
+    return if hi <= lo || lo < 0 || hi > len(xs) { 0 } else { sum_of(xs, lo, hi - 1) + xs[hi - 1] }
+}
+
+fn add_up(xs: [Level], lo: Int, hi: Int) -> Int
+    requires 0 <= lo && lo <= hi && hi <= len(xs) && len(xs) <= 1000000
+    ensures result == sum_of(xs, lo, hi)
+    ensures 0 <= result && result <= (hi - lo) * 1000000
+{
+    var sum = 0
+    for i in lo..hi
+        invariant sum == sum_of(xs, lo, i)
+        invariant 0 <= sum && sum <= (i - lo) * 1000000
+    {
+        sum = sum + xs[i]
+    }
+    return sum
+}
+
+// The sum of the window one place after the one at `lo`.
+fn slide(xs: [Level], lo: Int, window: Int, sum: Int) -> Int
+    requires 0 <= lo && 1 <= window && window <= 1000000 && lo + window < len(xs) && len(xs) <= 1000000
+    requires sum == sum_of(xs, lo, lo + window)
+    ensures result == sum_of(xs, lo + 1, lo + 1 + window)
+{
+    bounds(xs, lo, lo + window)
+    without_first(xs, lo, lo + 1 + window)
+    return sum + xs[lo + window] - xs[lo]
+}
+
+lemma fn bounds(xs: [Level], lo: Int, hi: Int)
+    requires 0 <= lo && lo <= hi && hi <= len(xs)
+    ensures 0 <= sum_of(xs, lo, hi) && sum_of(xs, lo, hi) <= (hi - lo) * 1000000
+    decreases hi - lo
+{
+    if hi > lo {
+        bounds(xs, lo, hi - 1)
+    }
+}
+
+lemma fn without_first(xs: [Level], lo: Int, hi: Int)
+    requires 0 <= lo && lo < hi && hi <= len(xs)
+    ensures sum_of(xs, lo, hi) == xs[lo] + sum_of(xs, lo + 1, hi)
+    decreases hi - lo
+{
+    if hi > lo + 1 {
+        without_first(xs, lo, hi - 1)
+    }
+}
+
+// The sum of every `window` values in a row.
+pub fn moving_sums(xs: [Level], window: Int) -> [Int]
+    requires 1 <= window && window <= len(xs) && len(xs) <= 1000000
+    ensures len(result) == len(xs) - window + 1
+    ensures forall i in 0..len(result): result[i] == sum_of(xs, i, i + window)
+{
+    var sum = add_up(xs, 0, window)
+    var out = [sum]
+    for i in 1..len(xs) - window + 1
+        invariant len(out) == i && sum == sum_of(xs, i - 1, i - 1 + window)
+        invariant forall k in 0..i: out[k] == sum_of(xs, k, k + window)
+    {
+        sum = slide(xs, i - 1, window, sum)
+        out = push(out, sum)
+    }
+    return out
+}
+
+// The rest checks the answer: a prompt leaves it out.
+
+// seconds: 5
+
+// One number for all the sums.
+fn check_mixed(xs: [Level], window: Int) -> Int
+    requires len(xs) <= 1000000
+{
+    if window < 1 || window > len(xs) {
+        return -1
+    }
+    var all = 0
+    for a in moving_sums(xs, window)
+        invariant 0 <= all && all < 1000003
+    {
+        if 0 <= a && a <= 1000000000000 {
+            all = (all * 31 + a) % 1000003
+        }
+    }
+    return all
+}
+
+fn main(io: Io) {
+    var xs: [Level] = []
+    var x = 1
+    for i in 0..1000000
+        invariant len(xs) == i && 0 <= x && x < 1000003
+    {
+        x = (x * 31 + i) % 1000003
+        xs = push(xs, x % 1000)
+    }
+    println(io, check_mixed(xs, len(xs) / 2))
+    println(io, check_mixed([4, 5, 7], 1))
+    println(io, check_mixed([4, 5, 7], 2))
+    println(io, check_mixed([4, 5, 7], 3))
+}

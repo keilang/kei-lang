@@ -1,0 +1,65 @@
+// Task: when two logs have an entry with the same time, `merge` keeps only
+// the one of `b`. It must keep both, the one of `a` first. `latest` and the
+// other functions work and stay as they are. Do not change what the
+// functions promise.
+
+struct Entry { at: Int, text: Str }
+
+spec fn in_order(log: [Entry]) -> Bool {
+    return forall i in 1..len(log): log[i - 1].at <= log[i].at
+}
+
+pub fn append(log: [Entry], e: Entry) -> [Entry]
+    requires in_order(log)
+    requires len(log) > 0 ==> log[len(log) - 1].at <= e.at
+    ensures in_order(result) && result == push(log, e)
+{
+    return push(log, e)
+}
+
+// The entries of two logs in one, in order of time.
+pub fn merge(a: [Entry], b: [Entry]) -> [Entry]
+    requires in_order(a) && in_order(b)
+    requires len(a) <= 1000000000 && len(b) <= 1000000000
+    ensures in_order(result)
+{
+    var out: [Entry] = []
+    var i = 0
+    var j = 0
+    while i < len(a) || j < len(b)
+        invariant 0 <= i && i <= len(a) && 0 <= j && j <= len(b)
+        invariant in_order(out)
+        invariant len(out) > 0 && i < len(a) ==> out[len(out) - 1].at <= a[i].at
+        invariant len(out) > 0 && j < len(b) ==> out[len(out) - 1].at <= b[j].at
+        decreases len(a) - i + (len(b) - j)
+    {
+        if j == len(b) || i < len(a) && a[i].at < b[j].at {
+            out = push(out, a[i])
+            i = i + 1
+        } else {
+            if i < len(a) && a[i].at == b[j].at {
+                i = i + 1
+            }
+            out = push(out, b[j])
+            j = j + 1
+        }
+    }
+    return out
+}
+
+// The last `n` entries.
+pub fn latest(log: [Entry], n: Int) -> [Entry]
+    requires in_order(log) && 0 <= n
+    ensures in_order(result)
+    ensures len(result) == (if n < len(log) { n } else { len(log) })
+{
+    let from = if n < len(log) { len(log) - n } else { 0 }
+    var out: [Entry] = []
+    for i in from..len(log)
+        invariant len(out) == i - from
+        invariant forall k in 0..len(out): out[k] == log[from + k]
+    {
+        out = push(out, log[i])
+    }
+    return out
+}

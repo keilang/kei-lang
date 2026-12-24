@@ -1,0 +1,98 @@
+// Task: code that uses this queue cannot prove anything about what it takes
+// out, because the contracts speak only of sizes. Make them say what the
+// queue holds: `put` adds `x` behind everything else, and `take` gives the
+// oldest value and leaves the others in order. Use the given `at`, which is
+// the value at place `k`, counted from the oldest. Everything the functions
+// promise today must still hold, and `Queue` and `at` stay as they are.
+
+struct Queue {
+    slots: [Int],
+    head: Int,
+    size: Int,
+} where 1 <= len(self.slots) && len(self.slots) <= 1000000 && 0 <= self.head && self.head < len(self.slots) && 0 <= self.size && self.size <= len(self.slots)
+
+// The value at place `k`; the oldest value is at place 0.
+spec fn at(q: Queue, k: Int) -> Int {
+    return q.slots[if q.head + k < len(q.slots) { q.head + k } else { q.head + k - len(q.slots) }]
+}
+
+pub fn new(room: Int) -> Queue
+    requires 1 <= room && room <= 1000000
+    ensures result.size == 0 && len(result.slots) == room
+{
+    return Queue { slots: array(room, 0), head: 0, size: 0 }
+}
+
+pub fn is_full(q: Queue) -> Bool
+    ensures result == (q.size == len(q.slots))
+{
+    return q.size == len(q.slots)
+}
+
+pub fn put(inout q: Queue, x: Int)
+    requires q.size < len(q.slots)
+    ensures q.size == old(q).size + 1 && len(q.slots) == len(old(q).slots)
+    ensures forall k in 0..old(q).size: at(q, k) == at(old(q), k)
+    ensures at(q, old(q).size) == x
+{
+    let end = q.head + q.size
+    let place = if end < len(q.slots) { end } else { end - len(q.slots) }
+    q.slots[place] = x
+    q.size = q.size + 1
+}
+
+pub fn take(inout q: Queue) -> Int
+    requires q.size > 0
+    ensures q.size == old(q).size - 1 && len(q.slots) == len(old(q).slots)
+    ensures result == at(old(q), 0)
+    ensures forall k in 0..q.size: at(q, k) == at(old(q), k + 1)
+{
+    let x = q.slots[q.head]
+    q.head = if q.head + 1 < len(q.slots) { q.head + 1 } else { 0 }
+    q.size = q.size - 1
+    return x
+}
+
+// The rest checks the answer: a prompt leaves it out.
+
+fn check_two(a: Int, b: Int) -> Int
+    ensures result == a
+{
+    var q = new(2)
+    put(&q, a)
+    put(&q, b)
+    let x = take(&q)
+    let y = take(&q)
+    assert y == b && q.size == 0
+    return x
+}
+
+// A full queue goes on in order after its oldest value went.
+fn check_turn(before: Queue, x: Int, k: Int) -> Queue
+    requires before.size > 0 && 1 <= k && k < before.size
+    ensures at(result, k - 1) == at(before, k) && at(result, result.size - 1) == x && result.size == before.size
+{
+    var q = before
+    let oldest = take(&q)
+    assert oldest == at(before, 0)
+    put(&q, x)
+    return q
+}
+
+fn main(io: Io) {
+    var q = new(3)
+    var sum = 0
+    for i in 0..1000
+        invariant q.size <= 2 && len(q.slots) == 3 && 0 <= sum && sum < 1000003
+    {
+        put(&q, i)
+        if q.size == 3 {
+            let x = take(&q)
+            if 0 <= x && x < 1000 {
+                sum = (sum * 31 + x) % 1000003
+            }
+        }
+    }
+    println(io, sum)
+    println(io, is_full(q))
+}

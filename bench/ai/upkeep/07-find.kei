@@ -1,0 +1,47 @@
+// Task: `find` promises only that the place it gives is inside the table, so
+// callers cannot tell what a missing key means. Make its contract say that
+// `Some(i)` is the first entry with the key and that `None` means that no
+// entry has it. Then make `value_or` promise to give the value of the first
+// entry with the key, or `d` if there is none; use the given `first`.
+// Everything the functions promise today must still hold.
+
+struct Entry { key: Int, value: Int }
+
+// Whether entry `i` is the first with the key.
+spec fn first(table: [Entry], key: Int, i: Int) -> Bool {
+    return 0 <= i && i < len(table) && table[i].key == key && forall k in 0..i: table[k].key != key
+}
+
+pub fn find(table: [Entry], key: Int) -> Option<Int>
+    ensures match result { Some(i) => 0 <= i && i < len(table), None => true }
+{
+    var i = 0
+    while i < len(table)
+        invariant 0 <= i && i <= len(table)
+        decreases len(table) - i
+    {
+        if table[i].key == key {
+            return Some(i)
+        }
+        i = i + 1
+    }
+    return None
+}
+
+pub fn value_or(table: [Entry], key: Int, d: Int) -> Int {
+    return match find(table, key) {
+        Some(i) => table[i].value,
+        None => d,
+    }
+}
+
+// Changes the entry with the key, or adds one.
+pub fn set(inout table: [Entry], key: Int, value: Int)
+    ensures len(table) == len(old(table)) || len(table) == len(old(table)) + 1
+    ensures forall i in 0..len(old(table)): table[i].key == old(table)[i].key
+{
+    match find(table, key) {
+        Some(i) => { table[i].value = value }
+        None => { table = push(table, Entry { key: key, value: value }) }
+    }
+}

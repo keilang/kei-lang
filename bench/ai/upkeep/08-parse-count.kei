@@ -1,0 +1,65 @@
+// Task: `parse_count` refuses a text of more than 7 bytes at once, so
+// "0000000042" is `TooLarge`. Make it 42: leading zeros never matter. And
+// callers want to know what `TooLarge` means: make the contract say that all
+// bytes of the text are digits up to some place, and that the number they
+// write there is already above 1000000. Everything `parse_count` promises
+// today must still hold, for texts of any length.
+
+enum Problem { Empty, NotDigit(Int), TooLarge }
+
+type Count = Int where 0 <= self && self <= 1000000
+
+spec fn digits(s: Str, n: Int) -> Bool {
+    return forall i in 0..n: '0' <= s[i] && s[i] <= '9'
+}
+
+// The number that the first `n` bytes write.
+spec fn value(s: Str, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(s) { 0 } else { value(s, n - 1) * 10 + s[n - 1] - '0' }
+}
+
+// `NotDigit(i)` names the first byte that is no digit.
+pub fn parse_count(s: Str) -> Result<Count, Problem>
+    ensures match result { Ok(n) => len(s) > 0 && digits(s, len(s)) && n == value(s, len(s)), Err(p) => match p { Empty => len(s) == 0, NotDigit(i) => 0 <= i && i < len(s) && digits(s, i) && !('0' <= s[i] && s[i] <= '9'), TooLarge => len(s) > 0 } }
+{
+    if len(s) == 0 {
+        return Err(Empty)
+    }
+    if len(s) > 7 {
+        return Err(TooLarge)
+    }
+    var n = 0
+    for i in 0..len(s)
+        invariant digits(s, i) && n == value(s, i)
+        invariant 0 <= n && n <= 1000000
+    {
+        let c = s[i]
+        if c < '0' || c > '9' {
+            return Err(NotDigit(i))
+        }
+        n = n * 10 + c - '0'
+        if n > 1000000 {
+            return Err(TooLarge)
+        }
+    }
+    return Ok(n)
+}
+
+// The sum of the texts that are counts; the others do not add to it.
+pub fn total(texts: [Str]) -> Int
+    requires len(texts) <= 1000000
+    ensures 0 <= result && result <= len(texts) * 1000000
+{
+    var sum = 0
+    for i in 0..len(texts)
+        invariant 0 <= sum && sum <= i * 1000000
+    {
+        match parse_count(texts[i]) {
+            Ok(n) => { sum = sum + n }
+            Err(p) => {}
+        }
+    }
+    return sum
+}

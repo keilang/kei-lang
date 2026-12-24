@@ -1,0 +1,143 @@
+// Task: customers can now reserve items before they pay. Give `Shelf` a
+// field `held: [Int]`, how many of each item are reserved: never below zero
+// and never more than are there. `new` starts with none held. Add two
+// functions:
+//
+//   pub fn reserve(inout s: Shelf, item: Int, n: Int) -> Bool
+//   pub fn release(inout s: Shelf, item: Int, n: Int)
+//
+// `reserve` takes any `item` and `n`. It holds `n` more of the item and
+// answers `true` if the item exists, `n` is above zero and that many are
+// there and not held yet; otherwise it answers `false` and changes nothing.
+// `release` requires that the item exists and that `n`, from 0, are held,
+// and gives them back. `sell` must not sell what is held: it answers
+// `false` then. Their contracts must say all this. What the functions of
+// today promise about `counts` must still hold, except that `sell` may
+// answer `false` in one more case.
+
+type Size = Int where 0 <= self && self <= 1000000000
+
+struct Shelf {
+    counts: [Int],
+    held: [Int],
+} where len(self.held) == len(self.counts) && forall i in 0..len(self.counts): 0 <= self.held[i] && self.held[i] <= self.counts[i] && self.counts[i] <= 1000000000
+
+pub fn new(items: Int) -> Shelf
+    requires 0 <= items && items <= 1000000
+    ensures len(result.counts) == items && forall i in 0..items: result.counts[i] == 0 && result.held[i] == 0
+{
+    return Shelf { counts: array(items, 0), held: array(items, 0) }
+}
+
+pub fn receive(inout s: Shelf, item: Int, n: Size) -> Bool
+    ensures result == (0 <= item && item < len(old(s).counts) && old(s).counts[item] + n <= 1000000000)
+    ensures result ==> s == old(s) with { counts[item] = old(s).counts[item] + n }
+    ensures !result ==> s == old(s)
+{
+    if item < 0 || item >= len(s.counts) || s.counts[item] > 1000000000 - n {
+        return false
+    }
+    s.counts[item] = s.counts[item] + n
+    return true
+}
+
+pub fn sell(inout s: Shelf, item: Int, n: Size) -> Bool
+    ensures result == (0 <= item && item < len(old(s).counts) && n <= old(s).counts[item] - old(s).held[item])
+    ensures result ==> s == old(s) with { counts[item] = old(s).counts[item] - n }
+    ensures !result ==> s == old(s)
+{
+    if item < 0 || item >= len(s.counts) || s.counts[item] - s.held[item] < n {
+        return false
+    }
+    s.counts[item] = s.counts[item] - n
+    return true
+}
+
+pub fn reserve(inout s: Shelf, item: Int, n: Int) -> Bool
+    ensures result == (0 <= item && item < len(old(s).counts) && 0 < n && n <= old(s).counts[item] - old(s).held[item])
+    ensures result ==> s == old(s) with { held[item] = old(s).held[item] + n }
+    ensures !result ==> s == old(s)
+{
+    if item < 0 || item >= len(s.counts) || n <= 0 || s.counts[item] - s.held[item] < n {
+        return false
+    }
+    s.held[item] = s.held[item] + n
+    return true
+}
+
+pub fn release(inout s: Shelf, item: Int, n: Int)
+    requires 0 <= item && item < len(s.counts) && 0 <= n && n <= s.held[item]
+    ensures s == old(s) with { held[item] = old(s).held[item] - n }
+{
+    s.held[item] = s.held[item] - n
+}
+
+// The rest checks the answer: a prompt leaves it out.
+
+// changes: Shelf sell
+
+fn check_new(items: Int, i: Int) -> Int
+    requires 0 <= i && i < items && items <= 1000000
+    ensures result == 0
+{
+    let s = new(items)
+    return s.held[i]
+}
+
+fn check_reserve(before: Shelf, item: Int, n: Int) -> Shelf
+    ensures 0 <= item && item < len(before.counts) && 0 < n && n <= before.counts[item] - before.held[item] ==> result == before with { held[item] = before.held[item] + n }
+    ensures !(0 <= item && item < len(before.counts) && 0 < n && n <= before.counts[item] - before.held[item]) ==> result == before
+{
+    var s = before
+    let held = reserve(&s, item, n)
+    assert held == (0 <= item && item < len(before.counts) && 0 < n && n <= before.counts[item] - before.held[item])
+    return s
+}
+
+fn check_release(before: Shelf, item: Int, n: Int) -> Shelf
+    requires 0 <= item && item < len(before.counts) && 0 <= n && n <= before.held[item]
+    ensures result == before with { held[item] = before.held[item] - n }
+{
+    var s = before
+    release(&s, item, n)
+    return s
+}
+
+fn check_sell(before: Shelf, item: Int, n: Size) -> Shelf
+    ensures 0 <= item && item < len(before.counts) && n <= before.counts[item] - before.held[item] ==> result == before with { counts[item] = before.counts[item] - n }
+    ensures !(0 <= item && item < len(before.counts) && n <= before.counts[item] - before.held[item]) ==> result == before
+{
+    var s = before
+    let sold = sell(&s, item, n)
+    assert sold == (0 <= item && item < len(before.counts) && n <= before.counts[item] - before.held[item])
+    return s
+}
+
+// What is held stays held when more of an item comes in.
+fn check_receive(before: Shelf, item: Int, n: Size) -> Shelf
+    ensures result.held == before.held
+{
+    var s = before
+    let more = receive(&s, item, n)
+    return s
+}
+
+fn main(io: Io) {
+    var s = new(2)
+    let a1 = receive(&s, 0, 10)
+    println(io, a1)
+    let a2 = reserve(&s, 0, 7)
+    println(io, a2)
+    let a3 = reserve(&s, 0, 4)
+    println(io, a3)
+    let a4 = reserve(&s, 0, 0)
+    println(io, a4)
+    let a5 = reserve(&s, 2, 1)
+    println(io, a5)
+    let a6 = sell(&s, 0, 4)
+    println(io, a6)
+    let a7 = sell(&s, 0, 3)
+    println(io, a7)
+    println(io, s.counts)
+    println(io, s.held)
+}

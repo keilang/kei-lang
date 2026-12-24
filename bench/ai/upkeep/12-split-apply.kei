@@ -1,0 +1,99 @@
+// Task: `apply` has grown too long to read. Split it so that no function of
+// the file has more than 24 lines, counted from the line with its name to
+// its closing brace. The program must do exactly what it does now, the
+// contract of `apply` stays, and the new functions are not `pub`.
+
+type Coins = Int where 0 <= self && self <= 1000000000
+
+struct Player { coins: Coins, health: Int, level: Int } where 0 <= self.health && self.health <= 100 && 1 <= self.level && self.level <= 50
+
+enum Event { Earn(Coins), Buy(Coins), Hit(Int), Heal(Int), Train, Rest }
+
+enum Outcome { Fine(Player), Refused(Str), Defeated }
+
+spec fn alive(p: Player) -> Bool {
+    return p.health > 0
+}
+
+pub fn start() -> Player
+    ensures alive(result) && result.coins == 0 && result.level == 1
+{
+    return Player { coins: 0, health: 100, level: 1 }
+}
+
+// What an event does to a player.
+pub fn apply(p: Player, e: Event) -> Outcome
+    requires alive(p)
+    ensures match result { Fine(q) => alive(q) && q.level >= p.level, Refused(why) => len(why) > 0, Defeated => e is Hit }
+    ensures match e { Buy(price) => price > p.coins ==> result is Refused, _ => true }
+{
+    match e {
+        Earn(n) => {
+            var bonus = 0
+            if p.level >= 10 {
+                bonus = n / 10
+            }
+            if p.level >= 25 {
+                bonus = n / 4
+            }
+            let sum = p.coins + n + bonus
+            if sum > 1000000000 {
+                return Fine(p with { coins = 1000000000 })
+            }
+            return Fine(p with { coins = sum })
+        }
+        Buy(price) => {
+            if price == 0 {
+                return Refused("nothing to buy")
+            }
+            if price > p.coins {
+                return Refused("too expensive")
+            }
+            return Fine(p with { coins = p.coins - price })
+        }
+        Hit(n) => {
+            if n < 0 {
+                return Refused("a hit below zero")
+            }
+            var damage = n
+            if p.level >= 10 {
+                damage = n - n / 10
+            }
+            if p.level >= 25 {
+                damage = n - n / 4
+            }
+            if damage >= p.health {
+                return Defeated
+            }
+            return Fine(p with { health = p.health - damage })
+        }
+        Heal(n) => {
+            if n < 0 {
+                return Refused("healing below zero")
+            }
+            if n > 100 - p.health {
+                return Fine(p with { health = 100 })
+            }
+            return Fine(p with { health = p.health + n })
+        }
+        Train => {
+            let price = p.level * 100
+            if p.level == 50 {
+                return Refused("already at the top")
+            }
+            if p.coins < price {
+                return Refused("training costs more")
+            }
+            if p.health <= 10 {
+                return Refused("too tired")
+            }
+            return Fine(p with { coins = p.coins - price, health = p.health - 10, level = p.level + 1 })
+        }
+        Rest => {
+            if p.health > 80 {
+                return Fine(p with { health = 100 })
+            }
+            return Fine(p with { health = p.health + 20 })
+        }
+    }
+}

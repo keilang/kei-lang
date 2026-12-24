@@ -1,0 +1,105 @@
+// Task: a transfer from an account to itself creates money. With 100 in
+// account 0, `transfer(&b, 0, 0, 30)` leaves 130 there. It should leave the
+// bank as it is, and still answer `Done`. Do not change what the functions
+// promise.
+
+type Amount = Int where 0 < self && self <= 1000000000
+
+enum Answer { Done, NoAccount, TooLittle }
+
+struct Bank {
+    balances: [Int],
+    moves: Int,
+} where 0 <= self.moves && forall i in 0..len(self.balances): 0 <= self.balances[i] && self.balances[i] <= 1000000000000
+
+spec fn has(b: Bank, account: Int) -> Bool {
+    return 0 <= account && account < len(b.balances)
+}
+
+pub fn open() -> Bank
+    ensures len(result.balances) == 0
+{
+    return Bank { balances: [], moves: 0 }
+}
+
+pub fn add_account(inout b: Bank) -> Int
+    requires len(b.balances) < 1000000
+    ensures result == len(old(b).balances)
+    ensures b == old(b) with { balances = push(old(b).balances, 0) }
+{
+    b.balances = push(b.balances, 0)
+    return len(b.balances) - 1
+}
+
+pub fn deposit(inout b: Bank, to: Int, n: Amount) -> Answer
+    ensures (result is NoAccount) == !has(old(b), to)
+    ensures result is Done ==> b == old(b) with { balances[to] = old(b).balances[to] + n }
+    ensures !(result is Done) ==> b == old(b)
+{
+    if to < 0 || to >= len(b.balances) {
+        return NoAccount
+    }
+    if b.balances[to] > 1000000000000 - n {
+        return TooLittle
+    }
+    b.balances[to] = b.balances[to] + n
+    return Done
+}
+
+pub fn transfer(inout b: Bank, from: Int, to: Int, n: Amount) -> Answer
+    requires b.moves < 1000000000
+    ensures len(b.balances) == len(old(b).balances)
+    ensures (result is NoAccount) == !(has(old(b), from) && has(old(b), to))
+    ensures result is Done && from != to ==> b == old(b) with { balances[from] = old(b).balances[from] - n, balances[to] = old(b).balances[to] + n, moves = old(b).moves + 1 }
+    ensures !(result is Done) ==> b == old(b)
+{
+    let size = len(b.balances)
+    if from < 0 || from >= size || to < 0 || to >= size {
+        return NoAccount
+    }
+    let left = b.balances[from]
+    let right = b.balances[to]
+    if left < n || right > 1000000000000 - n {
+        return TooLittle
+    }
+    if from == to {
+        return Done
+    }
+    b.balances[from] = left - n
+    b.balances[to] = right + n
+    b.moves = b.moves + 1
+    return Done
+}
+
+// The rest checks the answer: a prompt leaves it out.
+
+fn check_answer(a: Answer) -> Str {
+    return match a {
+        Done => "done",
+        NoAccount => "no account",
+        TooLittle => "too little",
+    }
+}
+
+fn main(io: Io) {
+    var b = open()
+    let first = add_account(&b)
+    let second = add_account(&b)
+    println(io, first + second)
+    let given = deposit(&b, 0, 100)
+    println(io, check_answer(given))
+    let itself = transfer(&b, 0, 0, 30)
+    println(io, check_answer(itself))
+    println(io, b.balances)
+    println(io, b.moves)
+    if b.moves < 10 {
+        let paid = transfer(&b, 0, 1, 40)
+        println(io, check_answer(paid))
+        println(io, b.balances)
+        println(io, b.moves)
+    }
+    if b.moves < 10 {
+        let missing = transfer(&b, 2, 2, 1)
+        println(io, check_answer(missing))
+    }
+}

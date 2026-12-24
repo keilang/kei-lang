@@ -1,0 +1,103 @@
+// Task: `parse_count` refuses a text of more than 7 bytes at once, so
+// "0000000042" is `TooLarge`. Make it 42: leading zeros never matter. And
+// callers want to know what `TooLarge` means: make the contract say that all
+// bytes of the text are digits up to some place, and that the number they
+// write there is already above 1000000. Everything `parse_count` promises
+// today must still hold, for texts of any length.
+
+enum Problem { Empty, NotDigit(Int), TooLarge }
+
+type Count = Int where 0 <= self && self <= 1000000
+
+spec fn digits(s: Str, n: Int) -> Bool {
+    return forall i in 0..n: '0' <= s[i] && s[i] <= '9'
+}
+
+// The number that the first `n` bytes write.
+spec fn value(s: Str, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(s) { 0 } else { value(s, n - 1) * 10 + s[n - 1] - '0' }
+}
+
+// Some part of the text from its start is a number above 1000000.
+spec fn over(s: Str) -> Bool {
+    return exists n in 1..len(s) + 1: digits(s, n) && value(s, n) > 1000000
+}
+
+// `NotDigit(i)` names the first byte that is no digit.
+pub fn parse_count(s: Str) -> Result<Count, Problem>
+    ensures match result { Ok(n) => len(s) > 0 && digits(s, len(s)) && n == value(s, len(s)), Err(p) => match p { Empty => len(s) == 0, NotDigit(i) => 0 <= i && i < len(s) && digits(s, i) && !('0' <= s[i] && s[i] <= '9'), TooLarge => over(s) } }
+{
+    if len(s) == 0 {
+        return Err(Empty)
+    }
+    var n = 0
+    for i in 0..len(s)
+        invariant digits(s, i) && n == value(s, i)
+        invariant 0 <= n && n <= 1000000
+    {
+        let c = s[i]
+        if c < '0' || c > '9' {
+            return Err(NotDigit(i))
+        }
+        n = n * 10 + c - '0'
+        if n > 1000000 {
+            assert digits(s, i + 1) && value(s, i + 1) > 1000000
+            return Err(TooLarge)
+        }
+    }
+    return Ok(n)
+}
+
+// The sum of the texts that are counts; the others do not add to it.
+pub fn total(texts: [Str]) -> Int
+    requires len(texts) <= 1000000
+    ensures 0 <= result && result <= len(texts) * 1000000
+{
+    var sum = 0
+    for i in 0..len(texts)
+        invariant 0 <= sum && sum <= i * 1000000
+    {
+        match parse_count(texts[i]) {
+            Ok(n) => { sum = sum + n }
+            Err(p) => {}
+        }
+    }
+    return sum
+}
+
+// The rest checks the answer: a prompt leaves it out.
+
+// The promise of `TooLarge`, in the words of the task.
+fn check_large(s: Str) -> Bool
+    ensures result ==> exists n in 1..len(s) + 1: digits(s, n) && value(s, n) > 1000000
+{
+    return match parse_count(s) {
+        Ok(n) => false,
+        Err(p) => p is TooLarge,
+    }
+}
+
+fn check_say(s: Str) -> Str {
+    return match parse_count(s) {
+        Ok(n) => to_str(n),
+        Err(p) => match p {
+            Empty => "empty",
+            NotDigit(i) => "no digit at " + to_str(i),
+            TooLarge => "too large",
+        },
+    }
+}
+
+fn main(io: Io) {
+    println(io, check_say("0000000042"))
+    println(io, check_say("1000000"))
+    println(io, check_say("1000001"))
+    println(io, check_say("0000000000000000000000000000001000000"))
+    println(io, check_say("99999999999999999999999999999999"))
+    println(io, check_say("00000000000x"))
+    println(io, check_say("12a"))
+    println(io, check_say(""))
+    println(io, total(["1", "x", "0000000000041", "99999999999"]))
+}
