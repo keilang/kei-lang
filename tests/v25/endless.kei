@@ -1,0 +1,23 @@
+// Recursions that do not end: the counterexample is a value that calls itself.
+enum Tree { Leaf(Int), Node([Tree]) }
+fn again(t: Tree) -> Int
+    decreases t
+{
+    match t {
+        Node(xs) => { return again(Node(xs)) }
+        _ => { return 0 }
+    }
+}
+fn swap(t: Tree) -> Int
+    decreases t
+{
+    match t {
+        Node(xs) => {
+            if len(xs) > 0 {
+                return swap(xs[0])
+            }
+            return 1
+        }
+        _ => { return swap(t) }
+    }
+}

@@ -1,0 +1,109 @@
+// A document whose parts are in arrays: walked, compared with a definition and
+// written as text, each by a recursion over the parts.
+
+type Nat = Int where self >= 0
+
+enum Doc { Text(Str), Num(Nat), List([Doc]), Table([[Doc]]), Obj([Member]) }
+
+struct Member { key: Str, value: Doc }
+
+// Whether every number in d is at most `top`.
+spec fn within(d: Doc, top: Int) -> Bool
+    decreases d
+{
+    return match d {
+        Text(_) => true,
+        Num(n) => n <= top,
+        List(xs) => forall i in 0..len(xs): within(xs[i], top),
+        Table(g) => forall i in 0..len(g): forall j in 0..len(g[i]): within(g[i][j], top),
+        Obj(ms) => forall i in 0..len(ms): within(ms[i].value, top),
+    }
+}
+
+fn check_all(d: Doc, top: Int) -> Bool
+    ensures result == within(d, top)
+    decreases d
+{
+    match d {
+        Text(_) => { return true }
+        Num(n) => { return n <= top }
+        List(xs) => {
+            for i, x in xs
+                invariant forall k in 0..i: within(xs[k], top)
+            {
+                if !check_all(x, top) {
+                    return false
+                }
+            }
+            return true
+        }
+        Table(g) => {
+            for i, r in g
+                invariant forall a in 0..i: forall b in 0..len(g[a]): within(g[a][b], top)
+            {
+                for j, x in r
+                    invariant forall b in 0..j: within(r[b], top)
+                {
+                    if !check_all(x, top) {
+                        return false
+                    }
+                }
+            }
+            return true
+        }
+        Obj(ms) => {
+            for i, m in ms
+                invariant forall k in 0..i: within(ms[k].value, top)
+            {
+                if !check_all(m.value, top) {
+                    return false
+                }
+            }
+            return true
+        }
+    }
+}
+
+fn text(d: Doc) -> Str
+    decreases d
+{
+    match d {
+        Text(s) => { return "\"" + s + "\"" }
+        Num(n) => { return to_str(n) }
+        List(xs) => { return "[" + items(xs) + "]" }
+        Table(g) => {
+            var out = "["
+            for r in g {
+                out = out + "[" + items(r) + "]"
+            }
+            return out + "]"
+        }
+        Obj(ms) => {
+            var out = "{"
+            for m in ms {
+                out = out + m.key + ":" + text(m.value) + ";"
+            }
+            return out + "}"
+        }
+    }
+}
+
+fn items(xs: [Doc]) -> Str
+    decreases xs
+{
+    var out = ""
+    for i, x in xs {
+        if i > 0 {
+            out = out + ","
+        }
+        out = out + text(x)
+    }
+    return out
+}
+
+fn main(io: Io) {
+    let d = List([Num(1), Table([[Text("a"), Num(2)], []]), Obj([Member { key: "k", value: List([]) }])])
+    println(io, text(d))
+    println(io, check_all(d, 1))
+    println(io, check_all(d, 2))
+}

@@ -149,6 +149,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0145](0145-a-null-pointer-instead-of-a-tag.md) | 片方が空の列挙型は、目印の代わりに空のポインターで見分ける | 採用 |
 | [0146](0146-ai-benchmark-for-upkeep.md) | 保守作業の AI ベンチは、前の約束が残っているかを証明で確かめる | 採用 |
 | [0147](0147-arrays-of-arrays.md) | 配列の要素に、配列も置ける | 採用 |
+| [0148](0148-an-element-is-smaller-than-its-array.md) | 配列の要素は、その配列より小さい | 採用 |
 
 ## 書き方
 

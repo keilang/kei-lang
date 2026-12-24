@@ -482,6 +482,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **L11** `break` と `continue` を使える。`break` で抜けた場合も、ループの後に成り立つことを証明する
 - [x] **L12** `struct Span { lo: Int, hi: Int } where self.lo <= self.hi` のように、フィールドにまたがる条件を型に書ける。標準ライブラリのマップを使うループに、不変条件 `strmap.ok(m)` を書かなくてよくなった
 - [x] **V24** 平均・割合・距離のような `F64` の計算が有限であることを、値の大きさから数秒以内に証明する
+- [x] **V25** JSON や構文木のように子を配列で持つ木を、`for x in xs` の中の再帰で処理できる。`decreases t` と書くだけで、終わることが証明される
 - [x] **S12** `strconv.parse_float` は文字列を最も近い `F64` に読む。C のライブラリは使わず、Kei だけで書いてある
 - [x] **L13** `struct Config: Json { name: Str, port: Port }` と宣言した型は、JSON と相互に変換できる。読んだ値は型の `where` を満たし、エラーは `db.pool: expected an integer, found a string` のように場所を言う
 - [x] **L14** `json.schema()` で、型から JSON Schema を作れる。コメントが説明に、`where` が範囲になるので、AI のモデルに渡す道具の定義を手で書かなくてよい

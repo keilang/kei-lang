@@ -1,0 +1,217 @@
+// A recursion through the elements of an array ends because an element is
+// smaller than the array, and the array than the value that holds it. Nothing
+// else about sizes may be believed.
+
+type Nat = Int where self >= 0
+
+enum Tree { Leaf(Nat), Node([Tree]), Grid([[Tree]]) }
+
+spec fn right_all(t: Tree, top: Int) -> Bool
+    decreases t
+{
+    return match t {
+        Leaf(n) => n <= top,
+        Node(xs) => forall i in 0..len(xs): right_all(xs[i], top),
+        Grid(g) => forall i in 0..len(g): exists j in 0..len(g[i]): right_all(g[i][j], top),
+    }
+}
+
+spec fn right_below(n: Nat) -> Bool
+    decreases n
+{
+    return forall i in 0..n: right_below(i)
+}
+
+fn right_count(t: Tree) -> Nat
+    decreases t
+{
+    match t {
+        Leaf(_) => { return 1 }
+        Node(xs) => { return right_list(xs) }
+        Grid(g) => {
+            for r in g {
+                let n = right_list(r)
+            }
+            return len(g)
+        }
+    }
+}
+
+fn right_list(xs: [Tree]) -> Nat
+    decreases xs
+{
+    var most = 0
+    for x in xs
+        invariant 0 <= most
+    {
+        let n = right_count(x)
+        if n > most {
+            most = n
+        }
+    }
+    return most
+}
+
+// ---- the same value, or a larger one
+
+fn wrong_again(t: Tree) -> Int
+    decreases t
+{
+    match t {
+        Node(xs) => { return wrong_again(Node(xs)) }
+        _ => { return 0 }
+    }
+}
+
+fn wrong_wrapped(t: Tree) -> Int
+    decreases t
+{
+    return wrong_wrapped(Node([t]))
+}
+
+fn wrong_same_array(xs: [Tree]) -> Int
+    decreases xs
+{
+    return wrong_same_array(xs)
+}
+
+fn wrong_longer(xs: [Tree], t: Tree) -> Int
+    decreases xs
+{
+    return wrong_longer(push(xs, t), t)
+}
+
+fn wrong_put_in(t: Tree) -> Int
+    decreases t
+{
+    match t {
+        Node(xs) => {
+            let ys = push(xs, t)
+            return wrong_put_in(ys[len(ys) - 1])
+        }
+        _ => { return 0 }
+    }
+}
+
+fn wrong_replaced(t: Tree) -> Int
+    decreases t
+{
+    match t {
+        Node(xs) => {
+            if len(xs) > 0 {
+                var ys = xs
+                ys[0] = t
+                return wrong_replaced(ys[0])
+            }
+            return 0
+        }
+        _ => { return 0 }
+    }
+}
+
+fn wrong_rows(t: Tree) -> Int
+    decreases t
+{
+    match t {
+        Grid(g) => { return wrong_rows(Grid(push(g, [t]))) }
+        _ => { return 0 }
+    }
+}
+
+fn wrong_there(t: Tree) -> Int
+    decreases t
+{
+    return back_again([t])
+}
+
+fn back_again(xs: [Tree]) -> Int
+    decreases xs
+{
+    if len(xs) > 0 {
+        return wrong_there(xs[0])
+    }
+    return 0
+}
+
+fn wrong_numbers(xs: [Int]) -> Int
+    decreases len(xs)
+{
+    return wrong_numbers(push(xs, 1))
+}
+
+// ---- under a quantifier
+
+spec fn wrong_outside(t: Tree) -> Bool
+    decreases t
+{
+    return match t {
+        Node(xs) => forall i in 0..len(xs) + 1: wrong_outside(xs[i]),
+        _ => true,
+    }
+}
+
+spec fn wrong_unguarded(t: Tree) -> Bool
+    decreases t
+{
+    return match t {
+        Node(xs) => wrong_unguarded(xs[0]),
+        _ => true,
+    }
+}
+
+spec fn wrong_whole(t: Tree) -> Bool
+    decreases t
+{
+    return match t {
+        Node(xs) => !(forall i in 0..len(xs): wrong_whole(t)),
+        _ => true,
+    }
+}
+
+spec fn wrong_up_to(n: Nat) -> Bool
+    decreases n
+{
+    return !(forall i in 0..n + 1: wrong_up_to(i))
+}
+
+spec fn wrong_some(n: Nat) -> Bool
+    decreases n
+{
+    return exists i in 0..n: !wrong_some(n - i)
+}
+
+spec fn wrong_inner(n: Nat) -> Bool
+    decreases n
+{
+    return forall i in 0..n: forall j in 0..i + 2: !wrong_inner(j)
+}
+
+// ---- what the solver is told of sizes says nothing false
+
+fn wrong_empty(xs: [Tree])
+    ensures len(xs) > 0
+{
+    let n = right_list(xs)
+}
+
+fn wrong_false(xs: [Tree], t: Tree)
+    ensures 1 == 2
+{
+    let n = right_list(push(xs, t))
+    let m = right_count(Grid([xs, [t]]))
+}
+
+fn wrong_negative(t: Tree) -> Nat {
+    match t {
+        Grid(g) => {
+            if len(g) > 0 && len(g[0]) > 0 {
+                match g[0][0] {
+                    Leaf(n) => { return n - 1 }
+                    _ => {}
+                }
+            }
+            return 0
+        }
+        _ => { return 0 }
+    }
+}

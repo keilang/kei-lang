@@ -480,6 +480,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **L11** `break` and `continue`; what holds after a loop is proved for the ways out by a `break` as well
 - [x] **L12** `struct Span { lo: Int, hi: Int } where self.lo <= self.hi`: a type can state a condition on several fields. Loops that use the maps of the standard library no longer need the invariant `strmap.ok(m)`
 - [x] **V24** averages, percentages, distances and other everyday `F64` arithmetic are proved to be finite within seconds, from the size of the values
+- [x] **V25** a tree that holds its children in arrays, such as JSON or a syntax tree, can be walked by a recursion inside `for x in xs`: `decreases t` is all it takes to prove that it ends
 - [x] **S12** `strconv.parse_float` reads the nearest `F64` from text; it is written in Kei, without the C library
 - [x] **L13** `struct Config: Json { name: Str, port: Port }`: a type can be read from JSON and written as JSON. What was read satisfies the `where` of its types, and an error says where it is: `db.pool: expected an integer, found a string`
 - [x] **L14** `json.schema()` makes the JSON Schema of a type. Comments become descriptions and a `where` its limits, so the tools for an AI model need no schema written by hand
