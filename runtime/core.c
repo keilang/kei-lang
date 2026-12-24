@@ -161,6 +161,9 @@ static inline int64_t kei_ck_mod(int64_t a, int64_t b, int line) { if (b == 0) k
    Immortal static buffers (empty / 1-byte strings) start at rc = 2^60 so
    share/release/COW need no extra branch to handle them. */
 typedef struct kei_arr { union { int64_t rc; struct kei_arr *next; }; int64_t len; int64_t cap; int64_t esz; _Alignas(16) unsigned char data[]; } kei_arr;
+/* The length, which is never negative. Told so, the C compiler makes one
+   comparison of `0 <= i && i < len(xs)`. */
+static inline int64_t kei_len(const kei_arr *a) { if (a->len < 0) __builtin_unreachable(); return a->len; }
 typedef struct { union { int64_t rc; kei_arr *next; }; int64_t len; int64_t cap; int64_t esz; _Alignas(16) unsigned char data[16]; } kei_static_str;
 #define KEI_IMMORTAL_RC (INT64_C(1) << 60)
 KEI_STATE(kei_static_str kei_empty_str, { { KEI_IMMORTAL_RC }, 0, 0, 1, {0} });

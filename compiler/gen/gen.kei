@@ -1946,7 +1946,7 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
         if is_box(base(g.prog, a.t)) {
             return ce("INT64_C(1)", "Int")
         }
-        return ce("((" + a.c + ")->len)", "Int")
+        return ce("kei_len(" + a.c + ")", "Int")
     }
     if name == "array" {
         let nn0 = borrow(&g, a0, inspec, f)
