@@ -101,20 +101,20 @@ not depend on the machine, so they compare well across commits ([ADR 0077](../do
 <!-- bench:results:begin -->
 | bench | what it measures | Kei | C | Go | Rust | Zig | Kei copies | Kei binary (bytes) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| sieve | array loops (sieve of Eratosthenes) | 0.27 s | 0.22 s | 0.28 s | 0.22 s | 0.25 s | 0 | 8832 |
-| records | in-place updates on an array of structs | 0.23 s | 0.27 s | 0.30 s | 0.20 s | 0.18 s | 0 | 11840 |
-| strings | string building and scanning | 0.26 s | 1.23 s | 0.73 s | 0.77 s | 0.60 s | 0 | 11504 |
-| maps | hash maps with string and integer keys | 0.43 s | — | 0.38 s | — | — | 0 | 24976 |
-| hashmap | generic hash map with struct keys | 0.36 s | — | 0.39 s | — | — | 0 | 23968 |
-| trees | allocating and walking recursive trees | 0.06 s | 0.18 s | 0.15 s | — | — | 0 | 8288 |
-| msort | merge sort of a million integers | 0.41 s | 0.39 s | 0.45 s | — | — | 0 | 9664 |
-| collatz | integer arithmetic (Collatz chains) | 0.56 s | 0.45 s | 0.60 s | — | — | 0 | 5344 |
-| json | parsing and encoding JSON (std/json) | 0.58 s | — | 0.58 s | — | — | 1 | 40016 |
-| http | parsing requests and writing responses (std/http) | 0.25 s | — | 0.86 s | — | — | 0 | 40768 |
-| undo | editing a document while keeping its last 100 versions | 0.95 s | — | 1.76 s | — | — | 150,000 | 11328 |
-| graph | searches that share one graph (breadth-first) | 0.22 s | — | 0.14 s | — | — | 0 | 12992 |
-| versions | a search tree that keeps every version | 0.14 s | — | 0.13 s | — | — | 0 | 11936 |
-| nested | updating one number deep inside nested structs | 0.01 s | — | 0.01 s | — | — | 49 | 12288 |
+| sieve | array loops (sieve of Eratosthenes) | 0.33 s | 0.28 s | 0.34 s | 0.28 s | 0.31 s | 0 | 8904 |
+| records | in-place updates on an array of structs | 0.20 s | 0.30 s | 0.33 s | 0.23 s | 0.21 s | 0 | 11312 |
+| strings | string building and scanning | 0.34 s | 1.69 s | 0.91 s | 0.96 s | 0.90 s | 0 | 11600 |
+| maps | hash maps with string and integer keys | 0.46 s | — | 0.45 s | — | — | 0 | 25024 |
+| hashmap | generic hash map with struct keys | 0.38 s | — | 0.45 s | — | — | 0 | 23904 |
+| trees | allocating and walking recursive trees | 0.07 s | 0.23 s | 0.22 s | — | — | 0 | 8360 |
+| msort | merge sort of a million integers | 0.50 s | 0.44 s | 0.52 s | — | — | 0 | 9688 |
+| collatz | integer arithmetic (Collatz chains) | 0.65 s | 0.51 s | 0.69 s | — | — | 0 | 5688 |
+| json | parsing and encoding JSON (std/json) | 0.66 s | — | 0.87 s | — | — | 1 | 40112 |
+| http | parsing requests and writing responses (std/http) | 0.32 s | — | 1.10 s | — | — | 0 | 40768 |
+| undo | editing a document while keeping its last 100 versions | 1.14 s | — | 2.26 s | — | — | 150,000 | 11408 |
+| graph | searches that share one graph (breadth-first) | 0.27 s | — | 0.18 s | — | — | 0 | 13072 |
+| versions | a search tree that keeps every version | 0.13 s | — | 0.13 s | — | — | 0 | 12008 |
+| nested | updating one number deep inside nested structs | 0.01 s | — | 0.01 s | — | — | 49 | 12368 |
 
-Run time, median of 7 interleaved runs on a GitHub Actions `ubuntu-latest` runner, at commit `68704b34be45`. A dash means there is no reference in that language. "Kei copies" counts the shared arrays and strings that were copied before a write.
+Run time, median of 7 interleaved runs on a GitHub Actions `ubuntu-latest` runner, at commit `22b19401a1c7`. A dash means there is no reference in that language. "Kei copies" counts the shared arrays and strings that were copied before a write.
 <!-- bench:results:end -->
