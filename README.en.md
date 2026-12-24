@@ -415,7 +415,7 @@ The survey is in [docs/01-research.md](docs/01-research.md) (Japanese). In short
 
 ## Roadmap
 
-The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japanese) is in [docs/06-roadmap.md](docs/06-roadmap.md). The compatibility promise from v1.0 on is in [docs/07-compatibility.md](docs/07-compatibility.md) (Japanese).
+The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japanese) is in [docs/06-roadmap.md](docs/06-roadmap.md). The compatibility promise from v1.0 on is in [docs/07-compatibility.md](docs/07-compatibility.md) (Japanese). How far Kei meets the conditions for v1.0 today is in [docs/08-v1-readiness.md](docs/08-v1-readiness.md) (Japanese).
 
 - [x] **M0** parsing, type checking, C generation, static single binaries
 - [x] **M1** SMT contract proofs, counterexample diagnostics, contract-derived PBT, certificates

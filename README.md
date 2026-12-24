@@ -417,7 +417,7 @@ Kei 0.3 は**研究用プロトタイプ**です。本番利用はまだ想定�
 
 ## ロードマップ
 
-v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs/06-roadmap.md](docs/06-roadmap.md) にあります。v1.0 からの互換性の約束は [docs/07-compatibility.md](docs/07-compatibility.md) にあります。
+v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs/06-roadmap.md](docs/06-roadmap.md) にあります。v1.0 からの互換性の約束は [docs/07-compatibility.md](docs/07-compatibility.md) にあります。v1.0 の条件をいまどこまで満たしているかは [docs/08-v1-readiness.md](docs/08-v1-readiness.md) にまとめています。
 
 - [x] **M0** 構文解析・型検査・C 生成・静的単一バイナリ
 - [x] **M1** SMT による契約証明、反例付き診断、契約からの PBT 自動生成、検証証明書
