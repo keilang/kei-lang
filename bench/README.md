@@ -1,9 +1,10 @@
 # Benchmarks
 
-These ten small programs exercise the generated code and the standard
+These fourteen small programs exercise the generated code and the standard
 library: integers (`sieve`, `collatz`), arrays (`msort`), structs and recursive
 data (`records`, `trees`), strings (`strings`), hash maps (`maps`, `hashmap`),
-JSON (`json`) and HTTP (`http`). Each benchmark is fully verified, so runtime
+JSON (`json`), HTTP (`http`) and values that are shared and updated (`undo`,
+`graph`, `versions`, `nested`). Each benchmark is fully verified, so runtime
 checks are erased. `ref/` holds hand-written equivalents: Go for every
 benchmark, C for those that need no library beyond libc, and Rust and Zig for
 some. Every version does the same work and prints the same output.
@@ -68,10 +69,11 @@ the job still passes.
 
 On a push to `main`, the workflow also rewrites the results table below and
 the run-time chart on the project page (`site/`, `--site`) with that run's
-numbers, commits the update and republishes the page, so both always reflect
-the latest `main`. Every benchmark is shown on the page, including those where
-Kei is slower than a reference. The runner is a shared machine, so compare
-numbers within one table rather than across commits.
+numbers and with how many shared buffers each benchmark copied, commits the
+update and republishes the page, so both always reflect the latest `main`.
+Every benchmark is shown on the page, including those where Kei is slower than
+a reference. The runner is a shared machine, so compare numbers within one
+table rather than across commits.
 
 The Markdown table is shown in the job summary, and the JSON results are
 uploaded as the artifact `bench-refresh` (on a pull request, `bench-programs`

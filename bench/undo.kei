@@ -1,0 +1,63 @@
+// An editor that can undo: every edit keeps the old text, which shares its
+// lines with the new one, and one step in four goes back.
+struct Doc { lines: [Str], cursor: Int }
+
+// The last 100 versions, in a ring.
+struct Editor { doc: Doc, past: [Doc], next: Int, kept: Int }
+where 0 <= self.next && self.next < len(self.past) && 0 <= self.kept && self.kept <= len(self.past)
+
+fn edit(inout e: Editor, at: Int, text: Str)
+    requires 0 <= at && at < len(e.doc.lines)
+    ensures len(e.doc.lines) == len(old(e).doc.lines)
+{
+    e.past[e.next] = e.doc
+    e.next = (e.next + 1) % len(e.past)
+    if e.kept < len(e.past) {
+        e.kept = e.kept + 1
+    }
+    e.doc.lines[at] = text
+    e.doc.cursor = at
+}
+
+fn undo(inout e: Editor) {
+    if e.kept == 0 {
+        return
+    }
+    if e.next == 0 {
+        e.next = len(e.past)
+    }
+    e.next = e.next - 1
+    e.kept = e.kept - 1
+    e.doc = e.past[e.next]
+}
+
+fn size(d: Doc) -> Int {
+    var n = 0
+    for s in d.lines {
+        if n < 1000000000000 && len(s) < 1000000 {
+            n = n + len(s)
+        }
+    }
+    return n
+}
+
+fn main(io: Io) {
+    let empty = Doc { lines: array(2000, "a line of text"), cursor: 0 }
+    var e = Editor { doc: empty, past: array(100, empty), next: 0, kept: 0 }
+    var sum = 0
+    for i in 0..200000 {
+        if i % 4 == 3 {
+            undo(&e)
+        } else {
+            let at = i * 7919 % 2000
+            if at < len(e.doc.lines) {
+                edit(&e, at, "line " + to_str(i))
+            }
+        }
+        if sum < 1000000000000 && 0 <= e.doc.cursor && e.doc.cursor < 1000000 {
+            sum = sum + e.doc.cursor
+        }
+    }
+    println(io, size(e.doc))
+    println(io, sum)
+}
