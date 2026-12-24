@@ -314,7 +314,7 @@ fn encoders(g: Prog) -> Str {
         decreases len(g.enums) - i
     {
         let e = g.enums[i]
-        var b = "static void kh_" + tid(g, e.name) + "(kx_buf *o, " + cty(g, e.name) + " v) { kh_int(o, v.tag); switch (v.tag) { "
+        var b = "static void kh_" + tid(g, e.name) + "(kx_buf *o, " + cty(g, e.name) + " v) { int t = " + tag_value(g, e, "v") + "; kh_int(o, t); switch (t) { "
         var vi = 0
         while vi < len(e.variants)
             invariant 0 <= vi

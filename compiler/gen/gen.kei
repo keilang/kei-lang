@@ -499,6 +499,63 @@ fn has_rc_f(g: Prog, t: Str, fuel: Int) -> Bool {
     return false
 }
 
+// An enum with one variant without fields and one that has a pointer (an
+// array, a string or a box), such as `Option<Str>` or a tree with an empty
+// leaf, needs no tag: the pointer is null for the variant without fields.
+// The name in C of the pointer that tells them apart, "" when e has a tag.
+fn tag_field(g: Prog, e: EDecl) -> Str {
+    if len(e.variants) != 2 {
+        return ""
+    }
+    var full = 0
+    if len(e.variants[0].fields) == 0 {
+        full = 1
+    }
+    if len(e.variants[1 - full].fields) != 0 {
+        return ""
+    }
+    for m, ft in e.variants[full].fields {
+        let b = base(g, ft)
+        if b == "Str" || is_array(b) || is_box(b) {
+            return payload(e.variants[full].name, m)
+        }
+    }
+    return ""
+}
+
+// The C that tests whether the value v of enum e is its variant vi.
+fn tag_test(g: Prog, e: EDecl, v: Str, vi: Int) -> Str {
+    let p = tag_field(g, e)
+    if p == "" {
+        return v + ".tag == " + to_str(vi)
+    }
+    if 0 <= vi && vi < len(e.variants) && len(e.variants[vi].fields) == 0 {
+        return v + "." + p + " == 0"
+    }
+    return v + "." + p + " != 0"
+}
+
+// What the C initializer of variant vi of e starts with ("" when its fields
+// say it all).
+fn tag_init(g: Prog, e: EDecl, vi: Int) -> Str {
+    let p = tag_field(g, e)
+    if p == "" {
+        return ".tag = " + to_str(vi)
+    }
+    if 0 <= vi && vi < len(e.variants) && len(e.variants[vi].fields) == 0 {
+        return "." + p + " = 0"
+    }
+    return ""
+}
+
+// The C for the index of the variant that v is.
+fn tag_value(g: Prog, e: EDecl, v: Str) -> Str {
+    if tag_field(g, e) == "" {
+        return v + ".tag"
+    }
+    return "(" + tag_test(g, e, v, 0) + " ? 0 : 1)"
+}
+
 fn has_rc(g: Prog, t: Str) -> Bool {
     return has_rc_f(g, t, small(len(g.structs)) + small(len(g.enums)) + 2)
 }
@@ -939,7 +996,7 @@ fn const_init(g: Cg, k: Int, code: Str) -> Str {
         if ei >= 0 {
             let vi = variant_index(g.prog.enums[ei], n.text)
             if vi >= 0 && len(g.prog.enums[ei].variants[vi].fields) == 0 {
-                return "{ .tag = " + to_str(vi) + " }"
+                return "{ " + tag_init(g.prog, g.prog.enums[ei], vi) + " }"
             }
         }
     }
@@ -1328,11 +1385,11 @@ fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
     if n.kind == "is" {
         let a = borrow(&g, x, inspec, f)
         let ei = variant_enum(g.prog, n.text)
-        var vi = 0
-        if ei >= 0 {
-            vi = variant_index(g.prog.enums[ei], n.text)
+        if ei < 0 {
+            return ce("0", "Bool")
         }
-        return ce("((" + a.c + ").tag == " + to_str(vi) + ")", "Bool")
+        let e = g.prog.enums[ei]
+        return ce("(" + tag_test(g.prog, e, "(" + a.c + ")", variant_index(e, n.text)) + ")", "Bool")
     }
     if n.kind == "match" {
         let s = borrow(&g, x, inspec, f)
@@ -1429,7 +1486,7 @@ fn pattern(g: Cg, ei: Int, pk: Int, m: Str) -> Pat {
         return out
     }
     let v = e.variants[vi]
-    out.cond = m + ".tag == " + to_str(vi)
+    out.cond = tag_test(g.prog, e, m, vi)
     var i = 0
     while i < len(p.kids) && i < len(v.fields)
         invariant 0 <= i
@@ -1816,7 +1873,7 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
     if ei >= 0 {
         let e = g.prog.enums[ei]
         let vi = variant_index(e, name)
-        var parts = ".tag = " + to_str(vi)
+        var parts = tag_init(g.prog, e, vi)
         var fts = array(0, "")
         if 0 <= vi && vi < len(e.variants) {
             fts = e.variants[vi].fields
@@ -1839,7 +1896,10 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
                 let r = owned(&g, args[i], inspec, f)
                 c = r.c
             }
-            parts = parts + ", ." + payload(name, i) + " = " + c
+            if parts != "" {
+                parts = parts + ", "
+            }
+            parts = parts + "." + payload(name, i) + " = " + c
             i = i + 1
         }
         return ce("((kt_" + e.name + "){ " + parts + " })", e.name)
@@ -1865,12 +1925,23 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
     return ce("k_" + name + "(" + cargs + ")", ret)
 }
 
-// A new box holding the value of the tree at k (of type e); an immortal one
-// in static storage when the value is known when compiling.
+// A box holding the value of the tree at k (of type e): an immortal one in
+// static storage when the value is known when compiling, the one it is read
+// from when it comes out of a box, and otherwise a new one.
 fn box_lit(inout g: Cg, k: Int, e: Str, inspec: Bool, f: Int) -> Str
     requires f >= 0
     decreases f * 4 + 3
 {
+    // the content of a box that a pattern bound (mono unbox_uses): boxes are
+    // never written, so the new value can hold that box
+    let n = nd(g, k)
+    if n.kind == "index" {
+        let b = nd(g, kid(n, 0))
+        let bt = base(g.prog, lookup(g, b.text))
+        if b.kind == "var" && is_box(bt) {
+            return share(g.prog, "v_" + b.text, bt)
+        }
+    }
     let r = owned(&g, k, inspec, f)
     let ct = cty(g.prog, e)
     let init = const_init(g, k, r.c)
@@ -3810,7 +3881,9 @@ fn type_decls(inout g: Cg) {
                 s = s + " char _dummy;"
             }
         } else if ei >= 0 {
-            s = s + " int tag;"
+            if tag_field(g.prog, g.prog.enums[ei]) == "" {
+                s = s + " int tag;"
+            }
             let vs = g.prog.enums[ei].variants
             var j = 0
             while j < len(vs)
@@ -3891,7 +3964,7 @@ fn rc_helpers(g: Prog, n: Str) -> Str {
                 let ft = vs[vi].fields[m]
                 if has_rc(g, ft) {
                     let fld = "v." + payload(vs[vi].name, m)
-                    s = s + "if (v.tag == " + to_str(vi) + ") " + fld + " = " + share(g, fld, ft) + "; "
+                    s = s + "if (" + tag_test(g, g.enums[ei], "v", vi) + ") " + fld + " = " + share(g, fld, ft) + "; "
                 }
                 m = m + 1
             }
@@ -3928,7 +4001,7 @@ fn rc_helpers(g: Prog, n: Str) -> Str {
             {
                 let r = release(g, "v." + payload(vs[vi].name, m), vs[vi].fields[m])
                 if r != "" {
-                    s = s + "if (v.tag == " + to_str(vi) + ") { " + r + " } "
+                    s = s + "if (" + tag_test(g, g.enums[ei], "v", vi) + ") { " + r + " } "
                 }
                 m = m + 1
             }
@@ -5078,42 +5151,29 @@ fn close_points(inout g: Cg, s: Int, name: Str, fuel: Int)
     g.marks_after = add(g.marks_after, key, name)
 }
 
-// The `Some` variant of Option instance o, its tag and None's tag (found by
-// their shapes, not by their order).
-struct OptTags { some: Str, ts: Str, tn: Str }
+// The C of Some(v) and of None, for the Option instance o (the variants are
+// found by their shapes, not by their order).
+struct OptC { some: Str, none: Str }
 
-fn option_tags(g: Prog, o: Str) -> OptTags {
+fn option_c(g: Prog, o: Str, v: Str) -> OptC {
     let ei = find_enum(g, o)
+    var out = OptC { some: "", none: "" }
     if ei < 0 {
-        return OptTags { some: "", ts: "0", tn: "1" }
+        return out
     }
-    let vs = g.enums[ei].variants
-    var ts = -1
-    var tn = -1
-    var i = 0
-    while i < len(vs)
-        invariant 0 <= i
-        decreases len(vs) - i
-    {
-        if ts < 0 && len(vs[i].fields) > 0 {
-            ts = i
+    let e = g.enums[ei]
+    for i, x in e.variants {
+        var parts = tag_init(g, e, i)
+        if len(x.fields) == 0 {
+            out.none = "((kt_" + o + "){ " + parts + " })"
+        } else {
+            if parts != "" {
+                parts = parts + ", "
+            }
+            out.some = "((kt_" + o + "){ " + parts + "." + payload(x.name, 0) + " = " + v + " })"
         }
-        if tn < 0 && len(vs[i].fields) == 0 {
-            tn = i
-        }
-        i = i + 1
     }
-    if ts < 0 {
-        ts = 0
-    }
-    if tn < 0 {
-        tn = 1
-    }
-    var some = ""
-    if ts < len(vs) {
-        some = vs[ts].name
-    }
-    return OptTags { some: some, ts: to_str(ts), tn: to_str(tn) }
+    return out
 }
 
 // The function that releases a channel's element at a pointer (for the
@@ -5163,9 +5223,8 @@ fn chan_recv_fn(inout g: Cg, e: Str, o: Str) -> Str {
     let n = "kcr_" + o
     if !has_str(g.chan_done, n) {
         g.chan_done = push(g.chan_done, n)
-        let t = option_tags(g.prog, o)
-        g.chan_out = g.chan_out + "static kt_" + o + " " + n + "(kei_chan *c) { " + cty(g.prog, e) + " v; if (kei_chan_recv(c, &v)) return (kt_" + o
-            + "){ .tag = " + t.ts + ", ." + payload(t.some, 0) + " = v }; return (kt_" + o + "){ .tag = " + t.tn + " }; }\n"
+        let t = option_c(g.prog, o, "v")
+        g.chan_out = g.chan_out + "static kt_" + o + " " + n + "(kei_chan *c) { " + cty(g.prog, e) + " v; if (kei_chan_recv(c, &v)) return " + t.some + "; return " + t.none + "; }\n"
     }
     return n
 }
@@ -5303,10 +5362,8 @@ fn task_expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         }
         // Some(result) if the task ran, None if its scope cancelled it first
         let o = n.text
-        let tg = option_tags(g.prog, o)
-        let shared = share(g.prog, "v_" + c + ".r", rt)
-        return ce("(kei_task_wait(&v_" + c + ".t) ? ((kt_" + o + "){ .tag = " + tg.ts + ", ." + payload(tg.some, 0) + " = " + shared + " }) : ((kt_" + o + "){ .tag = "
-            + tg.tn + " }))", o)
+        let t = option_c(g.prog, o, share(g.prog, "v_" + c + ".r", rt))
+        return ce("(kei_task_wait(&v_" + c + ".t) ? " + t.some + " : " + t.none + ")", o)
     }
     if n.kind == "send" {
         let declared = chan_elem(lookup(g, c))
@@ -5468,12 +5525,11 @@ fn stmt_select(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
             }
             var v = ks + "[" + si + "].ok"
             if init_n.kind == "recv" {
-                let tg = option_tags(g.prog, init_n.text)
                 if t == "" {
                     t = init_n.text
                 }
-                let ct = cty(g.prog, t)
-                v = ks + "[" + si + "].ok ? (" + ct + "){ .tag = " + tg.ts + ", ." + payload(tg.some, 0) + " = " + svs[b] + " } : (" + ct + "){ .tag = " + tg.tn + " }"
+                let oc = option_c(g.prog, init_n.text, svs[b])
+                v = ks + "[" + si + "].ok ? " + oc.some + " : " + oc.none
             } else if t == "" {
                 t = "Bool"
             }
@@ -5674,7 +5730,7 @@ fn unshare_decls(inout g: Cg) {
                     let ft = vs[vi].fields[m]
                     if has_rc(g.prog, ft) {
                         let fld = "v." + payload(vs[vi].name, m)
-                        s = s + "if (v.tag == " + to_str(vi) + ") " + fld + " = " + unshare(g.prog, fld, ft) + "; "
+                        s = s + "if (" + tag_test(g.prog, g.prog.enums[ei], "v", vi) + ") " + fld + " = " + unshare(g.prog, fld, ft) + "; "
                     }
                     m = m + 1
                 }
@@ -5752,7 +5808,7 @@ fn task_decl(inout g: Cg, name: Str) {
             vi = vi + 1
         }
         if found >= 0 {
-            s = s + "if (x->r.tag == " + to_str(found) + ") kei_scope_cancel(tp->scope); "
+            s = s + "if (" + tag_test(g.prog, g.prog.enums[ei], "x->r", found) + ") kei_scope_cancel(tp->scope); "
         }
     }
     g.out = g.out + s + "}\n"

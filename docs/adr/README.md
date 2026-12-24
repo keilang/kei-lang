@@ -144,6 +144,9 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0140](0140-what-a-loop-shows.md) | 数えるループには、何も書かなくてよい | 採用 |
 | [0141](0141-benchmarks-that-share-and-update.md) | 値を共有しながら書き換えるコードも、Go と比べて測る | 採用 |
 | [0142](0142-write-nested-places-where-they-are.md) | 入れ子の書き換えは、共有していなければその場で行う | 採用 |
+| [0143](0143-share-the-box-of-an-unchanged-part.md) | 木の変わらない部分は、箱ごと共有する | 採用 |
+| [0144](0144-cut-boxes-from-chunks.md) | 箱は、まとめて確保した領域から順に切り出す | 採用 |
+| [0145](0145-a-null-pointer-instead-of-a-tag.md) | 片方が空の列挙型は、目印の代わりに空のポインターで見分ける | 採用 |
 
 ## 書き方
 

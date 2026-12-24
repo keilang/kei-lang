@@ -453,8 +453,9 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **P2** fewer reference count operations (borrowed `match` bindings, moves at last use, taking a field out and putting it back, static buffers for array literals with known elements), and a counter for them (`-DKEI_RC_STATS`)
 - [x] **P3** small buffers reused from free lists whatever their element size (`trees` 24% faster; the geometric mean of the benchmarks with a C version is about 0.9 times C)
 - [x] **P4** boxes of recursive types laid out as a reference count and the value alone (`trees` at about 1.4 times C)
-- [x] **P5** four benchmarks that share values and update them (an editor with undo, graph searches, a tree that keeps its versions, nested structs), with the number of copies in the [results table](bench/README.md#results). Nested updates and the tree are slower than Go; P6 and P7 are to fix that
+- [x] **P5** four benchmarks that share values and update them (an editor with undo, graph searches, a tree that keeps its versions, nested structs), with the number of copies in the [results table](bench/README.md#results)
 - [x] **P6** nested assignments (`c.teams[t].people[p].pay = v`) write in place when nothing on the way is shared (`nested` from 0.55 s to 0.01 s, as fast as Go)
+- [x] **P7** faster trees: unchanged subtrees share their box, and nodes are smaller and packed together (`versions` at about 1.1 times Go, `trees` faster than C)
 - [x] **X12** property-based tests that ran fewer cases than asked are not reported as passed, and do not count as evidence in `kei cert` or `--allow-tested`
 - [x] **X13** changes to specs, public contracts, `extern`s, capabilities, the verifier, the runtime, the seed or CI fail a CI status until a person adds the label `human-approved`
 - [x] **X16** review levels chosen in `kei.review`: trust (automatic when everything is proved and nothing is left for a person to read), normal (approve on a confirmation card), strict (approve after reading the diff)

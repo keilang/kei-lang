@@ -475,7 +475,7 @@ fn composite_gens(g: Prog, ord: [Str]) -> Str {
             }
             var gen = "static " + ct + " kg_" + id + "(void) { " + ct + " v; memset(&v, 0, sizeof v); ktest_depth++; switch (ktest_depth > KR_MAX_DEPTH ? " + to_str(leaf)
                 + " : ktest_below(" + to_str(len(vs)) + ")) { "
-            var pr = "static void kp_" + id + "(" + ct + " v) { switch (v.tag) { "
+            var pr = "static void kp_" + id + "(" + ct + " v) { switch (" + tag_value(g, g.enums[ei], "v") + ") { "
             var rd = "static int kq_" + id + "(" + ct + " *out) { " + ct + " v; memset(&v, 0, sizeof v); "
             var vi = 0
             while vi < len(vs)
@@ -485,13 +485,18 @@ fn composite_gens(g: Prog, ord: [Str]) -> Str {
                 let v = vs[vi]
                 let sv = to_str(vi)
                 let own = kei_ident(v.name)
-                gen = gen + "case " + sv + ": v.tag = " + sv + "; "
+                // nothing to set without a tag: v starts as zeros
+                var set = ""
+                if tag_field(g, g.enums[ei]) == "" {
+                    set = "v.tag = " + sv + "; "
+                }
+                gen = gen + "case " + sv + ": " + set
                 if len(v.fields) == 0 {
                     pr = pr + "case " + sv + ": printf(\"\\\"" + own + "\\\"\"); break; "
-                    rd = rd + "if (" + read_variant(v.name) + ") { v.tag = " + sv + "; *out = v; return 1; } "
+                    rd = rd + "if (" + read_variant(v.name) + ") { " + set + "*out = v; return 1; } "
                 } else {
                     pr = pr + "case " + sv + ": printf(\"{\\\"" + own + "\\\":[\"); "
-                    rd = rd + "{ const char *at = ktest_at; if (ktest_lit(\"{\") && " + read_variant(v.name) + " && ktest_lit(\":\") && ktest_lit(\"[\")) { v.tag = " + sv + "; "
+                    rd = rd + "{ const char *at = ktest_at; if (ktest_lit(\"{\") && " + read_variant(v.name) + " && ktest_lit(\":\") && ktest_lit(\"[\")) { " + set
                     var m = 0
                     while m < len(v.fields)
                         invariant 0 <= m
