@@ -72,10 +72,13 @@ pub fn parse<T: Json>(name: Str, args: [Str]) -> Result<T, Stop> {
     }
 }
 
-// The text that `--help` shows for a type.
-pub fn help<T: Json>(name: Str) -> Str {
+// What `parse` returns for `--help`, for a program that shows it for more, as
+// when it is started without arguments.
+pub fn help<T: Json>(name: Str) -> Result<T, Stop>
+    ensures match result { Ok(x) => false, Err(e) => match e { Help(text) => true, Wrong(text) => false } }
+{
     let s: json.Schema<T> = json.schema()
-    return help_text(s.value, name)
+    return Err(Help(help_text(s.value, name)))
 }
 
 fn wrong(name: Str, why: Str) -> Stop {

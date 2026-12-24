@@ -1,0 +1,159 @@
+// Every generic function of the standard library, called once.
+//
+// A generic function is proved for the types that a program uses it with, so
+// the certificates of std/ say nothing about one that no package calls. This
+// package calls them, and tools/assurance.py fails when a function of std/ or
+// compiler/ is proved in no certificate (roadmap V26). For a new generic
+// function, add a call here.
+
+import "std/arrays"
+import "std/cli"
+import "std/core"
+import "std/hashmap"
+import "std/http"
+import "std/intmap"
+import "std/json"
+import "std/log"
+import "std/rand"
+import "std/strmap"
+
+type Port = Int where 0 < self && self < 65536
+
+struct Place {
+    line: Int,
+    file: Str,
+}
+
+fn line_of(p: Place) -> Int {
+    return p.line
+}
+
+fn near(p: Place) -> Bool {
+    return p.line < 10
+}
+
+fn later(a: Int, p: Place) -> Int {
+    return if a < p.line { p.line } else { a }
+}
+
+// ---- std/arrays, std/core, std/rand
+
+pub fn lists(ps: [Place], names: [Str]) -> Bool {
+    let both = arrays.concat(ps, arrays.filter(ps, near))
+    let lines = arrays.par_map(arrays.slice(ps, 0, len(ps)), line_of, 8)
+    let last = arrays.fold(both, 0, later)
+    let ordered = arrays.sort_by_key(ps, line_of)
+    if arrays.any(ps, near) && !arrays.all(ps, near) {
+        return len(arrays.sort(names)) == len(ordered)
+    }
+    return len(arrays.map(ps, line_of)) == len(lines) && last > 0
+}
+
+pub fn either(o: Option<Place>, r: Result<Place, Str>, d: Place) -> Result<Place, Str> {
+    let a = core.unwrap_or(o, d)
+    let b = core.unwrap_or(core.ok(r), core.ok_or(r, a))
+    return core.some_or(if b.line == d.line { Some(b) } else { None }, "elsewhere")
+}
+
+pub fn mixed(rng: Rand, ps: [Place]) -> [Place]
+    requires len(ps) <= 1000000
+{
+    return rand.shuffle(rng, ps)
+}
+
+// ---- the maps
+
+pub fn by_place(p: Place, text: Str) -> Bool {
+    var m: hashmap.Map<Place, Str> = hashmap.new()
+    hashmap.put(&m, p, text)
+    if hashmap.contains(m, p) && hashmap.get(m, p) == Some(text) && hashmap.size(m) > 0 {
+        return hashmap.key_at(m, 0) == p || hashmap.value_at(m, 0) == text
+    }
+    return hashmap.remove(&m, p)
+}
+
+pub fn places(p: Place) -> Bool {
+    var s: hashmap.Set<Place> = hashmap.new_set()
+    let added = hashmap.set_add(&s, p)
+    if hashmap.set_has(s, p) && hashmap.set_size(s) > 0 {
+        return added && near(hashmap.set_at(s, 0))
+    }
+    return hashmap.set_remove(&s, p)
+}
+
+pub fn by_number(k: Int, p: Place) -> Bool {
+    var m: intmap.Map<Place> = intmap.new()
+    intmap.put(&m, k, p)
+    if intmap.contains(m, k) && intmap.size(m) > 0 {
+        return near(intmap.value_at(m, 0)) && intmap.key_at(m, 0) == k && intmap.get(m, k) == Some(p)
+    }
+    return intmap.remove(&m, k)
+}
+
+pub fn by_name(k: Str, p: Place) -> Bool {
+    var m: strmap.Map<Place> = strmap.new()
+    strmap.put(&m, k, p)
+    if strmap.contains(m, k) && strmap.size(m) > 0 {
+        return near(strmap.value_at(m, 0)) && strmap.key_at(m, 0) == k && strmap.get(m, k) == Some(p)
+    }
+    return strmap.remove(&m, k)
+}
+
+// ---- std/json, std/cli, std/log
+
+// A field of every kind that a type with `Json` can have.
+struct Service: Json {
+    name: Str,
+    port: Port,
+    log_level "log-level": Option<Str>,
+    hosts: [Str],
+    tags: strmap.Map<Str>,
+    weights: [Option<Int>],
+    kind: Kind,
+}
+
+enum Kind: Json {
+    Web,
+    Worker(Int),
+    Batch(Str, Option<Int>),
+}
+
+pub fn same_service(s: Service) -> Result<Bool, json.JsonError> {
+    let text = json.encode(s)?
+    let v = json.to_json(s)
+    let a: Service = json.decode(text)?
+    let b: Service = json.decode_with(text, json.defaults())?
+    let c: Service = json.from_json(v, json.defaults())?
+    return Ok(a.name == b.name && b.name == c.name)
+}
+
+struct Args: Json {
+    port: Port,
+    verbose: Bool,
+}
+
+pub fn args(words: [Str]) -> Result<Args, cli.Stop> {
+    if len(words) == 0 {
+        return cli.help("serve")
+    }
+    return cli.parse("serve", words)
+}
+
+pub fn port_field(p: Port) -> log.Field {
+    return log.field("port", p)
+}
+
+// ---- std/http
+
+enum Page {
+    Home,
+    Item,
+}
+
+pub fn page(req: http.Request) -> Bool {
+    let routes = [http.route("GET", "/", Home), http.route("GET", "/items/{id}", Item)]
+    return match http.match_route(routes, req) {
+        http.Matched(tag, parts) => true,
+        _ => false,
+    }
+}

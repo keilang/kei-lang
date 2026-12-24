@@ -1,0 +1,28 @@
+// A program that shows how to use it when it is started without arguments.
+import "std/cli"
+import "std/json"
+import "std/os"
+
+// Waits for a server.
+struct Args: Json {
+    // The port to try
+    port: Int,
+}
+
+fn args(words: [Str]) -> Result<Args, cli.Stop> {
+    if len(words) == 0 {
+        return cli.help("await")
+    }
+    return cli.parse("await", words)
+}
+
+fn main(io: Io) {
+    match args(os.args(io)) {
+        Ok(a) => {
+            println(io, "port " + to_str(a.port))
+        }
+        Err(s) => {
+            cli.stop(io, s)
+        }
+    }
+}

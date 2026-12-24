@@ -11,5 +11,6 @@
   {"name": "generic mistake: err5.kei", "args": ["check", "tests/generics/err5.kei"], "exit": 1, "stderr_has": ["error[K0237]", "`==` in code on type parameter `T` needs `T: Eq`"]},
   {"name": "generic mistake: err7.kei", "args": ["check", "tests/generics/err7.kei"], "exit": 1, "stderr_has": ["tests/generics/err7.kei:1:1: error[K0220]: more than 1000 generic instances, the last ones of `deep`"]},
   {"name": "generic mistake: err8.kei", "args": ["check", "tests/generics/err8.kei"], "exit": 1, "stderr_has": ["error[K0202]", "expected Int, found Str"]},
+  {"name": "generic mistake: err9.kei", "args": ["check", "tests/generics/err9.kei"], "exit": 1, "stderr_has": ["tests/generics/err9.kei:2:", "error[K0219]", "nothing in a call says what `T` is"]},
   {"name": "the type arguments that a value and the context need", "args": ["run", "tests/generics/held.kei", "--strict"], "exit": 0, "stdout": "8080\n22\n3\n"}
 ]

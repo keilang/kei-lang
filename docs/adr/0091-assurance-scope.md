@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用（ロードマップ V16）。関連: [ADR 0011](0011-kei-review-what-humans-read.md)、[ADR 0088](0088-solver-resource-limit.md)、[ADR 0005](0005-ai-friendly-accident-resistant.md)
+採用（ロードマップ V16）。どの証明書にも載らない関数の扱いは [ADR 0150](0150-every-generic-function-of-std-is-proved.md) で置き換えた。関連: [ADR 0011](0011-kei-review-what-humans-read.md)、[ADR 0088](0088-solver-resource-limit.md)、[ADR 0005](0005-ai-friendly-accident-resistant.md)
 
 ## 背景
 

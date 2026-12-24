@@ -78,7 +78,9 @@ Reads the arguments args of the program called name.
 ### `help`
 
 ```kei
-pub fn help<T: Json>(name: Str) -> Str
+pub fn help<T: Json>(name: Str) -> Result<T, Stop>
+    ensures match result { Ok(x) => false, Err(e) => match e { Help(text) => true, Wrong(text) => false } }
 ```
 
-The text that `--help` shows for a type.
+What `parse` returns for `--help`, for a program that shows it for more, as
+when it is started without arguments.

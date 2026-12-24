@@ -74,7 +74,7 @@ pub fn explanation(code: Str) -> Str {
         return "`decreases *` outside a function that takes a capability (`Io`, `Net`, `Proc`, ...; ADR 0029). A loop that may run forever (a server's accept loop) is only allowed where effects are visible; pure functions and specifications must terminate."
     }
     if code == "K0219" {
-        return "Generic declaration misuse: the type arguments of a call or constructor could not be inferred (give the expected type, e.g. `let x: Option<Int> = None`), a generic type is used without type arguments or with the wrong number, or a `property`, `extern fn` or `main` is declared generic."
+        return "Generic declaration misuse: the type arguments of a call or constructor could not be inferred (give the expected type, e.g. `let x: Option<Int> = None`), a generic type is used without type arguments or with the wrong number, a type parameter is in no parameter and not in the result, or a `property`, `extern fn` or `main` is declared generic."
     }
     if code == "K0220" {
         return "Too many generic instances. A generic function probably calls itself with a growing type argument (`f<T>` calling `f<[T]>`), which would need infinitely many instances."

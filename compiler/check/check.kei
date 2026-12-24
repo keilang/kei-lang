@@ -1867,6 +1867,22 @@ fn check_tparams(inout c: Ck, tps: [Str], unit: Int, k: Int) {
     }
 }
 
+// No call says what a type parameter is that is neither in the type of a
+// parameter nor in the result, so nothing could call its function.
+fn undecided_tparam(inout c: Ck, f: FDecl) {
+    let ts = push(param_types(f), f.ret)
+    for i in 0..len(f.tps) {
+        var said = false
+        for j in 0..len(ts) {
+            said = said || mono.mentions_any(ts[j], [f.tps[i]])
+        }
+        if !said {
+            errh(&c, "K0219", f.node, "nothing in a call says what " + q(f.tps[i]) + " is: it is neither in a parameter nor in the result",
+                "give the function a parameter or a result whose type uses " + q(f.tps[i]) + ", or remove it")
+        }
+    }
+}
+
 fn check_generics(inout c: Ck) {
     let g = c.prog
     var i = 0
@@ -1895,6 +1911,7 @@ fn check_generics(inout c: Ck) {
         if len(f.tps) > 0 && (f.kind == "property" || f.kind == "extern" || f.name == "main") {
             err(&c, "K0219", f.node, "only functions and spec fns can be generic")
         }
+        undecided_tparam(&c, f)
         i = i + 1
     }
 }

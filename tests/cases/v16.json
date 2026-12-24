@@ -27,6 +27,12 @@
   ]
  },
  {
+  "name": "a generic function that nothing calls fails the job, until a certified package calls it",
+  "sh": "R=$PWD\ncd $T\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p compiler/a tools tests/use\nprintf 'pub fn first<T>(x: T, y: T) -> T {\\n    return x\\n}\\n' > compiler/a/a.kei\ncheck() { python3 $R/tools/assurance.py --kei $KEI 2>/dev/null; }\ncheck | sed -n '/^Failures/,$p'\nprintf 'import \"example.com/t/compiler/a\"\\n\\npub fn one() -> Int {\\n    return a.first(1, 2)\\n}\\n' > tests/use/use.kei\nprintf 'tests/use  add  calls first\\n' > tools/assurance-scope.txt\ncheck | grep use",
+  "exit": 0,
+  "stdout": "Failures:\n\n- `compiler/a`: proved in no certificate: `first`; call them in a package that is certified, such as tests/instances\n\n| `tests/use` | 1 | 1 | 0 | 0 |\n"
+ },
+ {
   "name": "a skipped package is listed with its reason",
   "sh": "R=$PWD\ncd $T\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p compiler/a\ncp $R/tests/v16/good.kei compiler/a/a.kei\nmkdir compiler/b tools\ncp $R/tests/v16/bad.kei compiler/b/b.kei\nprintf 'compiler/b skip a fixture for this test\\n' > tools/assurance-scope.txt\npython3 $R/tools/assurance.py --kei $KEI 2>&1",
   "exit": 0,
