@@ -489,7 +489,7 @@ fn main() {
 }
 ```
 
-Performance: `s = s + t` and `xs = push(xs, v)` append in place when the buffer is not shared. Nested assignments such as `x.items[i] = v` copy the inner array; in a hot loop take the array out (`var a = x.items; x.items = []; a[i] = v; x.items = a`).
+Performance: `s = s + t` and `xs = push(xs, v)` append in place when the buffer is not shared, and so do both, and any assignment, at a nested place (`x.items[i].n = v`). Assign to the place itself: after `var a = x.items`, a write to `a` copies the array.
 
 ### spec fn
 

@@ -1,0 +1,88 @@
+// An assignment to a place deep inside a value writes it there when nothing
+// on the way is shared, and never changes a copy made before.
+enum Mark { Plain, Named(Str) }
+struct Item { name: Str, tags: [Str], mark: Mark }
+struct Shelf { items: [Item], label: Str }
+struct Shop { shelves: [Shelf], open: Bool }
+
+fn item(name: Str) -> Item {
+    return Item { name: name, tags: [], mark: Plain }
+}
+
+fn shop() -> Shop
+    ensures len(result.shelves) == 2 && forall k in 0..2: len(result.shelves[k].items) == 2
+{
+    let s = Shelf { items: [item("a"), item("b")], label: "s" }
+    return Shop { shelves: [s, s], open: true }
+}
+
+fn show(s: Shop) -> Str {
+    var o = ""
+    for sh in s.shelves {
+        o = o + sh.label + "("
+        for it in sh.items {
+            o = o + it.name
+            for t in it.tags {
+                o = o + "#" + t
+            }
+            match it.mark {
+                Plain => {}
+                Named(n) => {
+                    o = o + "=" + n
+                }
+            }
+            o = o + ","
+        }
+        o = o + ")"
+    }
+    return o
+}
+
+// Through an `inout` parameter, and with the place itself in the value.
+fn rename(inout s: Shop, i: Int, j: Int)
+    requires 0 <= i && i < len(s.shelves) && 0 <= j && j < len(s.shelves[i].items)
+    ensures len(s.shelves) == len(old(s).shelves)
+{
+    s.shelves[i].items[j].name = "<" + s.shelves[i].items[j].name + ">"
+}
+
+fn main(io: Io) {
+    var s = shop()
+    let before = s
+    // the two shelves share their items until one is written
+    s.shelves[0].items[1].name = "c"
+    let i = 1
+    s.shelves[i].items[0] = s.shelves[0].items[1]
+    println(io, show(before))
+    println(io, show(s))
+    // appends, at places that a copy still holds and at ones it does not
+    let copy = s
+    for k in 0..3
+        invariant len(s.shelves) == 2 && forall m in 0..2: len(s.shelves[m].items) == 2
+    {
+        s.shelves[i].items[1].tags = push(s.shelves[i].items[1].tags, to_str(k))
+        s.shelves[i].items[1].name = s.shelves[i].items[1].name + "+" + to_str(k)
+        s.shelves[0].label = s.shelves[0].label + s.shelves[0].label
+    }
+    println(io, show(copy))
+    println(io, show(s))
+    s.shelves[0].items[0].mark = Named("m" + to_str(i))
+    let named = s.shelves[0].items[0]
+    s.shelves[0].items[0].mark = Plain
+    s.shelves[1].items[1] = named
+    println(io, show(s))
+    let row = s.shelves[i]
+    s.shelves[i - 1] = row
+    rename(&s, 0, 1)
+    println(io, show(s))
+    // an array of strings, appended to where they are
+    var lines = array(3, "l")
+    let blank = lines
+    for k in 0..6
+        invariant len(lines) == 3
+    {
+        let at = k % 3
+        lines[at] = lines[at] + to_str(k)
+    }
+    println(io, lines[0] + lines[1] + lines[2] + blank[0])
+}

@@ -143,6 +143,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0139](0139-calls-that-change-a-variable.md) | 変数を変える呼び出しを、値が要る所に書く | 採用 |
 | [0140](0140-what-a-loop-shows.md) | 数えるループには、何も書かなくてよい | 採用 |
 | [0141](0141-benchmarks-that-share-and-update.md) | 値を共有しながら書き換えるコードも、Go と比べて測る | 採用 |
+| [0142](0142-write-nested-places-where-they-are.md) | 入れ子の書き換えは、共有していなければその場で行う | 採用 |
 
 ## 書き方
 
