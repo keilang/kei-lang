@@ -482,6 +482,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **V24** averages, percentages, distances and other everyday `F64` arithmetic are proved to be finite within seconds, from the size of the values
 - [x] **V25** a tree that holds its children in arrays, such as JSON or a syntax tree, can be walked by a recursion inside `for x in xs`: `decreases t` is all it takes to prove that it ends
 - [x] **V26** every generic function of `std` is proved at least once in CI; a type parameter that is neither in a parameter nor in the result, which no call could decide, is an error where it is declared
+- [x] **P9** `kei verify` on a package of the compiler that was verified before takes less than a second (2.0 s to 0.85 s for the largest, `compiler/cli`): values that are only read no longer touch their reference counts, and the cache keys are made from the program itself
 - [x] **V27** the 49 externs that work on files, connections and processes are tested as well, by kei's own tests, which compare them with a model; the certificate names the test
 - [x] **V28** `kei test` runs functions with `inout` parameters as well and shrinks an input that breaks their contract; `kei verify` runs their counterexamples
 - [x] **S12** `strconv.parse_float` reads the nearest `F64` from text; it is written in Kei, without the C library

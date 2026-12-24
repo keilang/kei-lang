@@ -9,6 +9,7 @@
 // Every local owns one reference and releases it when its block ends or the
 // function returns; parameters are borrowed; fresh values used in borrowing
 // positions live in statement temporaries released after the statement.
+import "github.com/keilang/kei-lang/compiler/index"
 import "github.com/keilang/kei-lang/compiler/parse"
 import "github.com/keilang/kei-lang/compiler/load"
 import "github.com/keilang/kei-lang/compiler/genrt"
@@ -40,6 +41,8 @@ pub struct Prog {
     structs: [SDecl],
     enums: [EDecl],
     fns: [FDecl],
+    // the first function of each name
+    fn_at: index.Index,
 }
 
 // A list of (name, type) pairs: a scope, the owned locals of a block, or the
@@ -74,6 +77,12 @@ pub struct Cg {
     // (`let y = x`, `y = x`, `y.f = x`): its reference moves instead of
     // being shared and then released when its block ends
     moving: Str,
+    // whether the value of the `let` being emitted is lent to it, whether
+    // the expression being emitted is lent as it is (nothing it is made of is
+    // shared), and what the functions lend (see lend.kei)
+    lent: Bool,
+    lending: Bool,
+    loans: [Loan],
     // `var x = y.f` that takes y.f's reference (see take_window): set while
     // that statement is emitted, and the fields ("y.f") whose reference was
     // taken and whose next assignment must not release it
@@ -135,7 +144,8 @@ pub fn program_of(units0: [load.Unit]) -> Prog {
         u = u + 1
     }
     var g = Prog { units: units, types: array(0, TDecl { name: "", base: "", unit: 0, pred: 0 }), structs: array(0, SDecl { name: "", fields: array(0, Field { name: "", ty: "" }) }),
-        enums: array(0, EDecl { name: "", variants: array(0, VDecl { name: "", fields: array(0, "") }) }), fns: array(0, empty_fn()) }
+        enums: array(0, EDecl { name: "", variants: array(0, VDecl { name: "", fields: array(0, "") }) }), fns: array(0, empty_fn()), fn_at: index.new() }
+    var ats = index.new()
     var ui = 0
     while ui < len(units)
         invariant 0 <= ui && ui <= len(units)
@@ -200,6 +210,7 @@ pub fn program_of(units0: [load.Unit]) -> Prog {
                 if kind == "opaque" {
                     kind = "spec"
                 }
+                index.add(&ats, n.text, len(g.fns))
                 g.fns = push(g.fns, FDecl { name: n.text, kind: kind, unit: ui, params: ps, ret: tstr(p, kid(n, 1)),
                     pres: parse.node(p, kid(n, 2)).kids, posts: parse.node(p, kid(n, 3)).kids, body: kid(n, 5) })
             }
@@ -207,6 +218,7 @@ pub fn program_of(units0: [load.Unit]) -> Prog {
         }
         ui = ui + 1
     }
+    g.fn_at = ats
     return g
 }
 
@@ -266,17 +278,8 @@ fn find_enum(g: Prog, n: Str) -> Int
 fn find_fn(g: Prog, n: Str) -> Int
     ensures -1 <= result && result < len(g.fns)
 {
-    var i = 0
-    while i < len(g.fns)
-        invariant 0 <= i && i <= len(g.fns)
-        decreases len(g.fns) - i
-    {
-        if g.fns[i].name == n {
-            return i
-        }
-        i = i + 1
-    }
-    return -1
+    let i = index.get(g.fn_at, n)
+    return if 0 <= i && i < len(g.fns) { i } else { -1 }
 }
 
 // The enum declaring a variant, or -1.
@@ -1044,9 +1047,12 @@ fn borrow(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
     requires fuel >= 0
     decreases fuel * 4 + 2
 {
+    let lending = g.lending
+    g.lending = false
     let r = expr(&g, k, inspec, fuel)
+    g.lending = lending
     let n = nd(g, k)
-    if is_place(n) || !has_rc(g.prog, r.t) || n.kind == "var" || n.kind == "inout" || n.kind == "str" {
+    if is_lent(g, n) || !has_rc(g.prog, r.t) || n.kind == "var" || n.kind == "inout" || n.kind == "str" {
         return r
     }
     let name = fresh(&g, "kl_t")
@@ -1068,7 +1074,7 @@ fn owned(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
             return r
         }
     }
-    if is_place(n) {
+    if is_lent(g, n) && !g.lending {
         return ce(share(g.prog, r.c, r.t), r.t)
     }
     return r
@@ -2257,10 +2263,12 @@ fn stmts(inout g: Cg, fi: Int, block: Int, ind: Int, fuel: Int)
         } else {
             g.moving = last_move(g, b, i, fuel)
             g.taking = take_window(g, b, i, fuel)
+            g.lent = g.moving == "" && g.taking == "" && lends_let(g, b, i, fuel).ok
             stmt(&g, fi, b.kids[i], ind, fuel)
         }
         g.moving = ""
         g.taking = ""
+        g.lent = false
         while i <= last && i < len(b.kids)
             invariant 0 <= i
             decreases len(b.kids) - i
@@ -2571,7 +2579,13 @@ fn stmt_let(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     let x = kid(s, 0)
     let name = s.text
     var v = ce("", "")
-    if g.taking != "" {
+    let lent = g.lent
+    g.lent = false
+    if lent {
+        g.lending = true
+        v = owned(&g, kid(s, 1), false, f)
+        g.lending = false
+    } else if g.taking != "" {
         // takes the field's reference (take_window)
         v = expr(&g, kid(s, 1), false, f)
         g.stale = push(g.stale, g.taking)
@@ -2587,7 +2601,9 @@ fn stmt_let(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     emit(&g, ind, a1382_1)
     type_checks(&g, ind, t, "v_" + name, "`" + kei_ident(name) + "` satisfies its type", ln)
     bind(&g, name, t)
-    own_local(&g, name, t)
+    if !lent {
+        own_local(&g, name, t)
+    }
     return
 }
 
@@ -2869,14 +2885,22 @@ fn stmt_smatch(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     let ln = s.line
     let x = kid(s, 0)
     let name = s.text
-    let sc = expr(&g, x, false, f)
+    var sc = expr(&g, x, false, f)
     let ei = find_enum(g.prog, base(g.prog, sc.t))
+    // what the scrutinee is read from; a part of a temporary, which ends
+    // before the arms, is shared
+    let roots = lenders(g, x, [], f)
+    let lent = is_lent(g, nd(g, x))
+    let lasts = lent && roots.ok
+    if lent && !lasts {
+        sc.c = share(g.prog, sc.c, sc.t)
+    }
     let m = fresh(&g, "kl_m")
     let temps = declare_temps(&g, ind)
     let a1492_1 = "{ " + cty(g.prog, sc.t) + " " + m + " = " + sc.c + ";"
     line(&g, ind, a1492_1)
     release_list(&g, deeper(ind, 1), temps)
-    let owns = !is_place(nd(g, x)) && has_rc(g.prog, sc.t)
+    let owns = !lasts && has_rc(g.prog, sc.t)
     if owns {
         g.owned = push(g.owned, add(frame(), m, sc.t))
     }
@@ -2902,7 +2926,7 @@ fn stmt_smatch(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
         // unchanged through the arm: a temporary released after the match,
         // or a variable the arm does not write. They are then like
         // parameters: no reference of their own, shared where stored.
-        let lend = owns || !writes_root(g, x, kid(arm, 1), f)
+        let lend = owns || !writes_any(g, roots, kid(arm, 1), f)
         while j < len(pat.binds.names) && j < len(pat.binds.tys) && j < len(pat.srcs)
             invariant 0 <= j
             decreases len(pat.binds.names) - j
@@ -2943,37 +2967,8 @@ fn stmt_smatch(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     return
 }
 
-// The variable a place (`x`, `x.f`, `x[i]`) reads from, or "".
-fn place_root(g: Cg, k: Int, fuel: Int) -> Str
-    requires fuel >= 0
-    decreases fuel
-{
-    if fuel == 0 || k < 0 {
-        return ""
-    }
-    let n = nd(g, k)
-    if n.kind == "var" {
-        return n.text
-    }
-    if n.kind == "field" || n.kind == "index" {
-        return place_root(g, kid(n, 0), fuel - 1)
-    }
-    return ""
-}
-
-// Whether the statements at `body` may change the variable that the place
-// `x` reads from (by assignment, `inout` or a new binding of its name).
-// Conservative: true when the place has no single root variable.
-fn writes_root(g: Cg, x: Int, body: Int, fuel: Int) -> Bool
-    requires fuel >= 0
-{
-    let root = place_root(g, x, 64)
-    if root == "" {
-        return true
-    }
-    return writes_name(g, body, root, fuel)
-}
-
+// Whether the statements at k may change the variable `name` (by assignment,
+// `inout` or a new binding of its name).
 fn writes_name(g: Cg, k: Int, name: Str, fuel: Int) -> Bool
     requires fuel >= 0
     decreases fuel
@@ -3348,7 +3343,9 @@ fn stmt_return(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
         v = expr(&g, x, false, f)
         all = without_name(all, "v_" + xn.text)
     } else {
+        g.lending = 0 <= fi && fi < len(g.loans) && g.loans[fi].on
         v = owned(&g, x, false, f)
+        g.lending = false
     }
     let r = fresh(&g, "kl_ret")
     let a1596_1 = cty(g.prog, v.t) + " " + r + " = " + v.c + ";"
@@ -4403,7 +4400,7 @@ pub fn generate(units: [load.Unit], checked: Bool) -> Str {
 // they are the same for every program, so a compiler that keeps what it made
 // (zig) compiles them once.
 pub fn generate_program(units: [load.Unit], checked: Bool, apart: Bool) -> CProgram {
-    return emit_program(program_of(units), Emit { checked: checked, prune: true, simulate: false, apart: apart, trace: array(0, "") })
+    return emit_program(program_of(units), Emit { checked: checked, prune: true, simulate: false, apart: apart, trace: array(0, ""), outside: array(0, 0) })
 }
 
 // Whether the program has a `main` function in its main package.
@@ -4415,7 +4412,7 @@ pub fn has_main(units: [load.Unit]) -> Bool {
 // program, with every task, main included, run by the deterministic
 // scheduler of the runtime (KEI_SIM); `apart` as for `generate_program`.
 pub fn generate_simulation(units: [load.Unit], apart: Bool) -> CProgram {
-    return emit_program(program_of(units), Emit { checked: true, prune: true, simulate: true, apart: apart, trace: array(0, "") })
+    return emit_program(program_of(units), Emit { checked: true, prune: true, simulate: true, apart: apart, trace: array(0, ""), outside: array(0, 0) })
 }
 
 // A program in C: its own file, and the C libraries it calls that are
@@ -4430,7 +4427,7 @@ pub struct CProgram { c: Str, libs: [Str] }
 // `kei build` compiles it (roadmap R7): that program is one more library.
 pub fn generate_harness(units: [load.Unit], iterations: Int, seed: Int, seeds: Seeds, trace: [Str], apart: Bool, erased: Bool) -> CProgram {
     let prog = with_extern_tests(program_of(units))
-    let how = Emit { checked: true, prune: false, simulate: false, apart: apart, trace: trace }
+    let how = Emit { checked: true, prune: false, simulate: false, apart: apart, trace: trace, outside: array(0, 0) }
     var p = emit_reached(prog, how, reachable_from(prog, true, testable(prog)))
     let h = harness(prog, iterations, seed, seeds, erased)
     p.c = p.c + more_element_arrays(p.c, h) + h
@@ -4445,20 +4442,25 @@ pub fn generate_harness(units: [load.Unit], iterations: Int, seed: Int, seeds: S
 // next to the harness, with its own variables of the runtime.
 fn erased_library(prog: Prog) -> Str {
     let fns = compared(prog)
-    let how = Emit { checked: false, prune: false, simulate: false, apart: true, trace: array(0, "") }
-    var c = "#define KEI_OWN 1\n" + emit_reached(prog, how, reachable_from(prog, false, fns)).c
-    var i = 0
-    while i < len(fns)
-        invariant 0 <= i
-        decreases len(fns) - i
-    {
-        if 0 <= fns[i] && fns[i] < len(prog.fns) {
-            let f = prog.fns[fns[i]]
-            c = c + erased_proto(prog, f) + " { return k_" + f.name + "(" + args_c(f, false) + "); }\n"
+    let how = Emit { checked: false, prune: false, simulate: false, apart: true, trace: array(0, ""), outside: fns }
+    return "#define KEI_OWN 1\n" + emit_reached(prog, how, reachable_from(prog, false, fns)).c
+}
+
+// The functions ke_X of those that are called from outside.
+fn outside_fns(g: Cg, fns: [Int]) -> Str {
+    var c = ""
+    for i in fns {
+        if 0 <= i && i < len(g.prog.fns) {
+            let f = g.prog.fns[i]
+            c = c + erased_proto(g.prog, f) + " { return " + kept(g, f, "k_" + f.name + "(" + args_c(f, false) + ")") + "; }\n"
         }
-        i = i + 1
     }
     return c
+}
+
+// The call `code` of f, whose result has a reference of its own.
+fn kept(g: Cg, f: FDecl, code: Str) -> Str {
+    return if loan_of(g, f.name).on { share(g.prog, code, f.ret) } else { code }
 }
 
 // The head of ke_X.
@@ -4485,7 +4487,7 @@ pub fn generate_outputs(units: [load.Unit], iterations: Int, seeds: Seeds, ts: [
         roots = push(roots, fi)
         i = i + 1
     }
-    let how = Emit { checked: true, prune: false, simulate: false, apart: true, trace: array(0, "") }
+    let how = Emit { checked: true, prune: false, simulate: false, apart: true, trace: array(0, ""), outside: array(0, 0) }
     var p = emit_reached(prog, how, reachable_from(prog, true, roots))
     let h = harness_for(prog, iterations, 1, seeds, roots, true, false)
     p.c = p.c + more_element_arrays(p.c, h) + h
@@ -4500,7 +4502,7 @@ pub fn generate_explorer(units: [load.Unit]) -> Out {
     if e.err != "" {
         return e
     }
-    let p = emit_program(prog, Emit { checked: true, prune: false, simulate: false, apart: false, trace: array(0, "") })
+    let p = emit_program(prog, Emit { checked: true, prune: false, simulate: false, apart: false, trace: array(0, ""), outside: array(0, 0) })
     let own = harness_types(prog) + e.c
     return Out { c: p.c + more_element_arrays(p.c, own) + genrt.harness_prelude() + own, err: "" }
 }
@@ -4515,6 +4517,8 @@ struct Emit {
     simulate: Bool,
     apart: Bool,
     trace: [Str],
+    // the functions that another C file calls, as ke_X
+    outside: [Int],
 }
 
 // The parts of the runtime a program needs besides the core.
@@ -4662,7 +4666,10 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
     // a program that calls no C library is one file, all of it static
     let apart = how.apart && need.crypto
     var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), cur: 0, unique_vars: array(0, ""),
-        tasks: frame(), scope_body: "", marks_after: frame(), marks_start: frame(), chan_out: "", chan_done: array(0, ""), trace: trace, moving: "", taking: "", stale: array(0, ""), loop_base: 0, loop_end: "" }
+        tasks: frame(), scope_body: "", marks_after: frame(), marks_start: frame(), chan_out: "", chan_done: array(0, ""), trace: trace, moving: "", lent: false, lending: false, loans: [], taking: "", stale: array(0, ""), loop_base: 0, loop_end: "" }
+    if !checked {
+        g.loans = all_loans(g)
+    }
     // functions that run as tasks (roadmap C1): only programs with tasks or
     // channels are built for threads, the rest compile exactly as before
     var spawned = array(0, "")
@@ -4780,7 +4787,7 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
     let own = before + fs.protos + after + g.chan_out + ex.bodies + fs.bodies
     let program = runtime + element_arrays(own) + own
     if !prune {
-        return CProgram { c: program, libs: libs }
+        return CProgram { c: program + outside_fns(g, how.outside), libs: libs }
     }
     // C main
     let mi = find_fn(g.prog, "main")
@@ -5908,7 +5915,7 @@ fn task_decl(inout g: Cg, name: Str) {
     } else {
         s = s + " " + cty(g.prog, fd.ret) + " r; } ktk_" + name + ";\n"
     }
-    s = s + "static void ktkrun_" + name + "(kei_task *tp) { ktk_" + name + " *x = (ktk_" + name + " *)tp; " + set + "k_" + name + "(" + args + "); "
+    s = s + "static void ktkrun_" + name + "(kei_task *tp) { ktk_" + name + " *x = (ktk_" + name + " *)tp; " + set + kept(g, fd, "k_" + name + "(" + args + ")") + "; "
     var j = 0
     while j < len(fd.params)
         invariant 0 <= j

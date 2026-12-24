@@ -257,18 +257,55 @@ pub fn is_digit(c: Int) -> Bool {
 }
 
 pub fn is_keyword(w: Str) -> Bool {
-    let kws = ["fn", "let", "var", "if", "else", "while", "return", "requires", "ensures", "invariant", "decreases", "assert",
-        "true", "false", "forall", "exists", "in", "type", "where", "property", "struct", "enum", "match", "spec", "is",
-        "pub", "import", "extern", "inout", "opaque", "reveal", "lemma", "example", "protocol", "action", "actor", "implements", "refines", "capability"]
-    var k = 0
-    while k < len(kws)
-        invariant 0 <= k && k <= len(kws)
-        decreases len(kws) - k
-    {
-        if kws[k] == w {
-            return true
-        }
-        k = k + 1
+    if len(w) < 2 {
+        return false
+    }
+    // by the first byte: every word of a program is asked about
+    let c = w[0]
+    if c == 'a' {
+        return w == "action" || w == "actor" || w == "assert"
+    }
+    if c == 'c' {
+        return w == "capability"
+    }
+    if c == 'd' {
+        return w == "decreases"
+    }
+    if c == 'e' {
+        return w == "else" || w == "ensures" || w == "enum" || w == "example" || w == "exists" || w == "extern"
+    }
+    if c == 'f' {
+        return w == "false" || w == "fn" || w == "forall"
+    }
+    if c == 'i' {
+        return w == "if" || w == "implements" || w == "import" || w == "in" || w == "inout" || w == "invariant" || w == "is"
+    }
+    if c == 'l' {
+        return w == "lemma" || w == "let"
+    }
+    if c == 'm' {
+        return w == "match"
+    }
+    if c == 'o' {
+        return w == "opaque"
+    }
+    if c == 'p' {
+        return w == "property" || w == "protocol" || w == "pub"
+    }
+    if c == 'r' {
+        return w == "refines" || w == "requires" || w == "return" || w == "reveal"
+    }
+    if c == 's' {
+        return w == "spec" || w == "struct"
+    }
+    if c == 't' {
+        return w == "true" || w == "type"
+    }
+    if c == 'v' {
+        return w == "var"
+    }
+    if c == 'w' {
+        return w == "where" || w == "while"
     }
     return false
 }

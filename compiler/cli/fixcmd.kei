@@ -250,7 +250,7 @@ fn check_errors(io: Io, path: Str) -> [Note] {
     out = []
     if f.ok {
         print_notes(io, f.notes)
-        let ds = check_core(io, path, f.core)
+        let ds = check_core(io, path, f.units)
         var i = 0
         while i < len(ds)
             invariant 0 <= i
@@ -506,7 +506,7 @@ pub fn spec_lock_cmd(io: Io, args: [Str]) -> Int {
             return 1
         }
     }
-    let g = program(f.core)
+    let g = program(core_of(path, f))
     let before = check(io, path, g)
     let es = entries(g, io)
     match fs.write(io, file, record_text(es)) {

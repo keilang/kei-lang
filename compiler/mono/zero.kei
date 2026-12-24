@@ -114,57 +114,51 @@ fn zero_n(inout g: Gen2, units: [load.Unit], t0: Str, fuel: Int) -> Int
     return -1
 }
 
+// An empty array literal at node k: it becomes `array(size, z)`.
+struct Empty { k: Int, size: Int, z: Int }
+
 // Rewrite every typed `[]` as `array(0, z)`.
 fn fill_empty_arrays(inout units: [load.Unit]) {
-    var u = 0
-    while u < len(units)
-        invariant 0 <= u
-        decreases len(units) - u
-    {
-        var x = units[u]
-        var p = x.p
-        var g = Gen2 { nodes: p.nodes, line: 0 }
-        let end = len(g.nodes)
-        var k = 0
-        while k < end
-            invariant 0 <= k
-            decreases end - k
-        {
-            fill_at(&g, units, k)
-            k = k + 1
+    for u in 0..len(units) {
+        // the new nodes, numbered from 0 until they join those of the unit
+        var g = Gen2 { nodes: [], line: 0 }
+        var found: [Empty] = []
+        for k in 0..len(units[u].p.nodes) {
+            let n = units[u].p.nodes[k]
+            if n.kind == "array" && len(n.kids) == 0 && is_array(n.text) {
+                g.line = n.line
+                let z = zero_n(&g, units, element(n.text), 32)
+                if z >= 0 {
+                    let size = nd(&g, "int", "", [])
+                    found = push(found, Empty { k: k, size: size, z: z })
+                }
+            }
         }
-        p.nodes = g.nodes
-        x.p = p
-        units[u] = x
-        u = u + 1
+        let first = small(len(units[u].p.nodes))
+        for i in 0..len(g.nodes) {
+            var n = g.nodes[i]
+            n.kids = moved(n.kids, first)
+            units[u].p.nodes = push(units[u].p.nodes, n)
+        }
+        for e in found {
+            if 0 <= e.k && e.k < len(units[u].p.nodes) {
+                units[u].p.nodes[e.k].kind = "call"
+                units[u].p.nodes[e.k].text = "array"
+                units[u].p.nodes[e.k].kids = moved([e.size, e.z], first)
+            }
+        }
     }
 }
 
-fn fill_at(inout g: Gen2, units: [load.Unit], k: Int) {
-    // g.nodes gets no other name here, so nd extends it in place
-    if k < 0 || k >= len(g.nodes) {
-        return
+// The node numbers ks, each `by` higher.
+fn moved(ks: [Int], by: Int) -> [Int]
+    requires 0 <= by && by <= 1000000000
+{
+    var out: [Int] = []
+    for k in ks {
+        if k < 1000000000 {
+            out = push(out, k + by)
+        }
     }
-    if g.nodes[k].kind != "array" {
-        return
-    }
-    let n = g.nodes[k]
-    if len(n.kids) != 0 || !is_array(n.text) || len(n.text) < 2 {
-        return
-    }
-    g.line = n.line
-    let z = zero_n(&g, units, substr(n.text, 1, len(n.text) - 1), 32)
-    if z < 0 {
-        return
-    }
-    let c = nd(&g, "int", "", array(0, 0))
-    var ns = g.nodes
-    if k < len(ns) {
-        var m = ns[k]
-        m.kind = "call"
-        m.text = "array"
-        m.kids = [c, z]
-        ns[k] = m
-    }
-    g.nodes = ns
+    return out
 }

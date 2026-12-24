@@ -121,24 +121,19 @@ fn lower_prims(inout units: [load.Unit]) {
         invariant 0 <= u && u <= len(units)
         decreases len(units) - u
     {
-        var x = units[u]
-        var nodes = x.p.nodes
-        var k = 0
-        while k < len(nodes)
-            invariant 0 <= k
-            decreases len(nodes) - k
+        let n0 = len(units)
+        let count = len(units[u].p.nodes)
+        for k in 0..count
+            invariant len(units) == n0 && len(units[u].p.nodes) == count
         {
-            let n = nodes[k]
-            if n.kind == "call" {
+            if units[u].p.nodes[k].kind == "call" {
+                let n = units[u].p.nodes[k]
                 let h = helper_of(n.text)
                 if h.kind != "" {
-                    nodes[k] = lower_one(units, n, h)
+                    units[u].p.nodes[k] = lower_one(units, n, h)
                 }
             }
-            k = k + 1
         }
-        x.p.nodes = nodes
-        units[u] = x
         u = u + 1
     }
 }

@@ -70,7 +70,7 @@ pub fn test_cmd(io: Io, args: [Str]) -> Int {
         return 1
     }
     print_notes(io, f.notes)
-    let ds = check_core(io, path, f.core)
+    let ds = check_core(io, path, f.units)
     if len(ds) > 0 {
         emit(io, notes_of(io, ds), as_json, false)
         return 1

@@ -52,8 +52,10 @@ On PRs, the job measures only what can differ (`--pr`):
 A separate runner times one cold `kei verify compiler/...` per compiler
 (`--pr-verify --base OLD_KEI`), in parallel with the program benchmarks, and
 measures two more pairs by the same rule. On pushes to `main` and with
-`--verify`, comparisons always use three pairs and also report the warm-cache
-time for information.
+`--verify`, comparisons always use three pairs and also report, for
+information, the time with a filled cache: of `compiler/...`, and of each
+package of the compiler when nothing has changed and when one function is new.
+The last two are the second table of the results below.
 
 The job fails when the new compiler regresses against the base by more than:
 

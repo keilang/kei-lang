@@ -424,12 +424,12 @@ fn lift(inout units: [load.Unit], u: Int, lk: Int, inout st: Df) -> Str
     if u < 0 || u >= len(units) {
         return ""
     }
-    var x = units[u]
-    var nodes = x.p.nodes
-    x.p.nodes = array(0, parse.node(x.p, -1))
+    var p = take(&units, u)
+    var nodes = p.nodes
+    p.nodes = []
     if lk < 0 || lk >= len(nodes) {
-        x.p.nodes = nodes
-        units[u] = x
+        p.nodes = nodes
+        units[u].p = p
         return ""
     }
     let ln = nodes[lk]
@@ -457,9 +457,9 @@ fn lift(inout units: [load.Unit], u: Int, lk: Int, inout st: Df) -> Str
     var f = mk("fn", name, ln.line, ln.col, [pl, kid_of(ln, 1), kid_of(ln, 2), el, -1, kid_of(ln, 3)])
     f.aux = "function"
     let fk = add_node(&nodes, f)
-    x.p.nodes = nodes
-    x.p.decls = push(x.p.decls, fk)
-    units[u] = x
+    p.nodes = nodes
+    p.decls = push(p.decls, fk)
+    units[u].p = p
     note_val(&st, name, u, fk)
     return name
 }
@@ -479,12 +479,12 @@ fn pre_of(inout units: [load.Unit], name: Str, inout st: Df) -> Str
     }
     st.pre_fns = push(st.pre_fns, name)
     st.pres = push(st.pres, pname)
-    var x = units[u]
-    let f = decl_node(x.p, name)
-    let fnode = parse.node(x.p, f)
-    let reqs = parse.node(x.p, kid_of(fnode, 2)).kids
-    var nodes = x.p.nodes
-    x.p.nodes = array(0, parse.node(x.p, -1))
+    var p = take(&units, u)
+    let f = decl_node(p, name)
+    let fnode = parse.node(p, f)
+    let reqs = parse.node(p, kid_of(fnode, 2)).kids
+    var nodes = p.nodes
+    p.nodes = []
     var e = add_node(&nodes, mk("bool", "true", fnode.line, fnode.col, array(0, 0)))
     var i = 0
     while i < len(reqs)
@@ -506,9 +506,9 @@ fn pre_of(inout units: [load.Unit], name: Str, inout st: Df) -> Str
     var s = mk("fn", pname, fnode.line, fnode.col, [kid_of(fnode, 0), ret, rl, el, -1, body])
     s.aux = "spec"
     let sk = add_node(&nodes, s)
-    x.p.nodes = nodes
-    x.p.decls = push(x.p.decls, sk)
-    units[u] = x
+    p.nodes = nodes
+    p.decls = push(p.decls, sk)
+    units[u].p = p
     return pname
 }
 
@@ -531,12 +531,12 @@ fn add_vars(inout units: [load.Unit], u: Int, names: [Str], line: Int, col: Int)
     if u < 0 || u >= len(units) {
         return array(0, 0)
     }
-    var x = units[u]
-    var nodes = x.p.nodes
-    x.p.nodes = array(0, parse.node(x.p, -1))
+    var p = take(&units, u)
+    var nodes = p.nodes
+    p.nodes = []
     let out = var_nodes(&nodes, names, line, col)
-    x.p.nodes = nodes
-    units[u] = x
+    p.nodes = nodes
+    units[u].p = p
     return out
 }
 
@@ -547,17 +547,10 @@ fn set_call(inout units: [load.Unit], u: Int, k: Int, text: Str, kids: [Int])
     if u < 0 || u >= len(units) {
         return
     }
-    var x = units[u]
-    var nodes = x.p.nodes
-    x.p.nodes = array(0, parse.node(x.p, -1))
-    if 0 <= k && k < len(nodes) {
-        var m = nodes[k]
-        m.text = text
-        m.kids = kids
-        nodes[k] = m
+    if 0 <= k && k < len(units[u].p.nodes) {
+        units[u].p.nodes[k].text = text
+        units[u].p.nodes[k].kids = kids
     }
-    x.p.nodes = nodes
-    units[u] = x
 }
 
 fn tail_of(xs: [Int]) -> [Int] {
@@ -742,9 +735,8 @@ fn rewrite_all(inout units: [load.Unit], u: Int, roots: [Int], env: [Bind], inou
         return
     }
     let n0 = len(units)
-    let p = units[u].p
-    let pkg = unit_package(p)
-    let cs = calls_under(p, roots)
+    let pkg = unit_package(units[u].p)
+    let cs = calls_under(units[u].p, roots)
     var i = 0
     while i < len(cs)
         invariant 0 <= i && i <= len(cs) && len(units) == n0
@@ -767,11 +759,11 @@ fn instantiate_req(inout units: [load.Unit], r: Req, inout st: Df)
     if u < 0 || u >= len(units) {
         return
     }
-    var x = units[u]
-    var p = x.p
+    var p = take(&units, u)
     let fuel = small(len(p.nodes)) + 1
     let root = clone(&p, tpl.node, array(0, ""), array(0, ""), fuel)
     if root < 0 || root >= len(p.nodes) {
+        units[u].p = p
         return
     }
     var fnode = p.nodes[root]
@@ -781,7 +773,7 @@ fn instantiate_req(inout units: [load.Unit], r: Req, inout st: Df)
         ps = p.nodes[pl0].kids
     }
     var nodes = p.nodes
-    p.nodes = array(0, parse.node(x.p, -1))
+    p.nodes = []
     var kept = array(0, 0)
     var capps = array(0, 0)
     var env = array(0, Bind { name: "", target: "", caps: array(0, "") })
@@ -839,30 +831,28 @@ fn instantiate_req(inout units: [load.Unit], r: Req, inout st: Df)
     }
     p.nodes = nodes
     p.decls = push(p.decls, root)
-    x.p = p
-    units[u] = x
+    units[u].p = p
     rewrite_all(&units, u, [root], env, &st)
 }
 
-// Function names called in the subtree of each declaration, as edges
-// between declaration names.
-fn callees(p: parse.P, f: Int) -> [Str] {
-    let cs = calls_under(p, [f])
+// The names of the functions called in the declaration at f. `marked` is for
+// `mark_below`: no node is marked before and after.
+fn callees(p: parse.P, f: Int, inout marked: [Bool]) -> [Str] {
+    let inside = mark_below(p.nodes, [f], &marked)
     var out = array(0, "")
-    var i = 0
-    while i < len(cs)
-        invariant 0 <= i && i <= len(cs)
-        decreases len(cs) - i
-    {
-        let t = parse.node(p, cs[i]).text
-        if index_of(out, t) < 0 {
-            out = push(out, t)
+    for k in inside {
+        if 0 <= k && k < len(marked) {
+            marked[k] = false
         }
-        i = i + 1
+        let n = parse.node(p, k)
+        if n.kind == "call" && index_of(out, n.text) < 0 {
+            out = push(out, n.text)
+        }
     }
     return out
 }
 
+// The functions that each function calls, as edges between their names.
 struct Edge {
     from: Str,
     to: [Str],
@@ -876,6 +866,7 @@ fn graph(units: [load.Unit]) -> [Edge] {
         decreases len(units) - u
     {
         let p = units[u].p
+        var marked = array(len(p.nodes), false)
         var i = 0
         while i < len(p.decls)
             invariant 0 <= i && i <= len(p.decls)
@@ -884,7 +875,8 @@ fn graph(units: [load.Unit]) -> [Edge] {
             let k = p.decls[i]
             let n = parse.node(p, k)
             if n.kind == "fn" {
-                out = push(out, Edge { from: n.text, to: callees(p, k) })
+                let to = callees(p, k, &marked)
+                out = push(out, Edge { from: n.text, to: to })
             }
             i = i + 1
         }
@@ -958,21 +950,20 @@ fn drop_templates(inout units: [load.Unit]) {
         invariant 0 <= u && u <= len(units)
         decreases len(units) - u
     {
-        var x = units[u]
+        let decls = units[u].p.decls
         var keep = array(0, 0)
         var i = 0
-        while i < len(x.p.decls)
-            invariant 0 <= i && i <= len(x.p.decls)
-            decreases len(x.p.decls) - i
+        while i < len(decls)
+            invariant 0 <= i && i <= len(decls)
+            decreases len(decls) - i
         {
-            let k = x.p.decls[i]
-            if !is_template(x.p, k) {
+            let k = decls[i]
+            if !is_template(units[u].p, k) {
                 keep = push(keep, k)
             }
             i = i + 1
         }
-        x.p.decls = keep
-        units[u] = x
+        units[u].p.decls = keep
         u = u + 1
     }
 }

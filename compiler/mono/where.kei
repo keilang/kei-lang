@@ -280,9 +280,14 @@ fn set_bare(inout nodes: [parse.Node], k: Int, j: Int, named: [Str]) {
     }
 }
 
-fn split_unit(p0: parse.P, named: [Str]) -> parse.P {
-    var p = p0
+fn split_unit(inout p: parse.P, named: [Str]) {
+    // the `where` of each declaration
+    var wheres = array(0, 0)
+    for k in p.decls {
+        wheres = push(wheres, where_of(p, parse.node(p, k)))
+    }
     var nodes = p.nodes
+    p.nodes = []
     let count = len(nodes)
     for k in 0..count {
         if k < len(nodes) && nodes[k].kind == "lit" && index_of(named, nodes[k].text) >= 0 {
@@ -294,20 +299,24 @@ fn split_unit(p0: parse.P, named: [Str]) -> parse.P {
     let decls = p.decls
     for i in 0..len(decls) {
         let k = decls[i]
-        let n = parse.node(p, k)
-        let w = where_of(p, n)
+        if k < 0 || k >= len(nodes) || i >= len(wheres) {
+            continue
+        }
+        let n = nodes[k]
+        let w = wheres[i]
         if is_spec(n) && len(n.kids) > 1 {
-            let ps = parse.node(p, n.kids[0]).kids
+            let pl = n.kids[0]
+            let ps = if 0 <= pl && pl < len(nodes) { nodes[pl].kids } else { array(0, 0) }
             for j in 0..len(ps) {
                 set_bare(&nodes, ps[j], 0, named)
             }
             set_bare(&nodes, k, 1, named)
-        } else if w >= 0 && 0 <= k && k < len(nodes) {
+        } else if 0 <= w && w < len(nodes) {
             var s = n
             s.text = bare(n.text)
             s.kids = pop(n.kids)
+            let wn = nodes[w]
             nodes[k] = s
-            let wn = parse.node(p, w)
             if len(wn.kids) > 0 {
                 let base = add_node(&nodes, mk_node("ty", s.text, wn.line, wn.col, array(0, 0)))
                 var t = mk_node("type", n.text, n.line, n.col, [base, wn.kids[0]])
@@ -318,7 +327,6 @@ fn split_unit(p0: parse.P, named: [Str]) -> parse.P {
         }
     }
     p.nodes = nodes
-    return p
 }
 
 fn split_where(inout units: [load.Unit]) {
@@ -331,9 +339,9 @@ fn split_where(inout units: [load.Unit]) {
         invariant 0 <= u && u <= len(units)
         decreases len(units) - u
     {
-        var x = units[u]
-        x.p = split_unit(x.p, named)
-        units[u] = x
+        var p = take(&units, u)
+        split_unit(&p, named)
+        units[u].p = p
         u = u + 1
     }
 }

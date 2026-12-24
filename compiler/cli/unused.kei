@@ -94,16 +94,16 @@ fn has_main(units: [load.Unit]) -> Bool {
 // lemmas and externs are entry points or proofs, and names with `@` come
 // from protocols and actors.
 fn candidate(n: parse.Node) -> Str {
+    if n.kind != "fn" && n.kind != "struct" && n.kind != "enum" && n.kind != "type" && n.kind != "capability" {
+        return ""
+    }
     if n.num != 0 || n.text == "" || n.text == "main" || has_char(n.text, '.') || has_char(n.text, '@') || has_char(n.text, '$') {
         return ""
     }
     if n.kind == "fn" && (n.aux == "function" || n.aux == "spec" || n.aux == "opaque") {
         return "function"
     }
-    if n.kind == "struct" || n.kind == "enum" || n.kind == "type" || n.kind == "capability" {
-        return "type"
-    }
-    return ""
+    return if n.kind == "fn" { "" } else { "type" }
 }
 
 // The names that nodes refer to, each once: calls, values, types, struct

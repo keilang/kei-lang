@@ -1,0 +1,341 @@
+// Lending (ADR 0152): a value that is only read out of a variable needs no
+// reference of its own while the variable keeps it alive.
+//
+// `let n = p.nodes[k]` lends n from p when nothing after it in its block
+// writes p or moves it elsewhere, and a function whose every result is a part
+// of its parameters (or a constant) lends it to its caller, who shares it
+// where it stores it. Checked code lends only its locals: the functions'
+// results pass through the checks of their contracts.
+
+import "github.com/keilang/kei-lang/compiler/parse"
+
+// Whether a function lends its result, and the parameters it lends it from.
+struct Loan { on: Bool, from: [Int] }
+
+fn no_loan() -> Loan {
+    return Loan { on: false, from: array(0, 0) }
+}
+
+fn loan_of(g: Cg, name: Str) -> Loan {
+    let i = find_fn(g.prog, name)
+    return if 0 <= i && i < len(g.loans) { g.loans[i] } else { no_loan() }
+}
+
+// Whether the C of node n is a value that something else owns: a place, or
+// what a function lends.
+fn is_lent(g: Cg, n: parse.Node) -> Bool {
+    return is_place(n) || (n.kind == "call" && loan_of(g, n.text).on)
+}
+
+// The bindings of a `match` stand for the variables that its scrutinee is
+// read from.
+struct Alias { names: [Str], roots: [Str] }
+
+// The variables that keep a value alive, when they do (`ok`): the value is a
+// part of them, or a constant.
+struct Roots { ok: Bool, names: [Str] }
+
+fn no_roots() -> Roots {
+    return Roots { ok: false, names: array(0, "") }
+}
+
+// What two parts of a value need together.
+fn both(a: Roots, b: Roots) -> Roots {
+    if !a.ok || !b.ok {
+        return no_roots()
+    }
+    var out = a
+    for n in b.names {
+        if !has_str(out.names, n) {
+            out.names = push(out.names, n)
+        }
+    }
+    return out
+}
+
+// What the value of node k is read from.
+fn lenders(g: Cg, k: Int, al: [Alias], fuel: Int) -> Roots
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 || k < 0 {
+        return no_roots()
+    }
+    let f = fuel - 1
+    let n = nd(g, k)
+    var out = Roots { ok: true, names: array(0, "") }
+    if n.kind == "int" || n.kind == "bool" || n.kind == "str" || n.kind == "float" {
+        return out
+    }
+    if n.kind == "var" {
+        var i = len(al)
+        while i > 0
+            invariant 0 <= i && i <= len(al)
+            decreases i
+        {
+            i = i - 1
+            if has_str(al[i].names, n.text) {
+                out.names = al[i].roots
+                return out
+            }
+        }
+        out.names = [n.text]
+        return out
+    }
+    if n.kind == "field" || n.kind == "index" {
+        return lenders(g, kid(n, 0), al, f)
+    }
+    if n.kind == "lit" {
+        for i in 0..len(n.kids) {
+            let fi = nd(g, n.kids[i])
+            if has_rc(g.prog, field_type(g.prog, n.text, fi.text)) {
+                out = both(out, lenders(g, kid(fi, 0), al, f))
+            }
+        }
+        out.ok = out.ok && find_struct(g.prog, n.text) >= 0
+        return out
+    }
+    if n.kind == "array" {
+        // constants, as `const_init` says
+        for i in 0..len(n.kids) {
+            let e = nd(g, n.kids[i])
+            out.ok = out.ok && (e.kind == "int" || e.kind == "bool")
+        }
+        out.ok = out.ok && len(n.kids) > 0
+        return out
+    }
+    if n.kind == "match" {
+        let from = lenders(g, kid(n, 0), al, f)
+        for i in 1..len(n.kids) {
+            let arm = nd(g, n.kids[i])
+            // what a pattern binds of a temporary ends with the statement
+            let names = bound_names(g, kid(arm, 0))
+            out.ok = out.ok && (from.ok || len(names) == 0)
+            out = both(out, lenders(g, kid(arm, 1), push(al, Alias { names: names, roots: from.names }), f))
+        }
+        out.ok = out.ok && len(n.kids) > 1
+        return out
+    }
+    if n.kind != "call" || fuel < 2 {
+        return no_roots()
+    }
+    if n.text == "array" && len(n.kids) == 2 {
+        // an empty array is a constant when its element is
+        let size = nd(g, n.kids[0])
+        let e = lenders(g, n.kids[1], al, f)
+        out.ok = size.kind == "int" && size.num == 0 && e.ok && len(e.names) == 0
+        return out
+    }
+    let ei = variant_enum(g.prog, n.text)
+    if ei >= 0 {
+        let e = g.prog.enums[ei]
+        let vi = variant_index(e, n.text)
+        let fts = if vi >= 0 { e.variants[vi].fields } else { array(0, "") }
+        for i in 0..len(n.kids) {
+            let t = if i < len(fts) { fts[i] } else { "" }
+            if is_box(base(g.prog, t)) {
+                // a new box
+                out.ok = false
+            } else if has_rc(g.prog, t) {
+                out = both(out, lenders(g, n.kids[i], al, f))
+            }
+        }
+        return out
+    }
+    let loan = loan_of(g, n.text)
+    for i in loan.from {
+        out = both(out, lenders(g, kid_of(n.kids, i), al, f))
+    }
+    out.ok = out.ok && loan.on
+    return out
+}
+
+fn bound_names(g: Cg, pat: Int) -> [Str] {
+    let p = nd(g, pat)
+    var out = array(0, "")
+    if p.kind == "pat" {
+        for k in p.kids {
+            out = push(out, nd(g, k).text)
+        }
+    }
+    return out
+}
+
+// What the value of statement i of block b, a `let`, is lent to it from: no
+// later statement of the block writes that or moves it elsewhere, so it lives
+// and stays the same as long as the block.
+fn lends_let(g: Cg, b: parse.Node, i: Int, fuel: Int) -> Roots
+    requires 0 <= i && i < len(b.kids) && fuel >= 0
+{
+    let s = nd(g, b.kids[i])
+    if s.kind != "let" || is_place_local(s.text) {
+        return no_roots()
+    }
+    let roots = lenders(g, kid(s, 1), [], fuel)
+    for r in roots.names {
+        let owner = r != "" && len(g.owned) > 0 && has_str(g.owned[len(g.owned) - 1].names, "v_" + r)
+        for j in i + 1..len(b.kids) {
+            if writes_name(g, b.kids[j], r, fuel) || (owner && gives(g, nd(g, b.kids[j]), r)) {
+                return no_roots()
+            }
+        }
+    }
+    return roots
+}
+
+// Whether statement s stores the variable r as it is, which may move it
+// (`last_move`).
+fn gives(g: Cg, s: parse.Node, r: Str) -> Bool {
+    let v = if s.kind == "assign" || s.kind == "assign-field" { kid(s, 0) } else { kid(s, 1) }
+    let n = nd(g, v)
+    return n.kind == "var" && n.text == r
+}
+
+// The names in scope in a function, with the parameters that each is lent
+// from; `own` when it holds references of its own.
+struct Lent { name: Str, own: Bool, from: [Int] }
+
+// The parameters that `roots` are lent from.
+fn sources(g: Cg, env: [Lent], roots: Roots) -> Loan {
+    var out = Loan { on: roots.ok, from: array(0, 0) }
+    for r in roots.names {
+        var i = len(env)
+        var found = false
+        while i > 0 && !found
+            invariant 0 <= i && i <= len(env)
+            decreases i
+        {
+            i = i - 1
+            if env[i].name == r {
+                found = true
+                if env[i].own {
+                    return no_loan()
+                }
+                for p in env[i].from {
+                    if !has_int(out.from, p) {
+                        out.from = push(out.from, p)
+                    }
+                }
+            }
+        }
+        // a variant without fields, which is a constant
+        if !found && variant_enum(g.prog, r) < 0 {
+            return no_loan()
+        }
+    }
+    return out
+}
+
+// Adds to `out` what the `return`s of the block lend; not `on` when one of
+// them returns a value of its own.
+fn block_loan(g: Cg, k: Int, env0: [Lent], inout out: Loan, fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        out.on = false
+        return
+    }
+    let f = fuel - 1
+    let b = nd(g, k)
+    var env = env0
+    var i = 0
+    while i < len(b.kids) && out.on
+        invariant 0 <= i
+        decreases len(b.kids) - i
+    {
+        let s = nd(g, b.kids[i])
+        if s.kind == "let" || s.kind == "var" {
+            let from = sources(g, env, lends_let(g, b, i, fuel))
+            env = push(env, Lent { name: s.text, own: !from.on, from: from.from })
+        } else if s.kind == "return" {
+            let from = sources(g, env, lenders(g, kid(s, 0), [], fuel))
+            out.on = from.on
+            for p in from.from {
+                if !has_int(out.from, p) {
+                    out.from = push(out.from, p)
+                }
+            }
+        } else if s.kind == "if" {
+            block_loan(g, kid(s, 1), env, &out, f)
+            block_loan(g, kid(s, 2), env, &out, f)
+        } else if s.kind == "while" {
+            block_loan(g, kid(s, 3), env, &out, f)
+        } else if s.kind == "smatch" {
+            let roots = lenders(g, kid(s, 0), [], fuel)
+            for a in 1..len(s.kids) {
+                let arm = nd(g, s.kids[a])
+                var from = no_loan()
+                if !writes_any(g, roots, kid(arm, 1), fuel) {
+                    from = sources(g, env, roots)
+                }
+                var inner = env
+                for x in bound_names(g, kid(arm, 0)) {
+                    inner = push(inner, Lent { name: x, own: !from.on, from: from.from })
+                }
+                block_loan(g, kid(arm, 1), inner, &out, f)
+            }
+        } else if s.kind != "assign" && s.kind != "assign-index" && s.kind != "assign-field" && s.kind != "expr" && s.kind != "assert" && s.kind != "break"
+            && s.kind != "continue" && s.kind != "reveal" {
+            out.on = false
+        }
+        i = i + 1
+    }
+}
+
+// Whether the statements at `body` may write what a value is read from.
+fn writes_any(g: Cg, roots: Roots, body: Int, fuel: Int) -> Bool
+    requires fuel >= 0
+{
+    for r in roots.names {
+        if writes_name(g, body, r, fuel) {
+            return true
+        }
+    }
+    return false
+}
+
+fn fn_loan(g0: Cg, fi: Int) -> Loan {
+    var g = g0
+    let f = get_fn(g, fi)
+    if f.kind != "function" || f.name == "main" || !has_rc(g.prog, f.ret) {
+        return no_loan()
+    }
+    g.cur = f.unit
+    var env: [Lent] = []
+    for i in 0..len(f.params) {
+        env = push(env, Lent { name: f.params[i].name, own: f.params[i].byref, from: [i] })
+    }
+    var out = Loan { on: true, from: array(0, 0) }
+    block_loan(g, f.body, env, &out, fuel_of(g))
+    return if out.on { out } else { no_loan() }
+}
+
+// The loans of all functions: none at first, then those that follow from the
+// ones found, until no more do. A function that calls itself lends nothing.
+fn all_loans(g0: Cg) -> [Loan] {
+    var g = g0
+    let n = len(g.prog.fns)
+    g.loans = array(n, no_loan())
+    var more = true
+    var pass = 0
+    while more && pass < 100
+        invariant 0 <= pass
+        decreases 100 - pass
+    {
+        more = false
+        var next = g.loans
+        for i in 0..n {
+            if i < len(next) && !next[i].on {
+                let l = fn_loan(g, i)
+                if l.on {
+                    next[i] = l
+                    more = true
+                }
+            }
+        }
+        g.loans = next
+        pass = pass + 1
+    }
+    return g.loans
+}

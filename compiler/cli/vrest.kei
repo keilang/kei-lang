@@ -468,7 +468,7 @@ fn finish(io: Io, pk: Pkg, texts: [Str], fl: Flags) -> Int {
     // functions with loops that failed get candidate invariants (roadmap
     // X6), filtered by the loop-head states of the same test run that
     // replays the counterexamples
-    let d = Decls { c: read(f.core) }
+    let d = Decls { c: read(core_of(path, f)) }
     var targets = array(0, "")
     if !fl.no_suggest {
         targets = infer_targets(d, ns)

@@ -12,7 +12,6 @@ import "github.com/keilang/kei-lang/compiler/gen"
 // notes about it, or the errors.
 pub struct Front {
     ok: Bool,
-    core: Str,
     notes: [Str],
     diags: [load.Diag],
     units: [load.Unit],
@@ -36,11 +35,11 @@ pub fn front(io: Io, path: Str) -> Front {
         load.Loaded(units) => {
             let r = check.check_all(units)
             if len(r.diags) > 0 {
-                return Front { ok: false, core: "", notes: notes, diags: r.diags, units: [], warns: none, generics: [] }
+                return Front { ok: false, notes: notes, diags: r.diags, units: [], warns: none, generics: [] }
             }
             let m = mono.mono(units, r.ann_u, r.ann_k, r.ann_t)
             if len(m.diags) > 0 {
-                return Front { ok: false, core: "", notes: notes, diags: m.diags, units: [], warns: none, generics: [] }
+                return Front { ok: false, notes: notes, diags: m.diags, units: [], warns: none, generics: [] }
             }
             var j = 0
             while j < len(m.unused)
@@ -50,17 +49,22 @@ pub fn front(io: Io, path: Str) -> Front {
                 notes = push(notes, "generic function `" + m.unused[j] + "` is not verified: nothing instantiates it")
                 j = j + 1
             }
-            return Front { ok: true, core: load.dump_core(path, m.units), notes: notes, diags: none, units: m.units, warns: unused_decls(path, units), generics: m.unused }
+            return Front { ok: true, notes: notes, diags: none, units: m.units, warns: unused_decls(path, units), generics: m.unused }
         }
         load.LoadFailed(ds) => {
-            return Front { ok: false, core: "", notes: notes, diags: ds, units: [], warns: none, generics: [] }
+            return Front { ok: false, notes: notes, diags: ds, units: [], warns: none, generics: [] }
         }
     }
 }
 
+// The program of `f`, read at `path`, in the core format.
+fn core_of(path: Str, f: Front) -> Str {
+    return load.dump_core(path, f.units)
+}
+
 // What a program that could not be loaded gives: `d` says why.
 fn no_front(d: load.Diag) -> Front {
-    return Front { ok: false, core: "", notes: array(0, ""), diags: [d], units: [], warns: [], generics: [] }
+    return Front { ok: false, notes: array(0, ""), diags: [d], units: [], warns: [], generics: [] }
 }
 
 // The diagnostics with their source lines and repairs.
@@ -169,7 +173,7 @@ pub fn check_cmd(io: Io, path: Str, as_json: Bool) -> Int {
         return 1
     }
     print_notes(io, f.notes)
-    let ds = check_core(io, path, f.core)
+    let ds = check_core(io, path, f.units)
     let ws = with_sources(io, warning_notes(f.warns))
     if len(ds) > 0 {
         emit(io, append_notes(notes_of(io, ds), ws), as_json, false)
@@ -204,7 +208,7 @@ pub fn record_cmd(io: Io, path: Str) -> Int {
         return 1
     }
     print_notes(io, f.notes)
-    os.print(io, record_text(entries(program(f.core), io)))
+    os.print(io, record_text(entries(program(core_of(path, f)), io)))
     return 0
 }
 

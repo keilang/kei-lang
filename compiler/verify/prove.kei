@@ -1129,7 +1129,13 @@ fn hint_for(kind: Str, in_loop: Bool) -> Str {
 pub fn prove(proc: Proc, z3: Str, units: [load.Unit], part: Int, parts: Int, timeout: Int, only: [Str], only_given: Bool) -> Str
     requires 0 <= part && part < parts && parts <= 64
 {
-    let prog = program_of(units)
+    return prove_in(proc, z3, program_of(units), part, parts, timeout, only, only_given)
+}
+
+// The same for a program that has been read (see `goals`).
+pub fn prove_in(proc: Proc, z3: Str, prog: Prog, part: Int, parts: Int, timeout: Int, only: [Str], only_given: Bool) -> Str
+    requires 0 <= part && part < parts && parts <= 64
+{
     var fis = array(0, 0)
     var i = 0
     while i < len(prog.fns)
