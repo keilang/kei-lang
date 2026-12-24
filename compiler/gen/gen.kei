@@ -4732,7 +4732,7 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
     if threads {
         unshare_decls(&g)
     }
-    let ex = externs(&g, reach, apart)
+    let ex = externs(g, reach, apart)
     // the prototypes of the functions come next, but how they are linked is
     // only known once the functions are written
     let before = g.out + ex.protos
@@ -4819,28 +4819,27 @@ fn add_function(inout fs: Functions, g: Cg, f: FDecl, def: Str, chunk: Int) {
 
 // The definition of the extern `fi` in checked code, where its contract is
 // checked at each call as that of any other function: the proofs of the code
-// around it rest on this contract, and nothing else looks at its C code.
-fn checked_extern(inout g: Cg, fi: Int) -> Str {
+// around it rest on this contract, and nothing else looks at its C code. A
+// contract needs no declaration of its own, so `g` stays as it is.
+fn checked_extern(g0: Cg, fi: Int) -> Str {
+    var g = g0
     let f = get_fn(g, fi)
     let ret = cty(g.prog, f.ret)
     let sc = param_scope(f)
     g.cur = f.unit
     let fuel = fuel_of(g)
-    let kept = g.out
     g.out = ""
     precondition(&g, f, sc, fuel)
     let impl = extern_impl(g, f, "kbody_")
     g.out = g.out + "static " + impl
     let params = params_c(g.prog, f)
     checked_wrapper(&g, fi, f, sc, ret, params, fuel)
-    let def = g.out
-    g.out = kept
-    return def
+    return g.out
 }
 
 // The externs `reach`. Those that call a C library are in the part that has
 // it, or, if it is a file of its own (`apart`), declare what they call.
-fn externs(inout g: Cg, reach: [Bool], apart: Bool) -> Functions {
+fn externs(g: Cg, reach: [Bool], apart: Bool) -> Functions {
     var fs = Functions { protos: "", bodies: "" }
     let fns = g.prog.fns
     var e = 0
@@ -4860,7 +4859,7 @@ fn externs(inout g: Cg, reach: [Bool], apart: Bool) -> Functions {
             }
             var def = ""
             if g.checked && (len(f.pres) > 0 || len(f.posts) > 0) {
-                def = checked_extern(&g, e)
+                def = checked_extern(g, e)
             } else {
                 def = extern_impl(g, f, "k_")
             }
