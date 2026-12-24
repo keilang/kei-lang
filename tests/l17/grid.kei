@@ -1,0 +1,89 @@
+// Arrays of arrays: made, changed in place, printed and proved.
+import "std/arrays"
+
+struct Grid { rows: [[Int]], names: [[Str]] }
+
+enum Cell { Empty, Many([[Int]]) }
+
+fn grid(w: Int, h: Int) -> [[Int]]
+    requires 0 <= w && w <= 1000 && 0 <= h && h <= 1000
+    ensures len(result) == h && forall y in 0..h: len(result[y]) == w && forall x in 0..w: result[y][x] == 0
+{
+    return array(h, array(w, 0))
+}
+
+fn put(inout g: [[Int]], x: Int, y: Int, v: Int)
+    requires 0 <= y && y < len(g) && 0 <= x && x < len(g[y])
+    ensures g == old(g) with { [y][x] = v }
+{
+    g[y][x] = v
+}
+
+fn transpose(m: [[Int]], w: Int) -> [[Int]]
+    requires 0 <= w && forall y in 0..len(m): len(m[y]) == w
+    ensures len(result) == w
+    ensures forall x in 0..w: len(result[x]) == len(m)
+    ensures forall x in 0..w: forall y in 0..len(m): result[x][y] == m[y][x]
+{
+    var out: [[Int]] = []
+    for x in 0..w
+        invariant len(out) == x
+        invariant forall i in 0..x: len(out[i]) == len(m)
+        invariant forall i in 0..x: forall y in 0..len(m): out[i][y] == m[y][i]
+    {
+        var row: [Int] = []
+        for y in 0..len(m)
+            invariant len(row) == y && forall j in 0..y: row[j] == m[j][x]
+        {
+            row = push(row, m[y][x])
+        }
+        out = push(out, row)
+    }
+    return out
+}
+
+fn cube(n: Int) -> [[[Int]]]
+    requires 0 <= n && n <= 10
+{
+    return array(n, array(n, array(n, 7)))
+}
+
+fn main(io: Io) {
+    var g = grid(3, 2)
+    let before = g
+    put(&g, 1, 0, 5)
+    g[1] = push(g[1], 9)
+    g[1][0] = 4
+    println(io, g[0])
+    println(io, g[1])
+    println(io, before[0])
+    let t = transpose([[1, 2, 3], [4, 5, 6]], 3)
+    for row in t {
+        println(io, row)
+    }
+    var c = cube(3)
+    c[1][2][0] = 1
+    if len(c) == 3 && len(c[1]) == 3 {
+        println(io, c[1][2])
+        println(io, c[1][1])
+    }
+    var s = Grid { rows: g, names: [["a", "b"], []] }
+    if len(s.names) == 2 {
+        s.names[1] = push(s.names[1], "z" + to_str(len(g)))
+        println(io, s.names[1][0])
+        println(io, len(s.names[0]))
+    }
+    let m = Many(s.rows)
+    match m {
+        Many(rows) => { println(io, len(rows)) }
+        Empty => {}
+    }
+    var words: [[Str]] = []
+    words = push(words, ["x"])
+    words = push(words, arrays.concat(words[0], ["y"]))
+    println(io, len(arrays.concat(words, words)))
+    let lens = arrays.map(words, fn(w: [Str]) -> Int { return len(w) })
+    println(io, lens)
+    let o: Option<[[Int]]> = Some(g)
+    println(io, o is Some)
+}

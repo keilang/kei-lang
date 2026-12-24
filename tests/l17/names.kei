@@ -1,0 +1,19 @@
+// Types that are called like the parts of an array's name in what the solver
+// gets.
+enum int { A, B }
+
+struct Arr_int { v: [Int] }
+
+fn of(xs: [Int], ys: [int], zs: [[Int]], us: [Arr_int]) -> Int
+    requires len(xs) == 1 && len(ys) == 2 && len(zs) == 3 && len(us) == 4
+    ensures result == 1
+{
+    if ys[0] == A {
+        return len(xs)
+    }
+    return len(zs) - 2
+}
+
+fn main(io: Io) {
+    println(io, of([1], [A, B], [[], [], []], array(4, Arr_int { v: [] })))
+}

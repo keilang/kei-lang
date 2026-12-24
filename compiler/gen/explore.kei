@@ -240,6 +240,19 @@ fn plain_enum(g: Prog, t: Str) -> Int
     return e
 }
 
+// The arrays that are elements of an array, without the `where` of what they
+// hold, which their encoding does not depend on.
+fn base_arrays(g: Prog) -> [Str] {
+    var out: [Str] = []
+    for t in array_elems(g) {
+        let b = base(g, t)
+        if !is_in(out, b) {
+            out = push(out, b)
+        }
+    }
+    return out
+}
+
 // Byte encodings of every value type: two values of a type are equal
 // exactly when their encodings are.
 fn encoders(g: Prog) -> Str {
@@ -273,7 +286,7 @@ fn encoders(g: Prog) -> Str {
         named = push(named, g.enums[i].name)
         i = i + 1
     }
-    let elems = concat_strs(["Int", "Bool", "Str", "F64"], named)
+    let elems = concat_strs(concat_strs(["Int", "Bool", "Str", "F64"], named), base_arrays(g))
     i = 0
     while i < len(named)
         invariant 0 <= i

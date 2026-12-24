@@ -1,0 +1,52 @@
+// Arrays of arrays sent to other tasks: each side has values of its own.
+struct Job { cells: [[Str]], tag: Str }
+enum Msg { Rows([[Str]]), Jobs([[Job]]), Stop }
+
+fn produce(tx: Send<Msg>, g: [[Str]]) -> Int
+    requires len(g) <= 10
+    ensures result <= 10
+{
+    let ok = tx.send(Rows(g))
+    let j = Job { cells: g, tag: "t" + "u" }
+    let ok2 = tx.send(Jobs([[j, j], []]))
+    let ok3 = tx.send(Stop)
+    return len(g)
+}
+
+fn nested(tx: Send<[[[Str]]]>, g: [[Str]]) -> Int
+    ensures result == 1
+{
+    let ok = tx.send([g, g])
+    return 1
+}
+
+fn main(io: Io) {
+    let g = [["a" + "b", "c"], [], ["d"]]
+    scope s {
+        let ch: Chan<Msg> = s.channel(1)
+        let c2: Chan<[[[Str]]]> = s.channel(1)
+        let p = s.spawn(produce, ch, g)
+        let q = s.spawn(nested, c2, g)
+        for n in 0..3 {
+            match ch.recv() {
+                Some(m) => {
+                    match m {
+                        Rows(r) => { println(io, len(r)) }
+                        Jobs(js) => {
+                            for r in js { println(io, len(r)) }
+                        }
+                        Stop => { println(io, "stop") }
+                    }
+                }
+                None => {}
+            }
+        }
+        match c2.recv() {
+            Some(x) => { println(io, len(x)) }
+            None => {}
+        }
+        println(io, p.await)
+        println(io, q.await)
+    }
+    println(io, len(g))
+}

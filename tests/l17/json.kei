@@ -1,0 +1,26 @@
+// Arrays of arrays in a type that is read from JSON.
+import "std/json"
+
+struct Table: Json { name: Str, rows: [[Int]], names: [[Str]] }
+
+pub fn decode(s: Str) -> Result<Table, json.JsonError> {
+    let t: Table = json.decode(s)?
+    return Ok(t)
+}
+
+fn main(io: Io) {
+    match decode("{\"name\":\"x\",\"rows\":[[1,2],[]],\"names\":[[\"p\"],[\"q\",\"r\"]]}") {
+        Ok(t) => {
+            match json.encode(t) {
+                Ok(s) => { println(io, s) }
+                Err(_) => {}
+            }
+        }
+        Err(_) => { println(io, "none") }
+    }
+    let sc: json.Schema<Table> = json.schema()
+    match json.encode(sc.value) {
+        Ok(s) => { println(io, s) }
+        Err(_) => {}
+    }
+}

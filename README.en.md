@@ -399,7 +399,7 @@ $ ./keic2 -o hello examples/hello.kei && ./hello
 
 Kei 0.3 is a **research prototype**, not ready for production.
 
-- `Eq`, `Ord`, `Hash` and `Show` are the only constraints: no user-defined constraints, and no directly nested arrays (`[[T]]`).
+- `Eq`, `Ord`, `Hash`, `Show` and `Json` are the only constraints: there are no user-defined ones.
 - A task that does I/O uses one OS thread. For tens of thousands of connections at once, use the event loop of `http.serve`.
 - The trusted base is the Kei compiler, Z3, the C compiler and a small C runtime (listed in `kei cert` as `trusted_base`). For programs that use `std/crypto`, the bundled HACL\* code (and libcrux when ML-KEM or SHA-3 is used, mldsa-native when ML-DSA is used) is also included.
 
@@ -488,6 +488,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **S15** `fs.next_line`: read a large file with the memory of one line. No file stays open between two lines, so none can be left open
 - [x] **L15** `for x in xs` and `for i, x in xs` go through an array. A call that changes a variable can stand where its value is needed: `match f(&x)? { .. }`
 - [x] **L16** A loop that only counts needs no invariants and no `decreases`: the prover reads from its body how far a variable moves in a round, and from its condition where it stops
+- [x] **L17** Arrays of arrays: `[[Int]]` needs no struct around the rows. `g[y][x] = v` changes one cell in place, and a refinement as in `[[Nat]]` holds at every level
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D12** a function named like a built-in (`push` and the like) gets one error that says so

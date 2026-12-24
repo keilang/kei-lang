@@ -1,0 +1,16 @@
+// A tree whose children are in rows: the inputs that `kei test` makes stay
+// small.
+enum Tree { Leaf(Int), Node([[Tree]]) }
+
+fn rows(t: Tree) -> Int
+    ensures result >= 0
+{
+    return match t {
+        Leaf(_) => 0,
+        Node(g) => len(g),
+    }
+}
+
+fn main(io: Io) {
+    println(io, rows(Node([[Leaf(1)], [], [Node([]), Leaf(2)]])))
+}

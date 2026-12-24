@@ -147,7 +147,8 @@ fn datatypes(g: Prog, nd: Need) -> Str {
         names = names + " (Str 0)"
         bodies = bodies + " ((mk_Str (dat_Str (Array Int Int)) (ln_Str Int)))"
     }
-    // arrays of the base types, then of each struct and enum
+    // arrays of the base types, then of each struct and enum, each followed
+    // by the arrays of those arrays
     var elems = ["Int"]
     elems = push(elems, "Bool")
     elems = push(elems, "Str")
@@ -173,11 +174,17 @@ fn datatypes(g: Prog, nd: Need) -> Str {
         invariant 0 <= i && i <= len(elems)
         decreases len(elems) - i
     {
-        let et = elems[i]
-        if has(nd.arrs, et) {
-            let a = "Arr_" + tid_of(g, tbase(g, et))
+        // arrays of et, arrays of those, and so on: `mark_type` marks an
+        // array's elements with it
+        var et = elems[i]
+        for _ in 0..len(nd.arrs) {
+            if !has(nd.arrs, et) {
+                break
+            }
+            let a = arr_name(g, et)
             names = names + " (" + a + " 0)"
             bodies = bodies + " ((mk_" + a + " (dat_" + a + " (Array Int " + sort(g, et) + ")) (ln_" + a + " Int)))"
+            et = "[" + et + "]"
         }
         i = i + 1
     }
@@ -345,6 +352,16 @@ fn mark_token(g: Prog, tok: Str, inout nd: Need) {
             rest = ""
         }
         var et = ""
+        // `arr_arr_int`: the elements are arrays themselves
+        var open = "["
+        var close = "]"
+        while starts(rest, "arr_") && len(rest) >= 4
+            decreases len(rest)
+        {
+            rest = substr(rest, 4, len(rest))
+            open = open + "["
+            close = close + "]"
+        }
         if rest == "int" {
             et = "Int"
         } else if rest == "bool" {
@@ -360,7 +377,7 @@ fn mark_token(g: Prog, tok: Str, inout nd: Need) {
             }
         }
         if et != "" {
-            mark_type(g, "[" + et + "]", &nd, 1000000)
+            mark_type(g, open + et + close, &nd, 1000000)
         }
         return
     }

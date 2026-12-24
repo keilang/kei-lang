@@ -103,15 +103,6 @@ struct Ck {
     fname: Str,
     // the package of the declaration being checked, "" for the main one
     pkg: Str,
-    // (generic function, type parameter) pairs where the function makes
-    // arrays of the parameter: it cannot be instantiated with an array type
-    arr_f: [Str],
-    arr_t: [Str],
-    // generic calls: unit, node, calling function, instance (`g<Int>`)
-    gc_u: [Int],
-    gc_k: [Int],
-    gc_f: [Str],
-    gc_i: [Str],
     // the return type of the function being checked
     fn_ret: Str,
     // the expression being checked is a whole statement's value, where `?` is allowed
@@ -540,22 +531,7 @@ fn generic_arity(g: Prog, h: Str) -> Int {
     return -1
 }
 
-// Does a type string contain an array of arrays?
-fn has_nested(t: Str) -> Bool {
-    var i = 0
-    while i < len(t) - 1
-        invariant 0 <= i && i <= len(t)
-        decreases len(t) - i
-    {
-        if t[i] == '[' && t[i + 1] == '[' {
-            return true
-        }
-        i = i + 1
-    }
-    return false
-}
-
-// The field types of an instance of a generic type (for the nested-array check).
+// The field types of an instance of a generic type.
 fn inst_field_types(g: Prog, t: Str) -> [Str] {
     var out = array(0, "")
     let s = struct_inst(g, t)
@@ -1606,16 +1582,11 @@ fn value_type(inout c: Ck, t0: Str, k: Int, fuel: Int)
     requires fuel >= 0
     decreases fuel * 2 + 1
 {
-    note_array(&c, t0)
     var t = t0
     while is_array(t)
         decreases len(t)
     {
-        let e = elem(t)
-        if is_array(e) {
-            err(&c, "K0202", k, "nested arrays are not supported yet; wrap the inner array in a struct")
-        }
-        t = e
+        t = elem(t)
     }
     if is_fn_type(t) {
         errh(&c, "K0227", k, "a function type can only be the type of a parameter, not of " + q(show_type(t0)),
@@ -1698,11 +1669,6 @@ fn named_type(inout c: Ck, t: Str, k: Int, fuel: Int)
         invariant 0 <= i && i <= len(fts)
         decreases len(fts) - i
     {
-        if has_nested(fts[i]) {
-            err(&c, "K0202", k, "nested arrays are not supported yet: " + t + " would contain " + fts[i] + "; wrap the inner array in a struct")
-            return
-        }
-        note_array(&c, fts[i])
         needs_met(&c, fts[i], k)
         i = i + 1
     }
@@ -1877,156 +1843,6 @@ fn check_enums(inout c: Ck) {
     }
     c.pkg = ""
     c.tvars = array(0, "")
-}
-
-// Inside a generic function, an array type whose elements mention a type
-// parameter T means T must not be instantiated with an array type.
-fn note_array(inout c: Ck, t: Str) {
-    if len(c.tvars) == 0 || !has_array_of(t, c.tvars) {
-        return
-    }
-    let ns = mono.names(t)
-    let tvs = c.tvars
-    var i = 0
-    while i < len(tvs)
-        invariant 0 <= i && i <= len(tvs)
-        decreases len(tvs) - i
-    {
-        let tv = tvs[i]
-        if contains(ns, tv) {
-            let fname = c.fname
-            add_arr(&c, fname, tv)
-        }
-        i = i + 1
-    }
-}
-
-// Does t contain `[...]` around a mention of one of ps?
-fn has_array_of(t: Str, ps: [Str]) -> Bool {
-    var i = 0
-    while i < len(t)
-        invariant 0 <= i && i <= len(t)
-        decreases len(t) - i
-    {
-        if t[i] == '[' {
-            let rest = substr(t, i, len(t))
-            if mono.mentions_any(rest, ps) {
-                return true
-            }
-        }
-        i = i + 1
-    }
-    return false
-}
-
-fn arr_has(c: Ck, f: Str, t: Str) -> Bool {
-    var i = 0
-    while i < len(c.arr_f) && i < len(c.arr_t)
-        invariant 0 <= i
-        decreases len(c.arr_f) - i
-    {
-        if c.arr_f[i] == f && c.arr_t[i] == t {
-            return true
-        }
-        i = i + 1
-    }
-    return false
-}
-
-fn add_arr(inout c: Ck, f: Str, t: Str) {
-    if f != "" && !arr_has(c, f, t) {
-        c.arr_f = push(c.arr_f, f)
-        c.arr_t = push(c.arr_t, t)
-    }
-}
-
-// Propagate "makes arrays of T" through generic calls, then report the
-// calls that instantiate such a T with an array type.
-fn check_array_args(inout c: Ck) {
-    let gfs = c.gc_f
-    let gis = c.gc_i
-    let gus = c.gc_u
-    let gks = c.gc_k
-    var changed = true
-    var rounds = 0
-    while changed && rounds < 1000
-        invariant 0 <= rounds
-        decreases 1000 - rounds
-    {
-        rounds = rounds + 1
-        let before = len(c.arr_f)
-        var i = 0
-        while i < len(gfs) && i < len(gis)
-            invariant 0 <= i
-            decreases len(gfs) - i
-        {
-            propagate(&c, gfs[i], gis[i])
-            i = i + 1
-        }
-        changed = len(c.arr_f) != before
-    }
-    var i = 0
-    while i < len(gis) && i < len(gus) && i < len(gks)
-        invariant 0 <= i
-        decreases len(gis) - i
-    {
-        array_args(&c, gis[i], gus[i], gks[i])
-        i = i + 1
-    }
-}
-
-fn array_args(inout c: Ck, inst: Str, u: Int, k: Int) {
-    let fi = find_fn(c.prog, mono.head(inst))
-    if fi < 0 {
-        return
-    }
-    let f = c.prog.fns[fi]
-    let args = mono.targs(inst)
-    var j = 0
-    while j < len(f.tps) && j < len(args)
-        invariant 0 <= j
-        decreases len(f.tps) - j
-    {
-        if is_array(args[j]) && arr_has(c, f.name, f.tps[j]) {
-            c.cur = u
-            err(&c, "K0202", k, "nested arrays are not supported yet: " + q(f.name) + " makes arrays of " + f.tps[j]
-                + ", which would be " + args[j] + " here; wrap the array in a struct")
-        }
-        j = j + 1
-    }
-}
-
-// Caller `from` passes its own type parameters into `inst`: mark them where
-// the callee makes arrays of the corresponding parameter.
-fn propagate(inout c: Ck, from: Str, inst: Str) {
-    let fi = find_fn(c.prog, mono.head(inst))
-    let ci = find_fn(c.prog, from)
-    if fi < 0 || ci < 0 {
-        return
-    }
-    let f = c.prog.fns[fi]
-    let caller = c.prog.fns[ci]
-    let args = mono.targs(inst)
-    var j = 0
-    while j < len(f.tps) && j < len(args)
-        invariant 0 <= j
-        decreases len(f.tps) - j
-    {
-        if arr_has(c, f.name, f.tps[j]) {
-            let ns = mono.names(args[j])
-            var m = 0
-            while m < len(caller.tps)
-                invariant 0 <= m && m <= len(caller.tps)
-                decreases len(caller.tps) - m
-            {
-                if contains(ns, caller.tps[m]) {
-                    add_arr(&c, from, caller.tps[m])
-                }
-                m = m + 1
-            }
-        }
-        j = j + 1
-    }
 }
 
 // Type parameters: distinct, and not the name of a type.
@@ -5241,16 +5057,11 @@ fn probe(inout c: Ck, k: Int, md: Int, g: Int) -> Str
     }
     let nd0 = len(c.diags)
     let na = len(c.ann_u)
-    let ng = len(c.gc_u)
     let t = expr(&c, k, md, g)
     c.diags = take_diags(c.diags, nd0)
     c.ann_u = take_ints(c.ann_u, na)
     c.ann_k = take_ints(c.ann_k, na)
     c.ann_t = take_strs(c.ann_t, na)
-    c.gc_u = take_ints(c.gc_u, ng)
-    c.gc_k = take_ints(c.gc_k, ng)
-    c.gc_f = take_strs(c.gc_f, ng)
-    c.gc_i = take_strs(c.gc_i, ng)
     return t
 }
 
@@ -5585,10 +5396,6 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
         }
         let inst = name + "<" + mono.join(binds, ",") + ">"
         record(&c, k, inst)
-        c.gc_u = push(c.gc_u, c.cur)
-        c.gc_k = push(c.gc_k, k)
-        c.gc_f = push(c.gc_f, c.fname)
-        c.gc_i = push(c.gc_i, inst)
         f = subst_fn(f, binds)
     }
     call_fn(&c, k, f, args, md, ok_inout, g)
@@ -6556,7 +6363,6 @@ pub fn check_all(units: [load.Unit]) -> Checked {
     var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }), vars: array(0, frame()),
         result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, ghost: false, ex_assert: false, ex_call: false, in_ensures: false, cur: 0, io_fn: false, loops: 0,
         tvars: array(0, ""), tbounds: array(0, ""), needs: array(0, Need { name: "", param: 0, con: "" }), want: "", args_first: false, no_json: array(0, ""), ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "", pkg: "",
-        arr_f: array(0, ""), arr_t: array(0, ""), gc_u: array(0, 0), gc_k: array(0, 0), gc_f: array(0, ""), gc_i: array(0, ""),
         fn_ret: "", try_ok: false, fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
         scopes: array(0, ""), scope_cancel: array(0, 0), spawn_ok: false, spawn_stmt: false,
         chan_args: array(0, 0), ch_names: array(0, ""), ch_scopes: array(0, ""), ch_depths: array(0, 0), scope_depths: array(0, 0),
@@ -6604,7 +6410,6 @@ pub fn check_all(units: [load.Unit]) -> Checked {
         }
         i = i + 1
     }
-    check_array_args(&c)
     check_pure_uses(&c, adj)
     return Checked { diags: c.diags, ann_u: c.ann_u, ann_k: c.ann_k, ann_t: c.ann_t }
 }

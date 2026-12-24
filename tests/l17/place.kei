@@ -1,0 +1,12 @@
+type Nat = Int where self >= 0
+
+struct Row { cells: [[Nat]] }
+
+// A message names a place as it is written.
+fn dec(r: Row) -> Row
+    requires len(r.cells) > 0 && len(r.cells[0]) > 0
+{
+    var out = r
+    out.cells[0][0] = out.cells[0][0] - 1
+    return out
+}

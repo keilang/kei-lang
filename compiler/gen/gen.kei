@@ -316,7 +316,9 @@ fn is_array(t: Str) -> Bool {
     return len(t) >= 2 && t[0] == '[' && t[len(t) - 1] == ']'
 }
 
-fn elem(t: Str) -> Str {
+fn elem(t: Str) -> Str
+    ensures !is_array(t) || len(result) < len(t)
+{
     if is_array(t) {
         return substr(t, 1, len(t) - 1)
     }
@@ -599,7 +601,8 @@ fn tid_f(g: Prog, t: Str, fuel: Int) -> Str
 // `str`, `f64` or `unit`, `a_ID` for an array of the type ID, `b_ID` for a
 // box, and `n_X` for the struct or enum X. No two types share one.
 fn tid(g: Prog, t: Str) -> Str {
-    return tid_f(g, t, len(t))
+    let b = base(g, t)
+    return tid_f(g, b, len(b))
 }
 
 pub fn cty(g: Prog, t: Str) -> Str {
@@ -796,6 +799,95 @@ fn line(inout g: Cg, ind: Int, s: Str) {
     g.out = g.out + "\n"
 }
 
+// What `kse_`, `kre_` and `kdu_` functions call an array's elements of type e.
+// An array without counted elements is handled like a string, and an array of
+// arrays has the names of `element_arrays`.
+fn elem_id(g: Prog, e: Str) -> Str {
+    let b = base(g, e)
+    return elem_id_of(g, b, len(b))
+}
+
+fn elem_id_of(g: Prog, b: Str, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 || !is_array(b) {
+        return tid(g, b)
+    }
+    if !has_rc(g, elem(b)) {
+        return "str"
+    }
+    return "a_" + elem_id_of(g, elem(b), fuel - 1)
+}
+
+// The function that shares (`kse`), releases (`kre`) or unshares (`kdu`) in
+// place an element of type e of an array or a box.
+fn elem_fn(g: Prog, kind: Str, e: Str) -> Str {
+    let id = elem_id(g, e)
+    if kind == "kse" && has_prefix(id, "a_") {
+        // to share an array is to count its buffer, whatever it holds
+        return "kse_str"
+    }
+    return kind + "_" + id
+}
+
+// Whether a byte can be part of a name in C.
+fn is_ident(b: Int) -> Bool {
+    return 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z' || '0' <= b && b <= '9' || b == '_'
+}
+
+// The functions `kre_a_X` and `kdu_a_X` that the C text `c` names, for
+// elements that are arrays with counted elements X. Types that only an
+// expression has need them too, so the text is what tells which.
+fn element_arrays(c: Str) -> Str {
+    return more_element_arrays("", c)
+}
+
+// Those that `c` names and the text before it, `before`, does not have.
+fn more_element_arrays(before: Str, c: Str) -> Str {
+    var done: [Str] = []
+    var protos = ""
+    var bodies = ""
+    var i = 0
+    while i + 6 < len(c)
+        invariant 0 <= i
+        decreases len(c) - i
+    {
+        if c[i] == 'k' && c[i + 3] == '_' && c[i + 4] == 'a' && c[i + 5] == '_' && (i == 0 || !is_ident(c[i - 1])) {
+            let kind = substr(c, i, i + 3)
+            var j = i + 4
+            while j < len(c) && is_ident(c[j])
+                invariant i + 4 <= j && j <= len(c)
+                decreases len(c) - j
+            {
+                j = j + 1
+            }
+            var id = substr(c, i + 4, j)
+            while (kind == "kre" || kind == "kdu") && has_prefix(id, "a_") && !is_in(done, kind + "_" + id) && !has_sub(before, "static void " + kind + "_" + id + "(")
+                decreases len(id)
+            {
+                let name = kind + "_" + id
+                done = push(done, name)
+                id = substr(id, 2, len(id))
+                var kse = "kse_" + id
+                if has_prefix(id, "a_") {
+                    kse = "kse_str"
+                }
+                // what they call for a struct or an enum comes later in the text
+                protos = protos + "static void " + name + "(void *p);\nstatic void " + kind + "_" + id + "(void *p);\n"
+                if kind == "kre" {
+                    bodies = bodies + "static void " + name + "(void *p) { kei_release(*(kei_arr **)p, kre_" + id + "); }\n"
+                } else {
+                    protos = protos + "static void " + kse + "(void *p);\n"
+                    bodies = bodies + "static void " + name + "(void *p) { *(kei_arr **)p = kei_unshare(*(kei_arr **)p, " + kse + ", kdu_" + id + "); }\n"
+                }
+            }
+        }
+        i = i + 1
+    }
+    return protos + bodies
+}
+
 fn share(g: Prog, code: Str, t: Str) -> Str {
     if !has_rc(g, t) {
         return code
@@ -826,7 +918,7 @@ fn release(g: Prog, code: Str, t: Str) -> Str {
         let e = elem(b)
         var re = "0"
         if has_rc(g, e) {
-            re = "kre_" + tid(g, e)
+            re = elem_fn(g, "kre", e)
         }
         return "kei_release(" + code + ", " + re + ");"
     }
@@ -834,7 +926,7 @@ fn release(g: Prog, code: Str, t: Str) -> Str {
         let e = elem(b)
         var re = "0"
         if has_rc(g, e) {
-            re = "kre_" + tid(g, e)
+            re = elem_fn(g, "kre", e)
         }
         return "kei_box_release(" + code + ", sizeof(" + cty(g, e) + "), " + re + ");"
     }
@@ -1825,7 +1917,7 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
         let tv = fresh(&g, "kl_v")
         var se = "0"
         if has_rc(g.prog, v.t) {
-            se = "kse_" + tid(g.prog, v.t)
+            se = elem_fn(g.prog, "kse", v.t)
         }
         return ce("({ " + cty(g.prog, v.t) + " " + tv + " = " + v.c + "; kei_pushed(" + a.c + ", &" + tv + ", " + se + ", " + ln + "); })", a.t)
     }
@@ -2037,7 +2129,7 @@ fn expr_with(inout g: Cg, n: parse.Node, inspec: Bool, f: Int) -> CE
                     let e = elem_of(g.prog, ty)
                     var se = "0"
                     if has_rc(g.prog, e) {
-                        se = "kse_" + tid(g.prog, e)
+                        se = elem_fn(g.prog, "kse", e)
                     }
                     s = s + lv + " = kei_unique(" + lv + ", " + se + ", " + ln + "); "
                     lv = elem_ptr(g.prog, lv, tis[j], e, n.line, g.checked)
@@ -2375,7 +2467,7 @@ fn push_code(inout g: Cg, place: Str, e: Str, arg: Int, ln: Int, fuel: Int) -> S
     let tv = fresh(&g, "kl_v")
     var se = "0"
     if has_rc(g.prog, e) {
-        se = "kse_" + tid(g.prog, e)
+        se = elem_fn(g.prog, "kse", e)
     }
     var chk = ""
     let rf = refinement_check(g.prog, e)
@@ -2647,7 +2739,7 @@ fn assign_place(inout g: Cg, ind: Int, p: Place, value: Int, ln: Int, f: Int)
             let e = elem_of(g.prog, ty)
             var se = "0"
             if has_rc(g.prog, e) {
-                se = "kse_" + tid(g.prog, e)
+                se = elem_fn(g.prog, "kse", e)
             }
             if k > 0 || !is_unique_var(g, p.root) {
                 line(&g, deep, at + " = kei_unique(" + at + ", " + se + ", " + to_str(ln) + ");")
@@ -3063,7 +3155,7 @@ fn stmt_while(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
                     let el = elem(b)
                     var se = "0"
                     if has_rc(g.prog, el) {
-                        se = "kse_" + tid(g.prog, el)
+                        se = elem_fn(g.prog, "kse", el)
                     }
                     line(&g, ind, "v_" + cn + " = kei_unique(v_" + cn + ", " + se + ", " + to_str(cl) + ");")
                     g.unique_vars = push(g.unique_vars, cn)
@@ -4331,7 +4423,8 @@ pub fn generate_harness(units: [load.Unit], iterations: Int, seed: Int, seeds: S
     let prog = with_extern_tests(program_of(units))
     let how = Emit { checked: true, prune: false, simulate: false, apart: apart, trace: trace }
     var p = emit_reached(prog, how, reachable_from(prog, true, testable(prog)))
-    p.c = p.c + harness(prog, iterations, seed, seeds, erased)
+    let h = harness(prog, iterations, seed, seeds, erased)
+    p.c = p.c + more_element_arrays(p.c, h) + h
     if erased {
         p.libs = push(p.libs, erased_library(prog))
     }
@@ -4385,7 +4478,8 @@ pub fn generate_outputs(units: [load.Unit], iterations: Int, seeds: Seeds, ts: [
     }
     let how = Emit { checked: true, prune: false, simulate: false, apart: true, trace: array(0, "") }
     var p = emit_reached(prog, how, reachable_from(prog, true, roots))
-    p.c = p.c + harness_for(prog, iterations, 1, seeds, roots, true, false)
+    let h = harness_for(prog, iterations, 1, seeds, roots, true, false)
+    p.c = p.c + more_element_arrays(p.c, h) + h
     return p
 }
 
@@ -4398,7 +4492,8 @@ pub fn generate_explorer(units: [load.Unit]) -> Out {
         return e
     }
     let p = emit_program(prog, Emit { checked: true, prune: false, simulate: false, apart: false, trace: array(0, "") })
-    return Out { c: p.c + genrt.harness_prelude() + harness_types(prog) + e.c, err: "" }
+    let own = harness_types(prog) + e.c
+    return Out { c: p.c + more_element_arrays(p.c, own) + genrt.harness_prelude() + own, err: "" }
 }
 
 // How to emit a program: checked or trusted; with prune only the functions
@@ -4622,7 +4717,8 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
             li = li + 1
         }
     }
-    g.out = g.out + "\n"
+    let runtime = g.out + "\n"
+    g.out = ""
     type_decls(&g)
     if threads {
         unshare_decls(&g)
@@ -4672,7 +4768,8 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
     }
     let after = g.out
     let fs = functions(&g, reach)
-    let program = before + fs.protos + after + g.chan_out + fs.bodies
+    let own = before + fs.protos + after + g.chan_out + fs.bodies
+    let program = runtime + element_arrays(own) + own
     if !prune {
         return CProgram { c: program, libs: libs }
     }
@@ -4911,14 +5008,14 @@ fn unshare(g: Prog, code: Str, t: Str) -> Str {
     if is_array(b) {
         let e = elem(b)
         if has_rc(g, e) {
-            return "kei_unshare(" + code + ", kse_" + tid(g, e) + ", kdu_" + tid(g, e) + ")"
+            return "kei_unshare(" + code + ", " + elem_fn(g, "kse", e) + ", " + elem_fn(g, "kdu", e) + ")"
         }
         return "kei_unshare(" + code + ", 0, 0)"
     }
     if is_box(b) {
         let e = elem(b)
         if has_rc(g, e) {
-            return "kei_box_unshare(" + code + ", sizeof(" + cty(g, e) + "), kse_" + tid(g, e) + ", kdu_" + tid(g, e) + ")"
+            return "kei_box_unshare(" + code + ", sizeof(" + cty(g, e) + "), " + elem_fn(g, "kse", e) + ", " + elem_fn(g, "kdu", e) + ")"
         }
         return "kei_box_unshare(" + code + ", sizeof(" + cty(g, e) + "), 0, 0)"
     }
