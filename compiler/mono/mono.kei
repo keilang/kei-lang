@@ -767,17 +767,15 @@ fn flatten(p0: parse.P, ks: [Int], texts: [Str]) -> parse.P {
 // The type a flattened type node stands for.
 fn flat_ty(nodes: [parse.Node], c: Int) -> Str
     requires 0 <= c && c < len(nodes)
+    decreases c
 {
     let n = nodes[c]
     if n.kind == "tarr" && len(n.kids) == 1 {
         let e = n.kids[0]
         if 0 <= e && e < len(nodes) {
-            let en = nodes[e]
-            if en.kind == "tarr" {
-                // nested arrays are rejected by the checker
-                return "[[]]"
-            }
-            return "[" + en.text + "]"
+            // the parts of a type come before it
+            let part = if e < c { flat_ty(nodes, e) } else { nodes[e].text }
+            return "[" + part + "]"
         }
     }
     return n.text
@@ -1014,31 +1012,6 @@ fn diag(file: Str, n: parse.Node, code: Str, msg: Str) -> load.Diag {
     return load.Diag { code: code, file: file, line: n.line, col: n.col, msg: msg, hint: "", reason: "" }
 }
 
-// Report instances whose types became nested arrays (`[T]` with T = [Int]).
-fn nested_arrays(p: parse.P, from: Int, file: Str, inst: Str, inout ds: [load.Diag]) {
-    var k = from
-    if k < 0 {
-        k = 0
-    }
-    while k < len(p.nodes)
-        invariant 0 <= k
-        decreases len(p.nodes) - k
-    {
-        let n = p.nodes[k]
-        if n.kind == "tarr" && len(n.kids) == 1 {
-            let e = n.kids[0]
-            if 0 <= e && e < len(p.nodes) {
-                let en = p.nodes[e]
-                if en.kind == "tarr" || is_array(en.text) {
-                    ds = push(ds, diag(file, n, "K0202", "nested arrays are not supported yet: " + inst + " needs an array of arrays; wrap the inner array in a struct"))
-                    return
-                }
-            }
-        }
-        k = k + 1
-    }
-}
-
 // Remove the generic declarations from the declaration lists.
 fn drop_generics(inout units: [load.Unit]) {
     var u = 0
@@ -1081,9 +1054,25 @@ fn step(inout units: [load.Unit], gs: [Gen], inst: Str, inout seen: [Str], inout
     }
     if start >= 0 && 0 <= g.unit && g.unit < len(units) {
         let p = units[g.unit].p
-        nested_arrays(p, start, units[g.unit].file, inst, &ds)
         scan(p, start, array(0, false), gs, &seen, &work)
     }
+}
+
+// The error for more instances than there may be, at the generic function that
+// the last of them is one of.
+fn endless(units: [load.Unit], gs: [Gen], work: [Str]) -> load.Diag {
+    let most = "more than " + to_str(max_instances()) + " generic instances"
+    for i in 0..len(work) {
+        let gi = gen_of(gs, work[len(work) - 1 - i])
+        if 0 <= gi && gi < len(gs) && 0 <= gs[gi].unit && gs[gi].unit < len(units) {
+            let u = units[gs[gi].unit]
+            let n = parse.node(u.p, gs[gi].node)
+            if n.kind == "fn" {
+                return diag(u.file, n, "K0220", most + ", the last ones of `" + gs[gi].name + "` (does it call itself with a larger type argument?)")
+            }
+        }
+    }
+    return load.Diag { code: "K0220", file: "", line: 0, col: 0, msg: most, hint: "", reason: "" }
 }
 
 // The generic functions without an instance.
@@ -1186,8 +1175,7 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
         qi = qi + 1
     }
     if qi < len(work) {
-        ds = push(ds, load.Diag { code: "K0220", file: "", line: 0, col: 0,
-            msg: "more than " + to_str(max_instances()) + " generic instances (does a generic function call itself with a larger type argument?)", hint: "", reason: "" })
+        ds = push(ds, endless(units, gs, work))
         return Mono { units: units, diags: ds, unused: array(0, "") }
     }
     drop_generics(&units)

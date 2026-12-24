@@ -1,0 +1,156 @@
+// What an array of arrays holds satisfies its type, however it gets there, and
+// a change of one row says nothing of the others.
+
+type Nat = Int where self >= 0
+
+type Even = Int where self % 2 == 0
+
+fn wrong_lit() -> [[Nat]] {
+    return [[1], [-1]]
+}
+
+fn wrong_set(m: [[Nat]]) -> [[Nat]]
+    requires len(m) > 0 && len(m[0]) > 0
+{
+    var g = m
+    g[0][0] = -1
+    return g
+}
+
+fn wrong_row(m: [[Nat]], r: [Int]) -> [[Nat]] {
+    var g = m
+    g = push(g, r)
+    return g
+}
+
+fn wrong_with(m: [[Nat]]) -> [[Nat]]
+    requires len(m) > 0 && len(m[0]) > 0
+{
+    return m with { [0][0] = -1 }
+}
+
+fn wrong_conv(m: [[Int]]) -> [[Nat]] {
+    return m
+}
+
+fn wrong_arr(n: Nat) -> [[Even]] {
+    return array(n, array(n, 1))
+}
+
+fn wrong_other(m: [[Int]]) -> [[Int]]
+    requires len(m) == 2 && len(m[0]) == 1 && len(m[1]) == 1
+    ensures result[1][0] == m[1][0] + 1
+{
+    var g = m
+    g[0][0] = 5
+    return g
+}
+
+fn wrong_bounds(m: [[Int]]) -> Int
+    requires len(m) > 0
+{
+    return m[0][0]
+}
+
+fn wrong_eq(a: [[Int]], b: [[Int]])
+    requires len(a) == len(b)
+    ensures a == b
+{
+}
+
+fn wrong_inout(inout g: [[Nat]])
+    requires len(g) > 0 && len(g[0]) > 0
+{
+    g[0][0] = g[0][0] - 1
+}
+
+struct S { m: [[Nat]] }
+
+fn wrong_field(s: S) -> S
+    requires len(s.m) > 0 && len(s.m[0]) > 0
+{
+    var t = s
+    t.m[0][0] = -3
+    return t
+}
+
+fn wrong_opt(m: [[Int]]) -> Option<[[Nat]]> {
+    return Some(m)
+}
+
+fn wrong_contra(m: [[Nat]])
+    ensures 1 == 2
+{
+}
+
+fn wrong_three(m: [[[Nat]]]) -> [[[Nat]]]
+    requires len(m) > 0 && len(m[0]) > 0 && len(m[0][0]) > 0
+{
+    var g = m
+    g[0][0][0] = -1
+    return g
+}
+
+fn right_elem(m: [[Nat]], i: Nat, j: Nat) -> Nat
+    requires i < len(m) && j < len(m[i])
+{
+    return m[i][j]
+}
+
+enum Tree { Leaf(Nat), Node([[Tree]]) }
+
+fn wrong_leaf() -> Tree { return Node([[Leaf(-1)]]) }
+
+fn wrong_same(m: [[Int]], v: Int) -> [[Int]]
+    requires len(m) > 0 && len(m[0]) > 0
+    ensures result == m
+{
+    return m with { [0][0] = v }
+}
+
+fn wrong_loop(m: [[Int]]) -> Int
+    ensures result == len(m)
+{
+    var n = 0
+    for r in m {
+        for x in r {
+            n = n + 1
+        }
+    }
+    return n
+}
+
+fn wrong_grow(m: [[Int]]) -> [[Int]]
+    requires len(m) > 0 && len(m[0]) == 0
+    ensures len(result[0]) == 0
+{
+    var g = m
+    for i in 0..3
+        invariant len(g) == len(m)
+    {
+        g[0] = push(g[0], i)
+    }
+    return g
+}
+
+fn wrong_full(m: [[Int]]) -> Int
+    ensures 1 == 2
+{
+    let g = push(m, array(9223372036854775807, 0))
+    return len(g)
+}
+
+fn right_leaf(t: Tree) -> Nat {
+    match t {
+        Leaf(n) => { return n }
+        Node(g) => {
+            if len(g) > 0 && len(g[0]) > 0 {
+                match g[0][0] {
+                    Leaf(n) => { return n }
+                    _ => {}
+                }
+            }
+            return 0
+        }
+    }
+}

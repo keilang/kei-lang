@@ -1,0 +1,121 @@
+// Arrays of arrays in fields, payloads, `Option`, refinements and tasks.
+import "std/json"
+
+type Nat = Int where self >= 0
+
+struct Item: Json {
+    name: Str,
+    cells: [[Int]],
+    tags: [[Str]],
+}
+
+enum Shape {
+    Dot,
+    Poly([[F64]]),
+    Group([Shape]),
+}
+
+// Sets one cell in place.
+fn set(inout g: [[Int]], y: Int, x: Int, v: Int)
+    requires 0 <= y && y < len(g) && 0 <= x && x < len(g[y])
+    ensures len(g) == len(old(g)) && len(g[y]) == len(old(g)[y]) && g[y][x] == v
+{
+    g[y][x] = v
+}
+
+fn add_to(inout g: [[Str]], y: Int, s: Str)
+    requires 0 <= y && y < len(g)
+    ensures len(g[y]) == len(old(g)[y]) + 1
+{
+    g[y] = push(g[y], s)
+}
+
+fn rows(n: Nat) -> [[Int]]
+    ensures len(result) == n
+{
+    var out: [[Int]] = []
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n && len(out) == i
+        decreases n - i
+    {
+        out = push(out, array(i, i))
+        i = i + 1
+    }
+    return out
+}
+
+fn nats(m: [[Nat]]) -> Nat {
+    if len(m) > 0 && len(m[0]) > 0 {
+        return m[0][0]
+    }
+    return 0
+}
+
+fn total(m: [[[Nat]]]) -> Int {
+    var n = 0
+    for a in m {
+        for b in a {
+            if n < 1000 && len(b) < 1000 {
+                n = n + len(b)
+            }
+        }
+    }
+    return n
+}
+
+fn work(g: [[Str]]) -> [[Str]]
+    ensures len(result) == len(g)
+{
+    return g
+}
+
+fn pick(o: Option<[[Str]]>) -> Int {
+    return match o {
+        Some(g) => len(g),
+        None => -1,
+    }
+}
+
+fn main(io: Io) {
+    var g = [[1, 2], [3], []]
+    if len(g) > 1 && len(g[1]) > 0 {
+        set(&g, 1, 0, 9)
+    }
+    let h = g
+    if len(g) > 0 && len(g[0]) > 1 {
+        g[0][1] = 7
+    }
+    for r in g { println(io, r) }
+    for r in h { println(io, r) }
+    var t = [["a"], ["b", "c"]]
+    let t2 = t
+    if len(t) > 1 {
+        add_to(&t, 1, "d" + "e")
+    }
+    for r in t { println(io, len(r)) }
+    for r in t2 { println(io, len(r)) }
+    for r in rows(3) { println(io, r) }
+    if len(t) == 2 {
+        scope s {
+            let a = s.spawn(work, t)
+            let b = s.spawn(work, t2)
+            let x = a.await
+            let y = b.await
+            println(io, pick(Some(x)) + pick(Some(y)))
+        }
+    }
+    let it = Item { name: "n", cells: g, tags: t }
+    match json.encode(it) {
+        Ok(x) => { println(io, x) }
+        Err(_) => { println(io, "err") }
+    }
+    println(io, nats([[4, 5]]))
+    println(io, total([[[1], []], [[2, 3]]]))
+    let sh = Group([Poly([[1.5], []]), Dot])
+    let sh2 = sh
+    match sh2 {
+        Group(xs) => { println(io, len(xs)) }
+        _ => { println(io, "other") }
+    }
+}

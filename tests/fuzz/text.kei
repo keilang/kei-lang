@@ -421,7 +421,7 @@ fn at(vs: [Int], i: Int) -> Int {
     return 0
 }
 
-// The value of an array local (Kei has no nested arrays).
+// The value of an array local.
 struct Arr {
     xs: [Int],
 }

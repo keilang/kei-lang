@@ -1,0 +1,13 @@
+// A board of two rows, moved cell by cell.
+protocol Board {
+    var cells: [[Int]] = [[0, 0], [1, 0]]
+    var log: [[Int]] = []
+
+    action flip(r in 0..2, c in 0..2)
+        requires 0 <= r && r < len(cells) && 0 <= c && c < len(cells[r])
+    {
+        cells[r][c] = 1 - cells[r][c]
+    }
+
+    invariant rows: len(cells) == 2
+}

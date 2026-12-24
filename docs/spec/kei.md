@@ -135,7 +135,7 @@ replace github.com/alice/vec => ../vec
 | `Bool` | `true`, `false` |
 | `Str` | Immutable byte string. `len(s)` is its length in bytes, `s[i]` the byte at `i` as an `Int`. |
 | `F64` | Finite IEEE 754 binary64 value (no `NaN`, no infinities). |
-| `[T]` | Array with value semantics (reference counted, copied on write). Element types: `Int`, `Bool`, `Str`, `F64`, structs, enums and refinements of them. `[[T]]` is not supported directly; wrap the inner array in a struct. |
+| `[T]` | Array with value semantics (reference counted, copied on write). Element types: any type of a value, arrays included: `[[Int]]` is an array of rows, each with a length of its own, and `g[y][x] = v` changes one cell. |
 | `struct S { f: T, ... }` | Struct, a value type. `struct Span { lo: Int, hi: Int } where self.lo <= self.hi`: the condition holds of every `Span`. |
 | `enum E { A(T, ...), B }` | Enum (algebraic data type). |
 | `type T = B where P` | Refinement type: a base type (`Int`, `Bool`, `Str`, `F64`, `U64` or another refinement) restricted by a predicate over `self`. Storing a value into it is a proof obligation. |
@@ -971,7 +971,7 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 
 Null, exceptions, implicit conversions, overloading, macros, global mutable state, shadowing, semicolons, function pointers at run time, and format strings. There is one way to write each thing.
 
-Not supported yet: nested arrays `[[T]]` (wrap in a struct), `==` on arrays in code, quantifier trigger annotations.
+Not supported yet: `==` on arrays in code, quantifier trigger annotations.
 
 ## Compatibility
 

@@ -567,8 +567,14 @@ fn qualified(n: Str) -> Bool {
     return has_byte(n, '/') || has_byte(n, '.') || has_byte(n, '<')
 }
 
-// Qualified and generic type names are long: their SMT datatypes are
-// `t0`, `t1`, ....
+// Whether the SMT datatype of a type cannot have the type's own name: a
+// qualified or generic name is long, and the others are the names of the
+// built-in types and their arrays (tid_of).
+fn needs_short(n: Str) -> Bool {
+    return qualified(n) || starts(n, "arr_") || n == "int" || n == "bool" || n == "str" || n == "f64" || n == "unit"
+}
+
+// The types of `needs_short` have the SMT datatypes `t0`, `t1`, ....
 fn short_names(inout g: Prog) {
     var used = ix_new()
     ix_put(&used, "int", 0)
@@ -582,7 +588,7 @@ fn short_names(inout g: Prog) {
         invariant 0 <= i && i <= len(g.structs)
         decreases len(g.structs) - i
     {
-        if !qualified(g.structs[i].name) {
+        if !needs_short(g.structs[i].name) {
             ix_put(&used, g.structs[i].name, 0)
         }
         i = i + 1
@@ -592,7 +598,7 @@ fn short_names(inout g: Prog) {
         invariant 0 <= i && i <= len(g.enums)
         decreases len(g.enums) - i
     {
-        if !qualified(g.enums[i].name) {
+        if !needs_short(g.enums[i].name) {
             ix_put(&used, g.enums[i].name, 0)
         }
         i = i + 1
@@ -604,7 +610,7 @@ fn short_names(inout g: Prog) {
         decreases len(g.structs) - i
     {
         let sd = g.structs[i]
-        if qualified(sd.name) && next <= 1000000000 {
+        if needs_short(sd.name) && next <= 1000000000 {
             let c = free_short(used, next)
             next = c + 1
             ix_put(&used, "t" + to_str(c), 0)
@@ -618,7 +624,7 @@ fn short_names(inout g: Prog) {
         decreases len(g.enums) - i
     {
         let ed = g.enums[i]
-        if qualified(ed.name) && next <= 1000000000 {
+        if needs_short(ed.name) && next <= 1000000000 {
             let c = free_short(used, next)
             next = c + 1
             ix_put(&used, "t" + to_str(c), 0)
@@ -8375,6 +8381,26 @@ fn joined(inout g: G, before: State, first: Int, ps: [Path], all: Bool, fuel: In
     return State { env: env, assume: assume, left: "" }
 }
 
+// What the program calls the local `name` at the statement k: `g[..].xs` for the
+// `$place2` that the parser adds for `g[i].xs[j] = v` (see its assign_path).
+fn written(p: parse.P, k: Int, name: Str) -> Str {
+    var at = name
+    var rest = ""
+    var i = k
+    while i >= 0 && starts(at, "$place")
+        decreases i
+    {
+        let s = parse.node(p, i)
+        if s.kind == "var" && s.text == at && len(s.kids) == 2 {
+            let from = parse.node(p, kid(s, 1))
+            rest = (if from.kind == "field" { "." + from.text } else { "[..]" }) + rest
+            at = parse.node(p, kid(from, 0)).text
+        }
+        i = i - 1
+    }
+    return at + rest
+}
+
 fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
     requires fuel >= 0
     decreases fuel
@@ -8403,7 +8429,7 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
             unported(&g, "values of type " + ty)
         }
         if !task {
-            check_place(&g, u, kid(s, 1), st.env, ty, x, "`" + s.text + "` satisfies its type", s.line, s.col, st.assume, fuel - 1)
+            check_place(&g, u, kid(s, 1), st.env, ty, x, "`" + written(p, k, s.text) + "` satisfies its type", s.line, s.col, st.assume, fuel - 1)
         }
         bind(&g, &st, s.text, ty, x.t, fuel - 1)
         if task {
@@ -8496,7 +8522,7 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         let an = arr_name(g.prog, elem)
         let a_snap = st.assume
         vc(&g, "array index in bounds", s.line, s.col, a_snap, "(and (<= 0 " + xi.t + ") (< " + xi.t + " (ln_" + an + " " + ta + ")))")
-        check_place(&g, u, kid(s, 1), st.env, elem, xv, "element of `" + s.text + "` satisfies its type", s.line, s.col, a_snap, fuel - 1)
+        check_place(&g, u, kid(s, 1), st.env, elem, xv, "element of `" + written(p, k, s.text) + "` satisfies its type", s.line, s.col, a_snap, fuel - 1)
         let nt = "(mk_" + an + " (store (dat_" + an + " " + ta + ") " + xi.t + " " + xv.t + ") (ln_" + an + " " + ta + "))"
         bind(&g, &st, s.text, ty, nt, fuel - 1)
         return one(st)
@@ -8511,7 +8537,7 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         if j >= 0 {
             ty = st.env[j].ty
         }
-        check_place(&g, u, kid(s, 0), st.env, ty, x, "`" + s.text + "` satisfies its type", s.line, s.col, st.assume, fuel - 1)
+        check_place(&g, u, kid(s, 0), st.env, ty, x, "`" + written(p, k, s.text) + "` satisfies its type", s.line, s.col, st.assume, fuel - 1)
         bind(&g, &st, s.text, ty, x.t, fuel - 1)
         return one(st)
     }

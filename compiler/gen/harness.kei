@@ -235,10 +235,69 @@ fn gname(g: Prog, t: Str) -> Str {
     if find_type(g, t) >= 0 {
         return "n_" + t
     }
-    if is_array(t) && own_gen(g, elem(t)) {
-        return "a_n_" + elem(t)
+    if own_gen(g, inner_elem(t)) {
+        return element_id(g, t, len(t))
     }
     return tid(g, t)
+}
+
+// The type of the elements of the innermost array of t; t itself if it is not
+// an array.
+fn inner_elem(t: Str) -> Str {
+    var e = t
+    while is_array(e)
+        decreases len(e)
+    {
+        e = elem(e)
+    }
+    return e
+}
+
+fn element_id(g: Prog, t: Str, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 || !is_array(t) {
+        return "n_" + t
+    }
+    return "a_" + element_id(g, elem(t), fuel - 1)
+}
+
+// Adds the types of the elements of t that are arrays, and of their elements.
+fn add_array_elems(t: Str, inout out: [Str]) {
+    var e = t
+    while is_array(e)
+        decreases len(e)
+    {
+        e = elem(e)
+        if is_array(e) && !is_in(out, e) {
+            out = push(out, e)
+        }
+    }
+}
+
+// The arrays that are elements of an array in a declaration.
+fn array_elems(g: Prog) -> [Str] {
+    var out: [Str] = []
+    for s in g.structs {
+        for f in s.fields {
+            add_array_elems(f.ty, &out)
+        }
+    }
+    for e in g.enums {
+        for v in e.variants {
+            for t in v.fields {
+                add_array_elems(t, &out)
+            }
+        }
+    }
+    for f in g.fns {
+        add_array_elems(f.ret, &out)
+        for p in f.params {
+            add_array_elems(p.ty, &out)
+        }
+    }
+    return out
 }
 
 // ---- generators, printers and shrinkers
@@ -273,6 +332,7 @@ pub fn harness_types(g: Prog) -> Str {
         }
         i = i + 1
     }
+    elems = concat_strs(elems, array_elems(g))
     // recursive types (roadmap L3): generators past this depth pick the
     // variant with the fewest fields and empty arrays, so values stay finite
     var o = "static int ktest_depth;\n#define KR_MAX_DEPTH 6\n#define KR_ENUM_CODES 4096\n"
@@ -545,14 +605,22 @@ fn array_gen(g: Prog, et: Str) -> Str {
     let ect = cty(g, et)
     let id = "a_" + eid
     var es = "0"
-    if base(g, et) == "Int" || base(g, et) == "Bool" {
+    if base(g, et) == "Int" || base(g, et) == "Bool" || is_array(et) {
         es = "1"
+    }
+    // the arrays of an array are one level deeper, like the values of a variant:
+    // a tree whose children are in `[[T]]` would be too large otherwise
+    var deeper = ""
+    var back = ""
+    if is_array(et) {
+        deeper = "ktest_depth++; "
+        back = "ktest_depth--; "
     }
     var o = "static kei_arr *kg_" + id + "(void) {\n"
     o = o + "    uint64_t c = ktest_enum ? 1 : ktest_next() % 10; int64_t n = c == 0 || ktest_depth > KR_MAX_DEPTH ? 0 : ktest_enum ? (int64_t)ktest_below(4) : (c < 8 ? (int64_t)(ktest_next() % 6) : (int64_t)(ktest_next() % 24));\n"
     o = o + "    kei_arr *a = kei_arr_alloc(n, sizeof(" + ect + "), 0);\n"
-    o = o + "    for (int64_t i = 0; i < n; i++) ((" + ect + " *)a->data)[i] = kg_" + eid + "();\n"
-    o = o + "    return a;\n}\n"
+    o = o + "    " + deeper + "for (int64_t i = 0; i < n; i++) ((" + ect + " *)a->data)[i] = kg_" + eid + "();\n"
+    o = o + "    " + back + "return a;\n}\n"
     o = o + "static void kp_" + id + "(kei_arr *a) { printf(\"[\"); for (int64_t i = 0; i < a->len; i++) { if (i) printf(\",\"); kp_" + eid + "(((" + ect
         + " *)a->data)[i]); } printf(\"]\"); }\n"
     o = o + "static int kq_" + id + "(kei_arr **out) {\n"
