@@ -1696,6 +1696,9 @@ struct G {
     revealed: [Str],
     oapps: [OApp],
     reveal_facts: [Int],
+    // while a recursion is shown to end: for each element that is read from an
+    // array of recursive values, that it is smaller than the array
+    part_facts: [Int],
     // the facts a `spawn` call produced, and those of each task by the term
     // of its value: what a task ensures is known only at its `await`
     spawn_facts: [Int],
@@ -1718,7 +1721,7 @@ fn new_gen(prog: Prog) -> G {
     return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), facts: array(0, Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
         cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, paths: 1, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "", defining: false, below: [], ghost: false, math: false, whole: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
         pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, in_def: false, def_lits: [], rec_defs: "", rec_defs_proof: "", fits_sels: [],
-        told_all: array(0, ""), revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }), open: false }), reveal_facts: array(0, 0),
+        told_all: array(0, ""), revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }), open: false }), part_facts: array(0, 0), reveal_facts: array(0, 0),
         spawn_facts: array(0, 0), tasks: array(0, TaskF { t: "", facts: array(0, 0) }), skip: "", vunit: 0 }
 }
 
@@ -2682,13 +2685,15 @@ fn expr_body(g: Prog, f: FDecl) -> Int {
     return -1
 }
 
-// A `decreases` value as an Int: values of a recursive type by their size.
+// A `decreases` value as an Int: values of a recursive type, and arrays of
+// them, by their size.
 fn measure(inout g: G, t: Str, ty: Str) -> Str {
     let b = tbase(g.prog, ty)
-    if has(g.prog.rec_types, b) {
-        return "(" + ks_name(b) + " " + t + ")"
+    let size = child_size(g, b, t)
+    if size != "" {
+        return size
     }
-    if struct_of(g.prog, b) >= 0 || enum_of(g.prog, b) >= 0 {
+    if is_arr(b) || struct_of(g.prog, b) >= 0 || enum_of(g.prog, b) >= 0 {
         return "0"
     }
     return t
@@ -2870,9 +2875,9 @@ fn type_facts_strings(inout g: G, ty: Str, t: Str, fuel: Int) -> [Str]
         if g.wf_body && !g.whole {
             return out
         }
-        // the elements of an array of a recursive type carry no facts:
-        // `wf_T` of the enclosing value cannot speak of them
-        if has(g.prog.rec_types, tbase(g.prog, e)) && !g.whole {
+        // the elements of an array of a recursive type carry no facts, at any
+        // depth: `wf_T` of the enclosing value cannot speak of them
+        if of_recursive(g.prog, e) && !g.whole {
             return out
         }
         let q = g.qdepth
@@ -3026,7 +3031,7 @@ fn type_facts_plain(inout g: G, ty: Str, t: Str, base_sels: [Str], inout out: [T
         if g.wf_body && !g.whole {
             return true
         }
-        if has(g.prog.rec_types, tbase(g.prog, e)) {
+        if of_recursive(g.prog, e) {
             return true
         }
         let q = g.qdepth
@@ -4168,8 +4173,11 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         // an element of a recursive type: its facts are not under the
         // array's quantifier, so state them here (code only)
         let eb = tbase(g.prog, elem)
-        if has(g.prog.rec_types, eb) && !inspec {
-            push_type_fact(&g, &assume, "(=> (and (<= 0 " + i.t + ") (< " + i.t + " (ln_" + an + " " + a.t + "))) (" + wf_name(eb) + " " + t + "))")
+        let within = "(and (<= 0 " + i.t + ") (< " + i.t + " (ln_" + an + " " + a.t + ")))"
+        note_part(&g, a.t, "[" + elem + "]", t, within)
+        if of_recursive(g.prog, eb) && !inspec {
+            let fits = if is_arr(eb) { length_fact(g.math, arr_name(g.prog, arr_elem(eb)), t) } else { "(" + wf_name(eb) + " " + t + ")" }
+            push_type_fact(&g, &assume, "(=> " + within + " " + fits + ")")
         }
         return t2(t, elem)
     }
@@ -4181,6 +4189,17 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             unported(&g, "nesting too deep")
             return t2("true", "Bool")
         }
+        // that the calls below end is shown for any one number of the range: an
+        // obligation cannot speak of a variable that is bound outside it
+        if g.mgrp >= 0 {
+            let c = fresh_const(&g, n.text, "Int")
+            var one = env
+            env_set(&one, n.text, c, "Int")
+            var inner = assume
+            push_fact(&g, &inner, "(and (<= " + lo.t + " " + c + ") (< " + c + " " + hi.t + "))")
+            let _ = eval(&g, u, kid(n, 2), one, &inner, true, fuel - 1)
+        }
+        let asked = g.vcs
         let qv = "q$" + to_str(q)
         g.qdepth = q + 1
         var env2 = env
@@ -4188,6 +4207,9 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         var scratch = array(0, 0)
         let b = eval(&g, u, kid(n, 2), env2, &scratch, true, fuel - 1)
         g.qdepth = q
+        if g.mgrp >= 0 {
+            g.vcs = asked
+        }
         // facts produced inside the body are scoped to it
         var tb = b.t
         if len(scratch) > 0 {
@@ -6325,6 +6347,7 @@ fn smaller(inout g: G, f: FDecl, cenv: [Bind], fit: [T2], line: Int, col: Int, a
     let d = read_for(&g, f, f.dec, cenv, fit, false, &a, fuel - 1)
     let callee = measure(&g, d.t, d.ty)
     let m = g.mterm
+    a = append(a, g.part_facts)
     vc(&g, "termination: `decreases` of `" + f.name + "` gets smaller", line, col, a, "(and (<= 0 " + m + ") (< " + callee + " " + m + "))")
 }
 
@@ -9033,12 +9056,52 @@ fn entry_state(inout g: G, f: FDecl, fuel: Int) -> State
 
 // The obligations of function fi.
 // The size of a direct part of a recursive value ("" if the part is not
-// recursive itself).
+// recursive itself, nor an array of such values).
 fn child_size(g: G, ft: Str, sel: Str) -> Str {
+    if is_arr(ft) && of_recursive(g.prog, ft) {
+        let size = "(" + ks_name(tbase(g.prog, ft)) + " " + sel + ")"
+        return "(ite (<= 1 " + size + ") " + size + " 1)"
+    }
     if has(g.prog.rec_types, ft) {
         return "(" + ks_name(ft) + " " + sel + ")"
     }
     return ""
+}
+
+// Whether t is a recursive type, an array of one, an array of such arrays, and
+// so on.
+fn of_recursive(g: Prog, t: Str) -> Bool {
+    var e = tbase(g, t)
+    while is_arr(e)
+        decreases len(e)
+    {
+        e = substr(e, 1, len(e) - 1)
+    }
+    return has(g.rec_types, e)
+}
+
+// The size of an array of recursive values: 1 plus the sizes of its elements.
+// The solver cannot work with a sum over an array of any length, so the
+// function `ks_[T]` is only declared, and `child_size` takes 1 where it would be
+// less. That an element is smaller is told where one is read (`note_part`).
+// Laws for all arrays would do too, but with a law the solver finds no
+// counterexample to a recursion that does not end.
+fn array_size(g: G, name: Str, t: Str) -> Def {
+    let sort = arr_name(g.prog, arr_elem(t))
+    return Def { name: name, head: "", body: "", before: "(declare-fun " + name + " (" + sort + ") Int)\n", axioms: "", declared: "", equation: "" }
+}
+
+// Notes that the element x of the array a, of type ta, is smaller than a, if it
+// is `within` it. Finitely many elements have a finite sum of sizes, so this is
+// true of all values of the solver, also of those that break the types' `where`.
+fn note_part(inout g: G, a: Str, ta: Str, x: Str, within: Str) {
+    let whole = child_size(g, ta, a)
+    if g.mgrp >= 0 && g.qdepth == 0 && whole != "" {
+        var fs = g.part_facts
+        let part = child_size(g, arr_elem(tbase(g.prog, ta)), x)
+        push_fact(&g, &fs, "(=> " + within + " (< " + part + " " + whole + "))")
+        g.part_facts = fs
+    }
 }
 
 // `k`, or `(+ k parts..)`.
@@ -9315,8 +9378,8 @@ fn prepare_rec(inout g: G, own: Int, said: [Str], fuel: Int)
     g.in_def = true
     var defs = array(0, no_def())
     var axioms = ""
-    // each round defines one more of the names: there are four to a type and
-    // one to a spec fn
+    // each round defines one more of the names: there are four to a type, one
+    // to an array of its values and one to a spec fn
     var left = fuel
     while left > 0 && len(defs) < len(names)
         decreases left
@@ -9357,6 +9420,11 @@ fn prepare_rec(inout g: G, own: Int, said: [Str], fuel: Int)
         order = push(push(order, "|mw_" + rts[i] + "|"), "|cw_" + rts[i] + "|")
     }
     order = append_strs(order, hidden)
+    for i in 0..len(names) {
+        if starts(names[i], "|ks_[") {
+            order = push(order, names[i])
+        }
+    }
     var before = ""
     var heads = ""
     var bodies = ""
@@ -9432,6 +9500,9 @@ fn define(inout g: G, own: Int, name: Str, fuel: Int) -> Def
         return Def { name: name, head: "", body: "", before: "", axioms: "(assert " + law + ")\n", declared: "", equation: "" }
     }
     let x = " ((x$ " + sort(g.prog, n) + "))"
+    if kind == "ks" && is_arr(n) {
+        return array_size(g, name, n)
+    }
     if kind == "ks" {
         let app = "(" + name + " x$)"
         let axiom = "(assert (forall" + x + " (! (<= 0 " + app + ") :pattern (" + app + "))))\n"
@@ -9873,6 +9944,7 @@ fn kept(inout g: G, f: FDecl, value: T2, known: [Int], fuel: Int)
     }
     let facts = type_facts_strings(&g, f.ret, value.t, fuel)
     let at = parse.node(unit_p(prog, f.unit), expr_body(prog, f))
+    assume = append(assume, g.part_facts)
     for i in 0..len(facts) {
         vc(&g, "value of `" + f.name + "` satisfies its type", at.line, at.col, assume, facts[i])
     }

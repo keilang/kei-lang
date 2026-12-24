@@ -514,7 +514,7 @@ fn digit_sum(n: Int) -> Int
 }
 ```
 
-`decreases` には再帰型の値も書けます。再帰呼び出しでは引数の値の一部（`match` で取り出した子）を渡す必要があり、検証器は値の大きさで減少を確かめます。`spec fn` も `decreases` を付ければ再帰できます。帰納法が必要な性質は、`requires`/`ensures` と `decreases` を持つ関数（補題）として書き、呼び出して使います。
+`decreases` には再帰型の値も書けます。再帰呼び出しでは引数の値の一部（`match` で取り出した子）を渡す必要があり、検証器は値の大きさで減少を確かめます。配列の要素も、その配列を持つ値の一部です。子を `[Tree]` で持つ木は、`for x in kids` の中で自分を呼べばたどれます（[ADR 0148](adr/0148-an-element-is-smaller-than-its-array.md)）。再帰型の配列も `decreases` に書けます。`spec fn` も `decreases` を付ければ再帰できます。帰納法が必要な性質は、`requires`/`ensures` と `decreases` を持つ関数（補題）として書き、呼び出して使います。
 
 ```kei fragment
 spec fn has(t: Tree, x: Int) -> Bool decreases t {

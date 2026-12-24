@@ -1,0 +1,6 @@
+[
+  {"name": "a tree whose children are in arrays is walked by recursion", "args": ["run", "--strict", "tests/v25/document.kei"], "exit": 0, "stdout": "[1,[[\"a\",2][]],{k:[];}]\nfalse\ntrue\n"},
+  {"name": "every part of the tree is freed", "args": ["run", "--no-verify", "tests/v25/document.kei"], "env": {"KEI_CC": "cc -DKEI_TRACK_ALLOC -fsanitize=address,undefined"}, "exit": 0, "stdout": "[1,[[\"a\",2][]],{k:[];}]\nfalse\ntrue\n", "stderr_has": ["kei-alloc: live=0"]},
+  {"name": "a recursion over an array that does not end has a counterexample", "args": ["verify", "--no-replay", "tests/v25/endless.kei"], "exit": 1, "stderr_has": ["endless.kei:7:30: error[K0301]: in `again`: cannot prove termination", "counterexample: t = Node([]), xs = []", "in `swap`: cannot prove termination"]},
+  {"name": "kei explain K0215 names arrays", "args": ["explain", "K0215"], "exit": 0, "stdout_has": ["or an array of such values"]}
+]

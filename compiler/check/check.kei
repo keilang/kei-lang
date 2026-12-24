@@ -2220,8 +2220,9 @@ fn inout_names(f: FDecl) -> [Str] {
     return out
 }
 
-// A `decreases` measure: an Int, or a struct or enum value (its size: the
-// verifier checks that each recursive call gets a strictly smaller part).
+// A `decreases` measure: an Int, a struct or enum value, or an array of such
+// values (by their size: the verifier checks that each recursive call gets a
+// strictly smaller part).
 fn check_measure(inout c: Ck, k: Int, fuel: Int)
     requires fuel >= 0
 {
@@ -2230,11 +2231,16 @@ fn check_measure(inout c: Ck, k: Int, fuel: Int)
     if t == "" || compatible(c, "Int", t) {
         return
     }
-    let b = base(c.prog, t)
+    var b = base(c.prog, t)
+    while is_array(b)
+        decreases len(b)
+    {
+        b = substr(b, 1, len(b) - 1)
+    }
     if is_named(b) && (enum_inst(c.prog, b).name != "" || struct_inst(c.prog, b).name != "") {
         return
     }
-    err(&c, "K0202", k, "`decreases` needs an Int or a struct or enum value, found " + t)
+    err(&c, "K0202", k, "`decreases` needs an Int, a struct or enum value, or an array of such values, found " + t)
 }
 
 // In an `ensures`, `result` is what the function returns: a parameter of a

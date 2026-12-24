@@ -135,7 +135,7 @@ replace github.com/alice/vec => ../vec
 | `Bool` | `true`, `false` |
 | `Str` | Immutable byte string. `len(s)` is its length in bytes, `s[i]` the byte at `i` as an `Int`. |
 | `F64` | Finite IEEE 754 binary64 value (no `NaN`, no infinities). |
-| `[T]` | Array with value semantics (reference counted, copied on write). Element types: any type of a value, arrays included: `[[Int]]` is an array of rows, each with a length of its own, and `g[y][x] = v` changes one cell. |
+| `[T]` | Array with value semantics (reference counted, copied on write). The elements can be arrays: each row of a `[[Int]]` has a length of its own, and `g[y][x] = v` changes one cell. |
 | `struct S { f: T, ... }` | Struct, a value type. `struct Span { lo: Int, hi: Int } where self.lo <= self.hi`: the condition holds of every `Span`. |
 | `enum E { A(T, ...), B }` | Enum (algebraic data type). |
 | `type T = B where P` | Refinement type: a base type (`Int`, `Bool`, `Str`, `F64`, `U64` or another refinement) restricted by a predicate over `self`. Storing a value into it is a proof obligation. |
@@ -453,7 +453,7 @@ fn clamp(x: Int, lo: Int, hi: Int) -> Int
 
 ### Recursion and termination
 
-A recursive function (also mutually recursive, also `spec fn`) needs `decreases` (`K0215`). The measure is an `Int` that is non-negative and smaller at each recursive call, or a value of a recursive type whose parts are passed at each recursive call.
+A recursive function (also mutually recursive, also `spec fn`) needs `decreases` (`K0215`). The measure is an `Int` that is non-negative and smaller at each recursive call, or a value of a recursive type (or an array of such values) whose parts are passed at each recursive call. An element is a part of its array.
 
 ```kei
 fn digit_sum(n: Int) -> Int
