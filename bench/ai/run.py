@@ -19,6 +19,8 @@ decides whether that passes.
   run.py score OUT        score the answers again
   run.py report OUT       summarize as Markdown
   run.py rows OUT         one line per run, tab-separated
+  run.py history          the table of results/README.md, from every .tsv file
+                          that `rows` wrote in results/ (--write puts it there)
   run.py errors OUT       what `check` reported each time it was not clean
   run.py serve DIR N      the server of `check`, started by the CLI
 
@@ -188,6 +190,8 @@ def run_one(job, args, system, stop):
     if os.path.exists(d):
         os.rename(d, f"{d}.incomplete-{int(time.time())}")
     os.makedirs(os.path.join(d, "cwd"))
+    with open(os.path.join(d, "kei.txt"), "w") as f:
+        f.write(args.version)
     config = {"mcpServers": {"kei": {"command": sys.executable, "args": [os.path.abspath(__file__), "serve", d, str(args.checks)], "env": {k: os.environ[k] for k in ("PATH", "HOME", "KEI") if k in os.environ}}}}
     if args.kei_home:
         config["mcpServers"]["kei"]["env"]["HOME"] = args.kei_home
@@ -219,6 +223,28 @@ def run_one(job, args, system, stop):
     print(f"{line_of(row)}, {used:.0%} of the limit", flush=True)
 
 
+def kei_version():
+    """The kei that is measured: `v0.3.0`, or `v0.3.0+95a98ee` for one built in
+    this checkout from a later commit."""
+    kei = os.path.abspath(scorer.kei())
+    version = "v" + subprocess.run([kei, "--version"], capture_output=True, text=True, check=True).stdout.split()[-1]
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=scorer.ROOT, capture_output=True, text=True).stdout.split()
+
+    if kei.startswith(os.path.join(scorer.ROOT, "target") + os.sep) and version not in git("tag", "--points-at", "HEAD"):
+        version += "".join("+" + c for c in git("describe", "--always", "--dirty", "--exclude", "*"))
+    return version
+
+
+def measured_kei(d):
+    path = os.path.join(d, "kei.txt")
+    if not os.path.exists(path):
+        return None
+    with open(path) as f:
+        return f.read()
+
+
 def line_of(row):
     return f"{'PASS' if row['pass'] else 'fail'} {row['model']} {row['effort']} {row['task']} r{row['rep']}: {len(row['clean'])} checks, {row['output_tokens']} tokens, {row['seconds']:.0f} s"
 
@@ -235,7 +261,7 @@ def summary(d, model, effort, task, rep, checks, seconds, late):
     api_ms = (result or {}).get("duration_api_ms")
     cost = (result or {}).get("total_cost_usd")
     row = {
-        "model": model, "effort": effort, "task": os.path.basename(task)[:-4], "path": os.path.relpath(task, HERE), "rep": rep, "checks_allowed": checks,
+        "kei": measured_kei(d), "model": model, "effort": effort, "task": os.path.basename(task)[:-4], "path": os.path.relpath(task, HERE), "rep": rep, "checks_allowed": checks,
         "served": models, "late": late, "stop_reason": (result or {}).get("stop_reason"), "turns": (result or {}).get("num_turns"),
         "seconds": round(seconds, 1), "api_seconds": None if api_ms is None else round(api_ms / 1000, 1),
         "output_tokens": usage.get("output_tokens"), "thinking_tokens": (usage.get("output_tokens_details") or {}).get("thinking_tokens"),
@@ -272,6 +298,7 @@ def run(args):
         names = [f for f in names if any(f == w or f == w + ".kei" or f.startswith(w + "-") for w in want)]
     tasks = [os.path.join(folder, f) for f in names]
     args.out = os.path.abspath(args.out)
+    args.version = kei_version()
     system = SYSTEM.format(work=CHANGE if args.dir == "upkeep" else WRITE, checks=args.checks, spec=scorer.kei_spec())
     jobs = []
     order = random.Random(1)
@@ -350,14 +377,54 @@ def by_chance(rows, a, b, key):
     return sum(p for total, p in chances.items() if abs(total - middle) >= abs(seen - middle) - 1e-9)
 
 
-COLUMNS = ("effort", "path", "rep", "model", "pass", "first", "checks", "late", "output_tokens", "thinking_tokens", "api_seconds", "seconds", "kei_seconds", "cost_usd")
+COLUMNS = ("kei", "effort", "path", "rep", "model", "pass", "first", "checks", "late", "output_tokens", "thinking_tokens", "api_seconds", "seconds", "kei_seconds", "cost_usd")
 
 
 def rows(out):
     print("\t".join(COLUMNS))
     for _, row in records(out):
         row["checks"] = "".join("+" if c else "-" for c in row["clean"])
-        print("\t".join(str(row[c]) for c in COLUMNS))
+        print("\t".join(str(row.get(c)) for c in COLUMNS))
+
+
+RESULTS = os.path.join(HERE, "results")
+HISTORY = ("<!-- history -->\n", "<!-- /history -->\n")
+
+
+def history():
+    """One line for each measurement, the oldest first. A task counts once
+    however often it was repeated: three passes in four runs are 0.75."""
+    lines = ["| kei | Measured | Model | Effort | Tasks | Passed | On the first check | Output tokens per task |", "|---|---|---|---|---|---|---|---|"]
+    for name in sorted(f for f in os.listdir(RESULTS) if f.endswith(".tsv")):
+        with open(os.path.join(RESULTS, name)) as f:
+            head, *runs = [l.rstrip("\n").split("\t") for l in f]
+        groups = defaultdict(lambda: defaultdict(list))
+        for run in runs:
+            row = dict(zip(head, run))
+            folder, task = row["path"].split("/", 1)
+            groups[(row["kei"], folder, row["effort"], row["model"])][task].append(row)
+        folders = ("tasks", "hard", "upkeep")
+        for (kei, folder, effort, model), tasks in sorted(groups.items(), key=lambda g: (g[0][0], folders.index(g[0][1]), g[0][2] != "medium", g[0][2:])):
+
+            def share(key):
+                passed = sum(sum(r[key] == "True" for r in rs) / len(rs) for rs in tasks.values())
+                return f"{passed:.2f}".rstrip("0").rstrip(".") + f"/{len(tasks)} ({passed / len(tasks):.0%})"
+
+            tokens = [[int(r["output_tokens"]) for r in rs if r["output_tokens"] != "None"] for rs in tasks.values()]
+            means = [sum(t) / len(t) for t in tokens if t]
+            lines.append(f"| {kei} | [{name[:10]}]({name}) | {model} | {effort} | `{folder}/` | {share('pass')} | {share('first')} | {sum(means) / len(means):,.0f} |")
+    return "\n".join(lines) + "\n"
+
+
+def show_history(write):
+    if not write:
+        print(history(), end="")
+        return
+    path = os.path.join(RESULTS, "README.md")
+    with open(path) as f:
+        before, rest = f.read().split(HISTORY[0])
+    with open(path, "w") as f:
+        f.write(before + HISTORY[0] + history() + HISTORY[1] + rest.split(HISTORY[1])[1])
 
 
 def errors(out):
@@ -438,9 +505,12 @@ def main():
     r.add_argument("--kei-home", help="HOME for kei, to keep its caches apart")
     for name in ("collect", "score", "report", "rows", "errors"):
         sub.add_parser(name).add_argument("out")
+    sub.add_parser("history").add_argument("--write", action="store_true")
     args = p.parse_args()
     if args.command == "run":
         return run(args)
+    if args.command == "history":
+        return show_history(args.write)
     return {"collect": collect, "score": rescore, "report": report, "rows": rows, "errors": errors}[args.command](args.out)
 
 

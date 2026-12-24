@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 追加
+- AI ベンチの結果を、kei の版ごとに 1 つの表に並べるようにした（ロードマップ X18）。`bench/ai/run.py history` が表を作る。リリースの手順を `CONTRIBUTING.md` に書いた。既存のファイルを直す 13 問も測り（ロードマップ X14）、Claude Opus 5.6 が全問に合格した。
 - `inout` の引数を持つ関数も `kei test` で確かめるようにした（ロードマップ V28、ADR 0154）。`kei verify` はその反例を動かし、`kei review` は変更の前後の結果を比べる。証明書では `+tested` が付く。
 - ファイル・通信・プロセスを扱う `extern` を、kei 自身のテストで模型と比べて確かめるようにした（ロードマップ V27、ADR 0151）。証明書の `trusted_externs` には `tested(20000, 1) by tests/externs/files of kei` のように載る。`--no-verify` のビルドは、`extern` の契約も呼ぶたびに確かめる。
 - 引数にも結果にも出てこない型引数を、宣言した所で `K0219` にする（ロードマップ V26、ADR 0150）。そういう関数は、どう書いても呼べない。
