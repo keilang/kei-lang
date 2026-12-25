@@ -145,7 +145,7 @@ fn wrong_some(n: Int) {
 }
 
 fn wrong_any(k: fn(Int) -> Int, n: Int) {
-    assert forall i in 0..n: k(i) >= 0
+    assert forall i in 0..n: k(i) > 0
 }
 
 fn wrong_neighbours(a: [Int], n: Int, k: fn(Int) -> Int)
