@@ -754,6 +754,39 @@ fn std_with(name: Str) -> [Str] {
     return out
 }
 
+// The standard package that a file means by the name `alias`, or "".
+fn std_named(alias: Str) -> Str {
+    for path in stdlib.packages() {
+        if migrate.default_alias(path) == alias {
+            return path
+        }
+    }
+    return ""
+}
+
+// Whether the name `w` at column `col` is followed by a `.`.
+fn qualifies(line: Str, col: Int, w: Str) -> Bool
+    requires len(line) <= big() && len(w) <= big()
+{
+    let cs = chars(line)
+    let end = if 1 <= col && small(col) { col - 1 + width(w) } else { -1 }
+    return 0 <= end && end < len(cs) && is_byte(cs[end], '.')
+}
+
+// The import of the standard package that a file means by the name `w`.
+fn missing_import(ls: [Str], w: Str) -> Option<Fix> {
+    let path = std_named(w)
+    if path == "" {
+        return None
+    }
+    let imps = import_lines(ls)
+    let last = if len(imps) > 0 { imps[len(imps) - 1].line } else { -1 }
+    if last < -1 || !small(last) {
+        return None
+    }
+    return fixed("add `import \"" + path + "\"`", one(new_import(path, last)))
+}
+
 // A call of the function `w`, which is unknown but which one standard
 // package has: named through the package, with its import.
 fn std_function(ls: [Str], l: Int, col: Int, w: Str) -> Option<Fix>
@@ -796,6 +829,10 @@ fn alias_of(imps: [Imp], path: Str) -> Str {
 // The hint of `d`, or for an unknown function that several standard packages
 // have, the names it can be called by: which is meant, only the writer knows.
 fn std_hint(d: load.Diag, src: Str) -> Str {
+    if starts(d.msg, "no import is named") {
+        let path = std_named(match quoted(d.msg) { Some(x) => x, None => "" })
+        return if path == "" { d.hint } else { "add `import \"" + path + "\"` at the top of the file" }
+    }
     if d.code != "K0201" || d.hint != "" || !starts(d.msg, "unknown function") {
         return d.hint
     }
@@ -1033,51 +1070,54 @@ fn main_io(ls: [Str], l: Int) -> Option<Fix>
     return fixed(what, es)
 }
 
-// `recv.println(args)` → `println(recv, args)`: col is the column of the dot.
-fn method_println(line: Str, n: Int, col: Int) -> Option<Fix> {
-    if !small(col) || col < 2 || len(line) > big() {
+// Where the value that ends before cs[end] starts: a variable with fields and
+// indexes (`r.rows[i]`), or -1.
+fn receiver_start(cs: [Str], end: Int) -> Int
+    requires 0 <= end && end <= len(cs)
+    ensures -1 <= result && result < end
+{
+    var s = end
+    var depth = 0
+    while s > 0 && (depth > 0 || is_word(cs[s - 1]) || is_byte(cs[s - 1], '.') || is_byte(cs[s - 1], ']'))
+        invariant 0 <= s && s <= end && 0 <= depth && depth <= end - s
+        decreases s
+    {
+        s = s - 1
+        if is_byte(cs[s], ']') {
+            depth = depth + 1
+        } else if is_byte(cs[s], '[') && depth > 0 {
+            depth = depth - 1
+        }
+    }
+    return if s < end && depth == 0 { s } else { -1 }
+}
+
+// `x.f(args)` → `f(x, args)`: col is the column of the dot.
+fn method_call(line: Str, n: Int, col: Int) -> Option<Fix> {
+    if !small(col) || len(line) > big() {
         return None
     }
     let cs = chars(line)
     let dot = col - 1
-    let call = ".println("
-    if dot < 0 || dot > len(cs) || !chars_start(cs, dot, call) {
+    if dot < 1 || dot >= len(cs) || !is_byte(cs[dot], '.') {
         return None
     }
-    match word_at(line, col - 1) {
-        Some(x) => {
-            if x.e != col {
-                return None
-            }
-            let recv = substr_chars(cs, x.s - 1, dot)
-            let after = dot + width(call)
-            var text = "println(" + recv + ", "
-            if after < len(cs) && cs[after] == ")" {
-                text = "println(" + recv
-            }
-            return fixed("`println` takes the capability as its first argument: `println(" + recv + ", ...)`", one(edit(n, x.s, after + 1, text)))
-        }
-        None => {
-            return None
-        }
-    }
-}
-
-// The characters cs[a..b] as a string.
-fn substr_chars(cs: [Str], a: Int, b: Int) -> Str {
-    var o = ""
-    var i = a
-    if i < 0 {
-        i = 0
-    }
-    while i < b && i < len(cs)
-        invariant 0 <= i
-        decreases len(cs) - i
+    let s = receiver_start(cs, dot)
+    var open = dot + 1
+    while open < len(cs) && is_word(cs[open])
+        invariant dot < open && open <= len(cs)
+        decreases len(cs) - open
     {
-        o = o + cs[i]
-        i = i + 1
+        open = open + 1
     }
-    return o
+    if s < 0 || open >= len(cs) || !is_byte(cs[open], '(') {
+        return None
+    }
+    let recv = join(cs, s, dot)
+    let f = join(cs, dot + 1, open)
+    let none = open + 1 < len(cs) && is_byte(cs[open + 1], ')')
+    return fixed("write `" + recv + "." + f + "(..)` as `" + f + "(" + recv + (if none { "" } else { ", .." }) + ")`",
+        one(edit(n, s + 1, open + 2, f + "(" + recv + (if none { "" } else { ", " }))))
 }
 
 fn min(a: Int, b: Int) -> Int {
@@ -1196,26 +1236,9 @@ fn syntax(d: load.Diag, ls: [Str], l: Int, col: Int) -> Option<Fix>
             return fixed("write `" + target + "--` as `" + target + " = " + target + " - 1`", one(edit(n, 1, whole, ind + target + " = " + target + " - 1")))
         }
     }
-    // `xs.len()` (method call)
-    var p = 0
-    while p < len(lc) && !chars_start(lc, p, ".len()")
-        invariant 0 <= p && p <= len(lc)
-        decreases len(lc) - p
-    {
-        p = p + 1
-    }
-    if p < len(lc) {
-        var s = p
-        while s > 0 && (is_word(lc[s - 1]) || is_byte(lc[s - 1], '.'))
-            invariant 0 <= s && s <= p
-            decreases s
-        {
-            s = s - 1
-        }
-        let recv = join(lc, s, p)
-        if recv != "" {
-            return fixed("write `" + recv + ".len()` as `len(" + recv + ")`", one(edit(n, s + 1, s + 1 + (p - s) + 6, "len(" + recv + ")")))
-        }
+    // `r.rows.len()`: a method call of a part of a variable
+    if starts(d.msg, "values have no methods") {
+        return method_call(line, n, col)
     }
     // `if x = 1` (assignment in a condition)
     if (starts(t, "if ") || starts(t, "while ")) && contains(d.msg, "found `=`") {
@@ -1318,7 +1341,13 @@ fn unknown_name(d: load.Diag, src: Str, ls: [Str], l: Int, col: Int) -> Option<F
                 cands = append(cands, declared_after(src, "type"))
                 return did_you_mean(line, n, col, w, cands)
             }
+            if starts(d.msg, "no import is named") {
+                return missing_import(ls, w)
+            }
             if starts(d.msg, "unknown variable") {
+                if qualifies(line, col, w) && std_named(w) != "" {
+                    return missing_import(ls, w)
+                }
                 if w == "and" {
                     return some_edits("write `and` as `&&`", replace_all(line, n, col, w, "&&"))
                 }
@@ -1381,10 +1410,9 @@ fn types(d: load.Diag, ls: [Str], l: Int, col: Int) -> Option<Fix>
 {
     let line = ls[l]
     let n = l + 1
-    // `con.println(x)` (a method call): `println` takes the capability as
-    // its first argument
-    if starts(d.msg, "cannot access field `println` of ") {
-        return method_println(line, n, col)
+    // `con.println(x)`: a method call of a variable
+    if starts(d.msg, "values have no methods") {
+        return match word_at(line, col) { Some(x) => method_call(line, n, x.e), None => None }
     }
     // `"a" + n`: numbers are converted explicitly
     if starts(d.msg, "cannot concatenate Str with Int") || starts(d.msg, "cannot concatenate Int with Str") {

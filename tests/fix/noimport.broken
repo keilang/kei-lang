@@ -1,0 +1,13 @@
+struct Report {
+    paths: strmap.Map<Int>,
+    names: [Str],
+}
+
+fn main(io: Io) {
+    let r = Report { paths: strmap.new(), names: ["b", "a"] }
+    let sorted = arrays.sort(r.names)
+    if r.names.len() > 0 && sorted.len() > 0 {
+        io.println(sorted[0] + strings.trim_space(" c "))
+    }
+    println(io, to_str(strmap.size(r.paths)))
+}

@@ -160,6 +160,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0156](0156-quantifiers-in-goals-and-definitions.md) | 証明する `forall` に既知の事実を混ぜず、`forall` を持つ定義は等式として伝える | 採用 |
 | [0157](0157-sort-by-merging.md) | `arrays.sort` は併合ソートにする | 採用 |
 | [0158](0158-places-as-inout-arguments.md) | 変数の中の場所を、`inout` の引数に渡す | 採用 |
+| [0159](0159-a-package-without-an-import.md) | `import` のないパッケージの名前も、名前として読む | 採用 |
 
 ## 書き方
 

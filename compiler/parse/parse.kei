@@ -135,7 +135,7 @@ fn ident_at(toks: [lex.Token], pos: Int) -> Str
 
 // The position n tokens ahead, stopping at the final Eof.
 fn ahead(toks: [lex.Token], pos: Int, n: Int) -> Int
-    requires wf(toks) && 0 <= pos && pos < len(toks) && 0 <= n && n <= 3
+    requires wf(toks) && 0 <= pos && pos < len(toks) && 0 <= n && n <= 4
     ensures 0 <= result && result < len(toks)
 {
     if pos + n < len(toks) {
@@ -145,7 +145,7 @@ fn ahead(toks: [lex.Token], pos: Int, n: Int) -> Int
 }
 
 fn sym_ahead(toks: [lex.Token], pos: Int, n: Int, s: Str) -> Bool
-    requires wf(toks) && 0 <= pos && pos < len(toks) && 0 <= n && n <= 3
+    requires wf(toks) && 0 <= pos && pos < len(toks) && 0 <= n && n <= 4
 {
     let q = ahead(toks, pos, n)
     return is_sym(toks, q, s)
@@ -324,7 +324,28 @@ fn last_part(s: Str, sep: Int, dash: Bool) -> Str {
     return o
 }
 
-// A name that may be qualified by an imported package: `pkg.name`.
+// Whether the `.` at p.pos goes on to a call `.f(` or to a struct literal
+// `.T { a:`, which nothing but a name of a package can: values have no
+// methods. (Of scopes, tasks and channels, which do, see postfix.)
+fn goes_on(toks: [lex.Token], p: P) -> Bool
+    requires good(toks, p)
+{
+    let m = ident_at(toks, ahead(toks, p.pos, 1))
+    if m == "" || is_scope_word(m) {
+        return false
+    }
+    return sym_ahead(toks, p.pos, 2, "(")
+        || (is_upper_start(m) && sym_ahead(toks, p.pos, 2, "{") && ident_at(toks, ahead(toks, p.pos, 3)) != "" && sym_ahead(toks, p.pos, 4, ":"))
+}
+
+// What a scope and a channel can be asked to do.
+fn is_scope_word(f: Str) -> Bool {
+    return f == "spawn" || f == "cancel" || f == "channel" || f == "send" || f == "recv"
+}
+
+// A name that may be qualified by a package: `pkg.name`. Where a value cannot
+// have the same form, a package that is not imported is read as well: the
+// checker says that the import is missing.
 fn qident(toks: [lex.Token], inout p: P, what: Str) -> Str
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
@@ -335,7 +356,7 @@ fn qident(toks: [lex.Token], inout p: P, what: Str) -> Str
     if p.failed {
         return ""
     }
-    if contains(p.aliases, n) && is_sym(toks, p.pos, ".") {
+    if is_sym(toks, p.pos, ".") && (contains(p.aliases, n) || what != "name" || goes_on(toks, p)) {
         let m = ident_at(toks, p.pos + 1)
         if m != "" {
             bump(toks, &p)
@@ -969,7 +990,11 @@ fn postfix(toks: [lex.Token], inout p: P) -> Int
             if p.failed {
                 return -1
             }
-            if (f == "spawn" || f == "cancel" || f == "channel" || f == "send" || f == "recv") && is_sym(toks, p.pos, "(") {
+            if !is_scope_word(f) && is_sym(toks, p.pos, "(") {
+                fail_at(&p, "K0110", t.line, t.col, no_methods("the value", f))
+                return -1
+            }
+            if is_scope_word(f) && is_sym(toks, p.pos, "(") {
                 // `s.spawn(f, x)`, `s.cancel()` and `s.channel(n)` on a scope
                 // (roadmap C1, C2); `c.send(v)` and `c.recv()` on a channel end
                 bump(toks, &p)
@@ -1239,6 +1264,11 @@ fn place_after(toks: [lex.Token], inout p: P, v: Str) -> Int
         }
     }
     return e
+}
+
+// What is wrong with `x.f(..)`.
+pub fn no_methods(x: Str, f: Str) -> Str {
+    return "values have no methods: `" + f + "` is a function that takes " + x + " as an argument"
 }
 
 fn is_upper_start(s: Str) -> Bool {

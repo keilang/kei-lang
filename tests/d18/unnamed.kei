@@ -1,0 +1,8 @@
+// A package that no import names, and a call written as a method.
+
+fn f(s: Str) -> Str {
+    let a = shop.price(s)
+    let b = shop.price(a[0])
+    let c = s.trim()
+    return a + b + c
+}

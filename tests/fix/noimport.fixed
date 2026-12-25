@@ -1,0 +1,17 @@
+import "std/strmap"
+import "std/arrays"
+import "std/strings"
+
+struct Report {
+    paths: strmap.Map<Int>,
+    names: [Str],
+}
+
+fn main(io: Io) {
+    let r = Report { paths: strmap.new(), names: ["b", "a"] }
+    let sorted = arrays.sort(r.names)
+    if len(r.names) > 0 && len(sorted) > 0 {
+        println(io, sorted[0] + strings.trim_space(" c "))
+    }
+    println(io, to_str(strmap.size(r.paths)))
+}
