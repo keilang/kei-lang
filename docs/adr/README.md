@@ -152,6 +152,11 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0148](0148-an-element-is-smaller-than-its-array.md) | 配列の要素は、その配列より小さい | 採用 |
 | [0149](0149-what-a-person-has-to-read.md) | 人が読むべき変更と、読まなくてよい変更の境目 | 採用 |
 | [0150](0150-every-generic-function-of-std-is-proved.md) | 型引数を持つ std の関数を、CI で必ず 1 回は証明する | 採用 |
+| [0151](0151-externs-of-the-os-are-tested-against-a-model.md) | OS を呼ぶ extern は、kei 自身のテストで模型と比べる | 採用 |
+| [0152](0152-lend-what-is-only-read.md) | 読むだけの値は、参照の数を増やさずに貸す | 採用 |
+| [0153](0153-cache-keys-from-the-program.md) | 証明のキャッシュの鍵は、検証器がプログラムから作る | 採用 |
+| [0154](0154-functions-with-inout-parameters-are-tested.md) | `inout` の引数を持つ関数も、写しを渡して性質テストにかける | 採用 |
+| [0155](0155-an-array-of-five-words-fills-a-cache-line.md) | 配列の管理情報を 24 バイトにし、小さな配列をキャッシュの 1 行に収める | 採用 |
 
 ## 書き方
 

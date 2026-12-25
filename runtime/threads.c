@@ -30,7 +30,7 @@ static void kei_sim_spawn(kei_task *t);
 static kei_arr *kei_unshare(kei_arr *a, void (*share_elem)(void *), void (*unshare_elem)(void *)) {
     if (a->rc >= KEI_IMMORTAL_RC) return a;
     a = kei_unique(a, share_elem, 0);
-    if (unshare_elem) for (int64_t i = 0; i < a->len; i++) unshare_elem(a->data + i * a->esz);
+    kei_each(a, unshare_elem);
     return a;
 }
 static kei_box *kei_box_unshare(kei_box *b, int64_t esz, void (*share_elem)(void *), void (*unshare_elem)(void *)) {
@@ -1206,18 +1206,24 @@ static void kei_own_init(void) {
        thread does */
     for (int b = 0; b < 256; b++) kei_byte_str((unsigned char)b);
 }
-/* The buffers this thread kept for reuse: freed when it ends, or for boxes,
-   which are parts of chunks, given to the other threads. */
+/* The buffers this thread kept for reuse: freed when it ends, or for small
+   ones, which are parts of chunks, given to the other threads. */
 static void kei_pool_drain(void) {
     for (int c = 0; c < KEI_POOL_CLASSES; c++) {
+        if (c < KEI_POOL_CUT && kei_pool[c]) {
+            kei_give(KEI_BOX_CLASSES + c, kei_pool[c]);
+            kei_pool[c] = 0;
+        }
         while (kei_pool[c]) {
             kei_arr *a = kei_pool[c];
             kei_pool[c] = a->next;
-            free(a);
+            kei_sys_free(a);
         }
         kei_pool_n[c] = 0;
     }
     kei_box_drain();
+    for (unsigned i = 0; i < KEI_BIG; i++) if (kei_big[i]) { kei_sys_free(kei_big[i]); kei_big[i] = 0; }
+    kei_cut_drain();
 }
 /* Tasks with a channel end run on threads of their own. A thread whose task
    has finished waits for the next such task (up to KEI_OWN_IDLE idle

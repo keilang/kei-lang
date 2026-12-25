@@ -1,0 +1,53 @@
+// Arrays that one task makes and another frees: small ones, which are parts of
+// chunks, and large ones, which a thread keeps for its next array (ADR 0155).
+
+fn build(seed: Int, sizes: Int) -> [[Int]]
+    requires 0 <= seed && seed <= 100 && sizes <= 10000
+{
+    var out: [[Int]] = []
+    for i in 0..sizes {
+        var xs: [Int] = []
+        for k in 0..(i * 7 + seed) % 97 {
+            xs = push(xs, seed * 1000 + k)
+        }
+        out = push(out, xs)
+    }
+    return push(out, array(1000 + seed * 100, seed))
+}
+
+fn total(xss: [[Int]]) -> Int
+    ensures -1000007 < result && result < 1000007
+{
+    var t = 0
+    for xs in xss
+        invariant -1000007 < t && t < 1000007
+    {
+        for x in xs
+            invariant -1000007 < t && t < 1000007
+        {
+            t = (t + x % 1000007) % 1000007
+        }
+    }
+    return t
+}
+
+fn main(io: Io) {
+    var all = 0
+    for round in 0..60
+        invariant -1000007 < all && all < 1000007
+    {
+        scope s {
+            let a = s.spawn(build, round, 3000)
+            let b = s.spawn(build, round + 1, 3000)
+            let c = s.spawn(build, round + 2, 3000)
+            let x = a.await
+            let y = b.await
+            let z = c.await
+            let d = s.spawn(total, x)
+            let e = s.spawn(total, y)
+            let f = s.spawn(total, z)
+            all = (all + d.await + e.await + f.await) % 1000007
+        }
+    }
+    println(io, all)
+}
