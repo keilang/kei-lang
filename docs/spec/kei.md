@@ -470,7 +470,7 @@ fn digit_sum(n: Int) -> Int
 
 ### inout parameters
 
-An `inout` parameter is updated in place in the caller's variable. The caller passes `&x` for a `var` or its own `inout` parameter, in a call that stands alone or, also before a `?`, where a `?` can stand (`match f(&x)? { .. }`), and does not mention `x` in the call's other arguments (`K0217`). In `ensures`, `p` is the final value and `old(p)` the entry value; after the call the caller knows only the types and the `ensures`, so state what stays unchanged too (`with` does both). Functions with `inout` parameters cannot be called in specifications and are not property-tested.
+An `inout` parameter is updated in place in the caller's variable. The caller passes `&x` for a `var` or its own `inout` parameter, in a call that stands alone or, also before a `?`, where a `?` can stand (`match f(&x)? { .. }`), and does not mention `x` in the call's other arguments (`K0217`). In `ensures`, `p` is the final value and `old(p)` the entry value; after the call the caller knows only the types and the `ensures`, so state what stays unchanged too (`with` does both). Functions with `inout` parameters cannot be called in specifications.
 
 ```kei
 struct Counter { n: Int }

@@ -1,0 +1,8 @@
+pub fn raise(inout xs: [Int], k: Int)
+    requires 0 <= k && k < len(xs)
+    ensures xs[k] > old(xs)[k]
+{
+    xs[k] = if xs[k] < 100 { xs[k] + 1 } else { 0 }
+}
+
+fn main() {}

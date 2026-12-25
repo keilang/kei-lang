@@ -568,7 +568,7 @@ fn main() {
 - `ensures` の中では `c` は終了時の値、`old(c)` は呼び出し時の値です。`requires` の `c` は呼び出し時の値です。
 - 呼び出し側の検証では、呼び出し後の `x` について分かるのは引数の型と `ensures` だけです。変わらない部分も書く必要がありますが、`old(c) with { ... }` を使えば変わる部分と合わせて 1 本で書けます。
 - `&x` を含む呼び出しを書けるのは、単独の文（`f(&x)`）か、`let`・代入・`return`・`if`・`match` の値全体だけです。後ろに `?` を付けられます（`match f(&x)? { .. }`、[ADR 0139](adr/0139-calls-that-change-a-variable.md)）。同じ呼び出しの他の引数に `x` を書くことはできません（エイリアスの禁止、K0217）。
-- `inout` 引数を持つ関数は仕様の中では呼べず、PBT の対象にもなりません。
+- `inout` 引数を持つ関数は仕様の中では呼べません。`kei test` は、引数の写しを渡して動かします（[ADR 0154](adr/0154-functions-with-inout-parameters-are-tested.md)）。
 
 ### spec fn
 

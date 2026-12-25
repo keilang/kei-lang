@@ -271,7 +271,7 @@ fn holds(xs: [Int], x: Int) -> Bool {
     return false
 }
 
-pub fn key_prog(c: Core) -> KeyProg {
+fn key_prog(c: Core) -> KeyProg {
     var fns = array(0, 0)
     var fn_tab = tab_new()
     var aliases = array(0, 0)
@@ -600,7 +600,7 @@ fn is_cap(s: Str) -> Bool {
 }
 
 // Whether t is a type with a `where`.
-pub fn refined(g: KeyProg, t: Str) -> Bool {
+fn refined(g: KeyProg, t: Str) -> Bool {
     return tab_get(g.alias_tab, t) >= 0
 }
 
@@ -1395,7 +1395,7 @@ fn hfn(g: KeyProg, inout h: H, k: Int, is_target: Bool, target_group: Int) {
 
 // The key of function `name` ("" when it cannot be computed). `salt` is
 // the compiler's version and the verifier's fingerprint.
-pub fn fn_key(g: KeyProg, name: Str, version: Str, fingerprint: Str, z3_version: Str, timeout: Int) -> Str {
+fn fn_key(g: KeyProg, name: Str, version: Str, fingerprint: Str, z3_version: Str, timeout: Int) -> Str {
     let t = tab_get(g.fn_tab, name)
     if t < 0 || t >= len(g.fns) || timeout < 0 {
         return ""
