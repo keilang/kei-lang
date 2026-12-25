@@ -429,7 +429,7 @@ static inline void kei_pool_put(kei_arr *a) {
     kei_pool[cls] = a;
     kei_pool_n[cls]++;
 }
-static KEI_NOINLINE kei_arr *kei_arr_alloc(int64_t n, int64_t esz, int line) {
+static KEI_NOINLINE kei_arr *kei_arr_make(int64_t n, int64_t esz, int line) {
     if (n < 0) kei_fail("negative array length", line);
     if (n > KEI_CAP_MAX || esz > KEI_ESZ_MAX) kei_no_memory();
     int64_t need = (n ? n : 1) * esz, bytes;
@@ -443,9 +443,9 @@ static KEI_NOINLINE kei_arr *kei_arr_alloc(int64_t n, int64_t esz, int line) {
     }
     a->rc = 1; a->len = n; a->room = KEI_ROOM(esz ? bytes / esz : n, esz);
     KEI_ALLOCATED();
-    KEI_RCS_ALLOC();
     return a;
 }
+static inline kei_arr *kei_arr_alloc(int64_t n, int64_t esz, int line) { KEI_RCS_ALLOC(); return kei_arr_make(n, esz, line); }
 static inline kei_arr *kei_share(kei_arr *a) { KEI_RC_INC(a); return a; }
 static KEI_NOINLINE kei_arr *kei_unique_slow(kei_arr *a, void (*share_elem)(void *), int line) {
     KEI_RCS_COPY(a);
@@ -475,7 +475,7 @@ static KEI_NOINLINE kei_arr *kei_arr_grow(kei_arr *a, int64_t cap) {
         a->room = KEI_ROOM(cap, esz);
         return a;
     }
-    kei_arr *b = kei_arr_alloc(cap, esz, 0);
+    kei_arr *b = kei_arr_make(cap, esz, 0);
     b->len = a->len;
     memcpy(b->data, a->data, (size_t)(a->len * esz));
     kei_release_slow(a, 0);
