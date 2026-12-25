@@ -1,0 +1,57 @@
+[
+  {
+    "name": "a place inside a variable can be passed as `inout`, and only the place changes",
+    "args": [
+      "run",
+      "tests/l18/ok.kei",
+      "--strict"
+    ],
+    "exit": 0,
+    "stdout": "10 17 25\n20 2 1\n1 3 1 3\nok 1 4 2 8\nok 8 3 9 Span { lo: 1, hi: 3 } 0\n1 4 0 4\n"
+  },
+  {
+    "name": "its functions are tested, and the unchecked code gives the same results",
+    "args": [
+      "test",
+      "tests/l18/ok.kei",
+      "--erased",
+      "-n",
+      "200"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "what surrounds a place is checked, and nothing more is known of it than the call promises",
+    "args": [
+      "verify",
+      "tests/l18/wrong.kei"
+    ],
+    "exit": 1,
+    "stderr_has": [
+      "wrong.kei:15:14: error[K0301]: in `outside`: cannot prove array index in bounds",
+      "error[K0301]: in `broken`: cannot prove field `s` satisfies its type",
+      "wrong.kei:29:20: error[K0301]: in `stale`: cannot prove assertion"
+    ],
+    "stderr_lacks": [
+      "wrong.kei:28:"
+    ]
+  },
+  {
+    "name": "the misuses of a place are told apart",
+    "args": [
+      "check",
+      "tests/l18/bad.kei"
+    ],
+    "exit": 1,
+    "stderr_has": [
+      "bad.kei:5:19: error[K0203]: cannot pass immutable `r` as `&r.xs[..]`",
+      "bad.kei:7:23: error[K0217]: `r` is passed as `&r.xs[..]` and cannot appear in another argument of the same call",
+      "bad.kei:8:9: error[K0217]: `r` is passed as `&r.s.lo` and cannot appear in another argument of the same call",
+      "bad.kei:9:11: error[K0201]: struct `R` has no field `zs`",
+      "bad.kei:10:9: error[K0202]: argument `n`: expected Int, found [Int]",
+      "bad.kei:11:9: error[K0201]: unknown variable `q`",
+      "bad.kei:12:15: error[K0202]: expected Int, found Bool",
+      "bad.kei:14:17: error[K0217]: `&r.xs` can only be passed to an `inout` parameter"
+    ]
+  }
+]

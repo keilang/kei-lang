@@ -271,7 +271,9 @@ fn at(c: Core, k: Int, p: Int, fuel: Int) -> Str
         return at(c, x, 9, f) + "[" + at(c, i, 0, f) + "]"
     }
     if h == "inout" {
-        return "&" + sx_word(c, k, 1)
+        // `&x`, or a place in x: `&x.a[i]`
+        let place = sx_kid(c, k, 2)
+        return "&" + (if sx_head(c, place) == "field" || sx_head(c, place) == "index" { at(c, place, 9, f) } else { sx_word(c, k, 1) })
     }
     if h == "field" {
         return at(c, x, 9, f) + "." + sx_word(c, k, 2)

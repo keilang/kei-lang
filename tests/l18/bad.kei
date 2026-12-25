@@ -1,0 +1,17 @@
+struct Span { lo: Int, hi: Int } where self.lo <= self.hi
+struct R { xs: [Int], s: Span }
+fn set(inout n: Int, v: Int) ensures n == v { n = v }
+fn two(inout a: Int, inout b: Int) {}
+fn a1(r: R) { set(&r.xs[0], 1) }
+fn a2() { var r = R { xs: [1], s: Span { lo: 1, hi: 2 } }
+    set(&r.xs[0], r.xs[0])
+    two(&r.xs[0], &r.s.lo)
+    set(&r.zs, 1)
+    set(&r.xs, 1)
+    set(&q.xs[0], 1)
+    set(&r.xs[true], 1)
+    let x = 1 + bump(&r.xs[0])
+    r.xs = push(&r.xs, 1)
+    set(&r.xs[0], 1)
+}
+fn bump(inout n: Int) -> Int { return n }

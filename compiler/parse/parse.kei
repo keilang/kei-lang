@@ -1177,7 +1177,11 @@ fn call_args(toks: [lex.Token], inout p: P) -> [Int]
                 if p.failed {
                     return args
                 }
-                let k = add(&p, mk("inout", v, t.line, t.col, none()))
+                let at = place_after(toks, &p, v)
+                if p.failed {
+                    return args
+                }
+                let k = add(&p, mk("inout", v, t.line, t.col, if at >= 0 { [at] } else { none() }))
                 args = push(args, k)
             } else {
                 let a = expr(toks, &p)
@@ -1191,6 +1195,50 @@ fn call_args(toks: [lex.Token], inout p: P) -> [Int]
     }
     expect(toks, &p, ")", "`)`")
     return args
+}
+
+// The place inside the variable v that the tokens after its name go on to, as
+// in `&v.items[i]`: a `field` or an `index` node, or -1 where `&v` is all.
+fn place_after(toks: [lex.Token], inout p: P, v: Str) -> Int
+    requires good(toks, p) && !p.failed && 0 < p.pos
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+    decreases (len(toks) - p.pos) * 16 + 14
+{
+    if !is_sym(toks, p.pos, "[") && !is_sym(toks, p.pos, ".") {
+        return -1
+    }
+    let n0 = len(p.nodes)
+    let start = p.pos
+    let t0 = toks[p.pos - 1]
+    var e = add(&p, mk("var", v, t0.line, t0.col, none()))
+    while is_sym(toks, p.pos, "[") || is_sym(toks, p.pos, ".")
+        invariant n0 <= len(p.nodes) && ref(p, e)
+        invariant good(toks, p) && !p.failed && start <= p.pos
+        decreases len(toks) - p.pos
+    {
+        let t = toks[p.pos]
+        bump(toks, &p)
+        if is_sym(toks, p.pos - 1, "[") {
+            let idx = expr(toks, &p)
+            if p.failed {
+                return -1
+            }
+            expect(toks, &p, "]", "`]`")
+            if p.failed {
+                return -1
+            }
+            e = add(&p, mk("index", "", t.line, t.col, [e, idx]))
+        } else {
+            let f = ident(toks, &p, "field name")
+            if p.failed {
+                return -1
+            }
+            e = add(&p, mk("field", f, t.line, t.col, [e]))
+        }
+    }
+    return e
 }
 
 fn is_upper_start(s: Str) -> Bool {
@@ -4496,6 +4544,9 @@ pub fn show_expr(p: P, k: Int, fuel: Int) -> Str
     let x = kid(n, 0)
     if n.kind == "int" {
         return "(int " + to_str(n.num) + " " + a + ")"
+    }
+    if n.kind == "inout" && x >= 0 {
+        return "(inout " + n.text + " " + show_expr(p, x, f) + " " + a + ")"
     }
     if n.kind == "bool" || n.kind == "var" || n.kind == "inout" {
         return "(" + n.kind + " " + n.text + " " + a + ")"

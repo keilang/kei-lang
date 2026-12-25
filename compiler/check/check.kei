@@ -3684,7 +3684,8 @@ fn expr0(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
         return t
     }
     if n.kind == "inout" {
-        err(&c, "K0217", k, q("&" + n.text) + " can only be passed to an `inout` parameter")
+        let place = if len(n.kids) > 0 { place_text(c, kid(n, 0), small(len(cur_p(c).nodes))) } else { n.text }
+        err(&c, "K0217", k, q("&" + place) + " can only be passed to an `inout` parameter")
     }
     return ""
 }
@@ -5059,12 +5060,13 @@ fn probe(inout c: Ck, k: Int, md: Int, g: Int) -> Str
     decreases g * 8 + 8
 {
     let n = nd(c, k)
-    if n.kind == "inout" {
+    if n.kind == "inout" && len(n.kids) == 0 {
         return lookup(c, n.text).ty
     }
+    let k1 = if n.kind == "inout" { kid(n, 0) } else { k }
     let nd0 = len(c.diags)
     let na = len(c.ann_u)
-    let t = expr(&c, k, md, g)
+    let t = expr(&c, k1, md, g)
     c.diags = take_diags(c.diags, nd0)
     c.ann_u = take_ints(c.ann_u, na)
     c.ann_k = take_ints(c.ann_k, na)
@@ -6021,10 +6023,28 @@ fn call_fn(inout c: Ck, k: Int, f: FDecl, args: [Int], md: Int, ok_inout: Bool, 
     }
 }
 
+// The place at node k as the source wrote it, for messages: `x.a[..]`.
+fn place_text(c: Ck, k: Int, fuel: Int) -> Str
+    decreases fuel
+{
+    let n = nd(c, k)
+    if fuel <= 0 || n.kind == "var" {
+        return n.text
+    }
+    let base = place_text(c, kid(n, 0), fuel - 1)
+    return if n.kind == "field" { base + "." + n.text } else { base + "[..]" }
+}
+
 // An `&n` argument for parameter p of f.
-fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_inout: Bool) {
+fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_inout: Bool, md: Int, g: Int)
+    requires g >= 0
+    decreases g * 8 + 8
+{
     let a = arg(args, i)
-    let n = nd(c, a).text
+    let an = nd(c, a)
+    let place = kid(an, 0)
+    let root = an.text
+    let n = if place >= 0 { place_text(c, place, small(len(cur_p(c).nodes))) } else { root }
     let name = f.name
     if !p.byref {
         err(&c, "K0217", a, "parameter " + q(p.name) + " of " + q(name) + " is not `inout`; pass " + q(n) + " without `&`")
@@ -6034,15 +6054,20 @@ fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_inout: Boo
         errh(&c, "K0217", a, "a call that passes " + q("&" + n) + " must be a statement of its own, or the whole value of a `let`, an assignment, a `return`, an `if` or a `match`",
             "write " + q(name + "(&" + n + ", ...)") + " or " + q("let r = " + name + "(&" + n + ", ...)") + " on its own line")
     }
-    let v = lookup(c, n)
+    let v = lookup(c, root)
     if !v.found {
-        err(&c, "K0201", a, "unknown variable " + q(n))
+        err(&c, "K0201", a, "unknown variable " + q(root))
     } else {
         if !v.can_set {
-            errh(&c, "K0203", a, "cannot pass immutable " + q(n) + " as " + q("&" + n), "declare it with `var " + n + " = ...`")
+            errh(&c, "K0203", a, "cannot pass immutable " + q(root) + " as " + q("&" + n), "declare it with `var " + root + " = ...`")
         }
-        if v.ty != p.ty {
-            err(&c, "K0202", a, "argument " + q(p.name) + ": expected " + p.ty + ", found " + v.ty)
+        // `&x.a[i]`: the place itself has a type, and its indexes are checked
+        var t = v.ty
+        if place >= 0 {
+            t = expr(&c, place, md, g)
+        }
+        if t != "" && t != p.ty {
+            err(&c, "K0202", a, "argument " + q(p.name) + ": expected " + show_type(p.ty) + ", found " + show_type(t))
         }
     }
     // no other argument may observe the variable while it is being changed
@@ -6053,8 +6078,8 @@ fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_inout: Boo
         invariant 0 <= j && j <= len(args)
         decreases len(args) - j
     {
-        if j != i && mentions(up, args[j], n, fuel) {
-            err(&c, "K0217", args[j], q(n) + " is passed as " + q("&" + n) + " and cannot appear in another argument of the same call")
+        if j != i && mentions(up, args[j], root, fuel) {
+            err(&c, "K0217", args[j], q(root) + " is passed as " + q("&" + n) + " and cannot appear in another argument of the same call")
         }
         j = j + 1
     }
@@ -6070,7 +6095,7 @@ fn call_arg(inout c: Ck, f: FDecl, i: Int, args: [Int], md: Int, ok_inout: Bool,
     let p = f.params[i]
     let a = arg(args, i)
     if nd(c, a).kind == "inout" {
-        inout_arg(&c, f, p, i, args, ok_inout)
+        inout_arg(&c, f, p, i, args, ok_inout, md, g)
         return
     }
     if p.byref {

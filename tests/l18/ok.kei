@@ -1,0 +1,140 @@
+// `&x.a[i]`: a place inside a variable is changed where it is (roadmap L18).
+
+type Nat = Int where self >= 0
+
+struct Person { name: Str, tags: [Str], pay: Int }
+
+struct Team { people: [Person], total: Int }
+
+struct Span: Show { lo: Int, hi: Int } where self.lo <= self.hi
+
+struct Box { items: [Int], n: Int, count: Nat, span: Span }
+
+fn add(inout xs: [Int], v: Int)
+    ensures xs == push(old(xs), v)
+{
+    xs = push(xs, v)
+}
+
+fn raise(inout p: Person, by: Nat) -> Int
+    requires p.pay < 1000000 && by < 1000000
+    ensures p == old(p) with { pay = old(p).pay + by }
+    ensures result == old(p).pay
+{
+    let was = p.pay
+    p.pay = p.pay + by
+    return was
+}
+
+fn bump(inout n: Int) -> Result<Int, Str>
+    ensures match result { Ok(v) => v == old(n) && n == old(n) + 1 && v < 1000, Err(_) => n == old(n) }
+{
+    if n >= 1000 {
+        return Err("too many")
+    }
+    n = n + 1
+    return Ok(n - 1)
+}
+
+fn next(inout n: Nat) -> Nat
+    requires n < 1000000
+    ensures n == old(n) + 1 && result == old(n)
+{
+    n = n + 1
+    return n - 1
+}
+
+fn swap(inout a: Int, inout b: Int)
+    ensures a == old(b) && b == old(a)
+{
+    let t = a
+    a = b
+    b = t
+}
+
+fn widen(inout s: Span)
+    requires s.hi < 1000000
+    ensures s == old(s) with { hi = old(s).hi + 1 }
+{
+    s.hi = s.hi + 1
+}
+
+fn tag(inout ts: [Str], s: Str)
+    ensures ts == push(old(ts), s)
+{
+    ts = push(ts, s)
+}
+
+// `?` returns after the place has been written back.
+fn twice(inout b: Box) -> Result<Int, Str>
+    requires len(b.items) > 0
+    ensures match result { Ok(_) => len(b.items) == len(old(b).items) + 1, Err(_) => len(b.items) == len(old(b).items) }
+{
+    let x = bump(&b.items[0])?
+    let y = bump(&b.n)?
+    add(&b.items, x)
+    return Ok(if y >= 0 { x } else { 0 })
+}
+
+// `inout` parameters of its own, a `return`, an `if` and a `match`.
+fn first(inout b: Box, k: Int) -> Result<Int, Str>
+    requires 0 <= k && k < len(b.items)
+    ensures len(b.items) == len(old(b).items)
+{
+    match bump(&b.items[k]) {
+        Ok(v) => {
+            return bump(&b.n)
+        }
+        Err(_) => {}
+    }
+    return bump(&b.items[k])
+}
+
+fn zero(inout n: Int) -> Bool
+    ensures n == 0 && result == (old(n) != 0)
+{
+    let was = n
+    n = 0
+    return was != 0
+}
+
+fn clear(inout grid: [[Int]], y: Int, x: Int) -> Int
+    requires 0 <= y && y < len(grid) && 0 <= x && x < len(grid[y])
+    ensures grid == old(grid) with { [y][x] = 0 }
+{
+    if zero(&grid[y][x]) {
+        return 1
+    }
+    return 0
+}
+
+fn main(io: Io) {
+    var t = Team { people: [Person { name: "a", tags: ["x"], pay: 10 }, Person { name: "b", tags: array(0, ""), pay: 20 }], total: 0 }
+    let before = t
+    var was = raise(&t.people[1], 5)
+    was = raise(&t.people[0], 7)
+    assert t.people[0].pay == 17 && t.people[1].pay == 25 && t.people[0].name == "a"
+    tag(&t.people[0].tags, "y")
+    println(io, to_str(was) + " " + to_str(t.people[0].pay) + " " + to_str(t.people[1].pay))
+    println(io, to_str(before.people[1].pay) + " " + to_str(len(t.people[0].tags)) + " " + to_str(len(before.people[0].tags)))
+
+    var b = Box { items: [1, 2, 3], n: 7, count: 0, span: Span { lo: 1, hi: 2 } }
+    var c = b
+    swap(&b.items[2], &c.items[0])
+    assert b.items[2] == 1 && c.items[0] == 3
+    println(io, to_str(b.items[2]) + " " + to_str(c.items[0]) + " " + to_str(b.items[0]) + " " + to_str(c.items[2]))
+    let n = next(&b.count)
+    widen(&b.span)
+    assert b.count == 1 && b.span.hi == 3
+    match twice(&b) {
+        Ok(v) => { println(io, "ok " + to_str(v) + " " + to_str(len(b.items)) + " " + to_str(b.items[0]) + " " + to_str(b.n)) }
+        Err(e) => { println(io, e) }
+    }
+    match first(&b, 1) {
+        Ok(v) => { println(io, "ok " + to_str(v) + " " + to_str(b.items[1]) + " " + to_str(b.n) + " " + to_str(b.span) + " " + to_str(n)) }
+        Err(e) => { println(io, e) }
+    }
+    var g = array(2, array(3, 4))
+    let one = clear(&g, 1, 2)
+    println(io, to_str(one) + " " + to_str(g[0][2]) + " " + to_str(g[1][2]) + " " + to_str(g[1][1]))
+}
