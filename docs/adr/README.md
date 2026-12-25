@@ -163,6 +163,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0159](0159-a-package-without-an-import.md) | `import` のないパッケージの名前も、名前として読む | 採用 |
 | [0160](0160-maps-give-their-entries-as-an-array.md) | マップは中身を配列で渡し、`for` は配列だけを回す | 採用 |
 | [0161](0161-question-marks-inside-expressions.md) | `?` を式の途中に、変える変数をほかの引数に書く | 採用 |
+| [0170](0170-compile-only-what-changed.md) | 大きなプログラムは、変わった部分の C だけをコンパイルし直す | 採用 |
 
 ## 書き方
 

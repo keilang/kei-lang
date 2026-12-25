@@ -1251,13 +1251,15 @@ fn cc(io: Io, c: Str, out: Str, errf: Str, opt: [Str], target: Str, cpu: Str) ->
 // How to call the C compiler for one target: its words but for the files,
 // those that are only for making a program, whether it is zig's, the file
 // that marks that zig has built its C library ("" when there is none),
-// whether its linker keeps local symbols that `strip` can remove, and why it
-// cannot be called ("" when it can).
+// what an object file depends on besides the C it is made from ("" when that is
+// not known, and none may be kept), whether its linker keeps local symbols that
+// `strip` can remove, and why it cannot be called ("" when it can).
 struct CcCommand {
     words: [Str],
     link: [Str],
     zig: Bool,
     mark: Str,
+    objects: Str,
     strip: Bool,
     refused: Str,
 }
@@ -1319,7 +1321,7 @@ fn cc_command(io: Io, opt: [Str], target: Str, cpu: Str) -> CcCommand {
             }
         } else {
             if target != "" {
-                return CcCommand { words: argv, link: array(0, ""), zig: false, mark: "", strip: false, refused: "--target requires zig (install with `pip install ziglang`)" }
+                return CcCommand { words: argv, link: array(0, ""), zig: false, mark: "", objects: "", strip: false, refused: "--target requires zig (install with `pip install ziglang`)" }
             }
             argv = push(argv, "cc")
             if linux {
@@ -1360,7 +1362,13 @@ fn cc_command(io: Io, opt: [Str], target: Str, cpu: Str) -> CcCommand {
     }
     // the linkers for macOS keep local symbols despite `-s`
     let strip = contains(sys, "Darwin") && target == "" && on_path(io, "strip")
-    return CcCommand { words: append(argv, opt), link: link, zig: zig != "", mark: mark, strip: strip, refused: "" }
+    // The mark is a hash of zig's version, the target and the flags. What
+    // `native` stands for is another CPU on another machine.
+    var objects = ""
+    if mark != "" && cpu != "native" {
+        objects = "object 1\n" + sys + mark + "\n" + strings.join(opt, " ") + "\n"
+    }
+    return CcCommand { words: append(argv, opt), link: link, zig: zig != "", mark: mark, objects: objects, strip: strip, refused: "" }
 }
 
 // Makes the program `out` from the C file `c`, with the flags and object
