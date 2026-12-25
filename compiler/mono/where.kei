@@ -280,6 +280,35 @@ fn set_bare(inout nodes: [parse.Node], k: Int, j: Int, named: [Str]) {
     }
 }
 
+// Gives declaration k parameters of its own. The `spec fn` that says what the
+// `requires` of a function value holds for shares those of the function (see
+// `pre_of` in defun.kei), whose types stay as they are.
+fn own_params(inout nodes: [parse.Node], k: Int) {
+    if k < 0 || k >= len(nodes) || len(nodes[k].kids) == 0 {
+        return
+    }
+    var d = nodes[k]
+    let pl = d.kids[0]
+    if pl < 0 || pl >= len(nodes) {
+        return
+    }
+    var list = nodes[pl]
+    var own = array(0, 0)
+    for c in list.kids {
+        if 0 <= c && c < len(nodes) {
+            let param = nodes[c]
+            let k2 = add_node(&nodes, param)
+            own = push(own, k2)
+        }
+    }
+    list.kids = own
+    let at = add_node(&nodes, list)
+    if k < len(nodes) {
+        d.kids[0] = at
+        nodes[k] = d
+    }
+}
+
 fn split_unit(inout p: parse.P, named: [Str]) {
     // the `where` of each declaration
     var wheres = array(0, 0)
@@ -305,7 +334,8 @@ fn split_unit(inout p: parse.P, named: [Str]) {
         let n = nodes[k]
         let w = wheres[i]
         if is_spec(n) && len(n.kids) > 1 {
-            let pl = n.kids[0]
+            own_params(&nodes, k)
+            let pl = if k < len(nodes) && len(nodes[k].kids) > 0 { nodes[k].kids[0] } else { -1 }
             let ps = if 0 <= pl && pl < len(nodes) { nodes[pl].kids } else { array(0, 0) }
             for j in 0..len(ps) {
                 set_bare(&nodes, ps[j], 0, named)

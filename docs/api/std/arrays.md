@@ -244,10 +244,13 @@ pub fn sort<T: Ord>(xs: [T]) -> [T]
     ensures len(result) == len(xs)
     ensures sorted(result)
     ensures is_permutation(result, xs)
+{
+    return sort_by_key(xs, fn(x: T) -> T { return x })
+}
 ```
 
-The elements in order. (Insertion sort: equal elements keep their
-order, though the contract does not promise it.)
+The elements in order. (Merge sort: equal elements keep their order, though
+the contract does not promise it.)
 
 ### `sort_by_key`
 
@@ -261,7 +264,9 @@ pub fn sort_by_key<T, K: Ord>(xs: [T], key: fn(T) -> K) -> [T]
 
 The elements in the order of their keys, for an order other than the
 type's own: `sort_by_key(people, fn(p: Person) -> Int { return p.age })`.
-Several keys are one key of a struct type that declares `Ord`.
+Several keys are one key of a struct type that declares `Ord`. (Merge sort:
+`key` is called many times for each element, and elements with equal keys
+keep their order, though the contract does not promise it.)
 
 ## Lemmas
 

@@ -1,4 +1,5 @@
 [
+  {"name": "300000 elements are sorted in time, which keeps the order of equal keys", "args": ["run", "tests/ord/large.kei", "--strict"], "exit": 0, "stdout": "300000\ntrue\n300000\n0\n"},
   {"name": "ordered types are compared and sorted", "seconds": 25, "args": ["run", "tests/ord/ok.kei", "--strict"], "exit": 0, "stdout": "10\napricot\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n[1, 1, 2, 3]\napp apple fig pear\ntrue\n4\nfalse\n-1.0\nfalse\nbo kei ada\nada\n"},
   {"name": "sort is proved for each instance", "args": ["verify", "tests/ord/ok.kei", "--json"], "exit": 0, "stdout_has": ["\"std/arrays.sort<Int>", "\"std/arrays.sort<Str>", "\"std/arrays.sort<F64>", "\"std/arrays.sort<Bool>", "\"std/arrays.sort<Level>", "\"std/arrays.sort<Score>", "\"std/arrays.sort_by_key<Person,Int>", "\"std/arrays.sort_by_key<Person,Str>"]},
   {"name": "generated comparisons are tested against their contracts", "args": ["test", "tests/ord/ok.kei", "--strict"], "exit": 0},

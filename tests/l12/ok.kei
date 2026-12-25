@@ -160,6 +160,11 @@ fn both(s: Span, t: Span) -> Int
     return n
 }
 
+// A function passed as a value relies on the condition as any other does.
+fn moved(xs: [Span]) -> [Span] {
+    return arrays.map(xs, fn(s: Span) -> Span { return Span { lo: s.lo / 2, hi: s.hi / 2 } })
+}
+
 fn main(io: Io) {
     var s = swapped(9, 4)
     println(io, to_str(s))
@@ -185,4 +190,6 @@ fn main(io: Io) {
     println(io, to_str(first) + " " + to_str(hashmap.set_has(seen, s)))
     if n.s.hi <= 14 { println(io, to_str(apart(n, Span { lo: 14, hi: 19 }))) }
     println(io, to_str(pick([s], 0)))
+    let half = moved([s])
+    if len(half) == 1 { println(io, to_str(half[0])) }
 }
