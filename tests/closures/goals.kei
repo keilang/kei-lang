@@ -1,0 +1,38 @@
+// What a function value promises is known of every element that a goal speaks
+// of (ADR 0156): it does not have to be proved again with the goal.
+
+fn last_is_largest(xs: [Int], n: Int, key: fn(Int) -> Int)
+    requires 0 < n && n <= len(xs)
+    requires forall i in 0..len(xs): pre(key, xs[i])
+    requires forall i in 0..n: forall j in i..n: key(xs[i]) <= key(xs[j])
+{
+    assert forall i in 0..n: key(xs[i]) <= key(xs[n - 1])
+}
+
+fn some_is_small(xs: [Int], key: fn(Int) -> Int)
+    requires len(xs) > 0 && key(xs[0]) < 5
+    requires forall i in 0..len(xs): pre(key, xs[i])
+{
+    assert exists i in 0..len(xs): key(xs[i]) < 5
+}
+
+fn rising(xs: [Int], key: fn(Int) -> Int) -> Int
+    requires forall i in 0..len(xs): pre(key, xs[i])
+    requires forall i in 0..len(xs): forall j in i..len(xs): key(xs[i]) <= key(xs[j])
+    ensures len(xs) > 0 ==> (forall i in 0..len(xs): key(xs[i]) <= key(xs[len(xs) - 1]))
+{
+    var n = 0
+    while n < len(xs)
+        invariant 0 <= n && n <= len(xs)
+        invariant n > 0 ==> (forall i in 0..n: key(xs[i]) <= key(xs[n - 1]))
+    {
+        n = n + 1
+    }
+    return n
+}
+
+fn main(io: Io) {
+    last_is_largest([1, 2], 2, fn(x: Int) -> Int { return x })
+    some_is_small([1, 2], fn(x: Int) -> Int { return x })
+    println(io, rising([1, 2, 3], fn(x: Int) -> Int { return x }))
+}

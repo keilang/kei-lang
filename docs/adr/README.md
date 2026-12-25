@@ -157,6 +157,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0153](0153-cache-keys-from-the-program.md) | 証明のキャッシュの鍵は、検証器がプログラムから作る | 採用 |
 | [0154](0154-functions-with-inout-parameters-are-tested.md) | `inout` の引数を持つ関数も、写しを渡して性質テストにかける | 採用 |
 | [0155](0155-an-array-of-five-words-fills-a-cache-line.md) | 配列の管理情報を 24 バイトにし、小さな配列をキャッシュの 1 行に収める | 採用 |
+| [0156](0156-quantifiers-in-goals-and-definitions.md) | 証明する `forall` に既知の事実を混ぜず、`forall` を持つ定義は等式として伝える | 採用 |
 
 ## 書き方
 

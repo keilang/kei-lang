@@ -1,4 +1,5 @@
 [
+  {"name": "what a function value promises is known of every element that a goal speaks of", "args": ["verify", "tests/closures/goals.kei", "--strict"], "exit": 0, "stderr_has": ["verification succeeded"]},
   {"name": "literals and named functions are proved, each copy named after the function passed", "args": ["verify", "tests/closures/ok.kei", "--strict", "--json"], "exit": 0, "json": {"functions": {"$all": [{"$some": {"name": "apply@lambda_40_23", "status": "proved"}}, {"$some": {"name": "twice@double", "status": "proved"}}, {"$some": {"name": "std/arrays.map<Int,Int>@lambda_43_32", "status": "proved"}}, {"$some": {"name": "std/arrays.filter<Item>@cheap", "status": "proved"}}, {"$some": {"name": "std/arrays.fold<Item,Int>@lambda_49_39", "status": "proved"}}]}}},
   {"name": "function literals run", "args": ["run", "tests/closures/ok.kei", "--strict"], "exit": 0, "stdout": "5\n20\n[1, 4, 9, 16, 25]\n[1, 3, 5]\ntrue\ncup\n200\n[false, true]\n"},
   {"name": "function literals are tested", "args": ["test", "tests/closures/ok.kei", "--strict", "-n", "200"], "exit": 0},

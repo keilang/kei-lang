@@ -1,0 +1,43 @@
+// A recursive definition that compares arrays, or that has a `forall`, can be
+// unfolded where it is false, too (ADR 0156).
+
+struct Line { name: Str, words: [Str] }
+
+spec fn count<T>(xs: [T], x: T, n: Int) -> Int
+    decreases n
+{
+    return if n <= 0 || n > len(xs) { 0 } else if xs[n - 1] == x { count(xs, x, n - 1) + 1 } else { count(xs, x, n - 1) }
+}
+
+lemma fn count_one_more<T>(xs: [T], x: T, n: Int)
+    requires 0 <= n && n < len(xs)
+    ensures count(xs, x, n + 1) == count(xs, x, n) + (if xs[n] == x { 1 } else { 0 })
+{
+}
+
+// The number of rows that have no negative number.
+spec fn clean(rows: [[Int]], n: Int) -> Int
+    decreases n
+{
+    return if n <= 0 || n > len(rows) { 0 } else if forall i in 0..len(rows[n - 1]): rows[n - 1][i] >= 0 { clean(rows, n - 1) + 1 } else { clean(rows, n - 1) }
+}
+
+lemma fn one_is_not_clean(rows: [[Int]], n: Int, i: Int)
+    requires 0 <= n && n < len(rows) && 0 <= i && i < len(rows[n]) && rows[n][i] < 0
+    ensures clean(rows, n + 1) == clean(rows, n)
+{
+}
+
+lemma fn one_is_clean(rows: [[Int]], n: Int)
+    requires 0 <= n && n < len(rows) && (forall i in 0..len(rows[n]): rows[n][i] >= 0)
+    ensures clean(rows, n + 1) == clean(rows, n) + 1
+{
+}
+
+fn main() {
+    count_one_more([[1], [2]], [2], 0)
+    count_one_more([["a"], ["b"]], ["a"], 0)
+    count_one_more([Line { name: "a", words: ["b"] }], Line { name: "a", words: [] }, 0)
+    one_is_not_clean([[1, -1]], 0, 1)
+    one_is_clean([[1, 1]], 0)
+}
