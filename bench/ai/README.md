@@ -96,5 +96,25 @@ says how often two equally good models would differ as much). Some answers in
 `hard/` keep Z3 busy for minutes, so use few `--jobs` there. An interrupted
 `run` goes on where it stopped when you give the same command again.
 
+## Measuring a release
+
+Each release adds its lines to the table in [`results/`](results/), with the
+kei of the release and the newest Opus model at effort `medium`:
+
+```bash
+export KEI=$HOME/.local/bin/kei                 # the release, installed
+M=claude-opus-5-6
+bench/ai/run.py run OUT --models $M
+bench/ai/run.py run OUT --models $M --dir hard --checks 10 --jobs 2
+bench/ai/run.py run OUT --models $M --dir upkeep --checks 10
+bench/ai/run.py errors OUT                      # what they tripped over
+bench/ai/run.py rows OUT > bench/ai/results/$(date +%F)-v1.0.0.tsv
+bench/ai/run.py history --write                 # the table
+```
+
+When the model is a new one, measure the release before with it too.
+Otherwise nobody can tell whether the language or the model changed the
+numbers.
+
 Results are in [`results/`](results/). The design is in
 [ADR 0041](../../docs/adr/0041-vericoding-benchmark.md) (Japanese).

@@ -1,5 +1,51 @@
 # Results
 
+One line for each measurement, the oldest first. Every release adds its own
+([how](../README.md#measuring-a-release)), so a change of the language or of
+its messages shows here.
+
+<!-- history -->
+| kei | Measured | Model | Effort | Tasks | Passed | On the first check | Output tokens per task |
+|---|---|---|---|---|---|---|---|
+| v0.3.0+95a98ee | [2026-12-22](2026-12-22-opus.tsv) | claude-opus-5-5 | medium | `tasks/` | 50/50 (100%) | 49/50 (98%) | 886 |
+| v0.3.0+95a98ee | [2026-12-22](2026-12-22-opus.tsv) | claude-opus-5-6 | medium | `tasks/` | 50/50 (100%) | 49/50 (98%) | 802 |
+| v0.3.0+95a98ee | [2026-12-22](2026-12-22-opus.tsv) | claude-opus-5-5 | medium | `hard/` | 29/32 (91%) | 15.33/32 (48%) | 11,371 |
+| v0.3.0+95a98ee | [2026-12-22](2026-12-22-opus.tsv) | claude-opus-5-6 | medium | `hard/` | 31/32 (97%) | 18.67/32 (58%) | 8,146 |
+| v0.3.0+95a98ee | [2026-12-22](2026-12-22-opus.tsv) | claude-opus-5-5 | max | `hard/` | 30/32 (94%) | 21/32 (66%) | 72,342 |
+| v0.3.0+95a98ee | [2026-12-22](2026-12-22-opus.tsv) | claude-opus-5-6 | max | `hard/` | 32/32 (100%) | 19/32 (59%) | 52,188 |
+| v0.3.0+59e23fa | [2026-12-25](2026-12-25-opus.tsv) | claude-opus-5-6 | medium | `tasks/` | 50/50 (100%) | 50/50 (100%) | 761 |
+| v0.3.0+59e23fa | [2026-12-25](2026-12-25-opus.tsv) | claude-opus-5-6 | medium | `hard/` | 32/32 (100%) | 24/32 (75%) | 3,916 |
+| v0.3.0+59e23fa | [2026-12-25](2026-12-25-opus.tsv) | claude-opus-5-6 | medium | `upkeep/` | 13/13 (100%) | 10/13 (77%) | 2,308 |
+<!-- /history -->
+
+A task counts once, however often it was run: three passes in four runs count
+as 0.75. The set of tasks may grow between two lines, and one run of a task is
+one throw of a die. Look at the runs, not at the table alone, before you call
+a small change a change.
+
+## Claude Opus 5.6 with a newer kei, and the first tasks on upkeep
+
+25 December 2026, on the machine of the measurement below, with the same
+version of Claude Code and the same limits (10 checks in `upkeep/`), kei
+built from `59e23fa`. Every task ran once
+([`2026-12-25-opus.tsv`](2026-12-25-opus.tsv)).
+
+- **All 95 passed**, 84 of them on the first check.
+- **`upkeep/`, measured for the first time**: 13 of 13, 10 on the first check.
+  No answer weakened a contract that was there before. `kei review` would ask
+  a person to read 12 of the changes, as many as of the references.
+- **`hard/` takes less than three days before**: 0.65 times the output tokens
+  (95% bootstrap interval 0.47–0.85). In between, the prover became better at
+  the tasks on lists and trees, where Opus 5.6 had failed 3 of 12 runs.
+- That every task passed is no proof that the newer kei is better: from 31.0 to
+  32 of 32 is a gap that chance alone makes in half of such measurements, and
+  from 18.7 to 24 on the first check in 9%.
+- One run each. The next measurement may well have a failure in it.
+
+Of the 11 first checks that were not clean, 8 had proofs that the solver could
+not decide (K0302). The other three were a loop measure that did not go down,
+a syntax error, and a call of a function that was not there.
+
 ## Claude Opus 5.5 and Claude Opus 5.6, every task
 
 22 December 2026, with `run.py`: Claude Code 2.1.312 on one Mac mini (M5
