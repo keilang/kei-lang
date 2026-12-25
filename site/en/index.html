@@ -77,74 +77,74 @@ built midpoint (5024 bytes, fully verified: runtime checks erased)</pre></div>
       <p class="note">Median of 7 interleaved runs on a GitHub Actions <code>ubuntu-latest</code> runner (seconds, shorter is faster). CI rewrites this chart on every push to main.</p>
       <!-- bench:site:begin -->
 <div class="group"><div class="group-name">sieve · array loops (sieve of Eratosthenes)</div>
-<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:87.4%"></span></span><span class="v">0.30 s</span></div>
-<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:73.2%"></span></span><span class="v">0.25 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.34 s</span></div>
-<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:72.7%"></span></span><span class="v">0.25 s</span></div>
-<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:81.8%"></span></span><span class="v">0.28 s</span></div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.24 s</span></div>
+<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:76.8%"></span></span><span class="v">0.18 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:94.6%"></span></span><span class="v">0.22 s</span></div>
+<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:77.4%"></span></span><span class="v">0.18 s</span></div>
+<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:73.9%"></span></span><span class="v">0.17 s</span></div>
 </div>
 <div class="group"><div class="group-name">records · in-place updates on an array of structs</div>
-<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:62.1%"></span></span><span class="v">0.20 s</span></div>
-<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:91.6%"></span></span><span class="v">0.30 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.32 s</span></div>
-<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:72.8%"></span></span><span class="v">0.24 s</span></div>
-<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:65.0%"></span></span><span class="v">0.21 s</span></div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:77.6%"></span></span><span class="v">0.16 s</span></div>
+<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.21 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:97.7%"></span></span><span class="v">0.20 s</span></div>
+<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:64.7%"></span></span><span class="v">0.14 s</span></div>
+<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:57.9%"></span></span><span class="v">0.12 s</span></div>
 </div>
 <div class="group"><div class="group-name">strings · string building and scanning</div>
-<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:20.2%"></span></span><span class="v">0.34 s</span></div>
-<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">1.68 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:52.4%"></span></span><span class="v">0.88 s</span></div>
-<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:57.3%"></span></span><span class="v">0.97 s</span></div>
-<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:48.6%"></span></span><span class="v">0.82 s</span></div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:22.8%"></span></span><span class="v">0.21 s</span></div>
+<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.92 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:54.3%"></span></span><span class="v">0.50 s</span></div>
+<div class="bar-row"><span>Rust</span><span class="track"><span class="bar" style="display:block;width:55.8%"></span></span><span class="v">0.51 s</span></div>
+<div class="bar-row"><span>Zig</span><span class="track"><span class="bar" style="display:block;width:44.7%"></span></span><span class="v">0.41 s</span></div>
 </div>
 <div class="group"><div class="group-name">maps · hash maps with string and integer keys</div>
-<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:97.1%"></span></span><span class="v">0.46 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.47 s</span></div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:98.0%"></span></span><span class="v">0.32 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.32 s</span></div>
 </div>
 <div class="group"><div class="group-name">hashmap · generic hash map with struct keys</div>
-<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:87.2%"></span></span><span class="v">0.43 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.49 s</span></div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:79.6%"></span></span><span class="v">0.24 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.30 s</span></div>
 </div>
 <div class="group"><div class="group-name">trees · allocating and walking recursive trees</div>
-<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:31.6%"></span></span><span class="v">0.07 s</span></div>
-<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.23 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:99.4%"></span></span><span class="v">0.23 s</span></div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:34.8%"></span></span><span class="v">0.04 s</span></div>
+<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.12 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:90.0%"></span></span><span class="v">0.11 s</span></div>
 </div>
 <div class="group"><div class="group-name">msort · merge sort of a million integers</div>
-<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:94.4%"></span></span><span class="v">0.49 s</span></div>
-<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:86.5%"></span></span><span class="v">0.45 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.52 s</span></div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.41 s</span></div>
+<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:94.9%"></span></span><span class="v">0.39 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:97.3%"></span></span><span class="v">0.40 s</span></div>
 </div>
 <div class="group"><div class="group-name">collatz · integer arithmetic (Collatz chains)</div>
-<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:93.4%"></span></span><span class="v">0.64 s</span></div>
-<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:74.1%"></span></span><span class="v">0.51 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.69 s</span></div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:79.7%"></span></span><span class="v">0.46 s</span></div>
+<div class="bar-row"><span>C</span><span class="track"><span class="bar" style="display:block;width:79.1%"></span></span><span class="v">0.46 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.58 s</span></div>
 </div>
 <div class="group"><div class="group-name">json · parsing and encoding JSON (std/json)</div>
-<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:66.6%"></span></span><span class="v">0.58 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.86 s</span></div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:78.6%"></span></span><span class="v">0.34 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.44 s</span></div>
 </div>
 <div class="group"><div class="group-name">http · parsing requests and writing responses (std/http)</div>
-<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:27.0%"></span></span><span class="v">0.30 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">1.09 s</span></div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:24.6%"></span></span><span class="v">0.16 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.64 s</span></div>
 </div>
 <div class="group"><div class="group-name">undo · editing a document while keeping its last 100 versions</div>
-<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:32.6%"></span></span><span class="v">0.73 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">2.25 s</span></div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:46.9%"></span></span><span class="v">0.55 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">1.17 s</span></div>
 </div>
 <div class="group"><div class="group-name">graph · searches that share one graph (breadth-first)</div>
-<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:86.1%"></span></span><span class="v">0.15 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.18 s</span></div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:83.4%"></span></span><span class="v">0.09 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.10 s</span></div>
 </div>
 <div class="group"><div class="group-name">versions · a search tree that keeps every version</div>
-<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:77.4%"></span></span><span class="v">0.13 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.16 s</span></div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:76.9%"></span></span><span class="v">0.09 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.12 s</span></div>
 </div>
 <div class="group"><div class="group-name">nested · updating one number deep inside nested structs</div>
-<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.01 s</span></div>
-<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:98.3%"></span></span><span class="v">0.01 s</span></div>
+<div class="bar-row kei"><span>Kei</span><span class="track"><span class="bar" style="display:block;width:53.2%"></span></span><span class="v">0.01 s</span></div>
+<div class="bar-row"><span>Go</span><span class="track"><span class="bar" style="display:block;width:100.0%"></span></span><span class="v">0.01 s</span></div>
 </div>
-<p class="note">At commit <a href="https://github.com/keilang/kei-lang/tree/cdf3ddda2674/bench"><code>cdf3ddda2674</code></a>.</p>
+<p class="note">At commit <a href="https://github.com/keilang/kei-lang/tree/f7b5912ea1da/bench"><code>f7b5912ea1da</code></a>.</p>
 <!-- bench:site:end -->
     </div>
     <div class="side">
