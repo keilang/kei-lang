@@ -2,6 +2,7 @@
 // shrinkers for every value type, and a `main` that runs each testable
 // function on random inputs that satisfy its `requires`, checking its
 // contract at run time.
+import "github.com/keilang/kei-lang/compiler/index"
 import "github.com/keilang/kei-lang/compiler/parse"
 import "github.com/keilang/kei-lang/compiler/load"
 import "github.com/keilang/kei-lang/compiler/genrt"
@@ -140,6 +141,9 @@ pub fn with_extern_tests(g0: Prog) -> Prog {
             w.name = f.name + extern_test_suffix()
             w.kind = "function"
             w.body = body
+            var ats = g.fn_at
+            index.add(&ats, w.name, len(g.fns))
+            g.fn_at = ats
             g.fns = push(g.fns, w)
         }
         i = i + 1

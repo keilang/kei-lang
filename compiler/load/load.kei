@@ -8,6 +8,7 @@
 // other packages from the module (kei.mod) the main package belongs to.
 // Dependencies on other modules are not supported here yet.
 import "std/os"
+import "github.com/keilang/kei-lang/compiler/index"
 import "github.com/keilang/kei-lang/compiler/derive"
 import "github.com/keilang/kei-lang/compiler/lex"
 import "github.com/keilang/kei-lang/compiler/parse"
@@ -63,10 +64,10 @@ fn needs_json(inout l: L, file: Str, p: parse.P) {
 // The top-level names of a package and whether each is public.
 struct PkgInfo {
     key: Str,
-    decls: [Str],
-    decl_pub: [Bool],
-    variants: [Str],
-    variant_pub: [Bool],
+    // each declared name and each variant: 1 when it is private, 2 when it
+    // is public. The last declaration of a name counts
+    decls: index.Index,
+    variants: index.Index,
 }
 
 // A required module and the directory of its sources, as resolved by the
@@ -412,7 +413,8 @@ fn find_pkg(l: L, key: Str) -> Int
 
 // Collect a package's top-level names from its parsed files.
 fn pkg_info(key: Str, files: [parse.P]) -> PkgInfo {
-    var info = PkgInfo { key: key, decls: array(0, ""), decl_pub: array(0, false), variants: array(0, ""), variant_pub: array(0, false) }
+    var decls = index.new()
+    var variants = index.new()
     var f = 0
     while f < len(files)
         invariant 0 <= f && f <= len(files)
@@ -425,10 +427,9 @@ fn pkg_info(key: Str, files: [parse.P]) -> PkgInfo {
             decreases len(p.decls) - i
         {
             let n = parse.node(p, p.decls[i])
-            let public = n.num == 1
+            let public = if n.num == 1 { 2 } else { 1 }
             if n.kind == "fn" || n.kind == "type" || n.kind == "struct" || n.kind == "enum" || n.kind == "capability" {
-                info.decls = push(info.decls, n.text)
-                info.decl_pub = push(info.decl_pub, public)
+                index.set(&decls, n.text, public)
             }
             if n.kind == "enum" {
                 var j = 0
@@ -436,8 +437,7 @@ fn pkg_info(key: Str, files: [parse.P]) -> PkgInfo {
                     invariant 0 <= j && j <= len(n.kids)
                     decreases len(n.kids) - j
                 {
-                    info.variants = push(info.variants, parse.node(p, n.kids[j]).text)
-                    info.variant_pub = push(info.variant_pub, public)
+                    index.set(&variants, parse.node(p, n.kids[j]).text, public)
                     j = j + 1
                 }
             }
@@ -445,20 +445,13 @@ fn pkg_info(key: Str, files: [parse.P]) -> PkgInfo {
         }
         f = f + 1
     }
-    return info
+    return PkgInfo { key: key, decls: decls, variants: variants }
 }
 
 // Whether `name` is declared, and public, in a package: 0 no, 1 private, 2 public.
-// The last declaration wins, as with a map.
-fn lookup(names: [Str], pubs: [Bool], name: Str) -> Int {
-    let i = index_of(names, name)
-    if i < 0 || i >= len(pubs) {
-        return 0
-    }
-    if pubs[i] {
-        return 2
-    }
-    return 1
+fn lookup(names: index.Index, name: Str) -> Int {
+    let n = index.get(names, name)
+    return if n < 0 { 0 } else { n }
 }
 
 // The import declarations of a parsed file.
@@ -536,14 +529,14 @@ fn resolve(l: L, info: PkgInfo, key: Str, is_main: Bool, aliases: [Str], paths: 
                 let pkg = l.pkgs[pi]
                 var public = 0
                 if kind == "variant" {
-                    public = lookup(pkg.variants, pkg.variant_pub, member)
+                    public = lookup(pkg.variants, member)
                 } else if kind == "var" || kind == "callee" {
-                    public = lookup(pkg.decls, pkg.decl_pub, member)
+                    public = lookup(pkg.decls, member)
                     if public == 0 {
-                        public = lookup(pkg.variants, pkg.variant_pub, member)
+                        public = lookup(pkg.variants, member)
                     }
                 } else {
-                    public = lookup(pkg.decls, pkg.decl_pub, member)
+                    public = lookup(pkg.decls, member)
                 }
                 if public == 2 {
                     return paths[a] + "." + member
@@ -554,11 +547,11 @@ fn resolve(l: L, info: PkgInfo, key: Str, is_main: Bool, aliases: [Str], paths: 
     }
     var local = false
     if kind == "var" || kind == "variant" {
-        local = index_of(info.variants, n) >= 0
+        local = lookup(info.variants, n) > 0
     } else if kind == "callee" {
-        local = index_of(info.decls, n) >= 0 || index_of(info.variants, n) >= 0
+        local = lookup(info.decls, n) > 0 || lookup(info.variants, n) > 0
     } else {
-        local = index_of(info.decls, n) >= 0
+        local = lookup(info.decls, n) > 0
     }
     if !local && key != "std/core" && in_prelude(kind, n) && find_pkg(l, "std/core") >= 0 {
         return "std/core." + n
@@ -609,7 +602,7 @@ fn uses_prelude(parsed: [parse.P], info: PkgInfo) -> Bool {
         {
             let n = p.nodes[k]
             let nk = node_kind(n)
-            if in_prelude(nk, n.text) && index_of(info.decls, n.text) < 0 && index_of(info.variants, n.text) < 0 {
+            if in_prelude(nk, n.text) && lookup(info.decls, n.text) == 0 && lookup(info.variants, n.text) == 0 {
                 return true
             }
             // the wrapping conversions return a prelude type
@@ -860,7 +853,9 @@ fn load_pkg(io: Io, inout l: L, key: Str, srcs: [Src], is_main: Bool, fuel: Int)
         invariant 0 <= g && g <= len(parsed) && len(parsed) == len(files)
         decreases len(parsed) - g
     {
+        // taken out, so that `qualify` changes the nodes where they are
         var p = parsed[g]
+        parsed[g].nodes = []
         let used = qualify(l, info, key, is_main, &p)
         let imps = imports(p)
         var j = 0

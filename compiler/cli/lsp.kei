@@ -630,7 +630,7 @@ fn analyze(io: Io, target: Str) -> Analyzed {
     if !f.ok {
         return Analyzed { target: target, ran: ran, out: o.out, has_syms: false, syms: none_syms, files: own_files(io, target) }
     }
-    let g = program(f.core)
+    let g = program(core_of(target, f))
     return Analyzed { target: target, ran: ran, out: o.out, has_syms: true, syms: symbols(io, g), files: absolute_files(io, g.files) }
 }
 

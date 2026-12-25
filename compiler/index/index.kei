@@ -1,0 +1,118 @@
+// Package index: the numbers that names stand for, found by hash.
+//
+// The front end looks a name up for every use of it, among thousands of
+// declarations. `std/strmap` would do as well, but its maps promise that they
+// are in order, and `kei test` makes few values that keep such a promise: the
+// functions that take a program with a map in it would be proved, but not run
+// on random programs. An `Index` promises nothing. One that was not made here
+// can only give a wrong number, so its users check what they get.
+
+pub struct Index {
+    names: [Str],
+    nums: [Int],
+    // of each entry, the next one in its chain, or -1
+    nexts: [Int],
+    // the first entry of each chain, or -1; there are 2^n of them
+    heads: [Int],
+}
+
+pub fn new() -> Index {
+    return Index { names: [], nums: [], nexts: [], heads: [] }
+}
+
+fn hash(s: Str) -> Int
+    ensures 0 <= result && result < 1073741824
+{
+    var h = 0
+    for i in 0..len(s)
+        invariant 0 <= h && h < 1073741824
+    {
+        h = (h * 31 + s[i]) % 1073741824
+    }
+    return h
+}
+
+// The chain of a name among `count`: the high bits of the hash are folded in,
+// as a power of two keeps only the low ones.
+fn chain(name: Str, count: Int) -> Int
+    requires 0 < count
+    ensures 0 <= result && result < count
+{
+    let h = hash(name)
+    return (h + h / 4096 + h / 16777216) % count
+}
+
+// The entry of a name, or -1.
+fn entry(x: Index, name: Str) -> Int
+    ensures -1 <= result && result < len(x.names)
+{
+    if len(x.heads) == 0 {
+        return -1
+    }
+    var at = x.heads[chain(name, len(x.heads))]
+    // no chain is longer than there are entries
+    for _ in x.names {
+        if at < 0 || at >= len(x.names) || at >= len(x.nexts) {
+            return -1
+        }
+        if x.names[at] == name {
+            return at
+        }
+        at = x.nexts[at]
+    }
+    return -1
+}
+
+// The number of a name, or -1.
+pub fn get(x: Index, name: Str) -> Int {
+    let at = entry(x, name)
+    return if 0 <= at && at < len(x.nums) { x.nums[at] } else { -1 }
+}
+
+// Gives a name the number n, unless it has one.
+pub fn add(inout x: Index, name: Str, n: Int) {
+    if entry(x, name) < 0 {
+        append(&x, name, n)
+    }
+}
+
+// Gives a name the number n, also when it has one.
+pub fn set(inout x: Index, name: Str, n: Int) {
+    let at = entry(x, name)
+    if 0 <= at && at < len(x.nums) {
+        x.nums[at] = n
+    } else {
+        append(&x, name, n)
+    }
+}
+
+fn append(inout x: Index, name: Str, n: Int) {
+    if len(x.names) >= len(x.heads) && len(x.heads) < 1073741824 {
+        grow(&x)
+    }
+    if len(x.heads) > 0 {
+        let c = chain(name, len(x.heads))
+        x.nexts = push(x.nexts, x.heads[c])
+        x.heads[c] = len(x.names)
+        x.names = push(x.names, name)
+        x.nums = push(x.nums, n)
+    }
+}
+
+// Twice the chains, with the entries put into them again.
+fn grow(inout x: Index)
+    requires len(x.heads) < 1073741824
+{
+    let count = if len(x.heads) < 8 { 16 } else { 2 * len(x.heads) }
+    var heads = array(count, -1)
+    var nexts = array(len(x.names), -1)
+    for i in 0..len(x.names)
+        invariant len(heads) == count && len(nexts) == len(x.names)
+    {
+        let c = chain(x.names[i], count)
+        nexts[i] = heads[c]
+        heads[c] = i
+    }
+    x.heads = heads
+    x.nexts = nexts
+}

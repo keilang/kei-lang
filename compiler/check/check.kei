@@ -7,6 +7,7 @@
 //
 // Expression modes: 0 executable code, 1 specification (contracts,
 // invariants, refinement predicates, spec fn bodies), 2 `assert`.
+import "github.com/keilang/kei-lang/compiler/index"
 import "github.com/keilang/kei-lang/compiler/load"
 import "github.com/keilang/kei-lang/compiler/migrate"
 import "github.com/keilang/kei-lang/compiler/mono"
@@ -45,6 +46,14 @@ struct Prog {
     structs: [SDecl],
     enums: [EDecl],
     fns: [FDecl],
+    // the index in each array of the first declaration of a name (`last_at`:
+    // of the last), and of the first enum with a variant of the name
+    type_at: index.Index,
+    struct_at: index.Index,
+    enum_at: index.Index,
+    variant_at: index.Index,
+    fn_at: index.Index,
+    last_at: index.Index,
 }
 
 // One scope: names with their types and whether they can be assigned.
@@ -286,7 +295,14 @@ fn program_of(units: [load.Unit]) -> Prog {
     var g = Prog { units: units, types: array(0, TDecl { name: "", unit: 0, node: -1, base: "", pred: -1 }),
         structs: array(0, empty_struct()),
         enums: array(0, empty_enum()),
-        fns: array(0, empty_fn()) }
+        fns: array(0, empty_fn()),
+        type_at: index.new(), struct_at: index.new(), enum_at: index.new(), variant_at: index.new(), fn_at: index.new(), last_at: index.new() }
+    var type_ats = index.new()
+    var struct_ats = index.new()
+    var enum_ats = index.new()
+    var variant_ats = index.new()
+    var fn_ats = index.new()
+    var last_ats = index.new()
     var ui = 0
     while ui < len(units)
         invariant 0 <= ui && ui <= len(units)
@@ -301,19 +317,43 @@ fn program_of(units: [load.Unit]) -> Prog {
             let k = p.decls[i]
             let n = parse.node(p, k)
             if n.kind == "type" {
+                index.add(&type_ats, n.text, len(g.types))
                 g.types = push(g.types, TDecl { name: n.text, unit: ui, node: k, base: tstr(p, kid(n, 0)), pred: kid(n, 1) })
             } else if n.kind == "struct" {
+                index.add(&struct_ats, n.text, len(g.structs))
                 g.structs = push(g.structs, struct_of(p, ui, k))
             } else if n.kind == "enum" {
-                g.enums = push(g.enums, enum_of(p, ui, k))
+                let e = enum_of(p, ui, k)
+                index.add(&enum_ats, n.text, len(g.enums))
+                for v in e.variants {
+                    index.add(&variant_ats, v.name, len(g.enums))
+                }
+                g.enums = push(g.enums, e)
             } else if n.kind == "fn" {
+                index.add(&fn_ats, n.text, len(g.fns))
+                index.set(&last_ats, n.text, len(g.fns))
                 g.fns = push(g.fns, fn_of(p, ui, k))
             }
             i = i + 1
         }
         ui = ui + 1
     }
+    g.type_at = type_ats
+    g.struct_at = struct_ats
+    g.enum_at = enum_ats
+    g.variant_at = variant_ats
+    g.fn_at = fn_ats
+    g.last_at = last_ats
     return g
+}
+
+// The index that a name has in an array of the length `size`, or -1.
+fn place(m: index.Index, n: Str, size: Int) -> Int
+    requires 0 <= size
+    ensures -1 <= result && result < size
+{
+    let i = index.get(m, n)
+    return if 0 <= i && i < size { i } else { -1 }
 }
 
 fn empty_fn() -> FDecl {
@@ -332,99 +372,39 @@ fn empty_enum() -> EDecl {
 fn find_type(g: Prog, n: Str) -> Int
     ensures -1 <= result && result < len(g.types)
 {
-    var i = 0
-    while i < len(g.types)
-        invariant 0 <= i && i <= len(g.types)
-        decreases len(g.types) - i
-    {
-        if g.types[i].name == n {
-            return i
-        }
-        i = i + 1
-    }
-    return -1
+    return place(g.type_at, n, len(g.types))
 }
 
 fn find_struct(g: Prog, n: Str) -> Int
     ensures -1 <= result && result < len(g.structs)
 {
-    var i = 0
-    while i < len(g.structs)
-        invariant 0 <= i && i <= len(g.structs)
-        decreases len(g.structs) - i
-    {
-        if g.structs[i].name == n {
-            return i
-        }
-        i = i + 1
-    }
-    return -1
+    return place(g.struct_at, n, len(g.structs))
 }
 
 fn find_enum(g: Prog, n: Str) -> Int
     ensures -1 <= result && result < len(g.enums)
 {
-    var i = 0
-    while i < len(g.enums)
-        invariant 0 <= i && i <= len(g.enums)
-        decreases len(g.enums) - i
-    {
-        if g.enums[i].name == n {
-            return i
-        }
-        i = i + 1
-    }
-    return -1
+    return place(g.enum_at, n, len(g.enums))
 }
 
 fn find_fn(g: Prog, n: Str) -> Int
     ensures -1 <= result && result < len(g.fns)
 {
-    var i = 0
-    while i < len(g.fns)
-        invariant 0 <= i && i <= len(g.fns)
-        decreases len(g.fns) - i
-    {
-        if g.fns[i].name == n {
-            return i
-        }
-        i = i + 1
-    }
-    return -1
+    return place(g.fn_at, n, len(g.fns))
 }
 
 // The last function named n (the one a name-keyed table keeps), or -1.
 fn last_fn(g: Prog, n: Str) -> Int
     ensures -1 <= result && result < len(g.fns)
 {
-    var i = len(g.fns)
-    while i > 0
-        invariant 0 <= i && i <= len(g.fns)
-        decreases i
-    {
-        i = i - 1
-        if g.fns[i].name == n {
-            return i
-        }
-    }
-    return -1
+    return place(g.last_at, n, len(g.fns))
 }
 
 // The enum declaring a variant, or -1.
 fn variant_enum(g: Prog, v: Str) -> Int
     ensures -1 <= result && result < len(g.enums)
 {
-    var i = 0
-    while i < len(g.enums)
-        invariant 0 <= i && i <= len(g.enums)
-        decreases len(g.enums) - i
-    {
-        if variant_index(g.enums[i], v) >= 0 {
-            return i
-        }
-        i = i + 1
-    }
-    return -1
+    return place(g.variant_at, v, len(g.enums))
 }
 
 fn variant_index(e: EDecl, v: Str) -> Int
@@ -660,6 +640,10 @@ pub fn narrow_cap(t: Str) -> Bool {
 // The members of a narrow capability as flags in the order of
 // `load.narrow_caps`; [] if `t` is not one. `Io` holds all seven.
 fn cap_flags(t: Str) -> [Bool] {
+    if len(t) == 0 || t[0] < 'C' || t[0] > 'R' {
+        // most types are asked about here, and no capability starts so
+        return array(0, false)
+    }
     let ns = load.narrow_caps()
     var set = array(len(ns), false)
     let ps = load.cap_parts(t)

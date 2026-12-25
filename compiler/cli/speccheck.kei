@@ -8,6 +8,7 @@ import "std/fs"
 import "std/os"
 import "std/time"
 import "std/json"
+import "github.com/keilang/kei-lang/compiler/index"
 import "github.com/keilang/kei-lang/compiler/load"
 import "github.com/keilang/kei-lang/compiler/verify"
 
@@ -208,7 +209,6 @@ struct StabilityArgs {
 fn stability_args(args: [Str]) -> StabilityArgs
     ensures 1 <= result.runs && result.runs <= 100
     ensures 1 <= result.cores && result.cores <= 256
-    ensures 1 <= result.part.at && result.part.at <= result.part.of
 {
     var as_json = false
     var runs = 5
@@ -220,7 +220,6 @@ fn stability_args(args: [Str]) -> StabilityArgs
     var i = 0
     while i < len(args)
         invariant 0 <= i && 1 <= runs && runs <= 100 && 1 <= cores && cores <= 256
-        invariant 1 <= part.at && part.at <= part.of
         decreases len(args) - i
     {
         let a = args[i]
@@ -258,7 +257,7 @@ fn stability_args(args: [Str]) -> StabilityArgs
 pub fn stability_cmd(io: Io, args: [Str]) -> Int {
     let a = stability_args(args)
     let z3 = z3_path(io)
-    var known = tab_new()
+    var known = index.new()
     if a.known != "" {
         match fs.read(io, a.known) {
             Ok(t) => {
@@ -365,8 +364,8 @@ fn no_solver() -> Str {
 }
 
 // The keys in what `cache-keys` printed: the last word of each line.
-fn key_table(text: Str) -> Tab {
-    var t = tab_new()
+fn key_table(text: Str) -> index.Index {
+    var t = index.new()
     let ls = text_lines(text)
     var i = 0
     while i < len(ls)
@@ -375,7 +374,7 @@ fn key_table(text: Str) -> Tab {
     {
         let ws = words_of(ls[i])
         if len(ws) > 1 {
-            tab_put(&t, ws[len(ws) - 1], 1)
+            index.add(&t, ws[len(ws) - 1], 1)
         }
         i = i + 1
     }
@@ -383,7 +382,7 @@ fn key_table(text: Str) -> Tab {
 }
 
 // The functions of each package whose key is not in `known`.
-fn not_known(pkgs: [Pkg], known: Tab) -> [Ints] {
+fn not_known(pkgs: [Pkg], known: index.Index) -> [Ints] {
     var out = array(0, Ints { v: array(0, 0) })
     out = []
     var p = 0
@@ -397,7 +396,7 @@ fn not_known(pkgs: [Pkg], known: Tab) -> [Ints] {
             invariant 0 <= j
             decreases len(pkgs[p].goals) - j
         {
-            if tab_get(known, pkgs[p].goals[j].key) < 0 {
+            if index.get(known, pkgs[p].goals[j].key) < 0 {
                 ids = push(ids, j)
             }
             j = j + 1
@@ -424,7 +423,7 @@ fn in_smallest(pkgs: [Pkg], todo: [Ints]) -> [Ints] {
     let order = by_slowest(sizes)
     var out = array(len(pkgs), Ints { v: [] })
     // the package that has a key
-    var home = tab_new()
+    var home = index.new()
     var i = 0
     while i < len(order)
         invariant 0 <= i && len(out) == len(pkgs)
@@ -440,9 +439,9 @@ fn in_smallest(pkgs: [Pkg], todo: [Ints]) -> [Ints] {
             {
                 let g = todo[q].v[j]
                 if 0 <= g && g < len(pkgs[q].goals) {
-                    let at = tab_get(home, pkgs[q].goals[g].key)
+                    let at = index.get(home, pkgs[q].goals[g].key)
                     if at < 0 {
-                        tab_put(&home, pkgs[q].goals[g].key, q)
+                        index.set(&home, pkgs[q].goals[g].key, q)
                     }
                     if at < 0 || at == q {
                         ids = push(ids, g)
@@ -546,7 +545,6 @@ struct Measured {
 // (`plus_asks`).
 fn measured_package(pk: Pkg, gs: [Goal], replies: [Heard], from: Int, a: StabilityArgs) -> Measured
     requires 1 <= a.runs && a.runs <= 100 && 0 <= from && from <= 1000000000
-    requires 1 <= a.part.at && a.part.at <= a.part.of
 {
     let runs = a.runs
     let ng = len(gs)
@@ -690,7 +688,7 @@ fn measured_package(pk: Pkg, gs: [Goal], replies: [Heard], from: Int, a: Stabili
 struct Shard {
     at: Int,
     of: Int,
-}
+} where 1 <= self.at && self.at <= self.of
 
 // The part that `I/N` names; all of it, 1/1, if it names none.
 fn shard_arg(s: Str) -> Shard
@@ -714,9 +712,7 @@ fn shard_text(p: Shard) -> Str {
 // The functions of one part, of those `todo` of each package. The parts
 // take turns by cost, so that each has its share of the costly ones, and
 // leave none out.
-fn part_of_goals(pkgs: [Pkg], todo: [Ints], part: Shard) -> [Ints]
-    requires 1 <= part.at && part.at <= part.of
-{
+fn part_of_goals(pkgs: [Pkg], todo: [Ints], part: Shard) -> [Ints] {
     if part.of == 1 {
         return todo
     }
@@ -1033,7 +1029,7 @@ pub fn spec_check_cmd(io: Io, args: [Str]) -> Int {
         return 1
     }
     print_notes(io, f.notes)
-    let locked = check_core(io, path, f.core)
+    let locked = check_core(io, path, f.units)
     if len(locked) > 0 {
         emit(io, notes_of(io, locked), as_json, false)
         return 1

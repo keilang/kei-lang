@@ -20,6 +20,7 @@ the job summary and as a GitHub annotation but does not fail the run.
 import argparse
 import concurrent.futures
 import filecmp
+import glob
 import json
 import os
 import re
@@ -271,7 +272,54 @@ def measure_verify_warm(kei):
         if try_timed([kei, "verify", "compiler/..."], env=warm_env)[0] is None:
             return {}
         dt, _ = try_timed([kei, "verify", "compiler/..."], env=warm_env)
-    return {} if dt is None else {"warm": dt}
+        return {} if dt is None else {"warm": dt, "again": measure_again(kei, warm_env)}
+
+
+# What `measure_again` adds to a package.
+ADDED = """
+pub fn added_by_the_benchmark(n: Int) -> Int
+    requires 0 <= n && n < 1000
+    ensures result > n
+{{
+    return n + {}
+}}
+"""
+
+
+def measure_again(kei, env):
+    """The two waits of someone who works on the compiler (roadmap P9): for
+    each of its packages, `kei verify` when nothing has changed, and when one
+    function is new. `env` has a filled verification cache."""
+    out = {}
+    with tempfile.TemporaryDirectory() as tree:
+        shutil.copytree(os.path.join(ROOT, "compiler"), os.path.join(tree, "compiler"))
+        for name in sorted(os.listdir(os.path.join(tree, "compiler"))):
+            pkg = os.path.join(tree, "compiler", name)
+            files = glob.glob(os.path.join(pkg, "*.kei"))
+            if not files:
+                continue
+            same = [try_timed([kei, "verify", pkg], env=env)[0] for _ in range(BUILD_RUNS)]
+            largest = max(files, key=os.path.getsize)
+            with open(largest) as f:
+                text = f.read()
+            added = []
+            for i in range(BUILD_RUNS):
+                with open(largest, "w") as f:
+                    f.write(text + ADDED.format(i + 1))
+                added.append(try_timed([kei, "verify", pkg], env=env)[0])
+            with open(largest, "w") as f:
+                f.write(text)
+            if None in same + added:
+                raise SystemExit(f"`kei verify compiler/{name}` failed")
+            out[name] = {"same": statistics.median(same), "added": statistics.median(added)}
+    return out
+
+
+def again_table(again):
+    lines = ["| package | nothing changed | one function added |", "|---|---:|---:|"]
+    for name, t in again.items():
+        lines.append(f"| compiler/{name} | {t['same']:.2f} s | {t['added']:.2f} s |")
+    return "\n".join(lines) + "\n"
 
 
 def readme_table(rows, langs, runs):
@@ -293,14 +341,21 @@ def readme_table(rows, langs, runs):
     return "\n".join(lines) + "\n\n" + tail + ". A dash means there is no reference in that language. \"Kei copies\" counts the shared arrays and strings that were copied before a write.\n"
 
 
-def write_readme(path, rows, langs, runs):
+def readme_again(again):
+    if not again:
+        return ""
+    return ("\nThe time of `kei verify` on each package of the compiler, with the proofs of the last run in the "
+            f"cache (median of {BUILD_RUNS} runs on the same machine):\n\n" + again_table(again))
+
+
+def write_readme(path, rows, langs, runs, again):
     """Replace the text between README_BEGIN and README_END in `path`."""
     with open(path) as f:
         text = f.read()
     i, j = text.find(README_BEGIN), text.find(README_END)
     if i < 0 or j < i:
         sys.exit(f"{path}: no {README_BEGIN} ... {README_END} block")
-    text = text[: i + len(README_BEGIN)] + "\n" + readme_table(rows, langs, runs) + text[j:]
+    text = text[: i + len(README_BEGIN)] + "\n" + readme_table(rows, langs, runs) + readme_again(again) + text[j:]
     with open(path, "w") as f:
         f.write(text)
 
@@ -363,6 +418,8 @@ def verify_report(vt, problems):
             report += f"; {vt['warm']:.1f}s with a warm verification cache"
         if "rounds" in vt:
             report += " (one run)" if vt["rounds"] == 1 else f" (median of {vt['rounds']} runs)"
+        if vt.get("again"):
+            report += "\n\n" + again_table(vt["again"])
     return report
 
 
@@ -509,7 +566,7 @@ def main():
     report += f"\n\nProgram run times are medians of {a.runs} interleaved runs on the same machine"
     report += "; the references ran once, for their output.\n" if a.pr and refs else ".\n"
     if a.readme:
-        write_readme(a.readme, rows, langs, a.runs)
+        write_readme(a.readme, rows, langs, a.runs, vt.get("again"))
     for page in a.site:
         write_site(page, rows, langs)
     finish(a, report, rows, vt, problems, warnings, notes)

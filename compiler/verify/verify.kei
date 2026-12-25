@@ -1014,16 +1014,19 @@ fn value_type(g: Prog, p: parse.P, k: Int, inout names: [Bind], inout runs: Runs
     if n.kind == "forall" || n.kind == "exists" {
         env_set(&names, n.text, "", "Int")
     }
-    var ts = array(0, "")
+    var first = ""
+    var second = ""
     for i in 0..len(n.kids) {
         // the invariants and the measure of a loop are not run
         if n.kind != "while" || i == 0 || i == 3 {
             let t = value_type(g, p, n.kids[i], &names, &runs, fuel - 1)
-            ts = push(ts, t)
+            if i == 0 {
+                first = t
+            } else if i == 1 {
+                second = t
+            }
         }
     }
-    let first = if len(ts) > 0 { ts[0] } else { "" }
-    let second = if len(ts) > 1 { ts[1] } else { "" }
     if n.kind == "let" || (n.kind == "var" && len(n.kids) > 0) {
         env_set(&names, n.text, "", if kid(n, 0) >= 0 { tstr(p, kid(n, 0)) } else { second })
         return ""
@@ -1052,7 +1055,8 @@ fn value_type(g: Prog, p: parse.P, k: Int, inout names: [Bind], inout runs: Runs
         runs.grows = runs.grows || t == "Str" || t == ""
     }
     runs.timed = runs.timed || (n.kind == "await" && n.text != "")
-    return node_type(g, n, names, first, second)
+    // a type is of use only while it is open whether a `+` joins strings
+    return if runs.grows { "" } else { node_type(g, n, names, first, second) }
 }
 
 // The type of an expression whose first two parts have the types `first` and

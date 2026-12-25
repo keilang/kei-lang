@@ -242,8 +242,8 @@ jobs:
           persist-credentials: false
       - name: Whether this changes how functions are proved
         run: |
-          if git diff --quiet HEAD^1 HEAD -- .github/actions/tools compiler/cli/prover.kei compiler/cli/vkey.kei \
-             compiler/lex compiler/parse compiler/load compiler/migrate compiler/check compiler/mono compiler/verify; then
+          if git diff --quiet HEAD^1 HEAD -- .github/actions/tools compiler/cli/prover.kei \
+             compiler/index compiler/lex compiler/parse compiler/load compiler/migrate compiler/check compiler/mono compiler/verify; then
             echo "MEASURE=$([ "$PART" = 1/2 ] && echo affected || echo nothing)" >> "$GITHUB_ENV"
           else
             echo "MEASURE=all" >> "$GITHUB_ENV"

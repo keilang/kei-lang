@@ -29,6 +29,10 @@ fn is_ne(text: Str) -> Bool {
 // The declaration (struct, enum or type alias) named t: (unit, node), or (-1, -1).
 struct Where { unit: Int, node: Int }
 
+fn is_type_decl(kind: Str) -> Bool {
+    return kind == "struct" || kind == "enum" || kind == "type"
+}
+
 fn find_decl(units: [load.Unit], t: Str) -> Where {
     var u = 0
     while u < len(units)
@@ -41,9 +45,10 @@ fn find_decl(units: [load.Unit], t: Str) -> Where {
             invariant 0 <= i && i <= len(p.decls)
             decreases len(p.decls) - i
         {
-            let n = parse.node(p, p.decls[i])
-            if n.text == t && (n.kind == "struct" || n.kind == "enum" || n.kind == "type") {
-                return Where { unit: u, node: p.decls[i] }
+            let k = p.decls[i]
+            // looked at in place: there are thousands of declarations
+            if 0 <= k && k < len(p.nodes) && p.nodes[k].text == t && is_type_decl(p.nodes[k].kind) {
+                return Where { unit: u, node: k }
             }
             i = i + 1
         }

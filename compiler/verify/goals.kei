@@ -1,0 +1,453 @@
+// ---- what a proof depends on (ADR 0153)
+//
+// `kei verify` keeps the proofs that succeeded and does not repeat them. What
+// it asks is whether anything has changed that the proof of a function rests
+// on, and only the verifier knows what that is. `goals` answers with a key
+// for each function to prove: the SHA-256 of
+//
+// - the function in full, and for an action of an actor also the action of
+//   the protocol that it is compared with;
+// - every declaration that these reach. Of a function, its signature and its
+//   contract, and its body where a proof unfolds it (`unfolds`); of a type,
+//   all of it;
+// - what the verifier works out about each function from the bodies of all
+//   the others: whether it is recursive, and together with the function to
+//   prove, and what running it can do (`Runs`).
+//
+// Declarations are numbered in the order in which they are reached and their
+// own names left out, so that a function has the same key in its own package,
+// where it is `f`, and in one that imports it, where it is `a/b.f`. Positions
+// in the source are not part of a key.
+
+import "github.com/keilang/kei-lang/compiler/parse"
+import "std/crypto"
+import "std/encoding"
+
+// A function to prove: its name, its kind, about how much work it is, and the
+// key of its proof ("" when there is none: it is too deep to read).
+pub struct Goal { name: Str, kind: Str, cost: Int, key: Str }
+
+// A part of a declaration: a digest of its text, in which the declarations it
+// names are numbered, and those declarations. They are numbers of `decl_no`.
+struct Part { sum: Str, refs: [Int] }
+
+struct Reading {
+    out: Str,
+    refs: [Int],
+    // where each declaration is in refs, or -1
+    at: [Int],
+    // the statements read
+    stmts: Int,
+    deep: Bool,
+}
+
+// a + b, or 2,000,000,000 where it is more than any program has.
+fn plus(a: Int, b: Int) -> Int
+    requires 0 <= a && 0 <= b
+    ensures 0 <= result
+{
+    return if a > 1000000000 || b > 1000000000 { 2000000000 } else { a + b }
+}
+
+// The declarations have one numbering: the functions, then the types, the
+// structs and the enums.
+fn type_no(g: Prog, i: Int) -> Int
+    requires 0 <= i
+{
+    return plus(len(g.fns), i)
+}
+
+fn struct_no(g: Prog, i: Int) -> Int
+    requires 0 <= i
+{
+    return plus(plus(len(g.fns), len(g.types)), i)
+}
+
+fn enum_no(g: Prog, i: Int) -> Int
+    requires 0 <= i
+{
+    return plus(plus(plus(len(g.fns), len(g.types)), len(g.structs)), i)
+}
+
+// The bytes that tell what follows them in a digest's text.
+fn mark(inout r: Reading, b: Int) {
+    r.out = r.out + from_byte(if 0 <= b && b <= 255 { b } else { 0 })
+}
+
+// Appends n: one byte, or a mark of its sign and eight.
+fn put_int(inout r: Reading, n: Int) {
+    if 0 <= n && n < 254 {
+        mark(&r, n)
+        return
+    }
+    mark(&r, if n < 0 { 255 } else { 254 })
+    var x = if n < 0 { -1 - n } else { n }
+    for _ in 0..8 {
+        mark(&r, x % 256)
+        x = x / 256
+    }
+}
+
+fn put_text(inout r: Reading, s: Str) {
+    put_int(&r, len(s))
+    r.out = r.out + s
+}
+
+// Notes that declaration d is named here.
+fn put_ref(inout r: Reading, d: Int) {
+    if 0 <= d && d < len(r.at) {
+        var at = r.at[d]
+        if at < 0 {
+            at = len(r.refs)
+            r.at[d] = at
+            r.refs = push(r.refs, d)
+        }
+        mark(&r, 1)
+        put_int(&r, at)
+    }
+}
+
+// A name: the declarations it can stand for, and the name itself if there are
+// none. A variant is its enum and its place in it.
+fn put_name(g: Prog, inout r: Reading, s: Str) {
+    let start = len(r.out)
+    let f = ix_get(g.fix, s)
+    let t = ix_get(g.tix, s)
+    let d = ix_get(g.six, s)
+    let e = ix_get(g.eix, s)
+    if f >= 0 {
+        put_ref(&r, f)
+    }
+    if t >= 0 {
+        put_ref(&r, type_no(g, t))
+    }
+    if d >= 0 {
+        put_ref(&r, struct_no(g, d))
+    }
+    if e >= 0 {
+        put_ref(&r, enum_no(g, e))
+    }
+    put_variant(g, &r, s)
+    if len(r.out) == start {
+        mark(&r, 2)
+        put_text(&r, s)
+    }
+}
+
+fn put_variant(g: Prog, inout r: Reading, s: Str) {
+    let v = ix_get(g.variants, s)
+    if 0 <= v && v < len(g.enums) {
+        put_ref(&r, enum_no(g, v))
+        for i, d in g.enums[v].vars {
+            if d.name == s {
+                mark(&r, 3)
+                put_int(&r, i)
+            }
+        }
+    }
+}
+
+// A type as it is written: `[T]`, `Chan<T>` (or `Send`, `Recv`), or a name.
+fn put_type(g: Prog, inout r: Reading, t: Str)
+    decreases len(t)
+{
+    let n = len(t)
+    if n >= 2 && t[0] == '[' && t[n - 1] == ']' {
+        r.out = r.out + "["
+        put_type(g, &r, substr(t, 1, n - 1))
+    } else if n >= 6 && t[4] == '<' && t[n - 1] == '>' && (starts(t, "Chan") || starts(t, "Send") || starts(t, "Recv")) {
+        r.out = r.out + substr(t, 0, 5)
+        put_type(g, &r, substr(t, 5, n - 1))
+    } else {
+        put_name(g, &r, t)
+    }
+}
+
+// Whether the text of a node of this kind is the name of a declaration.
+fn names_decl(kind: Str) -> Bool {
+    return kind == "call" || kind == "lit" || kind == "is" || kind == "pat" || kind == "await" || kind == "recv" || kind == "reveal"
+}
+
+// Node k with all that is under it.
+fn read_node(g: Prog, p: parse.P, k: Int, inout r: Reading, fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if k < 0 || k >= len(p.nodes) {
+        mark(&r, 0)
+        return
+    }
+    if fuel == 0 {
+        r.deep = true
+        return
+    }
+    let n = p.nodes[k]
+    put_text(&r, n.kind)
+    if names_decl(n.kind) {
+        put_name(g, &r, n.text)
+    } else if n.kind == "ty" {
+        put_type(g, &r, n.text)
+    } else {
+        // a variable, which can be a variant without fields, or no name of a
+        // declaration at all
+        put_text(&r, n.text)
+        if n.kind == "var" {
+            put_variant(g, &r, n.text)
+        }
+    }
+    put_text(&r, n.aux)
+    put_int(&r, n.num)
+    put_int(&r, len(n.kids))
+    if n.kind == "block" && r.stmts < 100000 && len(n.kids) < 100000 {
+        r.stmts = r.stmts + len(n.kids)
+    }
+    for c in n.kids {
+        read_node(g, p, c, &r, fuel - 1)
+    }
+}
+
+fn read_all(g: Prog, p: parse.P, ks: [Int], inout r: Reading, fuel: Int)
+    requires fuel >= 0
+{
+    put_int(&r, len(ks))
+    for k in ks {
+        read_node(g, p, k, &r, fuel)
+    }
+}
+
+// Ends a part, and leaves the reading empty for the next one.
+fn part_end(inout r: Reading) -> Part {
+    let refs = r.refs
+    let part = Part { sum: crypto.sha256(r.out), refs: refs }
+    for d in refs {
+        if 0 <= d && d < len(r.at) {
+            r.at[d] = -1
+        }
+    }
+    r.refs = []
+    r.out = ""
+    return part
+}
+
+// What the verifier reads in the name of a function: the helpers that
+// compare values, and the functions that belong to an actor or a protocol.
+fn name_class(n: Str) -> Str {
+    return if starts(n, "__eq<") { "eq" } else if starts(n, "__ne<") { "ne" } else if has_byte(n, '@') { "@" } else { "" }
+}
+
+// The signature and the contract of f.
+fn read_head(g: Prog, f: FDecl, inout r: Reading) {
+    let p = unit_p(g, f.unit)
+    let fuel = len(p.nodes)
+    put_text(&r, f.kind)
+    put_text(&r, name_class(f.name))
+    put_int(&r, len(f.params))
+    for q in f.params {
+        put_text(&r, q.name)
+        put_type(g, &r, q.ty)
+        put_int(&r, if q.byref { 1 } else { 0 })
+    }
+    put_type(g, &r, f.ret)
+    read_all(g, p, f.pres, &r, fuel)
+    read_all(g, p, f.posts, &r, fuel)
+    read_node(g, p, f.dec, &r, fuel)
+}
+
+fn read_body(g: Prog, f: FDecl, inout r: Reading) {
+    let p = unit_p(g, f.unit)
+    read_node(g, p, f.body, &r, len(p.nodes))
+}
+
+// Whether a proof about code that calls f, or a specification that applies
+// it, may use its body.
+fn unfolds(g: Prog, f: FDecl) -> Bool {
+    return is_spec(f) || expr_body(g, f) >= 0
+}
+
+// The types that the verifier knows by name.
+fn core_type(n: Str) -> Str {
+    return if starts(n, "std/core.") { n } else { "" }
+}
+
+fn read_type(g: Prog, i: Int, inout r: Reading) {
+    if i < 0 {
+        return
+    }
+    if i < len(g.types) {
+        let t = g.types[i]
+        let p = unit_p(g, t.unit)
+        put_text(&r, "type")
+        put_text(&r, core_type(t.name))
+        put_type(g, &r, t.base)
+        read_node(g, p, t.pred, &r, len(p.nodes))
+        return
+    }
+    let s = i - len(g.types)
+    if s < len(g.structs) {
+        put_text(&r, "struct")
+        put_text(&r, core_type(g.structs[s].name))
+        put_int(&r, len(g.structs[s].fields))
+        for f in g.structs[s].fields {
+            put_text(&r, f.name)
+            put_type(g, &r, f.ty)
+        }
+        return
+    }
+    let e = s - len(g.structs)
+    if e < len(g.enums) {
+        put_text(&r, "enum")
+        put_text(&r, core_type(g.enums[e].name))
+        put_int(&r, len(g.enums[e].vars))
+        for v in g.enums[e].vars {
+            put_int(&r, len(v.fields))
+            for t in v.fields {
+                put_type(g, &r, t)
+            }
+        }
+    }
+}
+
+// The parts of all declarations: of a function its head and its body, of a
+// type all of it and nothing.
+struct Parts { heads: [Part], bodies: [Part], stmts: [Int], deep: [Bool] }
+
+fn parts_of(g: Prog) -> Parts {
+    var out = Parts { heads: [], bodies: [], stmts: [], deep: [] }
+    let n = enum_no(g, len(g.enums))
+    var r = Reading { out: "", refs: [], at: array(n, -1), stmts: 0, deep: false }
+    for i in 0..n {
+        r.stmts = 0
+        r.deep = false
+        if i < len(g.fns) {
+            read_head(g, g.fns[i], &r)
+        } else {
+            read_type(g, i - len(g.fns), &r)
+        }
+        let head = part_end(&r)
+        out.heads = push(out.heads, head)
+        if i < len(g.fns) {
+            read_body(g, g.fns[i], &r)
+        }
+        let body = part_end(&r)
+        out.bodies = push(out.bodies, body)
+        out.stmts = push(out.stmts, r.stmts)
+        out.deep = push(out.deep, r.deep)
+    }
+    return out
+}
+
+// The declarations that a key speaks of, in the order in which it reaches
+// them, and where each is in that order (-1 for the others).
+struct Reached { order: [Int], at: [Int] }
+
+fn put_part(ps: [Part], d: Int, inout q: Reached, inout r: Reading) {
+    if d < 0 || d >= len(ps) {
+        return
+    }
+    r.out = r.out + ps[d].sum
+    for x in ps[d].refs {
+        if 0 <= x && x < len(q.at) {
+            var at = q.at[x]
+            if at < 0 {
+                at = len(q.order)
+                q.at[x] = at
+                q.order = push(q.order, x)
+            }
+            put_int(&r, at)
+        }
+    }
+}
+
+// The key of the proof of function fi. `salt` is the digest of what all
+// keys depend on.
+fn key_of(g: Prog, ps: Parts, fi: Int, salt: Str, inout q: Reached, inout r: Reading) -> Str {
+    if fi < 0 || fi >= len(g.fns) || fi >= len(q.at) {
+        return ""
+    }
+    let group = group_of(g, g.fns[fi].name)
+    let step = step_of(g, g.fns[fi].name)
+    r.out = salt
+    q.at[fi] = 0
+    q.order = [fi]
+    var deep = false
+    let count = len(q.at)
+    var i = 0
+    while i < len(q.order) && i < count
+        invariant 0 <= i
+        decreases count - i
+    {
+        let d = q.order[i]
+        put_part(ps.heads, d, &q, &r)
+        deep = deep || (0 <= d && d < len(ps.deep) && ps.deep[d])
+        if 0 <= d && d < len(g.fns) {
+            let f = g.fns[d]
+            let mine = group_of(g, f.name)
+            let runs = runs_of(g, f.name)
+            let whole = i == 0 || unfolds(g, f)
+            put_int(&r, if mine < 0 { 0 } else if mine == group { 2 } else { 1 })
+            put_int(&r, if runs.grows { 1 } else { 0 })
+            put_int(&r, if runs.timed { 1 } else { 0 })
+            put_int(&r, if whole { 1 } else { 0 })
+            if whole {
+                put_part(ps.bodies, d, &q, &r)
+            }
+        }
+        if i == 0 && 0 <= step && step < len(g.steps) {
+            // the action of the protocol, whose body is run next to this one,
+            // and the view that the states are compared through
+            let act = ix_get(g.fix, g.steps[step].act)
+            let view = ix_get(g.fix, g.steps[step].view)
+            put_part([Part { sum: "step", refs: [act, view] }], 0, &q, &r)
+            put_part(ps.bodies, act, &q, &r)
+        }
+        i = i + 1
+    }
+    let key = if deep { "" } else { encoding.hex_encode(crypto.sha256(r.out)) }
+    for d in q.order {
+        if 0 <= d && d < len(q.at) {
+            q.at[d] = -1
+        }
+    }
+    q.order = []
+    return key
+}
+
+// About how much work the proof of a function with n statements and clauses
+// is: n * sqrt(n), as a statement adds facts to the obligations of all that
+// follow.
+fn work_of(n0: Int) -> Int
+    ensures result >= 1
+{
+    let n = if n0 < 1 { 1 } else if n0 > 1000000 { 1000000 } else { n0 }
+    var r = 1
+    while (r + 1) * (r + 1) <= n && r < 1000
+        invariant 1 <= r && r <= 1000
+        decreases 1000 - r
+    {
+        r = r + 1
+    }
+    return n * r
+}
+
+// The functions of a program to prove, with the keys of their proofs.
+// What `salt` says is part of every key: the versions of the verifier and the
+// solver, and the time that a proof may take.
+pub fn goals(g: Prog, salt: [Str]) -> [Goal] {
+    let ps = parts_of(g)
+    var out: [Goal] = []
+    var q = Reached { order: [], at: array(enum_no(g, len(g.enums)), -1) }
+    var r = Reading { out: "", refs: [], at: [], stmts: 0, deep: false }
+    for s in salt {
+        put_text(&r, s)
+    }
+    let first = crypto.sha256(r.out)
+    for i in 0..len(g.fns) {
+        if provable(g, i) {
+            let f = g.fns[i]
+            let key = key_of(g, ps, i, first, &q, &r)
+            let n = if i < len(ps.stmts) && 0 <= ps.stmts[i] { ps.stmts[i] } else { 0 }
+            out = push(out, Goal { name: f.name, kind: f.kind, cost: work_of(plus(plus(n, 2), plus(len(f.pres), len(f.posts)))), key: key })
+        }
+    }
+    return out
+}

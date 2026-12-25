@@ -1,0 +1,45 @@
+// An index gives back what was put into it: `add` keeps the first number of a
+// name, `set` the last one, and no other name has a number.
+import "github.com/keilang/kei-lang/compiler/index"
+
+// Names of which many are the same and many share a chain.
+fn name_of(n: Int) -> Str {
+    let m = if n < 0 { 0 } else { n % 97 }
+    return if m % 3 == 0 { "" + from_byte(m) } else { "compiler/x.f" + to_str(m) }
+}
+
+property finds_what_was_put(ns: [Int], other: Int) {
+    var firsts = index.new()
+    var lasts = index.new()
+    for i, n in ns {
+        index.add(&firsts, name_of(n), i)
+        index.set(&lasts, name_of(n), i)
+    }
+    var first = -1
+    var last = -1
+    for i, n in ns {
+        if name_of(n) == name_of(other) {
+            last = i
+            if first < 0 {
+                first = i
+            }
+        }
+    }
+    assert index.get(firsts, name_of(other)) == first
+    assert index.get(lasts, name_of(other)) == last
+}
+
+property many(n: Int)
+    requires 0 <= n && n < 3000
+{
+    var x = index.new()
+    for i in 0..n {
+        index.add(&x, to_str(i), i)
+    }
+    var all = true
+    for i in 0..n {
+        all = all && index.get(x, to_str(i)) == i
+    }
+    assert all
+    assert index.get(x, to_str(n)) == -1
+}

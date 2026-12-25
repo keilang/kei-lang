@@ -50,7 +50,7 @@ pub fn build_cmd(io: Io, args: [Str]) -> Int {
         return 1
     }
     print_notes(io, f.notes)
-    let lds = check_core(io, b.path, f.core)
+    let lds = check_core(io, b.path, f.units)
     if len(lds) > 0 {
         emit(io, notes_of(io, lds), b.as_json, false)
         return 1

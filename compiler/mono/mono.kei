@@ -254,28 +254,37 @@ fn mentions_secret(t: Str) -> Bool {
     return false
 }
 
-// The tree with every type node `Secret<T>` replaced by its argument.
-fn erase_secrets(p0: parse.P) -> parse.P {
-    var p = p0
+// Takes the tree of unit u out of `units`, so that it changes in place
+// before it is put back.
+fn take(inout units: [load.Unit], u: Int) -> parse.P
+    requires 0 <= u && u < len(units)
+    ensures len(units) == len(old(units))
+{
+    let p = units[u].p
+    units[u].p = p with { nodes = [] }
+    return p
+}
+
+// Replaces every type node `Secret<T>` by its argument.
+fn erase_secrets(inout p: parse.P) {
     var k = 0
     while k < len(p.nodes)
         invariant 0 <= k
         decreases len(p.nodes) - k
     {
-        var n = p.nodes[k]
-        var steps = 0
-        while n.kind == "ty" && n.text == "Secret" && len(n.kids) == 1 && 0 <= n.kids[0] && n.kids[0] < len(p.nodes) && steps < 1000
-            decreases 1000 - steps
-        {
-            n = p.nodes[n.kids[0]]
-            steps = steps + 1
-        }
-        if steps > 0 {
+        if p.nodes[k].kind == "ty" && p.nodes[k].text == "Secret" {
+            var n = p.nodes[k]
+            var steps = 0
+            while n.kind == "ty" && n.text == "Secret" && len(n.kids) == 1 && 0 <= n.kids[0] && n.kids[0] < len(p.nodes) && steps < 1000
+                decreases 1000 - steps
+            {
+                n = p.nodes[n.kids[0]]
+                steps = steps + 1
+            }
             p.nodes[k] = n
         }
         k = k + 1
     }
-    return p
 }
 
 // The names in a type string: `Pair<[T],Int>` -> Pair, T, Int.
@@ -585,11 +594,10 @@ fn passes_inout(nodes: [parse.Node], k: Int) -> Bool {
 //   match f(&x)? { .. }   becomes   let $call1 = f(&x)   match $call1? { .. }
 // The passes that follow know such a call only as a statement, a `let` or an
 // assignment.
-fn lower_inouts(p0: parse.P) -> parse.P {
-    var p = p0
-    let live = subtrees(p0, p0.decls)
+fn lower_inouts(inout p: parse.P) {
+    let live = subtrees(p, p.decls)
     var nodes = p.nodes
-    p.nodes = array(0, parse.node(p0, -1))
+    p.nodes = []
     let n0 = len(nodes)
     for k in 0..n0
         invariant n0 <= len(nodes)
@@ -626,18 +634,16 @@ fn lower_inouts(p0: parse.P) -> parse.P {
         }
     }
     p.nodes = nodes
-    return p
 }
 
 // Lower every `e?` of a unit into `match`.
-fn lower_tries(p0: parse.P) -> parse.P {
-    var p = p0
+fn lower_tries(inout p: parse.P) {
     // The parser leaves nodes behind that are part of no declaration, such as
     // the body of a `for` loop before it became that of a `while` loop. They
     // share statements with the real ones, whose `?` it is.
-    let live = subtrees(p0, p0.decls)
+    let live = subtrees(p, p.decls)
     var nodes = p.nodes
-    p.nodes = array(0, parse.node(p0, -1))
+    p.nodes = []
     var temps = p.temps
     var queue = array(0, 0)
     var k = 0
@@ -667,43 +673,42 @@ fn lower_tries(p0: parse.P) -> parse.P {
     }
     p.nodes = nodes
     p.temps = temps
-    return p
 }
 
 // Lower `s.spawn(f, x, y)` into a spawn of the call `f(x, y)` (roadmap C1),
 // so that the verifier reads it as that call and compiler/mono/defun sees
 // an ordinary call of f. `scope`, `await` and `cancel` stay as they are.
-fn lower_spawns(p0: parse.P) -> parse.P {
-    var p = p0
+fn lower_spawns(inout p: parse.P) {
     var nodes = p.nodes
-    p.nodes = array(0, parse.node(p0, -1))
+    p.nodes = []
     let n0 = len(nodes)
     var k = 0
     while k < n0 && k < len(nodes)
         invariant 0 <= k
         decreases n0 - k
     {
-        let n = nodes[k]
-        if n.kind == "spawn" && len(n.kids) >= 2 && 0 <= n.kids[1] && n.kids[1] < len(nodes) {
-            let f = nodes[n.kids[1]]
-            var args = array(0, 0)
-            var i = 2
-            while i < len(n.kids)
-                invariant 2 <= i
-                decreases len(n.kids) - i
-            {
-                args = push(args, n.kids[i])
-                i = i + 1
+        if nodes[k].kind == "spawn" {
+            let n = nodes[k]
+            if len(n.kids) >= 2 && 0 <= n.kids[1] && n.kids[1] < len(nodes) {
+                let f = nodes[n.kids[1]]
+                var args = array(0, 0)
+                var i = 2
+                while i < len(n.kids)
+                    invariant 2 <= i
+                    decreases len(n.kids) - i
+                {
+                    args = push(args, n.kids[i])
+                    i = i + 1
+                }
+                // the function's node becomes the call (no node is left behind
+                // outside the declaration's tree)
+                nodes[n.kids[1]] = mk("call", f.text, f.line, f.col, args)
+                nodes[k] = mk("spawn", "", n.line, n.col, [n.kids[0], n.kids[1]])
             }
-            // the function's node becomes the call (no node is left behind
-            // outside the declaration's tree)
-            nodes[n.kids[1]] = mk("call", f.text, f.line, f.col, args)
-            nodes[k] = mk("spawn", "", n.line, n.col, [n.kids[0], n.kids[1]])
         }
         k = k + 1
     }
     p.nodes = nodes
-    return p
 }
 
 // Kinds of nodes whose text can name an instance.
@@ -713,10 +718,9 @@ fn names_instance(kind: Str) -> Bool {
 
 // Write `ty` nodes with type arguments as one name (`Option<Int>`) and
 // apply the instance names that the checker chose (`Some` -> `Some<Int>`).
-fn flatten(p0: parse.P, ks: [Int], texts: [Str]) -> parse.P {
-    var p = p0
+fn flatten(inout p: parse.P, ks: [Int], texts: [Str]) {
     var nodes = p.nodes
-    p.nodes = array(0, parse.node(p0, -1))
+    p.nodes = []
     var i = 0
     while i < len(ks) && i < len(texts)
         invariant 0 <= i
@@ -761,7 +765,6 @@ fn flatten(p0: parse.P, ks: [Int], texts: [Str]) -> parse.P {
         k = k + 1
     }
     p.nodes = nodes
-    return p
 }
 
 // The type a flattened type node stands for.
@@ -785,47 +788,54 @@ fn flat_ty(nodes: [parse.Node], c: Int) -> Str
 // block can refer to later nodes, so this walks the edges instead of
 // relying on children coming first.)
 pub fn subtrees(p: parse.P, roots: [Int]) -> [Bool] {
-    var marked = array(len(p.nodes), false)
+    return below(p.nodes, roots)
+}
+
+fn below(nodes: [parse.Node], roots: [Int]) -> [Bool]
+    ensures len(result) == len(nodes)
+{
+    var marked = array(len(nodes), false)
+    let found = mark_below(nodes, roots, &marked)
+    return marked
+}
+
+// Marks the nodes of the trees at `roots` that are not marked yet, and gives
+// them.
+fn mark_below(nodes: [parse.Node], roots: [Int], inout marked: [Bool]) -> [Int]
+    ensures len(marked) == len(old(marked))
+{
+    let size = len(marked)
     // the marked nodes, in the order they were found
     var found = array(0, 0)
-    var i = 0
-    while i < len(roots)
-        invariant 0 <= i && i <= len(roots) && len(marked) == len(p.nodes)
-        decreases len(roots) - i
+    for r in roots
+        invariant len(marked) == size
     {
-        let r = roots[i]
         if 0 <= r && r < len(marked) && !marked[r] {
             marked[r] = true
             found = push(found, r)
         }
-        i = i + 1
     }
     // every node is found at most once
-    let bound = small(len(p.nodes)) + 1
+    let bound = small(size) + 1
     var at = 0
     while at < len(found) && at < bound
-        invariant 0 <= at && len(marked) == len(p.nodes)
+        invariant 0 <= at && len(marked) == size
         decreases bound - at
     {
         let k = found[at]
         at = at + 1
-        if 0 <= k && k < len(p.nodes) {
-            let n = p.nodes[k]
-            var j = 0
-            while j < len(n.kids)
-                invariant 0 <= j && j <= len(n.kids) && len(marked) == len(p.nodes)
-                decreases len(n.kids) - j
+        if 0 <= k && k < len(nodes) {
+            for c in nodes[k].kids
+                invariant len(marked) == size
             {
-                let c = n.kids[j]
                 if 0 <= c && c < len(marked) && !marked[c] {
                     marked[c] = true
                     found = push(found, c)
                 }
-                j = j + 1
             }
         }
     }
-    return marked
+    return found
 }
 
 // The nodes of p that are not part of an ordinary (not generic) declaration:
@@ -975,12 +985,12 @@ fn instantiate(inout units: [load.Unit], g: Gen, inst: Str) -> Int {
         return -1
     }
     let args = targs(inst)
-    var u = units[g.unit]
-    var p = u.p
+    var p = take(&units, g.unit)
     let fuel = small(len(p.nodes)) + 1
     let start = len(p.nodes)
     let root = clone(&p, g.node, g.params, args, fuel)
     if root < 0 || root >= len(p.nodes) {
+        units[g.unit].p = p
         return -1
     }
     var n = p.nodes[root]
@@ -1003,8 +1013,7 @@ fn instantiate(inout units: [load.Unit], g: Gen, inst: Str) -> Int {
         }
     }
     p.decls = push(p.decls, root)
-    u.p = p
-    units[g.unit] = u
+    units[g.unit].p = p
     return start
 }
 
@@ -1019,21 +1028,20 @@ fn drop_generics(inout units: [load.Unit]) {
         invariant 0 <= u && u <= len(units)
         decreases len(units) - u
     {
-        var x = units[u]
+        let decls = units[u].p.decls
         var keep = array(0, 0)
         var i = 0
-        while i < len(x.p.decls)
-            invariant 0 <= i && i <= len(x.p.decls)
-            decreases len(x.p.decls) - i
+        while i < len(decls)
+            invariant 0 <= i && i <= len(decls)
+            decreases len(decls) - i
         {
-            let k = x.p.decls[i]
-            if parse.generic_params(x.p, k) == "" {
+            let k = decls[i]
+            if parse.generic_params(units[u].p, k) == "" {
                 keep = push(keep, k)
             }
             i = i + 1
         }
-        x.p.decls = keep
-        units[u] = x
+        units[u].p.decls = keep
         u = u + 1
     }
 }
@@ -1119,32 +1127,37 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
     var ds = array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" })
     let gs = generics(units)
     // apply the annotations and flatten type nodes, unit by unit
+    var ks: [[Int]] = []
+    var ts: [[Str]] = []
+    for _ in units {
+        ks = push(ks, array(0, 0))
+        ts = push(ts, array(0, ""))
+    }
+    for i in 0..len(ann_u) {
+        let at = ann_u[i]
+        if i < len(ann_k) && i < len(ann_t) && 0 <= at && at < len(ks) && at < len(ts) {
+            ks[at] = push(ks[at], ann_k[i])
+            ts[at] = push(ts[at], public_type(ann_t[i]))
+        }
+    }
     var u = 0
-    while u < len(units)
+    while u < len(units) && u < len(ks) && u < len(ts)
         invariant 0 <= u && u <= len(units)
         decreases len(units) - u
     {
-        var ks = array(0, 0)
-        var ts = array(0, "")
-        var i = 0
-        while i < len(ann_u) && i < len(ann_k) && i < len(ann_t)
-            invariant 0 <= i
-            decreases len(ann_u) - i
-        {
-            if ann_u[i] == u {
-                ks = push(ks, ann_k[i])
-                ts = push(ts, public_type(ann_t[i]))
-            }
-            i = i + 1
-        }
-        var x = units[u]
-        x.p = lower_tries(lower_inouts(lower_spawns(flatten(erase_secrets(x.p), ks, ts))))
-        units[u] = x
+        var p = take(&units, u)
+        erase_secrets(&p)
+        flatten(&p, ks[u], ts[u])
+        lower_spawns(&p)
+        lower_inouts(&p)
+        lower_tries(&p)
+        units[u].p = p
         u = u + 1
     }
     if len(gs) == 0 {
-        let d0 = defun(units)
+        var d0 = defun(units)
         units = d0.units
+        d0.units = []
         ds = cat_diags(ds, d0.diags)
         fill_empty_arrays(&units)
         gen_cmps(&units, &ds)
@@ -1179,8 +1192,9 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
         return Mono { units: units, diags: ds, unused: array(0, "") }
     }
     drop_generics(&units)
-    let d = defun(units)
+    var d = defun(units)
     units = d.units
+    d.units = []
     ds = cat_diags(ds, d.diags)
     fill_empty_arrays(&units)
     gen_cmps(&units, &ds)
@@ -1454,10 +1468,12 @@ fn is_boxed(bv: [Str], bp: [Int], v: Str, j: Int) -> Bool {
 
 // Wrap boxed constructor arguments in `[...]`, and read boxed pattern
 // bindings through `[0]`.
-fn unbox_uses(p0: parse.P, bv: [Str], bp: [Int]) -> parse.P {
-    var p = p0
+fn unbox_uses(inout p: parse.P, bv: [Str], bp: [Int]) {
     var nodes = p.nodes
+    p.nodes = []
     let n0 = len(nodes)
+    // which nodes `mark_below` has marked: none between two uses
+    var marked = array(n0, false)
     var fresh = 0
     var k = 0
     while k < n0 && k < len(nodes)
@@ -1485,8 +1501,8 @@ fn unbox_uses(p0: parse.P, bv: [Str], bp: [Int]) -> parse.P {
             }
         } else if n.kind == "arm" && len(n.kids) == 2 {
             let pk = n.kids[0]
-            let pat = parse.node(p, pk)
-            if pat.kind == "pat" && index_of(bv, pat.text) >= 0 {
+            if 0 <= pk && pk < len(nodes) && nodes[pk].kind == "pat" && index_of(bv, nodes[pk].text) >= 0 {
+                let pat = nodes[pk]
                 var j = 0
                 while j < len(pat.kids)
                     invariant 0 <= j && 0 <= fresh
@@ -1500,22 +1516,24 @@ fn unbox_uses(p0: parse.P, bv: [Str], bp: [Int]) -> parse.P {
                         var b = nodes[bk]
                         b.text = box
                         nodes[bk] = b
-                        p.nodes = nodes
-                        let inside = subtrees(p, [n.kids[1]])
-                        var v = 0
-                        while v < len(inside) && v < len(nodes)
-                            invariant 0 <= v
-                            decreases len(inside) - v
+                        while len(marked) < len(nodes)
+                            decreases len(nodes) - len(marked)
                         {
-                            if inside[v] && nodes[v].kind == "var" && nodes[v].text == old_name {
+                            marked = push(marked, false)
+                        }
+                        let inside = mark_below(nodes, [n.kids[1]], &marked)
+                        for v in inside {
+                            if 0 <= v && v < len(marked) {
+                                marked[v] = false
+                            }
+                            if 0 <= v && v < len(nodes) && nodes[v].kind == "var" && nodes[v].text == old_name {
                                 let at = nodes[v]
                                 let bx = add_node(&nodes, mk_node("var", box, at.line, at.col, array(0, 0)))
                                 let zero = add_node(&nodes, mk_node("int", "", at.line, at.col, array(0, 0)))
-                                if 0 <= v && v < len(nodes) {
+                                if v < len(nodes) {
                                     nodes[v] = mk_node("index", "", at.line, at.col, [bx, zero])
                                 }
                             }
-                            v = v + 1
                         }
                     }
                     j = j + 1
@@ -1525,7 +1543,6 @@ fn unbox_uses(p0: parse.P, bv: [Str], bp: [Int]) -> parse.P {
         k = k + 1
     }
     p.nodes = nodes
-    return p
 }
 
 fn box_recursive(inout units: [load.Unit]) {
@@ -1559,9 +1576,9 @@ fn box_recursive(inout units: [load.Unit]) {
         invariant 0 <= u && u <= len(units)
         decreases len(units) - u
     {
-        var x = units[u]
-        x.p = unbox_uses(x.p, bv, bp)
-        units[u] = x
+        var p = take(&units, u)
+        unbox_uses(&p, bv, bp)
+        units[u].p = p
         u = u + 1
     }
 }

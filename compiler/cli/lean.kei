@@ -835,7 +835,7 @@ pub fn export_lean_cmd(io: Io, args: [Str]) -> Int {
         return 1
     }
     print_notes(io, f.notes)
-    let lds = check_core(io, path, f.core)
+    let lds = check_core(io, path, f.units)
     if len(lds) > 0 {
         emit(io, notes_of(io, lds), false, false)
         return 1

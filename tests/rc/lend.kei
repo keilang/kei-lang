@@ -1,0 +1,130 @@
+// Values that are only read are lent (ADR 0152): they take no reference of
+// their own. Here is each way in which the variable that a value is read from
+// can end or change while the value is still used, and each place where a lent
+// value is kept.
+struct Leaf { name: Str, tags: [Str] }
+
+struct Tree { leaves: [Leaf], top: Leaf, note: Option<Str> }
+
+fn leaf(n: Int) -> Leaf {
+    let s = to_str(n)
+    return Leaf { name: "leaf" + s, tags: ["a" + s, "b" + s] }
+}
+
+fn tree(n: Int) -> Tree
+    requires 0 <= n && n < 1000
+{
+    return Tree { leaves: [leaf(n), leaf(n + 1)], top: leaf(n + 2), note: Some("note" + to_str(n)) }
+}
+
+// These lend parts of what they are given.
+fn top(t: Tree) -> Leaf {
+    return t.top
+}
+
+fn at(t: Tree, i: Int) -> Leaf {
+    if 0 <= i && i < len(t.leaves) {
+        let l = t.leaves[i]
+        return l
+    }
+    return top(t)
+}
+
+fn name_at(t: Tree, i: Int) -> Str {
+    let l = at(t, i)
+    return if l.name == "" { "none" } else { l.name }
+}
+
+fn note(t: Tree) -> Option<Str> {
+    return t.note
+}
+
+fn either(a: Str, b: Str, first: Bool) -> Str {
+    return match first {
+        true => a,
+        false => b,
+    }
+}
+
+// This one gives what is its own.
+fn renamed(t: Tree) -> Leaf {
+    var l = t.top
+    l.name = l.name + "!"
+    return l
+}
+
+// The variable is written, moved or put into something while the value read
+// from it is still used.
+fn written(inout t: Tree) -> Str {
+    let old = t.top
+    t.top = leaf(90)
+    return old.name + "," + t.top.name
+}
+
+fn written_in_a_branch(t0: Tree, yes: Bool) -> Str {
+    var t = t0
+    let old = t.top
+    if yes {
+        t = tree(50)
+    }
+    return old.name + "," + t.top.name
+}
+
+fn moved(n: Int) -> Str
+    requires 0 <= n && n < 100
+{
+    var t = tree(n)
+    let old = at(t, 1)
+    var u = t
+    u.leaves = [leaf(70)]
+    return old.name + "," + at(u, 0).name
+}
+
+fn kept(n: Int) -> [Str]
+    requires 0 <= n && n < 100
+{
+    let t = tree(n)
+    var out = [name_at(t, 0)]
+    for l in t.leaves {
+        out = push(out, l.name)
+    }
+    out = push(out, either(at(t, 1).name, top(t).name, len(out) > 9))
+    return out
+}
+
+// The value is a part of something that the statement makes.
+fn of_a_temporary(n: Int) -> Str
+    requires 0 <= n && n < 100
+{
+    var out = top(tree(n)).name
+    match tree(n).note {
+        Some(s) => { out = out + "," + s }
+        None => {}
+    }
+    match note(tree(n + 1)) {
+        Some(s) => { out = out + "," + s }
+        None => {}
+    }
+    let l = at(tree(n + 5), 0)
+    return out + "," + l.name
+}
+
+fn main(io: Io) {
+    var t = tree(1)
+    let before = t
+    println(io, name_at(t, 0) + "," + name_at(t, 7) + "," + renamed(t).name)
+    let names = written(&t)
+    println(io, names + "," + before.top.name)
+    println(io, written_in_a_branch(t, true) + "," + written_in_a_branch(t, false))
+    println(io, moved(3))
+    for k in kept(4) {
+        println(io, k)
+    }
+    println(io, of_a_temporary(5))
+    scope s {
+        // the result of a task outlives what the task was given
+        let a = s.spawn(top, tree(20))
+        let b = s.spawn(name_at, tree(30), 1)
+        println(io, a.await.name + "," + b.await)
+    }
+}

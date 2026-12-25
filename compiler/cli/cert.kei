@@ -10,6 +10,8 @@ import "std/json"
 import "std/crypto"
 import "std/encoding"
 import "std/rand"
+import "github.com/keilang/kei-lang/compiler/check"
+import "github.com/keilang/kei-lang/compiler/index"
 import "github.com/keilang/kei-lang/compiler/load"
 import "github.com/keilang/kei-lang/compiler/verify"
 
@@ -132,7 +134,7 @@ fn certify(io: Io, a: CertArgs, o: Opened, texts: [Str]) -> Int {
         return 1
     }
     print_notes(io, f.notes)
-    let g = program(f.core)
+    let g = program(core_of(a.path, f))
     let tab = decl_tab(g)
     let ev = evidence(io, a, f, g, tab, pk, texts)
     let fe = fn_entries(io, a, g, tab, ev)
@@ -385,7 +387,7 @@ struct Evidence {
     declass: [Ints],
 }
 
-fn evidence(io: Io, a: CertArgs, f: Front, g: Prog, tab: Tab, pk: Pkg, texts: [Str]) -> Evidence {
+fn evidence(io: Io, a: CertArgs, f: Front, g: Prog, tab: index.Index, pk: Pkg, texts: [Str]) -> Evidence {
     let path = a.path
     var files = array(0, "")
     var u = 0
@@ -409,7 +411,7 @@ fn evidence(io: Io, a: CertArgs, f: Front, g: Prog, tab: Tab, pk: Pkg, texts: [S
     let e = cert_protocols(io, a, f, t.ns)
     // `--spec-check`: each function's spec quality
     let sq = cert_spec(io, a, probe_argv, targets, pf.reps, e.ns)
-    let declass = declassified_by_decl(read(f.core))
+    let declass = declassified_by_decl(read(core_of(a.path, f)))
     return Evidence { files: files, ns: sq.ns, reps: pf.reps, rows: t.rows, e: e.e, sq: sq.sq, dec: decided(dq, t.answers), impossible: unmeetable(uq, t.answers, len(dq.probes)), declass: declass }
 }
 
@@ -529,7 +531,7 @@ struct FnEntries {
     ok: Bool,
 }
 
-fn fn_entries(io: Io, a: CertArgs, g: Prog, tab: Tab, ev: Evidence) -> FnEntries {
+fn fn_entries(io: Io, a: CertArgs, g: Prog, tab: index.Index, ev: Evidence) -> FnEntries {
     var ok = true
     var escapes = array(0, json.Null)
     escapes = []
@@ -577,7 +579,7 @@ struct FnEntry {
     unproven: Bool,
 }
 
-fn fn_entry(io: Io, a: CertArgs, g: Prog, tab: Tab, ev: Evidence, graph: [Ints], ex: Counted, i: Int) -> FnEntry
+fn fn_entry(io: Io, a: CertArgs, g: Prog, tab: index.Index, ev: Evidence, graph: [Ints], ex: Counted, i: Int) -> FnEntry
     requires 0 <= i && i < len(g.decls)
 {
     let d = g.decls[i]
@@ -666,7 +668,7 @@ fn fn_entry(io: Io, a: CertArgs, g: Prog, tab: Tab, ev: Evidence, graph: [Ints],
 
 // A function's contract: how many clauses, its hash, its text and the
 // functions it uses.
-fn contract_json(io: Io, g: Prog, tab: Tab, i: Int) -> json.Json
+fn contract_json(io: Io, g: Prog, tab: index.Index, i: Int) -> json.Json
     requires 0 <= i && i < len(g.decls)
 {
     let d = g.decls[i]
@@ -783,7 +785,7 @@ fn trusted_base(g: Prog, reps: [Rep]) -> [json.Json] {
 }
 
 // The certificate itself.
-fn certificate(io: Io, a: CertArgs, g: Prog, tab: Tab, ev: Evidence, fe: FnEntries, xs: Externs, generics: [Str]) -> json.Json {
+fn certificate(io: Io, a: CertArgs, g: Prog, tab: index.Index, ev: Evidence, fe: FnEntries, xs: Externs, generics: [Str]) -> json.Json {
     var err = false
     var ds = array(0, json.Null)
     ds = []
@@ -846,15 +848,15 @@ fn with_path(path: Str, files: [Str]) -> [Str] {
 }
 
 // The functions of the program by name (the first declaration wins).
-fn decl_tab(g: Prog) -> Tab {
-    var t = tab_new()
+fn decl_tab(g: Prog) -> index.Index {
+    var t = index.new()
     var i = 0
     while i < len(g.decls)
         invariant 0 <= i
         decreases len(g.decls) - i
     {
         if g.decls[i].what == "fn" {
-            tab_put(&t, g.decls[i].name, i)
+            index.add(&t, g.decls[i].name, i)
         }
         i = i + 1
     }
@@ -862,10 +864,10 @@ fn decl_tab(g: Prog) -> Tab {
 }
 
 // The declaration of function `name`, or -1.
-fn fn_at(g: Prog, tab: Tab, name: Str) -> Int
+fn fn_at(g: Prog, tab: index.Index, name: Str) -> Int
     ensures -1 <= result && result < len(g.decls)
 {
-    let i = tab_get(tab, name)
+    let i = index.get(tab, name)
     if 0 <= i && i < len(g.decls) {
         return i
     }
@@ -1088,7 +1090,7 @@ fn capabilities(c: Core, k: Int) -> [Str] {
         let t = sx_word(c, ps.kids[i], 1)
         if t == "Io" || is_chan_type(t) {
             out = sorted_in(out, t)
-        } else if is_cap(t) {
+        } else if check.narrow_cap(t) {
             let ms = split_plus(t)
             var j = 0
             while j < len(ms)
@@ -1109,7 +1111,7 @@ fn is_chan_type(t: Str) -> Bool {
 }
 
 fn is_capability(t: Str) -> Bool {
-    return t == "Io" || is_cap(t)
+    return t == "Io" || check.narrow_cap(t)
 }
 
 fn split_plus(s: Str) -> [Str] {
@@ -1258,7 +1260,7 @@ fn line_of(t: Str) -> Int {
 }
 
 // The calls of each declaration, in its body and its contract, as indexes into g.decls.
-fn body_calls(g: Prog, tab: Tab) -> [Ints] {
+fn body_calls(g: Prog, tab: index.Index) -> [Ints] {
     var out = array(0, Ints { v: array(0, 0) })
     out = []
     var i = 0
@@ -1469,7 +1471,7 @@ fn generated_eq(name: Str) -> Bool {
 // The definitions that give a contract its meaning: the `spec fn`s and
 // expression functions that it calls, directly or through other such
 // functions, sorted.
-fn contract_uses(g: Prog, tab: Tab, i: Int) -> [Str] {
+fn contract_uses(g: Prog, tab: index.Index, i: Int) -> [Str] {
     var seen = array(0, "")
     if i < 0 || i >= len(g.decls) {
         return seen
@@ -1628,7 +1630,7 @@ fn contract_calls(c: Core, k: Int, inout out: [Str], fuel: Int)
 
 // The definitions the contracts of the package rely on, with their text
 // and a hash of what they mean.
-fn definitions(g: Prog, tab: Tab) -> json.Json {
+fn definitions(g: Prog, tab: index.Index) -> json.Json {
     var used = array(0, "")
     var i = 0
     while i < len(g.decls)
@@ -1820,7 +1822,7 @@ fn decided_json(d: Decided, name: Str) -> json.Json {
 // decided; one with no `ensures` only when it returns nothing to observe;
 // otherwise the solver must prove that two results the contract allows are
 // equal.
-fn decided_asked(g: Prog, tab: Tab, targets: [verify.SpecFn]) -> DecidedAsked {
+fn decided_asked(g: Prog, tab: index.Index, targets: [verify.SpecFn]) -> DecidedAsked {
     var names = array(0, "")
     var values = array(0, false)
     var probes = array(0, Probe { fi: 0, kind: 0, k: 0, item: "" })
