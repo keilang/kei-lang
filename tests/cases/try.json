@@ -3,7 +3,7 @@
   {"name": "? programs are tested", "args": ["test", "tests/try/ok.kei", "--strict"], "exit": 0},
   {"name": "the std/core helpers, with an explicit import", "args": ["run", "tests/try/core.kei", "--strict"], "exit": 0, "stdout": "7\nnot a digit: x\n42\n3\n"},
   {"name": "? in the body of a for loop, and in generic functions that nothing uses", "args": ["run", "tests/try/loops.kei", "--strict"], "exit": 0, "stdout": "10\nnot a digit: x\n7\nnot a digit: -\n"},
-  {"name": "? mistake: err1.kei", "args": ["check", "tests/try/err1.kei"], "exit": 1, "stderr_has": ["error[K0225]", "`?` can only be applied to the whole value"]},
+  {"name": "? mistake: err1.kei", "args": ["check", "tests/try/err1.kei"], "exit": 1, "stderr_has": ["err1.kei:3:24: error[K0225]: `?` can only stand where a statement always computes it", "err1.kei:4:22: error[K0225]", "err1.kei:5:15: error[K0225]"], "stderr_lacks": ["err1.kei:7:"]},
   {"name": "? mistake: err2.kei", "args": ["check", "tests/try/err2.kei"], "exit": 1, "stderr_has": ["error[K0225]", "so the function must return Result<_, E>, but it returns Int"]},
   {"name": "? mistake: err3.kei", "args": ["check", "tests/try/err3.kei"], "exit": 1, "stderr_has": ["error[K0225]", "`?` passes on the error Str, but the function returns errors of type Int"]},
   {"name": "? mistake: err4.kei", "args": ["check", "tests/try/err4.kei"], "exit": 1, "stderr_has": ["error[K0225]", "`?` needs an Option or a Result, found Int"]},

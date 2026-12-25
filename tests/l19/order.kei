@@ -1,0 +1,34 @@
+// The parts of an expression are computed from left to right, whichever C
+// compiler builds the program (roadmap L19).
+
+struct P: Show { a: Int, b: Int }
+
+fn t(io: Io, id: Int) -> Int
+    ensures result == id
+{
+    println(io, id)
+    return id
+}
+
+fn add(a: Int, b: Int) -> Int
+    requires 0 <= a && a < 100 && 0 <= b && b < 100
+    ensures result == a + b
+{
+    return a + b
+}
+
+fn two(io: Io, a: Int, b: Int) -> Int {
+    println(io, "two")
+    return if t(io, a) < t(io, b) { a } else { b }
+}
+
+fn main(io: Io) {
+    println(io, add(t(io, 1), t(io, 2)))
+    println(io, t(io, 4) + 2 * t(io, 5) - (t(io, 6) + t(io, 7)))
+    println(io, [t(io, 8), t(io, 9)][t(io, 0)])
+    let p = P { b: t(io, 10), a: t(io, 11) }
+    println(io, to_str(p with { b = t(io, p.a), a = t(io, 3) }))
+    println(io, to_str(t(io, 12)) + to_str(t(io, 13)) + "!")
+    println(io, t(io, 1) == t(io, 2) || t(io, 3) < t(io, 4) && t(io, 5) == t(io, 5))
+    println(io, two(io, two(io, 1, 2), two(io, 4, 3)))
+}

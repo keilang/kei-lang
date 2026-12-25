@@ -1,6 +1,10 @@
 fn d(c: Int) -> Result<Int, Str> { return Ok(c) }
-fn f() -> Result<Int, Str> {
-    let n = d(1)? + 1
+fn f(b: Bool) -> Result<Int, Str> {
+    let n = if b { d(1)? } else { 0 }
+    let m = b && d(2)? == 2
+    while d(n)? > 3 {
+    }
+    let g = d(1)? + 1
     return Ok(n)
 }
 fn main() {}

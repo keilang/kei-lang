@@ -45,8 +45,8 @@
     "exit": 1,
     "stderr_has": [
       "bad.kei:5:19: error[K0203]: cannot pass immutable `r` as `&r.xs[..]`",
-      "bad.kei:7:23: error[K0217]: `r` is passed as `&r.xs[..]` and cannot appear in another argument of the same call",
-      "bad.kei:8:9: error[K0217]: `r` is passed as `&r.s.lo` and cannot appear in another argument of the same call",
+      "bad.kei:8:19: error[K0217]: `r` is passed as `&r.xs[..]`; another argument of the same call can read it, but not be a second `&` or a function that uses it",
+      "bad.kei:8:9: error[K0217]: `r` is passed as `&r.s.lo`; another argument",
       "bad.kei:9:11: error[K0201]: struct `R` has no field `zs`",
       "bad.kei:10:9: error[K0202]: argument `n`: expected Int, found [Int]",
       "bad.kei:11:9: error[K0201]: unknown variable `q`",
