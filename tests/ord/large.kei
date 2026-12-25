@@ -1,0 +1,40 @@
+// `arrays.sort` takes about n * log n steps, and keeps the order of elements
+// with equal keys (roadmap S16).
+import "std/arrays"
+
+struct Item { key: Int, place: Int }
+
+// n items whose keys are spread over 0..1000003.
+fn spread(n: Int) -> [Item] {
+    var out: [Item] = []
+    var x = 1
+    for i in 0..n
+        invariant 0 <= x && x < 1000003
+    {
+        x = (x * 7919 + 13) % 1000003
+        out = push(out, Item { key: x % 1000, place: i })
+    }
+    return out
+}
+
+// Whether each element is before the next: by key, then by place.
+fn stable(xs: [Item]) -> Bool {
+    for i in 1..len(xs) {
+        let a = xs[i - 1]
+        let b = xs[i]
+        if b.key < a.key || a.key == b.key && b.place <= a.place {
+            return false
+        }
+    }
+    return true
+}
+
+fn main(io: Io) {
+    let items = arrays.sort_by_key(spread(300000), fn(t: Item) -> Int { return t.key })
+    println(io, len(items))
+    println(io, stable(items))
+    // the longest way: every stretch that is in order has one element
+    let down = arrays.sort_by_key(items, fn(t: Item) -> Int { return if t.place > 0 { -t.place } else { 0 } })
+    println(io, len(arrays.sort_by_key(down, fn(t: Item) -> Int { return t.place })))
+    println(io, len(arrays.sort_by_key(spread(0), fn(t: Item) -> Int { return t.key })))
+}

@@ -24,6 +24,13 @@ struct Place {
     file: Str,
 }
 
+// with arrays in it, whose `==` is a `forall`
+struct Route {
+    name: Str,
+    stops: [Str],
+    via: Option<Place>,
+}
+
 fn line_of(p: Place) -> Int {
     return p.line
 }
@@ -47,6 +54,10 @@ pub fn lists(ps: [Place], names: [Str]) -> Bool {
         return len(arrays.sort(names)) == len(ordered)
     }
     return len(arrays.map(ps, line_of)) == len(lines) && last > 0
+}
+
+pub fn routes(rs: [Route]) -> [Route] {
+    return arrays.sort_by_key(rs, fn(r: Route) -> Str { return r.name })
 }
 
 pub fn either(o: Option<Place>, r: Result<Place, Str>, d: Place) -> Result<Place, Str> {
