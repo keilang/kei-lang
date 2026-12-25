@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+**0.3.0 までの版を使っている場合は、更新してください。** 0.3.0 までの検証器には、間違った契約が「証明済み」になる誤りがいくつもありました（下の「修正」）。更新すると、本当は証明されていなかった関数が報告されることがあります。いちばん多いのは、契約や `spec fn` の中で、範囲の外を読むかもしれない `xs[n - 1]` です。`if n <= 0 || n > len(xs) { 0 } else { .. xs[n - 1] .. }` のように、範囲の外の場合を書くと通ります。
+
+- `kei` のすべてが Kei で書かれ、C コンパイラだけでビルドできるようになった。
+- `break`・`continue`、`for x in xs`、配列の配列、構造体の `where`、自分の型と JSON の変換、`std/cli`・`std/log` などを加えた。
+- ベンチ 14 本のすべてが、Go と同じか速くなった。
+- 配布物に、中身の一覧（SBOM）と、どこでビルドしたかの署名つきの証明を付けた。
+- 削除した関数（`u64_lt`・`u64_le`、`std/net` の `now_ms`・`unix_time`）の呼び出しは、`kei fix` で書き換えられる。`std/crypto`・`std/tls`・`std/x509` の秘密は `Secret<Str>` になったので、呼び出しを手で直す必要がある。
+
 ### 追加
 - AI ベンチの結果を、kei の版ごとに 1 つの表に並べるようにした（ロードマップ X18）。`bench/ai/run.py history` が表を作る。リリースの手順を `CONTRIBUTING.md` に書いた。既存のファイルを直す 13 問も測り（ロードマップ X14）、Claude Opus 5.6 が全問に合格した。
 - `inout` の引数を持つ関数も `kei test` で確かめるようにした（ロードマップ V28、ADR 0154）。`kei verify` はその反例を動かし、`kei review` は変更の前後の結果を比べる。証明書では `+tested` が付く。
@@ -363,6 +373,7 @@
 - 標準ライブラリ `std/math`、`std/arrays`
 - `zig cc` による静的単一バイナリとクロスコンパイル
 
+[0.4.0]: https://github.com/keilang/kei-lang/releases/tag/v0.4.0
 [0.3.0]: https://github.com/keilang/kei-lang/releases/tag/v0.3.0
 [0.2.0]: https://github.com/keilang/kei-lang/releases/tag/v0.2.0
 [0.1.0]: https://github.com/keilang/kei-lang/releases/tag/v0.1.0

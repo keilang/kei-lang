@@ -109,7 +109,7 @@ Zig は、対象と CPU の水準ごとに、初めてコンパイルすると�
 
 `std/crypto` を使うプログラムでは、暗号の C ライブラリも 1 回だけコンパイルし、次からは使い回します。4 コアの Linux で、TLS のサーバー `examples/webserver` の C のコンパイルは、初回が約 9 秒、2 回目からは約 2 秒です（[ADR 0109](docs/adr/0109-c-libraries-apart.md)）。
 
-配布物は再現可能です。同じタグから 2 回ビルドすると、バイト単位で同じアーカイブができます（リリースのたびに確かめています）。各配布物には、中身を記した SBOM（`kei-VERSION-TARGET.spdx.json`、SPDX 2.3）を添付し、ビルドの来歴と SBOM を Sigstore で署名した証明を付けています（ロードマップ R4、[ADR 0074](docs/adr/0074-reproducible-signed-releases.md)。v0.3.0 より後のリリースから）。GitHub CLI があれば、ダウンロードした配布物がこのリポジトリのリリース用ワークフローで作られたものかを確かめられます。
+配布物は再現可能です。同じタグから 2 回ビルドすると、バイト単位で同じアーカイブができます（リリースのたびに確かめています）。各配布物には、中身を記した SBOM（`kei-VERSION-TARGET.spdx.json`、SPDX 2.3）を添付し、ビルドの来歴と SBOM を Sigstore で署名した証明を付けています（ロードマップ R4、[ADR 0074](docs/adr/0074-reproducible-signed-releases.md)。v0.4.0 から）。GitHub CLI があれば、ダウンロードした配布物がこのリポジトリのリリース用ワークフローで作られたものかを確かめられます。
 
 ```bash
 gh attestation verify kei-VERSION-aarch64-apple-darwin.tar.gz --repo keilang/kei-lang

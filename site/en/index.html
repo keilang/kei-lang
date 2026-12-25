@@ -19,7 +19,7 @@
 </header></div>
 <main>
 <div class="hero"><div class="wrap">
-  <p class="release"><span class="qed">∎</span>v0.3.0 · research prototype</p>
+  <p class="release"><span class="qed">∎</span>v0.4.0 · research prototype</p>
   <h1>Proved, or it <em>doesn't build</em></h1>
   <div class="hero-row">
     <p class="lede">Kei is a language for contracts. Write <code>requires</code> and <code>ensures</code>, and the compiler proves them with Z3, generates tests from them, and emits a static binary with no GC and no VM. Reviewers read the contracts, not every line.</p>
@@ -169,7 +169,7 @@ built midpoint (5024 bytes, fully verified: runtime checks erased)</pre></div>
       </div>
     </div>
   </div>
-  <p class="env">Run times come from a shared CI runner and vary by a few percent. On allocation-heavy recursive data such as <code>trees</code>, Kei is slower than C and Go, and work to improve this continues. Performance on large programs that share and mutate data heavily has not been measured yet. The rebuild tables were measured in a Linux container (4 vCPUs of an Intel Xeon at 2.30 GHz, Kei 0.3.0, Go 1.24.7). The numbers come from <a href="https://github.com/keilang/kei-lang/tree/main/bench">bench/bench.py</a>, so you can reproduce them.</p>
+  <p class="env">Run times come from a shared CI runner and vary by a few percent. All of these are small programs; performance on large ones has not been measured yet. The rebuild tables were measured in a Linux container (4 vCPUs of an Intel Xeon at 2.30 GHz, Kei 0.3.0, Go 1.24.7). The numbers come from <a href="https://github.com/keilang/kei-lang/tree/main/bench">bench/bench.py</a>, so you can reproduce them.</p>
 </div></section>
 
 <section id="self"><div class="wrap boot">
