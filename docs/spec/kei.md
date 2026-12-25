@@ -324,7 +324,7 @@ fn lerp(a: F64, b: F64, t: Unit) -> F64
 
 ### Option, Result and `?`
 
-`e?` gives the value inside `Ok`/`Some`, and otherwise returns the `Err`/`None` from the current function, which must return a `Result` with the same error type or an `Option` (`K0225`). `?` is allowed only on the whole value of a `let`, an assignment, a `return`, an `if` or a `match`, or on a call statement. `std/core` also has `unwrap_or`, `ok_or`, `ok` and `some_or` (these need `import "std/core"`).
+`e?` gives the value inside `Ok`/`Some`, and otherwise returns the `Err`/`None` from the current function, which must return a `Result` with the same error type or an `Option` (`K0225`). `?` can stand wherever a statement always computes it (`return Ok(f(a()?, b()? + 1))`): not right of `&&` or `||`, in a branch of an expression, in a function value or in the condition of a `while`. `std/core` also has `unwrap_or`, `ok_or`, `ok` and `some_or` (these need `import "std/core"`).
 
 ```kei
 fn digit(c: Int) -> Result<Int, Str>
@@ -408,7 +408,7 @@ The check covers the Kei source: what the C compiler and the processor make of i
 
 - Precedence from lowest: `==>` (right associative, specifications only), `||`, `&&`, comparisons `== != < <= > >=` (they do not chain: `a < b < c` is an error), `+ -`, `* / %`, unary `- !`, then calls, indexing `a[i]`, fields `a.f`, `?` and `with`.
 - `/` and `%` truncate toward zero, as in C; a zero divisor and `MIN / -1` are obligations.
-- `&&`, `||` and `==>` short-circuit, so `i < len(xs) && xs[i] > 0` is safe.
+- `&&`, `||` and `==>` short-circuit, so `i < len(xs) && xs[i] > 0` is safe. Everything else is computed from left to right.
 - `if c { a } else { b }` is an expression (the `else` is required; `else if` chains), and `match` is an expression whose arms are `Pattern => expression,`.
 - In code, `==` and `!=` work on types with `Eq`, and `<` `<=` `>` `>=` on `Int`, `F64` and types with `Ord` (see Constraints). In specifications `==` and `!=` compare any two values of the same type structurally (fields, elements, variants).
 - `old(p)` (in `ensures`) is the entry value of an `inout` parameter `p`.
@@ -471,7 +471,7 @@ fn digit_sum(n: Int) -> Int
 
 ### inout parameters
 
-An `inout` parameter is updated in place in the caller's variable. The caller passes `&x` for a `var` or its own `inout` parameter, or a place in it (`&x.items[i]`), in a call that stands alone or, also before a `?`, where a `?` can stand (`match f(&x)? { .. }`), and does not mention `x` in the call's other arguments (`K0217`). In `ensures`, `p` is the final value and `old(p)` the entry value; after the call the caller knows only the types and the `ensures`, so state what stays unchanged too (`with` does both). Functions with `inout` parameters cannot be called in specifications.
+An `inout` parameter is updated in place in the caller's variable. The caller passes `&x` for a `var` or its own `inout` parameter, or a place in it (`&x.items[i]`), in a call that is a statement or the whole value of a `let`, an assignment, a `return`, an `if` or a `match`, also before a `?`. The other arguments are computed first and may read `x`, but not pass a second `&` of it (`K0217`). In `ensures`, `p` is the final value and `old(p)` the entry value; after the call the caller knows only the types and the `ensures`, so state what stays unchanged too (`with` does both). Functions with `inout` parameters cannot be called in specifications.
 
 ```kei
 struct Counter { n: Int }

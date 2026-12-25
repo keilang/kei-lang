@@ -1,8 +1,8 @@
-fn two(inout x: Int, y: Int) {
+fn two(inout x: Int, inout y: Int) {
     x = y
 }
 
 fn main() {
     var b = 0
-    two(&b, b + 1)
+    two(&b, &b)
 }

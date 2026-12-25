@@ -68,7 +68,7 @@ pub fn explanation(code: Str) -> Str {
         return "`extern fn` outside the standard library. Extern functions are implemented by the runtime and only std packages may declare them."
     }
     if code == "K0217" {
-        return "Invalid `inout` use. Pass a mutable variable as `&x` to an `inout` parameter, in a call that is a statement of its own (`f(&x)`) or the whole value of a `let`, an assignment, a `return`, an `if` or a `match` (`let r = f(&x)`, `match f(&x)? { .. }`), and do not mention `x` in the call's other arguments. `old(p)` names the entry value of an `inout` parameter and is only allowed in `ensures`."
+        return "Invalid `inout` use. Pass a mutable variable as `&x` to an `inout` parameter, in a call that is a statement of its own (`f(&x)`) or the whole value of a `let`, an assignment, a `return`, an `if` or a `match` (`let r = f(&x)`, `match f(&x)? { .. }`), or a place in one as `&x.items[i]`. The other arguments are computed before the call and may read `x`, but a second `&` of `x`, or a function value that uses `x`, is refused. `old(p)` names the entry value of an `inout` parameter and is only allowed in `ensures`."
     }
     if code == "K0218" {
         return "`decreases *` outside a function that takes a capability (`Io`, `Net`, `Proc`, ...; ADR 0029). A loop that may run forever (a server's accept loop) is only allowed where effects are visible; pure functions and specifications must terminate."
@@ -101,7 +101,7 @@ pub fn explanation(code: Str) -> Str {
         return "Recursion through a function value: a function passed as a value ends up calling itself through the function it was passed to. Its termination cannot be checked (`decreases` belongs to direct recursion); write the recursion in a named function with `decreases`."
     }
     if code == "K0225" {
-        return "Invalid `?`. `e?` takes the value out of `Ok`/`Some` and otherwise returns the `Err`/`None` from the function, so the function must return `Result<_, E>` with the same error type (or `Option<_>`). It is only allowed as the whole value of a `let`, an assignment, a `return`, an `if`, a `match` or a call statement; bind the value first (`let v = f()?`) to use it in a larger expression."
+        return "Invalid `?`. `e?` takes the value out of `Ok`/`Some` and otherwise returns the `Err`/`None` from the function, so the function must return `Result<_, E>` with the same error type (or `Option<_>`). It can stand wherever a statement always computes it, also in the middle of an expression (`return Ok(f()? + 1)`), but not to the right of `&&` or `||`, in a branch of an `if` or `match` expression, in a function value or in the condition of a loop: bind the value there with a statement of its own (`let v = f()?`)."
     }
     if code == "K0224" {
         return "Module error: kei.mod is invalid or names a newer language version than this kei (`kei X.Y`), a dependency could not be resolved, or a checksum in kei.sum does not match."

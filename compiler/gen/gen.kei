@@ -103,7 +103,15 @@ pub struct Cg {
     // the places that the call being emitted changes where they are (see
     // stmt_lend_places)
     places: [Reached],
+    // the parts of the expression being emitted that are computed before it
+    // (see expr); calm while the function or the expression being emitted
+    // does at most one thing that can be seen
+    early: [Early],
+    calm: Bool,
 }
+
+// The C variable, of type ty, that holds the value of a node.
+struct Early { node: Int, name: Str, ty: Str }
 
 // An emitted expression: C source and Kei type.
 struct CE { c: Str, t: Str }
@@ -1075,7 +1083,7 @@ fn elem_ptr(g: Prog, arr: Str, idx: Str, e: Str, ln: Int, checked: Bool) -> Str 
 // Expression in a borrowing position (operand, argument, scrutinee).
 fn borrow(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
     requires fuel >= 0
-    decreases fuel * 4 + 2
+    decreases fuel * 5 + 3
 {
     let lending = g.lending
     g.lending = false
@@ -1093,7 +1101,7 @@ fn borrow(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
 // Expression in a copy context (binding, storing, returning).
 fn owned(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
     requires fuel >= 0
-    decreases fuel * 4 + 2
+    decreases fuel * 5 + 3
 {
     let r = expr(&g, k, inspec, fuel)
     let n = nd(g, k)
@@ -1275,9 +1283,107 @@ fn binop_c(op: Str, a: Str, b: Str, checked: Bool, ln: Int) -> Str {
     return "(" + a + " " + op + " " + b + ")"
 }
 
+// How many things under node k can be seen from outside of the program or by
+// another task (a call that is given a capability or a channel, a send, a
+// receive, an await), up to 2.
+fn effects(g: Cg, k: Int, fuel: Int) -> Int
+    requires fuel >= 0
+    ensures 0 <= result && result <= 2
+    decreases fuel
+{
+    if k < 0 || fuel == 0 {
+        return 0
+    }
+    let n = nd(g, k)
+    var c = 0
+    if n.kind == "await" || n.kind == "send" || n.kind == "recv" || n.kind == "call" && n.text == "println" {
+        c = 1
+    } else if n.kind == "call" {
+        let fi = find_fn(g.prog, n.text)
+        if fi >= 0 {
+            for p in g.prog.fns[fi].params
+                invariant 0 <= c && c <= 1
+            {
+                if is_cap(p.ty) || is_chan(p.ty) {
+                    c = 1
+                }
+            }
+        }
+    }
+    for x in n.kids
+        invariant 0 <= c && c <= 2
+    {
+        if c < 2 {
+            let d = effects(g, x, fuel - 1)
+            c = if c + d > 2 { 2 } else { c + d }
+        }
+    }
+    return c
+}
+
+// The parts of the expression n that are always computed, in the order of the
+// source, when C leaves their order open; [] when the C for n computes them
+// one after the other.
+fn unordered(g: Cg, n: parse.Node) -> [Int] {
+    if n.kind == "lit" {
+        var out = array(0, 0)
+        for x in n.kids {
+            out = push(out, kid(nd(g, x), 0))
+        }
+        return out
+    }
+    if n.kind == "call" || n.kind == "index" || n.kind == "bin" && parse.always(n) == len(n.kids) {
+        return n.kids
+    }
+    return []
+}
+
+// An expression whose parts are computed from left to right. C may compute the
+// arguments of a call and the operands of `+` in any order, and compilers
+// differ, so when more than one of them does something that can be seen, all
+// of these but the last are computed first, one statement each (ADR 0161).
 fn expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
     requires fuel >= 0
-    decreases fuel * 4 + 1
+    decreases fuel * 5 + 2
+{
+    if inspec || g.calm || fuel == 0 {
+        let r = expr_of(&g, k, inspec, fuel)
+        return r
+    }
+    for e in g.early {
+        if e.node == k {
+            return ce(e.name, e.ty)
+        }
+    }
+    let n = nd(g, k)
+    if effects(g, k, fuel_of(g)) < 2 {
+        g.calm = true
+        let r = expr_of(&g, k, inspec, fuel)
+        g.calm = false
+        return r
+    }
+    var seen = array(0, 0)
+    for c in unordered(g, n) {
+        if effects(g, c, fuel_of(g)) > 0 {
+            seen = push(seen, c)
+        }
+    }
+    let before = g.early
+    var first = ""
+    for i in 0..len(seen) - 1 {
+        let r = expr(&g, seen[i], inspec, fuel - 1)
+        let name = fresh(&g, "kl_e")
+        first = first + cty(g.prog, r.t) + " " + name + " = " + r.c + "; "
+        g.early = push(g.early, Early { node: seen[i], name: name, ty: r.t })
+    }
+    let r = expr_of(&g, k, inspec, fuel)
+    g.early = before
+    return if first == "" { r } else { ce("({ " + first + r.c + "; })", r.t) }
+}
+
+fn expr_of(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
+    requires fuel >= 0
+    decreases fuel * 5 + 1
 {
     let n = nd(g, k)
     if fuel == 0 {
@@ -1681,7 +1787,7 @@ fn fixed_builtin(name: Str) -> Fixed {
 // undefined behaviour. Checked mode also checks operands and shift amounts.
 fn fixed_call(inout g: Cg, fx: Fixed, args: [Int], inspec: Bool, ln: Str, fuel: Int) -> CE
     requires fuel >= 0
-    decreases fuel * 4 + 3
+    decreases fuel * 5 + 4
 {
     var w = "32"
     var lo = "-2147483648"
@@ -1795,7 +1901,7 @@ fn is_u64_builtin(name: Str) -> Bool {
 // comparisons (ADR 0030). The value is the bit pattern in an `int64_t`.
 fn u64_conv(inout g: Cg, op: Str, args: [Int], inspec: Bool, ln: Str, fuel: Int) -> CE
     requires fuel >= 0
-    decreases fuel * 4 + 3
+    decreases fuel * 5 + 4
 {
     let checked = !inspec && g.checked
     let bx = borrow(&g, kid_of(args, 0), inspec, fuel)
@@ -1842,7 +1948,7 @@ fn is_f64_builtin(name: Str) -> Bool {
 
 fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) -> CE
     requires fuel >= 0
-    decreases fuel * 4
+    decreases fuel * 5
 {
     if fuel == 0 {
         return ce("0", "Int")
@@ -2063,7 +2169,7 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
 // from when it comes out of a box, and otherwise a new one.
 fn box_lit(inout g: Cg, k: Int, e: Str, inspec: Bool, f: Int) -> Str
     requires f >= 0
-    decreases f * 4 + 3
+    decreases f * 5 + 4
 {
     // the content of a box that a pattern bound (mono unbox_uses): boxes are
     // never written, so the new value can hold that box
@@ -2122,7 +2228,7 @@ fn refinement_check(g: Prog, t: Str) -> Str {
 // way is made unique first, as by an assignment).
 fn expr_with(inout g: Cg, n: parse.Node, inspec: Bool, f: Int) -> CE
     requires f >= 0
-    decreases f * 4 + 3
+    decreases f * 5 + 4
 {
     let ln = to_str(n.line)
     let b = owned(&g, kid(n, 0), inspec, f)
@@ -2230,7 +2336,7 @@ fn pop_owned(inout g: Cg) -> Frame {
 
 fn stmts(inout g: Cg, fi: Int, block: Int, ind: Int, fuel: Int)
     requires fuel >= 0
-    decreases fuel * 4 + 2
+    decreases fuel * 5 + 3
 {
     push_scope(&g, frame())
     var fr0 = frame()
@@ -2520,7 +2626,7 @@ fn push_code(inout g: Cg, place: Str, e: Str, arg: Int, ln: Int, fuel: Int) -> S
 
 fn stmt(inout g: Cg, fi: Int, k: Int, ind: Int, fuel: Int)
     requires fuel >= 0
-    decreases fuel * 4
+    decreases fuel * 5
 {
     if fuel == 0 {
         return
@@ -2742,7 +2848,7 @@ fn step_of(g: Cg, s: parse.Node) -> Step {
 // the pointer stays good and nobody else sees the change.
 fn stmt_lend_places(inout g: Cg, fi: Int, b: parse.Node, i: Int, holders: Int, ind: Int, f: Int)
     requires 0 <= i && 1 <= holders && i + 2 * holders <= len(b.kids) && f >= 0
-    decreases f * 4 + 1
+    decreases f * 5 + 2
 {
     let s = nd(g, b.kids[i + holders])
     var ways: [Place] = []
@@ -2962,7 +3068,7 @@ fn stmt_assign_field(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
 
 fn stmt_if(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     requires f >= 0
-    decreases f * 4 + 3
+    decreases f * 5 + 4
 {
     let ln = s.line
     let x = kid(s, 0)
@@ -2988,7 +3094,7 @@ fn stmt_if(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
 
 fn stmt_smatch(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     requires f >= 0
-    decreases f * 4 + 3
+    decreases f * 5 + 4
 {
     let ln = s.line
     let x = kid(s, 0)
@@ -3235,7 +3341,7 @@ fn trunc_unique(inout g: Cg, n: Int)
 
 fn stmt_while(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     requires f >= 0
-    decreases f * 4 + 3
+    decreases f * 5 + 4
 {
     let ln = s.line
     let x = kid(s, 0)
@@ -3736,6 +3842,7 @@ fn function(inout g: Cg, fi: Int) {
     let f = get_fn(g, fi)
     g.cur = f.unit
     let fuel = fuel_of(g)
+    g.calm = effects(g, f.body, fuel) < 2
     let ret = cty(g.prog, f.ret)
     let params = params_c(g.prog, f)
     let sc = param_scope(f)
@@ -4770,7 +4877,7 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
     // a program that calls no C library is one file, all of it static
     let apart = how.apart && need.crypto
     var g = Cg { prog: prog, checked: checked, out: "", vars: array(0, frame()), tmp: 0, temps: frame(), owned: array(0, frame()), cur: 0, unique_vars: array(0, ""),
-        tasks: frame(), scope_body: "", marks_after: frame(), marks_start: frame(), chan_out: "", chan_done: array(0, ""), trace: trace, moving: "", lent: false, lending: false, loans: [], taking: "", stale: array(0, ""), loop_base: 0, loop_end: "", places: [] }
+        tasks: frame(), scope_body: "", marks_after: frame(), marks_start: frame(), chan_out: "", chan_done: array(0, ""), trace: trace, moving: "", lent: false, lending: false, loans: [], taking: "", stale: array(0, ""), loop_base: 0, loop_end: "", places: [], early: [], calm: false }
     if !checked {
         g.loans = all_loans(g)
     }
@@ -5585,7 +5692,7 @@ fn chan_let(inout g: Cg, ind: Int, s: parse.Node, f: Int)
 // `t.await`, `c.send(v)` and `c.recv()`.
 fn task_expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
     requires fuel >= 0
-    decreases fuel * 4 + 3
+    decreases fuel * 5 + 4
 {
     let n = nd(g, k)
     let c = nd(g, kid(n, 0)).text
@@ -5636,7 +5743,7 @@ fn task_expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
 // were not sent are released before the arm runs.
 fn stmt_select(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     requires f >= 0
-    decreases f * 4 + 3
+    decreases f * 5 + 4
 {
     let ks = fresh(&g, "kl_sel")
     line(&g, ind, "{")

@@ -425,7 +425,7 @@ fn two(s: Str) -> Result<Int, Str>
 ```
 
 - `e?` は `Ok(v)`/`Some(v)` なら `v` になり、`Err(x)`/`None` なら関数からそれを返します。関数の戻り値は対応する `Result<_, E>`（エラー型 `E` も同じ）または `Option<_>` でなければなりません（K0225）。
-- `?` を書けるのは、`let`・代入・`return`・`if`・`match` の値全体と、呼び出し文（`f()?`）だけです。式の途中には書けないので、`let v = f()?` で受けてから使います。
+- `?` は、文がいつも計算する所なら、式の途中にも書けます（`return Ok(digit(s[0])? * 10 + digit(s[1])?)`、[ADR 0161](adr/0161-question-marks-inside-expressions.md)）。書けないのは、`&&`・`||` の右側、`if`・`match` 式の分岐の中、関数の値の中、`while` の条件です。計算されないことがある、または何度も計算されるからです。
 - コンパイラは `?` を `match` に展開し、後続の文を `Ok`/`Some` の分岐に入れます（[ADR 0008](adr/0008-option-result-and-question-mark.md)）。
 - `unwrap_or`・`ok_or`・`ok`・`some_or` は `import "std/core"` を書いて `core.unwrap_or(o, 0)` のように呼びます。
 
@@ -567,7 +567,7 @@ fn main() {
 
 - `ensures` の中では `c` は終了時の値、`old(c)` は呼び出し時の値です。`requires` の `c` は呼び出し時の値です。
 - 呼び出し側の検証では、呼び出し後の `x` について分かるのは引数の型と `ensures` だけです。変わらない部分も書く必要がありますが、`old(c) with { ... }` を使えば変わる部分と合わせて 1 本で書けます。
-- `&x` を含む呼び出しを書けるのは、単独の文（`f(&x)`）か、`let`・代入・`return`・`if`・`match` の値全体だけです。後ろに `?` を付けられます（`match f(&x)? { .. }`、[ADR 0139](adr/0139-calls-that-change-a-variable.md)）。同じ呼び出しの他の引数に `x` を書くことはできません（エイリアスの禁止、K0217）。
+- `&x` を含む呼び出しを書けるのは、単独の文（`f(&x)`）か、`let`・代入・`return`・`if`・`match` の値全体だけです。後ろに `?` を付けられます（`match f(&x)? { .. }`、[ADR 0139](adr/0139-calls-that-change-a-variable.md)）。ほかの引数は呼び出しの前に計算するので、`x` を読めます（`push_all(&xs, len(xs))`）。`&x` を 2 つ渡すことと、`x` を使う関数の値を渡すことはできません（K0217）。
 - `inout` 引数を持つ関数は仕様の中では呼べません。`kei test` は、引数の写しを渡して動かします（[ADR 0154](adr/0154-functions-with-inout-parameters-are-tested.md)）。
 
 ### spec fn
@@ -797,6 +797,7 @@ for i in lo..hi
   - `v = v + 1` のように定数ずつだけ変わる変数が、ループの前からどれだけ変わったか。`xs[i] = e` と `push` だけで変わる配列の長さも同じです。
   - `while i < n` が、`i` のどの値で止まるか。
 - `decreases` を省くと、条件の比較から作ります（`a < b` なら `b - a`）。作った測度も証明義務になります。条件に整数の大小の比較がなければ、書く必要があります（`K0210`）。
+- 式は左から右に計算します。`f(read(io), read(io))` では、左の `read` が先に動きます。`x.a[i] = v` は、添字、値、代入の順です（[ADR 0161](adr/0161-question-marks-inside-expressions.md)）。
 - `for i in lo..hi` は、`i` を `lo` から `hi - 1` まで 1 ずつ増やしながら本体を実行します。`lo` と `hi` は最初に一度だけ評価します。`while` に展開され、範囲の不変条件（範囲が空でなければ `lo <= i <= hi`）と `decreases` が自動で付くので、それ以外の不変条件だけを書きます。本体で `i` に代入することはできません（`K0203`）。`decreases` は書けません（構文エラー）。`i` のスコープはループの中だけです。`for` は文の先頭でだけ特別な意味を持つ語で、予約語ではありません（[ADR 0087](adr/0087-for-loops.md)）。
 - `for x in xs` は、配列の要素を順に `x` として本体を実行します。`for i, x in xs` と書くと番号にも名前が付き、不変条件に使えます（`x == xs[i]`）。`xs` は最初に一度だけ評価するので、本体で配列を変えても、回るのは始めにあった要素です。`Str` を渡すと、バイトを順に見ます。`x` にも `i` にも代入できません（[ADR 0138](adr/0138-loops-over-arrays.md)）。
 - `break` のない `while true` のあとには、`return` を書く必要がありません。

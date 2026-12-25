@@ -7,6 +7,8 @@
 ### 追加
 - `inout` の引数に、変数の中の場所を渡せるようにした（ロードマップ L18、ADR 0158）: `count(&r.paths, p)`、`raise(&t.people[i].pay, 5)`。ほかと共有していなければ、何もコピーせずにその場で書き換える
 - `std/strmap`・`std/intmap`・`std/hashmap` に `entries`・`keys`・`get_or`・`set_items` を、`std/math` に `saturating_add` を加えた（ロードマップ S17、ADR 0160）
+- `?` を式の途中に書けるようにした（ロードマップ L19、ADR 0161）: `return Ok(Point { x: read(a)?, y: read(b)? })`。`x.a[i] = f()?` と `x.a = f(&y)` も書ける
+- `&x` を渡す呼び出しのほかの引数で `x` を読めるようにした（ロードマップ L19、ADR 0161）: `strmap.put(&m, k, strmap.size(m))`
 
 ### 変更
 - `import` を忘れたパッケージの名前を使うと、「no import is named `strmap`」と言い、`kei fix` が std の `import` を足すようにした（ロードマップ D18、ADR 0159）。`x.f(..)` の形の呼び出しも 1 つのエラーになり、`kei fix` が `f(x, ..)` に直す
@@ -15,6 +17,7 @@
 ### 修正
 - 正しいのに証明できなかった 2 つの形を、証明できるようにした（ロードマップ V29、ADR 0156）。`forall` や `exists` の中で関数を使う `assert`・`ensures`・不変条件と、配列を持つ値を `==` で比べる再帰の `spec fn` である。配列を持つ構造体を `arrays.sort_by_key` で並べるプログラムは、このせいで `std` の中の補題が証明できず、ビルドできなかった。
 - `where` を持つ構造体を受け取る関数を値として渡すと（`arrays.map(spans, moved)` など）、その関数の中で `where` の条件を使えず、正しいのに証明できないことがあったのを直した
+- 1 つの式に入出力をする呼び出しが 2 つ以上あると、gcc でビルドしたときに右から動くことがあった（`f(read(io), read(io))`）。どの C コンパイラでも左から動くようにした（ロードマップ L19、ADR 0161）
 
 ## [0.4.0] - 2026-12-25
 

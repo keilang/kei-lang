@@ -115,7 +115,8 @@ struct Ck {
     // the return type of the function being checked
     fn_ret: Str,
     // the expression being checked is a whole statement's value, where `?` is allowed
-    try_ok: Bool,
+    // the `?` of the statement being checked that are always reached
+    tries: [Int],
     // the expression being checked is the argument for a parameter of
     // function type, where a function literal or a function's name is allowed
     fn_ok: Bool,
@@ -2543,11 +2544,39 @@ fn stmt(inout c: Ck, k: Int, ret: Str, h: Int)
     }
 }
 
-// k is the whole value of a statement that is evaluated once: a call there
-// may pass `&x`, and `?` may stand after it.
+// Adds the `?` in the expression k that are reached whenever k is.
+fn note_tries(inout c: Ck, k: Int, fuel: Int)
+    requires 0 <= fuel
+    decreases fuel
+{
+    if k < 0 || fuel == 0 {
+        return
+    }
+    let n = nd(c, k)
+    if n.kind == "try" {
+        c.tries = push(c.tries, k)
+    }
+    for i in 0..parse.always(n) {
+        note_tries(&c, n.kids[i], fuel - 1)
+    }
+}
+
+fn has_int(xs: [Int], x: Int) -> Bool {
+    for y in xs {
+        if y == x {
+            return true
+        }
+    }
+    return false
+}
+
+// k is the value of a statement, which is evaluated once: a call that is all
+// of it may pass `&x`, and `?` may stand in it (compiler/mono lift_tries).
 fn whole_value(inout c: Ck, k: Int) {
     let n = nd(c, k)
-    c.try_ok = n.kind == "try"
+    c.tries = []
+    let fuel = small(len(cur_p(c).nodes))
+    note_tries(&c, k, fuel)
     c.inout_ok = n.kind == "call" || n.kind == "try" && nd(c, kid(n, 0)).kind == "call"
 }
 
@@ -2559,7 +2588,7 @@ fn stmt_call(inout c: Ck, k: Int, g: Int) -> Str
     whole_value(&c, k)
     let t = expr(&c, k, 0, g)
     c.inout_ok = false
-    c.try_ok = false
+    c.tries = []
     return t
 }
 
@@ -2856,16 +2885,22 @@ fn stmt_assign_index(inout c: Ck, k: Int, s: parse.Node, h: Int)
     requires h >= 1
     decreases h * 8 + 9
 {
+    c.tries = []
+    let fuel = small(len(cur_p(c).nodes))
+    note_tries(&c, kid(s, 0), fuel)
     expect_ty(&c, kid(s, 0), "Int", 0, h)
     let t = assignable(&c, s.text, k)
     if t != "" {
         let b = base(c.prog, t)
         if is_array(b) {
+            whole_value(&c, kid(s, 1))
             expect_ty(&c, kid(s, 1), elem(b), 0, h)
         } else {
             err(&c, "K0202", k, q(s.text) + " is " + b + ", not an array")
         }
     }
+    c.tries = []
+    c.inout_ok = false
 }
 
 fn stmt_assign_field(inout c: Ck, k: Int, s: parse.Node, h: Int)
@@ -2875,11 +2910,14 @@ fn stmt_assign_field(inout c: Ck, k: Int, s: parse.Node, h: Int)
     let t = assignable(&c, s.text, k)
     if t != "" {
         let ft = field_type(&c, t, s.aux, k)
+        whole_value(&c, kid(s, 0))
         if ft != "" {
             expect_ty(&c, kid(s, 0), ft, 0, h)
         } else {
             let ignored = expr(&c, kid(s, 0), 0, h)
         }
+        c.tries = []
+        c.inout_ok = false
     }
 }
 
@@ -2889,7 +2927,7 @@ fn stmt_if(inout c: Ck, s: parse.Node, ret: Str, h: Int)
 {
     whole_value(&c, kid(s, 0))
     bool_expr(&c, kid(s, 0), 0, h)
-    c.try_ok = false
+    c.tries = []
     c.inout_ok = false
     block(&c, kid(s, 1), ret, h - 1)
     block(&c, kid(s, 2), ret, h - 1)
@@ -3214,7 +3252,7 @@ fn stmt_match(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
 {
     whole_value(&c, kid(s, 0))
     let en = scrut_enum(&c, kid(s, 0), 0, h)
-    c.try_ok = false
+    c.tries = []
     c.inout_ok = false
     if en == "" {
         return
@@ -3353,7 +3391,7 @@ fn stmt_return(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
     } else {
         whole_value(&c, v)
         expect_ty(&c, v, ret, 0, h)
-        c.try_ok = false
+        c.tries = []
         c.inout_ok = false
     }
 }
@@ -3730,8 +3768,7 @@ fn expr_try(inout c: Ck, k: Int, n: parse.Node, want0: Str, md: Int, g: Int) -> 
     requires g >= 0
     decreases g * 8 + 9
 {
-    let allowed = c.try_ok
-    c.try_ok = false
+    let allowed = has_int(c.tries, k)
     // what the context expects says which type a generic call gives, unless
     // its arguments do
     let fr0 = base(c.prog, c.fn_ret)
@@ -3746,8 +3783,8 @@ fn expr_try(inout c: Ck, k: Int, n: parse.Node, want0: Str, md: Int, g: Int) -> 
     let t = expr(&c, kid(n, 0), md, g)
     c.args_first = false
     if !allowed || md != 0 {
-        errh(&c, "K0225", k, "`?` can only be applied to the whole value of a `let`, an assignment, a `return`, an `if`, a `match` or a call statement",
-            "write `let v = f()?` and use `v` in the larger expression")
+        errh(&c, "K0225", k, "`?` can only stand where a statement always computes it: not to the right of `&&` or `||`, in a branch of an expression, in a function value or in the condition of a loop",
+            "write `let v = f()?` as a statement of its own, where it is known that the value is needed")
         return ""
     }
     if t == "" {
@@ -6109,7 +6146,9 @@ fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_inout: Boo
             err(&c, "K0202", a, "argument " + q(p.name) + ": expected " + show_type(p.ty) + ", found " + show_type(t))
         }
     }
-    // no other argument may observe the variable while it is being changed
+    // the other arguments are computed before the call (compiler/mono
+    // lend_args), but a function value would see the variable in it, and what
+    // two `&` change could be the same place
     let up = cur_p(c)
     let fuel = small(len(up.nodes)) + 1
     var j = 0
@@ -6117,8 +6156,9 @@ fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_inout: Boo
         invariant 0 <= j && j <= len(args)
         decreases len(args) - j
     {
-        if j != i && mentions(up, args[j], root, fuel) {
-            err(&c, "K0217", args[j], q(root) + " is passed as " + q("&" + n) + " and cannot appear in another argument of the same call")
+        let other = nd(c, args[j]).kind == "inout" || j < len(f.params) && is_fn_type(f.params[j].ty)
+        if j != i && other && mentions(up, args[j], root, fuel) {
+            err(&c, "K0217", args[j], q(root) + " is passed as " + q("&" + n) + "; another argument of the same call can read it, but not be a second `&` or a function that uses it")
         }
         j = j + 1
     }
@@ -6434,7 +6474,7 @@ pub fn check_all(units: [load.Unit]) -> Checked {
     var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }), vars: array(0, frame()),
         result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, ghost: false, ex_assert: false, ex_call: false, in_ensures: false, cur: 0, io_fn: false, loops: 0,
         tvars: array(0, ""), tbounds: array(0, ""), needs: array(0, Need { name: "", param: 0, con: "" }), want: "", args_first: false, no_json: array(0, ""), ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "", pkg: "",
-        fn_ret: "", try_ok: false, fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
+        fn_ret: "", tries: array(0, 0), fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
         scopes: array(0, ""), scope_cancel: array(0, 0), spawn_ok: false, spawn_stmt: false,
         chan_args: array(0, 0), ch_names: array(0, ""), ch_scopes: array(0, ""), ch_depths: array(0, 0), scope_depths: array(0, 0),
         timed: array(0, ""), pure_uses: array(0, PureUse { unit: 0, node: 0, name: "", in_spec: false }) }

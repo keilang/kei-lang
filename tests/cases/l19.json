@@ -1,0 +1,19 @@
+[
+  {
+    "name": "`?` inside an expression, and arguments that read the variable that the call changes",
+    "args": ["run", "tests/l19/ok.kei", "--strict"],
+    "exit": 0,
+    "stdout": "true\ntrue\ntruetrue\na\nb\nc\nd\ne\ntrue\na\nb\nc\nd\ne\ntrue\na\nb\ntrue\ntruetrue\n17772\n5 1 2 3\n"
+  },
+  {
+    "name": "its functions are tested, and the unchecked code gives the same results",
+    "args": ["test", "tests/l19/ok.kei", "--erased", "-n", "200"],
+    "exit": 0
+  },
+  {
+    "name": "an expression is computed from left to right, whichever C compiler builds it",
+    "sh": "$KEI run tests/l19/order.kei --strict > $T/one || exit 1\nKEI_CC='cc -DKEI_TRACK_ALLOC -fsanitize=address,undefined' $KEI run --no-verify tests/l19/order.kei > $T/two 2> $T/err || exit 1\ncat $T/one\ndiff $T/one $T/two\ngrep -o 'live=.*' $T/err\n",
+    "exit": 0,
+    "stdout": "1\n2\n3\n4\n5\n6\n7\n1\n8\n9\n0\n8\n10\n11\n11\n3\nP { a: 3, b: 11 }\n12\n13\n1213!\n1\n2\n3\n4\n5\n5\ntrue\ntwo\n1\n2\ntwo\n4\n3\ntwo\n1\n3\n1\nlive=0\n"
+  }
+]

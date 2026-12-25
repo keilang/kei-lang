@@ -1,0 +1,113 @@
+// `?` in the middle of an expression, and arguments that use the variable
+// which the call changes (roadmap L19).
+
+struct P { x: Int, y: Int }
+
+struct R { xs: [Int], p: P, n: Int }
+
+fn say(io: Io, s: Str, r: Result<Int, Str>) -> Result<Int, Str>
+    ensures result == r
+{
+    println(io, s)
+    return r
+}
+
+fn pos(n: Int) -> Result<Int, Str>
+    ensures match result { Ok(v) => v == n && n >= 0 && n < 1000, Err(e) => n < 0 || n >= 1000 }
+{
+    if n < 0 || n >= 1000 {
+        return Err("bad " + to_str(n))
+    }
+    return Ok(n)
+}
+
+fn half(n: Int) -> Option<Int>
+    ensures match result { Some(v) => v == n / 2 && n % 2 == 0, None => n % 2 != 0 }
+{
+    if n % 2 != 0 {
+        return None
+    }
+    return Some(n / 2)
+}
+
+fn point(a: Int, b: Int) -> Result<P, Str>
+    ensures match result { Ok(p) => p.x == a && p.y == b + 1, Err(_) => true }
+{
+    return Ok(P { x: pos(a)?, y: pos(b)? + 1 })
+}
+
+fn quarter(n: Int) -> Option<Int>
+    ensures match result { Some(v) => v == n / 2 / 2, None => true }
+{
+    return Some(half(half(n)?)?)
+}
+
+fn order(io: Io, a: Int, b: Int, c: Int) -> Result<Int, Str> {
+    let xs = [say(io, "a", Ok(a)) == Ok(1), say(io, "b", pos(b))? == 2, say(io, "c", pos(c)) == Ok(3)]
+    if say(io, "d", pos(a))? + say(io, "e", pos(b))? > 5 {
+        return Ok(len(xs))
+    }
+    match pos(c)? + 1 == 1 {
+        true => { return Err("none") }
+        false => {}
+    }
+    return Ok(if pos(c)? > 1 { 10 } else { 20 })
+}
+
+fn into(inout r: R, i: Int, a: Int) -> Result<Bool, Str>
+    requires 0 <= i && i < len(r.xs)
+    ensures len(r.xs) == len(old(r).xs)
+    ensures match result { Ok(_) => r.xs[i] == a && r.p.x == a && r.n == a, Err(_) => true }
+{
+    r.xs[i] = pos(a)?
+    r.p.x = pos(a)?
+    r.n = 0 + pos(a)?
+    return Ok(true)
+}
+
+fn take(inout n: Int, by: Int) -> Int
+    ensures n == by && result == old(n)
+{
+    let was = n
+    n = by
+    return was
+}
+
+fn put(inout xs: [Int], v: Int, n: Int)
+    ensures xs == push(old(xs), v)
+{
+    xs = push(xs, v)
+}
+
+fn join(inout xs: [Int], ys: [Int]) -> Int
+    ensures len(xs) == len(old(xs)) + 1 && result == len(ys)
+{
+    xs = push(xs, 0)
+    return len(ys)
+}
+
+fn main(io: Io) {
+    println(io, point(3, 4) == Ok(P { x: 3, y: 5 }))
+    println(io, point(3, -4) == Err("bad -4"))
+    println(io, to_str(quarter(20) == Some(5)) + to_str(quarter(10) == None))
+    println(io, order(io, 1, 2, 3) == Ok(10))
+    println(io, order(io, 4, 5, 6) == Ok(3))
+    println(io, order(io, 1, -1, 3) == Err("bad -1"))
+    var r = R { xs: [1, 2, 3], p: P { x: 0, y: 0 }, n: 0 }
+    let before = r
+    let one = into(&r, 1, 7)
+    let two = into(&r, 0, -7)
+    println(io, to_str(one == Ok(true)) + to_str(two == Err("bad -7")))
+    println(io, to_str(r.xs[0]) + to_str(r.xs[1]) + to_str(r.p.x) + to_str(r.n) + to_str(before.xs[1]))
+    // the other arguments are computed before the call
+    put(&r.xs, len(r.xs), r.n)
+    put(&r.xs, r.xs[0], len(r.xs))
+    assert r.xs[3] == 3 && r.xs[4] == r.xs[0]
+    let n = join(&r.xs, r.xs)
+    assert n == 5 && len(r.xs) == 6
+    // and so are the indexes of a place
+    r.n = 2
+    r.xs[r.n] = take(&r.n, r.n + 1)
+    assert r.n == 3 && r.xs[2] == 2
+    println(io, to_str(n) + " " + to_str(r.xs[4]) + " " + to_str(r.xs[2]) + " " + to_str(r.n))
+}
