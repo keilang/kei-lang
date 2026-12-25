@@ -1107,6 +1107,32 @@ fn removed_call(inout c: Ck, k: Int, name: Str) -> Bool {
     }
 }
 
+// A name `pkg.name` whose package the file does not import, or `x.f` for a
+// variable x: says so and returns true. Each package is missed once in a file.
+fn not_imported(inout c: Ck, k: Int, name: Str) -> Bool {
+    let dot = find_from(name, '.', 0)
+    if dot <= 0 || find_from(name, '/', 0) >= 0 {
+        return false
+    }
+    let head = substr(name, 0, dot)
+    if import_path(cur_p(c), head) != "" {
+        return false
+    }
+    if lookup(c, head).found {
+        err(&c, "K0202", k, parse.no_methods(q(head), substr(name, dot + 1, len(name))))
+        return true
+    }
+    let file = unit_file(c)
+    let msg = "no import is named " + q(head)
+    for d in c.diags {
+        if d.file == file && d.msg == msg {
+            return true
+        }
+    }
+    errh(&c, "K0201", k, msg, "import the package that declares " + q(substr(name, dot + 1, len(name))) + ": `import \"path/" + head + "\"` at the top of the file")
+    return true
+}
+
 // The path that the import with the alias `alias` names in p, or "".
 fn import_path(p: parse.P, alias: Str) -> Str {
     var i = 0
@@ -1615,6 +1641,9 @@ fn named_type(inout c: Ck, t: Str, k: Int, fuel: Int)
     }
     if !mono.has_args(t) {
         if find_type(c.prog, t) < 0 && find_struct(c.prog, t) < 0 && find_enum(c.prog, t) < 0 {
+            if not_imported(&c, k, t) {
+                return
+            }
             let shown = as_written(c, t)
             err(&c, "K0201", k, "unknown type " + q(shown))
         } else if generic_arity(c.prog, t) > 0 {
@@ -1627,6 +1656,9 @@ fn named_type(inout c: Ck, t: Str, k: Int, fuel: Int)
     let n = generic_arity(c.prog, h)
     if n < 0 {
         if find_type(c.prog, h) < 0 && find_struct(c.prog, h) < 0 && find_enum(c.prog, h) < 0 {
+            if not_imported(&c, k, h) {
+                return
+            }
             let shown = as_written(c, h)
             err(&c, "K0201", k, "unknown type " + q(shown))
         } else {
@@ -2587,9 +2619,10 @@ fn stmt_let(inout c: Ck, k: Int, s: parse.Node, h: Int)
     if t == "" {
         t = it
     }
-    if t == "" {
+    if t == "" && len(c.diags) == 0 {
         t = "Int"
     }
+    // of a value that is already an error nothing more is said ("")
     declare(&c, s.text, t, s.kind == "var", k)
 }
 
@@ -4934,6 +4967,9 @@ fn expr_lit(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, g: Int) -> S
     let name = n.text
     let si = find_struct(c.prog, name)
     if si < 0 {
+        if not_imported(&c, k, name) {
+            return ""
+        }
         let shown = as_written(c, name)
         err(&c, "K0201", k, "unknown struct " + q(shown))
         return ""
@@ -5386,6 +5422,9 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
     }
     let fi = if global { find_fn(c.prog, name) } else { -1 }
     if fi < 0 {
+        if not_imported(&c, k, name) {
+            return ""
+        }
         let gone = removed_call(&c, k, name)
         if !gone {
             err(&c, "K0201", k, "unknown function " + q(name))

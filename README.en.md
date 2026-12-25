@@ -499,6 +499,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **L18** a place inside a variable can be passed to an `inout` parameter, as in `count(&r.paths, p)`; it is changed where it is, and nothing is copied unless it is shared
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
+- [x] **D18** a forgotten `import` is named in the error and `kei fix` adds it; a call written as a method, `xs.len()`, becomes `len(xs)`
 - [x] **D12** a function named like a built-in (`push` and the like) gets one error that says so
 - [x] **D11** a warning (`K0242`) for private types and functions that nothing uses
 - [x] **D10** the ledger example chains its calls; the spec gains an example with two `inout` parameters and a rule for choosing between a refinement type and an `if`
