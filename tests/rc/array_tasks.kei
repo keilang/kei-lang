@@ -1,32 +1,41 @@
 // Arrays that one task makes and another frees: small ones, which are parts of
 // chunks, and large ones, which a thread keeps for its next array (ADR 0155).
-fn build(seed: Int, sizes: Int) -> [[Int]] {
+
+fn build(seed: Int, sizes: Int) -> [[Int]]
+    requires 0 <= seed && seed <= 100 && sizes <= 10000
+{
     var out: [[Int]] = []
-    var i = 0
-    while i < sizes {
+    for i in 0..sizes {
         var xs: [Int] = []
-        var k = 0
-        let n = (i * 7 + seed) % 97
-        while k < n {
+        for k in 0..(i * 7 + seed) % 97 {
             xs = push(xs, seed * 1000 + k)
-            k = k + 1
         }
         out = push(out, xs)
-        i = i + 1
     }
-    out = push(out, array(1000 + seed * 100, seed))
-    return out
+    return push(out, array(1000 + seed * 100, seed))
 }
-fn total(xss: [[Int]]) -> Int {
+
+fn total(xss: [[Int]]) -> Int
+    ensures -1000007 < result && result < 1000007
+{
     var t = 0
-    for xs in xss { for x in xs { t = (t + x) % 1000007 } }
+    for xs in xss
+        invariant -1000007 < t && t < 1000007
+    {
+        for x in xs
+            invariant -1000007 < t && t < 1000007
+        {
+            t = (t + x % 1000007) % 1000007
+        }
+    }
     return t
 }
+
 fn main(io: Io) {
     var all = 0
-    var round = 0
-    while round < 60 {
-        var r = 0
+    for round in 0..60
+        invariant -1000007 < all && all < 1000007
+    {
         scope s {
             let a = s.spawn(build, round, 3000)
             let b = s.spawn(build, round + 1, 3000)
@@ -37,10 +46,8 @@ fn main(io: Io) {
             let d = s.spawn(total, x)
             let e = s.spawn(total, y)
             let f = s.spawn(total, z)
-            r = d.await + e.await + f.await
+            all = (all + d.await + e.await + f.await) % 1000007
         }
-        all = (all + r) % 1000007
-        round = round + 1
     }
     println(io, all)
 }

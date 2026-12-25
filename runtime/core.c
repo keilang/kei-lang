@@ -69,10 +69,12 @@ KEI_STATE(bool kei_fail_lost, false); /* the check that failed needs a value tha
 
 #if defined(__GNUC__) || defined(__clang__)
 #define KEI_NOINLINE __attribute__((noinline))
+#define KEI_COLD __attribute__((noinline, cold)) /* rarely called: made small, not fast */
 #define KEI_LIKELY(x) __builtin_expect(!!(x), 1)
 #define KEI_UNLIKELY(x) __builtin_expect(!!(x), 0)
 #else
 #define KEI_NOINLINE
+#define KEI_COLD
 #define KEI_LIKELY(x) (x)
 #define KEI_UNLIKELY(x) (x)
 #endif
@@ -356,7 +358,7 @@ static inline int kei_pool_cls(int64_t need) {
 #endif
 }
 /* A buffer of a class whose list is empty. */
-static KEI_NOINLINE kei_arr *kei_pool_more(int cls) {
+static KEI_COLD kei_arr *kei_pool_more(int cls) {
     if (cls < KEI_POOL_CUT) {
 #ifdef KEI_THREADS
         kei_pool_n[cls] = 0;
@@ -375,7 +377,7 @@ static inline kei_arr *kei_pool_get(int cls) {
     return kei_pool_more(cls);
 }
 /* Take back a buffer whose list is full. */
-static KEI_NOINLINE void kei_pool_full(kei_arr *a, int cls) {
+static KEI_COLD void kei_pool_full(kei_arr *a, int cls) {
     if (cls >= KEI_POOL_CUT) { free(a); return; }
     a->next = kei_pool[cls];
 #ifdef KEI_THREADS
@@ -393,69 +395,53 @@ static KEI_NOINLINE void kei_pool_full(kei_arr *a, int cls) {
 #define KEI_BIG_MAX (INT64_C(1) << 20)
 KEI_STATE(KEI_TLS kei_arr *kei_big[KEI_BIG], {0});
 KEI_STATE(KEI_TLS int kei_big_at, 0);
-static KEI_NOINLINE void kei_big_put(kei_arr *a) {
-    if (kei_cap(a) * kei_esz(a) > KEI_BIG_MAX || kei_esz(a) == 0) { free(a); return; }
+static KEI_COLD void kei_big_put(kei_arr *a, int64_t bytes) {
+    if (bytes < 1 || bytes > KEI_BIG_MAX) { free(a); return; }
     kei_arr *old = kei_big[kei_big_at];
     kei_big[kei_big_at] = a;
     kei_big_at = (kei_big_at + 1) % KEI_BIG;
     free(old);
 }
-/* One with room for `need` bytes and at most a quarter more, or none. */
-static inline kei_arr *kei_big_get(int64_t need, int64_t *bytes) {
-    for (int i = 0; i < KEI_BIG; i++) {
-        kei_arr *a = kei_big[i];
-        if (!a) continue;
-        *bytes = kei_cap(a) * kei_esz(a);
-        if (*bytes >= need && *bytes - need <= need / 4) { kei_big[i] = 0; return a; }
+/* A buffer for `need` bytes of elements that no list has: one of those kept
+   above if it has room for them and for at most a quarter more, or a new one.
+   *bytes is what it has room for. */
+static KEI_COLD kei_arr *kei_big_get(int64_t need, int64_t *bytes) {
+    if (need <= KEI_BIG_MAX && need > 0) {
+        for (int i = 0; i < KEI_BIG; i++) {
+            kei_arr *a = kei_big[i];
+            if (!a) continue;
+            *bytes = kei_cap(a) * kei_esz(a);
+            if (*bytes >= need && *bytes - need <= need / 4) { kei_big[i] = 0; return a; }
+        }
     }
-    return 0;
+    *bytes = need;
+    kei_large(need);
+    kei_arr *a = (kei_arr *)malloc(sizeof(kei_arr) + (size_t)need);
+    if (!a) kei_no_memory();
+    return a;
 }
 static inline void kei_pool_put(kei_arr *a) {
     int64_t bytes = kei_cap(a) * kei_esz(a);
-    if (bytes < 1 || bytes > KEI_POOL_MAX) { kei_big_put(a); return; }
+    if (bytes < 1 || bytes > KEI_POOL_MAX) { kei_big_put(a, bytes); return; }
     int cls = kei_pool_cls(bytes);
     if (KEI_UNLIKELY(kei_pool_n[cls] >= ((KEI_POOL_KEEP / KEI_LINE) >> cls))) { kei_pool_full(a, cls); return; }
     a->next = kei_pool[cls];
     kei_pool[cls] = a;
     kei_pool_n[cls]++;
 }
-/* Room for `bytes` bytes, more than KEI_POOL_MAX, in a buffer with one owner. */
-static kei_arr *kei_pool_grow(kei_arr *a, int64_t bytes) {
-    kei_large(bytes);
-    kei_arr *b;
-    if (kei_cap(a) * kei_esz(a) > KEI_POOL_BYTES(KEI_POOL_CUT - 1)) {
-        b = (kei_arr *)realloc(a, sizeof(kei_arr) + (size_t)bytes);
-        if (!b) kei_no_memory();
-        return b;
-    }
-    b = (kei_arr *)malloc(sizeof(kei_arr) + (size_t)bytes);
-    if (!b) kei_no_memory();
-    memcpy(b, a, sizeof(kei_arr) + (size_t)(a->len * kei_esz(a)));
-    kei_pool_put(a);
-    return b;
-}
 static KEI_NOINLINE kei_arr *kei_arr_alloc(int64_t n, int64_t esz, int line) {
     if (n < 0) kei_fail("negative array length", line);
     if (n > KEI_CAP_MAX || esz > KEI_ESZ_MAX) kei_no_memory();
-    int64_t need = (n ? n : 1) * esz;
+    int64_t need = (n ? n : 1) * esz, bytes;
     kei_arr *a;
-    int64_t cap = n;
     if (esz > 0 && need <= KEI_POOL_MAX) {
         int cls = kei_pool_cls(need);
+        bytes = KEI_POOL_BYTES(cls);
         a = kei_pool_get(cls);
-        cap = KEI_POOL_BYTES(cls) / esz;
     } else {
-        int64_t bytes;
-        a = need <= KEI_BIG_MAX && esz > 0 ? kei_big_get(need, &bytes) : 0;
-        if (a) {
-            cap = bytes / esz;
-        } else {
-            kei_large(need);
-            a = (kei_arr *)malloc(sizeof(kei_arr) + (size_t)need);
-            if (!a) kei_no_memory();
-        }
+        a = kei_big_get(need, &bytes);
     }
-    a->rc = 1; a->len = n; a->room = KEI_ROOM(cap, esz);
+    a->rc = 1; a->len = n; a->room = KEI_ROOM(esz ? bytes / esz : n, esz);
     KEI_ALLOCATED();
     KEI_RCS_ALLOC();
     return a;
@@ -477,6 +463,23 @@ static KEI_NOINLINE void kei_release_slow(kei_arr *a, void (*release_elem)(void 
     if (release_elem) for (int64_t i = 0; i < a->len; i++) release_elem(a->data + i * kei_esz(a));
     KEI_FREED();
     kei_pool_put(a);
+}
+/* Room for `cap` elements, more than it has, in a buffer with one owner. */
+static KEI_NOINLINE kei_arr *kei_arr_grow(kei_arr *a, int64_t cap) {
+    int64_t esz = kei_esz(a), had = kei_cap(a) * esz;
+    if (cap > KEI_CAP_MAX) kei_no_memory();
+    if (had > KEI_POOL_BYTES(KEI_POOL_CUT - 1) && cap * esz > KEI_POOL_MAX) {
+        kei_large(cap * esz);
+        a = (kei_arr *)realloc(a, sizeof(kei_arr) + (size_t)(cap * esz));
+        if (!a) kei_no_memory();
+        a->room = KEI_ROOM(cap, esz);
+        return a;
+    }
+    kei_arr *b = kei_arr_alloc(cap, esz, 0);
+    b->len = a->len;
+    memcpy(b->data, a->data, (size_t)(a->len * esz));
+    kei_release_slow(a, 0);
+    return b;
 }
 static inline void kei_release(kei_arr *a, void (*release_elem)(void *)) {
     if (!a || !KEI_RC_DROPS(a)) return;
@@ -573,8 +576,6 @@ static KEI_NOINLINE void kei_push_slow(kei_arr **pa, const void *elem, void (*sh
     /* from the length, not the old capacity: copies of shared buffers must not keep doubling */
     int64_t cap = a->len < 4 ? 4 : a->len * 2;
     if (cap < a->len + 1) cap = a->len + 1;
-    if (cap > KEI_CAP_MAX) kei_no_memory();
-    int64_t bytes = cap * kei_esz(a);
     if (a->rc > 1) {
         KEI_RCS_COPY(a);
         kei_arr *b = kei_arr_alloc(cap, kei_esz(a), line);
@@ -583,17 +584,8 @@ static KEI_NOINLINE void kei_push_slow(kei_arr **pa, const void *elem, void (*sh
         KEI_RC_DEC(a);
         if (share_elem) for (int64_t i = 0; i < b->len; i++) share_elem(b->data + i * kei_esz(b));
         a = b;
-    } else if (kei_esz(a) > 0 && bytes <= KEI_POOL_MAX) {
-        int cls = kei_pool_cls(bytes);
-        int64_t pbytes = KEI_POOL_BYTES(cls);
-        kei_arr *b = kei_pool_get(cls);
-        b->rc = 1; b->len = a->len; b->room = KEI_ROOM(pbytes / kei_esz(a), kei_esz(a));
-        if (a->len > 0) memcpy(b->data, a->data, (size_t)(a->len * kei_esz(a)));
-        kei_pool_put(a);
-        a = b;
     } else {
-        a = kei_pool_grow(a, bytes);
-        a->room = KEI_ROOM(cap, kei_esz(a));
+        a = kei_arr_grow(a, cap);
     }
     memcpy(a->data + a->len * kei_esz(a), elem, (size_t)kei_esz(a));
     a->len++;
@@ -628,16 +620,7 @@ static KEI_NOINLINE void *kei_at_spec(kei_arr *a, int64_t i, int line) {
 
 /* Str: an immutable byte string, a kei_arr with 1-byte elements. */
 static KEI_NOINLINE kei_arr *kei_str_lit_alloc(const char *s, int64_t n) {
-    kei_arr *a;
-    if (n <= KEI_POOL_MAX) {
-        int cls = kei_pool_cls(n);
-        int64_t bytes = KEI_POOL_BYTES(cls);
-        a = kei_pool_get(cls);
-        a->rc = 1; a->len = n; a->room = KEI_ROOM(bytes, 1);
-        KEI_ALLOCATED();
-    } else {
-        a = kei_arr_alloc(n, 1, 0);
-    }
+    kei_arr *a = kei_arr_alloc(n, 1, 0);
     memcpy(a->data, s, (size_t)n);
     return a;
 }
@@ -671,17 +654,8 @@ static KEI_NOINLINE kei_arr *kei_str_ensure(kei_arr **ps, int64_t add, int line)
         b->len = a->len;
         KEI_RC_DEC(a);
         a = b;
-    } else if (cap <= KEI_POOL_MAX) {
-        int cls = kei_pool_cls(cap);
-        int64_t pbytes = KEI_POOL_BYTES(cls);
-        kei_arr *b = kei_pool_get(cls);
-        b->rc = 1; b->len = a->len; b->room = KEI_ROOM(pbytes, 1);
-        if (a->len > 0) memcpy(b->data, a->data, (size_t)a->len);
-        kei_pool_put(a);
-        a = b;
     } else {
-        a = kei_pool_grow(a, cap);
-        a->room = KEI_ROOM(cap, 1);
+        a = kei_arr_grow(a, cap);
     }
     *ps = a;
     return a;

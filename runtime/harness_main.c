@@ -145,8 +145,13 @@ static void ktest_disarm(void) { alarm(0); }
    bytes on every system, where that of the first thread depends on the
    system's limits and the linker. A case that recurses until it is used up
    touches the guard below it: without optimization even a call in tail
-   position takes stack. Any other bad access is a crash. */
-#define KR_STACK ((size_t)64 << 20)
+   position takes stack. Any other bad access is a crash.
+   A number of 16 bits is a common input, and as the depth of a recursion it
+   takes the whole stack where a call takes more than 512 bytes, as most do.
+   With 64 MB the limit was 1,024 bytes: near the size of many calls, so that
+   a small change of the generated code decided whether such a case ended at
+   once or went on to do the work of all those levels. */
+#define KR_STACK ((size_t)32 << 20)
 #define KR_GUARD ((size_t)1 << 20)
 static char *ktest_guard = 0;
 static void ktest_on_segv(int sig, siginfo_t *si, void *context) {
