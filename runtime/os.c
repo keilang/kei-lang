@@ -17,6 +17,32 @@ static char *kei_cstr(kei_arr *s) {
     memcpy(p, s->data, (size_t)s->len); p[s->len] = 0;
     return p;
 }
+/* To the system a string ends at its first NUL byte, so one with a NUL byte
+   inside would name something else than it says ("a\0b" the file a). */
+static int kei_has_nul(kei_arr *s) { return memchr(s->data, 0, (size_t)s->len) != NULL; }
+/* The name of a file or a variable for the system. One with a NUL byte
+   becomes the empty name, which names nothing. */
+static char *kei_name(kei_arr *s) {
+    char *p = kei_cstr(s);
+    if (kei_has_nul(s)) p[0] = 0;
+    return p;
+}
+/* A program and its arguments for exec, or NULL if there is no program or a
+   string among them has a NUL byte. */
+static char **kei_argv_c(kei_arr *argv) {
+    int64_t n = argv->len;
+    if (n == 0) return NULL;
+    for (int64_t i = 0; i < n; i++) if (kei_has_nul(((kei_arr **)argv->data)[i])) return NULL;
+    char **a = (char **)malloc((size_t)(n + 1) * sizeof(char *));
+    if (!a) kei_no_memory();
+    for (int64_t i = 0; i < n; i++) a[i] = kei_cstr(((kei_arr **)argv->data)[i]);
+    a[n] = NULL;
+    return a;
+}
+static void kei_argv_free(char **a) {
+    for (int64_t i = 0; a[i]; i++) free(a[i]);
+    free(a);
+}
 static kei_arr *kei_read_all(FILE *fp) {
     size_t cap = 4096, n = 0; unsigned char *buf = (unsigned char *)malloc(cap);
     if (!buf) return 0;
@@ -39,7 +65,7 @@ static int kei_cmp_names(const void *a, const void *b) {
 }
 /* Directory entries sorted by name; directories get a trailing '/'. NULL on error. */
 static kei_arr *kei_list_dir(kei_arr *path) {
-    char *p = kei_cstr(path);
+    char *p = kei_name(path);
     DIR *d = opendir(p);
     if (!d) { free(p); return 0; }
     kei_arr *a = kei_arr_alloc(0, sizeof(kei_arr *), 0);
@@ -64,7 +90,7 @@ static kei_arr *kei_list_dir(kei_arr *path) {
     return a;
 }
 static kei_arr *kei_real_path(kei_arr *path) {
-    char *p = kei_cstr(path);
+    char *p = kei_name(path);
     char buf[PATH_MAX];
 #ifdef _WIN32
     struct stat st;
@@ -78,32 +104,30 @@ static kei_arr *kei_real_path(kei_arr *path) {
     return kei_str_lit(buf, (int64_t)strlen(buf));
 }
 static int64_t kei_run(kei_arr *argv) {
-    int64_t n = argv->len;
-    char **a = malloc((size_t)(n + 1) * sizeof(char *));
-    for (int64_t i = 0; i < n; i++) a[i] = kei_cstr(((kei_arr **)argv->data)[i]);
-    a[n] = NULL;
+    char **a = kei_argv_c(argv);
+    if (!a) return -1;
     fflush(stdout);
     fflush(stderr);
     int64_t r = -1;
-    if (n > 0) {
 #ifdef _WIN32
-        r = _spawnvp(_P_WAIT, a[0], (const char *const *)a);
+    r = _spawnvp(_P_WAIT, a[0], (const char *const *)a);
 #else
-        pid_t pid = fork();
-        if (pid == 0) {
-            execvp(a[0], a);
-            _exit(127);
-        }
-        int st;
-        if (pid > 0 && waitpid(pid, &st, 0) == pid && WIFEXITED(st)) r = WEXITSTATUS(st);
-#endif
+    pid_t pid = fork();
+    if (pid == 0) {
+        execvp(a[0], a);
+        _exit(127);
     }
-    for (int64_t i = 0; i < n; i++) free(a[i]);
-    free(a);
+    int st = 0;
+    pid_t w = -1;
+    /* a signal that this program handles must not end the wait */
+    while (pid > 0 && (w = waitpid(pid, &st, 0)) < 0 && errno == EINTR) {}
+    if (w > 0 && WIFEXITED(st)) r = WEXITSTATUS(st);
+#endif
+    kei_argv_free(a);
     return r;
 }
 static kei_arr *kei_getenv(kei_arr *name) {
-    char *p = kei_cstr(name);
+    char *p = kei_name(name);
     const char *e = getenv(p);
     free(p);
     if (!e) return kei_str_lit("", 0);
@@ -139,18 +163,13 @@ static kei_arr *kei_x_sys_run_io(kei_arr *argv, kei_arr *input) {
     (void)argv; (void)input;
     return kei_str_lit("", 0);
 #else
-    int64_t n = argv->len;
-    if (n == 0) return kei_str_lit("", 0);
-    char **a = malloc((size_t)(n + 1) * sizeof(char *));
-    if (!a) kei_no_memory();
-    for (int64_t i = 0; i < n; i++) a[i] = kei_cstr(((kei_arr **)argv->data)[i]);
-    a[n] = NULL;
+    char **a = kei_argv_c(argv);
+    if (!a) return kei_str_lit("", 0);
     int in[2], out[2];
     if (kei_pipe(in) != 0) { in[0] = in[1] = -1; }
     if (in[0] < 0 || kei_pipe(out) != 0) {
         if (in[0] >= 0) { close(in[0]); close(in[1]); }
-        for (int64_t i = 0; i < n; i++) free(a[i]);
-        free(a);
+        kei_argv_free(a);
         return kei_str_lit("", 0);
     }
     fflush(stdout);
@@ -172,8 +191,7 @@ static kei_arr *kei_x_sys_run_io(kei_arr *argv, kei_arr *input) {
     }
     close(in[0]);
     close(out[1]);
-    for (int64_t i = 0; i < n; i++) free(a[i]);
-    free(a);
+    kei_argv_free(a);
     size_t cap = 4096, got = 0;
     unsigned char *buf = (unsigned char *)malloc(cap);
     if (!buf) kei_no_memory();
@@ -320,18 +338,14 @@ static int64_t kei_x_sys_child_start(kei_arr *argv) {
     (void)argv;
     return -1;
 #else
-    int64_t n = argv->len;
-    if (n == 0) return -1;
+    char **a = kei_argv_c(argv);
+    if (!a) return -1;
     kei_child *t = (kei_child *)realloc(kei_children, (size_t)(kei_nchildren + 1) * sizeof(kei_child));
     if (!t) kei_no_memory();
     kei_children = t;
     int in[2], out[2];
-    if (kei_pipe(in) != 0) return -1;
-    if (kei_pipe(out) != 0) { close(in[0]); close(in[1]); return -1; }
-    char **a = malloc((size_t)(n + 1) * sizeof(char *));
-    if (!a) kei_no_memory();
-    for (int64_t i = 0; i < n; i++) a[i] = kei_cstr(((kei_arr **)argv->data)[i]);
-    a[n] = NULL;
+    if (kei_pipe(in) != 0) { kei_argv_free(a); return -1; }
+    if (kei_pipe(out) != 0) { close(in[0]); close(in[1]); kei_argv_free(a); return -1; }
     fflush(stdout);
     fflush(stderr);
     pid_t pid = fork();
@@ -343,8 +357,7 @@ static int64_t kei_x_sys_child_start(kei_arr *argv) {
         execvp(a[0], a);
         _exit(127);
     }
-    for (int64_t i = 0; i < n; i++) free(a[i]);
-    free(a);
+    kei_argv_free(a);
     close(in[0]);
     close(out[1]);
     if (pid < 0) { close(in[1]); close(out[0]); return -1; }
@@ -393,7 +406,9 @@ static kei_arr *kei_x_sys_child_exchange(int64_t id, kei_arr *input, kei_arr *un
     size_t line = 0, seen = 0;
     int writing = !c->over && c->in >= 0 && input->len > 0;
     kei_child_find(c, until, &line, &seen, &before, &after);
-    while (before < 0 && !c->over) {
+    /* all of the input is written, also when the line came before that or was
+       kept from an earlier exchange */
+    while (!c->over && (before < 0 || writing)) {
         struct pollfd fds[2];
         int k = 0;
         fds[k].fd = c->out; fds[k].events = POLLIN; fds[k].revents = 0; k++;
@@ -413,7 +428,7 @@ static kei_arr *kei_x_sys_child_exchange(int64_t id, kei_arr *input, kei_arr *un
                 c->buf = nb; c->cap = nc;
             }
             ssize_t r = read(c->out, c->buf + c->len, c->cap - c->len);
-            if (r > 0) { c->len += (size_t)r; kei_child_find(c, until, &line, &seen, &before, &after); }
+            if (r > 0) { c->len += (size_t)r; if (before < 0) kei_child_find(c, until, &line, &seen, &before, &after); }
             else if (r == 0 || (errno != EINTR && errno != EAGAIN)) c->over = 1;
         }
     }
@@ -452,8 +467,8 @@ static int64_t kei_x_sys_child_stop(int64_t id) {
 }
 /* ---- std/fs, std/time and std/rand. File operations return an errno value
    (0 on success) or keep it in kei_fs_err for the next fs_error call, so the
-   Kei side turns every failure into an `fs.Error` value. Paths reach this
-   code only after std/fs has rejected NUL bytes. */
+   Kei side turns every failure into an `fs.Error` value. std/fs rejects a
+   path with a NUL byte before it calls this code. */
 #include <time.h>
 #ifdef _WIN32
 #include <direct.h>
@@ -484,7 +499,7 @@ static kei_arr *kei_x_fs_message(int64_t e) {
     return kei_str_lit(m, (int64_t)strlen(m));
 }
 static kei_arr *kei_x_fs_read(kei_arr *path) {
-    char *p = kei_cstr(path);
+    char *p = kei_name(path);
     FILE *fp = fopen(p, "rb");
     free(p);
     if (!fp) { kei_fs_err = errno; return kei_str_lit("", 0); }
@@ -499,7 +514,7 @@ static kei_arr *kei_x_fs_read(kei_arr *path) {
    (a pipe, a terminal) is read to its end at offset 0 and is empty after
    that. The file is opened for each call, so nothing stays open between them. */
 static kei_arr *kei_x_fs_read_at(kei_arr *path, int64_t at, int64_t n) {
-    char *p = kei_cstr(path);
+    char *p = kei_name(path);
     FILE *fp = fopen(p, "rb");
     free(p);
     if (!fp) { kei_fs_err = errno; return kei_str_lit("", 0); }
@@ -529,7 +544,7 @@ static kei_arr *kei_x_fs_read_at(kei_arr *path, int64_t at, int64_t n) {
     return a;
 }
 static int64_t kei_fs_put(kei_arr *path, kei_arr *data, const char *mode) {
-    char *p = kei_cstr(path);
+    char *p = kei_name(path);
     FILE *fp = fopen(p, mode);
     free(p);
     if (!fp) return errno;
@@ -543,7 +558,7 @@ static int64_t kei_x_fs_append(kei_arr *path, kei_arr *data) { return kei_fs_put
 /* [errno, kind (0 file, 1 directory, 2 other), size, permission bits,
    modification time in Unix seconds], following symbolic links. */
 static kei_arr *kei_x_fs_stat(kei_arr *path) {
-    char *p = kei_cstr(path);
+    char *p = kei_name(path);
     struct stat st;
     int r = stat(p, &st);
     int e = errno;
@@ -559,7 +574,7 @@ static kei_arr *kei_x_fs_stat(kei_arr *path) {
     return a;
 }
 static int64_t kei_x_fs_mkdir(kei_arr *path) {
-    char *p = kei_cstr(path);
+    char *p = kei_name(path);
 #ifdef _WIN32
     int r = _mkdir(p);
 #else
@@ -570,7 +585,7 @@ static int64_t kei_x_fs_mkdir(kei_arr *path) {
     return r == 0 ? 0 : e;
 }
 static int64_t kei_x_fs_remove(kei_arr *path) {
-    char *p = kei_cstr(path);
+    char *p = kei_name(path);
     int r = remove(p);
     int e = errno;
 #ifdef _WIN32
@@ -580,7 +595,7 @@ static int64_t kei_x_fs_remove(kei_arr *path) {
     return r == 0 ? 0 : e;
 }
 static int64_t kei_x_fs_rename(kei_arr *from, kei_arr *to) {
-    char *a = kei_cstr(from), *b = kei_cstr(to);
+    char *a = kei_name(from), *b = kei_name(to);
     int r = rename(a, b);
     int e = errno;
     free(a);

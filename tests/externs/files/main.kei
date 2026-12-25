@@ -1,0 +1,356 @@
+// The file functions of std/fs and std/os against a model (roadmap V27).
+//
+//     files DIR N SEED
+//
+// does N random operations in the empty directory DIR, does the same to a
+// model of a directory tree, and stops at the first difference. Built with
+// `--no-verify`, the program also checks the contract of every `extern` at
+// each call. The proofs of programs rest on these contracts.
+
+import "std/arrays"
+import "std/fs"
+import "std/os"
+import "std/strconv"
+import "std/strings"
+
+// ---- random choices
+
+struct Dice {
+    s: Int,
+}
+
+// A number from 0 to n - 1.
+fn roll(inout d: Dice, n: Int) -> Int {
+    d.s = (d.s * 1103515245 + 12345) % 2147483648
+    return d.s / 65536 % n
+}
+
+// Up to n bytes, of any value.
+fn bytes(inout d: Dice, n: Int) -> Str {
+    let size = roll(&d, n + 1)
+    var out = ""
+    for i in 0..size {
+        let b = roll(&d, 256)
+        out = out + from_byte(b)
+    }
+    return out
+}
+
+// n copies of s.
+fn copies(s: Str, n: Int) -> Str {
+    var out = ""
+    for i in 0..n {
+        out = out + s
+    }
+    return out
+}
+
+fn name(inout d: Dice) -> Str {
+    let k = roll(&d, 60)
+    if k == 0 {
+        // longer than any file system takes
+        return copies("x", 300)
+    }
+    return ["a", "b", "ab", "abc"][k % 4]
+}
+
+// A path of one to three names.
+fn some_path(inout d: Dice) -> Str {
+    var p = name(&d)
+    let more = roll(&d, 3)
+    for i in 0..more {
+        let n = name(&d)
+        p = p + "/" + n
+    }
+    return p
+}
+
+// ---- the model
+
+struct Entry {
+    path: Str,
+    dir: Bool,
+    data: Str,
+}
+
+fn find(es: [Entry], p: Str) -> Int {
+    for i, e in es {
+        if e.path == p {
+            return i
+        }
+    }
+    return -1
+}
+
+fn inside(p: Str, dir: Str) -> Bool {
+    return strings.has_prefix(p, dir + "/")
+}
+
+fn has_entries(es: [Entry], dir: Str) -> Bool {
+    for e in es {
+        if inside(e.path, dir) {
+            return true
+        }
+    }
+    return false
+}
+
+// Why the system cannot get to where p is, or nothing: each name on the way
+// must be a directory, and short enough.
+fn on_the_way(es: [Entry], p: Str) -> [fs.ErrorKind] {
+    if !fs.valid(p) {
+        return [fs.Invalid]
+    }
+    let names = strings.split(p, "/")
+    var at = ""
+    for i, n in names {
+        if len(n) > 255 {
+            return [fs.Invalid]
+        }
+        at = if i == 0 { n } else { at + "/" + n }
+        if i < len(names) - 1 {
+            let k = find(es, at)
+            if k < 0 {
+                return [fs.NotFound]
+            }
+            if !es[k].dir {
+                return [fs.NotDir]
+            }
+        }
+    }
+    return []
+}
+
+// The errors that reading or changing the entry p may give.
+fn at_entry(es: [Entry], p: Str) -> [fs.ErrorKind] {
+    let way = on_the_way(es, p)
+    if len(way) > 0 || find(es, p) >= 0 {
+        return way
+    }
+    return [fs.NotFound]
+}
+
+fn writing(es: [Entry], p: Str) -> [fs.ErrorKind] {
+    let way = on_the_way(es, p)
+    let k = find(es, p)
+    return if len(way) == 0 && k >= 0 && es[k].dir { [fs.IsDir] } else { way }
+}
+
+fn renaming(es: [Entry], from: Str, to: Str) -> [fs.ErrorKind] {
+    // which of several mistakes is reported is up to the system
+    var out = arrays.concat(at_entry(es, from), on_the_way(es, to))
+    if inside(to, from) {
+        out = push(out, fs.Invalid)
+    }
+    let a = find(es, from)
+    let b = find(es, to)
+    if a >= 0 && b >= 0 && from != to {
+        if es[a].dir && !es[b].dir {
+            out = push(out, fs.NotDir)
+        }
+        if !es[a].dir && es[b].dir {
+            out = push(out, fs.IsDir)
+        }
+        if es[b].dir && has_entries(es, to) {
+            out = push(out, fs.NotEmpty)
+            out = push(out, fs.Exists)
+        }
+    }
+    return out
+}
+
+fn written(es: [Entry], p: Str, data: Str, more: Bool) -> [Entry] {
+    let k = find(es, p)
+    if k < 0 {
+        return push(es, Entry { path: p, dir: false, data: data })
+    }
+    var out = es
+    out[k].data = if more { es[k].data + data } else { data }
+    return out
+}
+
+fn without(es: [Entry], p: Str) -> [Entry] {
+    var out: [Entry] = []
+    for e in es {
+        if e.path != p {
+            out = push(out, e)
+        }
+    }
+    return out
+}
+
+fn renamed(es: [Entry], from: Str, to: Str) -> [Entry] {
+    if from == to {
+        return es
+    }
+    var out: [Entry] = []
+    for e in without(es, to) {
+        let moved = e.path == from || inside(e.path, from)
+        out = push(out, if moved { e with { path = to + substr(e.path, len(from), len(e.path)) } } else { e })
+    }
+    return out
+}
+
+// The names in the directory p, as `fs.list` gives them, with
+// spaces between them.
+fn names_in(es: [Entry], p: Str) -> Str {
+    var out: [Str] = []
+    for e in es {
+        if inside(e.path, p) {
+            let rest = substr(e.path, len(p) + 1, len(e.path))
+            if !strings.contains(rest, "/") {
+                out = push(out, if e.dir { rest + "/" } else { rest })
+            }
+        }
+    }
+    return strings.join(arrays.sort(out), " ")
+}
+
+// ---- comparing
+
+// Is the answer r the value `want` or, if there are any, one of the errors
+// `may`?
+fn agrees<T: Eq>(r: Result<T, fs.Error>, want: T, may: [fs.ErrorKind]) -> Bool {
+    return match r {
+        Ok(x) => len(may) == 0 && x == want,
+        Err(e) => among(may, e.kind) && len(e.message) > 0,
+    }
+}
+
+fn among(ks: [fs.ErrorKind], k: fs.ErrorKind) -> Bool {
+    for x in ks {
+        if x == k {
+            return true
+        }
+    }
+    return false
+}
+
+// One random operation on the directory and on the model: the model after
+// it, and what differed.
+struct Step {
+    es: [Entry],
+    did: Str,
+    ok: Bool,
+}
+
+fn step(io: Io, root: Str, es: [Entry], inout d: Dice) -> Step {
+    var p = some_path(&d)
+    let bad = roll(&d, 50)
+    if bad == 0 {
+        p = "a\0b"
+    }
+    let full = root + "/" + p
+    let what = roll(&d, 14)
+    let k = find(es, p)
+    let there = k >= 0
+    let e = if there { es[k] } else { Entry { path: p, dir: false, data: "" } }
+    let at = at_entry(es, p)
+    if what <= 2 {
+        let some = bytes(&d, 40)
+        let long = roll(&d, 40)
+        let data = if long == 0 { copies(some, 3000) } else { some }
+        let may = writing(es, p)
+        let next = if len(may) == 0 { written(es, p, data, what == 1) } else { es }
+        if what == 0 {
+            return Step { es: next, did: "fs.write " + p, ok: agrees(fs.write(io, full, data), len(data), may) }
+        }
+        if what == 1 {
+            return Step { es: next, did: "fs.append " + p, ok: agrees(fs.append(io, full, data), len(data), may) }
+        }
+        return Step { es: next, did: "os.write_file " + p, ok: os.write_file(io, full, data) == (len(may) == 0) }
+    }
+    if what == 3 {
+        let may = if there && e.dir { [fs.IsDir] } else { at }
+        return Step { es: es, did: "fs.read " + p, ok: agrees(fs.read(io, full), e.data, may) }
+    }
+    if what == 4 {
+        let may = if there && e.dir { [fs.IsDir] } else { at }
+        let from = roll(&d, len(e.data) + 3)
+        let more = roll(&d, 100)
+        let n = more + 1
+        let lo = if from < len(e.data) { from } else { len(e.data) }
+        let hi = if lo + n < len(e.data) { lo + n } else { len(e.data) }
+        let did = "fs.read_at " + p + " " + to_str(from) + " " + to_str(n)
+        return Step { es: es, did: did, ok: agrees(fs.read_at(io, full, from, n), substr(e.data, lo, hi), may) }
+    }
+    if what == 5 {
+        let ok = match os.read_file(io, full) {
+            os.Content(s) => there && !e.dir && s == e.data,
+            os.ReadError(m) => (!there || e.dir) && len(m) > 0,
+        }
+        return Step { es: es, did: "os.read_file " + p, ok: ok }
+    }
+    if what == 6 {
+        let ok = match fs.stat(io, full) {
+            Ok(i) => there && 0 <= i.mode && i.mode < 4096 && i.mtime > 1500000000
+                && (if e.dir { i.kind == fs.Dir } else { i.kind == fs.File && i.size == len(e.data) }),
+            Err(x) => among(at, x.kind),
+        }
+        return Step { es: es, did: "fs.stat " + p, ok: ok }
+    }
+    if what == 7 || what == 8 {
+        let way = on_the_way(es, p)
+        let may = if len(way) == 0 && there { [fs.Exists] } else { way }
+        let next = if len(may) == 0 { push(es, Entry { path: p, dir: true, data: "" }) } else { es }
+        return Step { es: next, did: "fs.mkdir " + p, ok: agrees(fs.mkdir(io, full), full, may) }
+    }
+    if what == 9 {
+        let may = if there && e.dir && has_entries(es, p) { [fs.NotEmpty, fs.Exists] } else { at }
+        let next = if len(may) == 0 { without(es, p) } else { es }
+        return Step { es: next, did: "fs.remove " + p, ok: agrees(fs.remove(io, full), full, may) }
+    }
+    if what == 10 {
+        let q = some_path(&d)
+        let may = renaming(es, p, q)
+        let next = if len(may) == 0 { renamed(es, p, q) } else { es }
+        let to = root + "/" + q
+        return Step { es: next, did: "fs.rename " + p + " " + q, ok: agrees(fs.rename(io, full, to), to, may) }
+    }
+    if what == 11 {
+        let may = if there && !e.dir { [fs.NotDir] } else { at }
+        let ok = match fs.list(io, full) {
+            Ok(ns) => len(may) == 0 && strings.join(ns, " ") == names_in(es, p),
+            Err(x) => among(may, x.kind),
+        }
+        return Step { es: es, did: "fs.list " + p, ok: ok }
+    }
+    if what == 12 {
+        let ok = match os.list_dir(io, full) {
+            os.Entries(ns) => there && e.dir && strings.join(ns, " ") == names_in(es, p),
+            os.DirError(m) => (!there || !e.dir) && len(m) > 0,
+        }
+        return Step { es: es, did: "os.list_dir " + p, ok: ok }
+    }
+    let real = os.real_path(io, full)
+    return Step { es: es, did: "os.real_path " + p, ok: real == (if there { os.real_path(io, root) + "/" + p } else { "" }) }
+}
+
+fn number(s: Str) -> Int {
+    return match strconv.parse_int(s) {
+        Ok(n) => n,
+        Err(e) => 0,
+    }
+}
+
+fn main(io: Io) {
+    let args = os.args(io)
+    if len(args) != 3 {
+        os.eprint(io, "usage: files DIR N SEED\n")
+        os.exit(io, 2)
+    }
+    var d = Dice { s: number(args[2]) }
+    var es: [Entry] = []
+    for i in 0..number(args[1]) {
+        let s = step(io, args[0], es, &d)
+        if !s.ok {
+            println(io, "operation " + to_str(i) + " differs from the model: " + s.did)
+            for e in es {
+                println(io, (if e.dir { "  dir  " } else { "  file " }) + e.path + " " + to_str(len(e.data)))
+            }
+            os.exit(io, 1)
+        }
+        es = s.es
+    }
+    println(io, args[1] + " operations, as in the model")
+}

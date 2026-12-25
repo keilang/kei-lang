@@ -233,7 +233,8 @@ pub extern fn run(proc: Proc, argv: [Str]) -> Int
 ```
 
 Runs a program (searched in PATH) with arguments and waits for it. The
-result is its exit status, or -1 if it could not be run or was killed.
+result is its exit status, or -1 if it could not be run or was killed. No
+program can be given an argument with a NUL byte in it: that gives -1 too.
 
 ### `run_io`
 
@@ -285,7 +286,8 @@ pub fn exchange(proc: Proc, c: Child, input: Str, until: Str) -> Reply
 
 Writes `input` to the child's standard input and reads its standard
 output up to the first line equal to `until`, which is not part of the
-answer. Output after that line is kept for the next exchange.
+answer. Output after that line is kept for the next exchange. All of
+`input` is written, unless the child stops reading it.
 
 ### `stop`
 

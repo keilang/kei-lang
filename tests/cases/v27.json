@@ -1,0 +1,23 @@
+[
+ {
+  "name": "each extern of std that acts on the outside world is tested as its certificate says",
+  "sh": "cd \"$T\"\nmkdir out\nsh \"$OLDPWD/tests/externs/check.sh\" \"$KEI\" \"$T/out\"",
+  "exit": 0,
+  "stdout": "20000 operations, as in the model\n5000 operations, as in the model\n1000 runs, as in the model\n",
+  "seconds": 10
+ },
+ {
+  "name": "a build with checks checks the contracts of externs",
+  "sh": "cat > \"$T/a.kei\" <<'E'\nimport \"std/os\"\n\nfn main(io: Io) {\n    os.exit(io, 256)\n}\nE\n\"$KEI\" run --no-verify \"$T/a.kei\"",
+  "exit": 101,
+  "stderr_has": [
+   "precondition of `std/os.exit`"
+  ]
+ },
+ {
+  "name": "a file name with a NUL byte is not cut there",
+  "sh": "cat > \"$T/a.kei\" <<'E'\nimport \"std/os\"\n\nfn main(io: Io) {\n    let dir = os.env(io, \"T\")\n    println(io, to_str(os.write_file(io, dir + \"/x\\0y\", \"data\")))\n    println(io, to_str(os.write_file(io, dir + \"/z\", \"data\")))\n    match os.read_file(io, dir + \"/z\\0y\") {\n        os.Content(s) => { println(io, s) }\n        os.ReadError(m) => { println(io, \"no such file\") }\n    }\n    println(io, os.env(io, \"T\\0\") + \".\")\n}\nE\nT=$T \"$KEI\" run \"$T/a.kei\"\ntest ! -e \"$T/x\"",
+  "exit": 0,
+  "stdout": "false\ntrue\nno such file\n.\n"
+ }
+]

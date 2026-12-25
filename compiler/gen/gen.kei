@@ -3651,12 +3651,7 @@ fn function(inout g: Cg, fi: Int) {
         return
     }
     if g.checked && f.name != "main" {
-        var conds = pre_conds(&g, f, sc, fuel)
-        if conds == "" {
-            conds = "true"
-        }
-        let code = returns(&g, "bool", conds)
-        g.out = g.out + "static bool kpre_" + f.name + "(" + pre_params_c(g.prog, f) + ") { " + code + " }\n"
+        precondition(&g, f, sc, fuel)
         g.out = g.out + "static " + ret + " kbody_" + f.name + "(" + params + ") {\n"
         inout_entry(&g, f)
         push_scope(&g, sc)
@@ -3711,6 +3706,18 @@ fn pre_conds(inout g: Cg, f: FDecl, sc: Frame, fuel: Int) -> Str
     }
     pop_scope(&g)
     return conds
+}
+
+// Writes the function that tells whether a call of `f` may happen.
+fn precondition(inout g: Cg, f: FDecl, sc: Frame, fuel: Int)
+    requires fuel >= 0
+{
+    var conds = pre_conds(&g, f, sc, fuel)
+    if conds == "" {
+        conds = "true"
+    }
+    let code = returns(&g, "bool", conds)
+    g.out = g.out + "static bool kpre_" + f.name + "(" + pre_params_c(g.prog, f) + ") { " + code + " }\n"
 }
 
 // The checked wrapper of a function: checks the precondition, calls the
@@ -4178,9 +4185,9 @@ fn extern_payload(name: Str, v: Str) -> Str {
     return payload(c_ident(substr(whole, 0, len(whole) - len(short)) + v), 0)
 }
 
-fn extern_impl(g: Cg, f: FDecl) -> Str {
+fn extern_impl(g: Cg, f: FDecl, cname: Str) -> Str {
     let short = extern_name(f.name)
-    let head = cty(g.prog, f.ret) + " k_" + f.name + "(" + params_c(g.prog, f) + ")"
+    let head = cty(g.prog, f.ret) + " " + cname + f.name + "(" + params_c(g.prog, f) + ")"
     let rt = cty(g.prog, f.ret)
     // any other extern calls the runtime function `kei_x_<name>` with the
     // non-capability arguments (std/net is implemented this way)
@@ -4205,11 +4212,11 @@ fn extern_impl(g: Cg, f: FDecl) -> Str {
     }
     if short == "read_file" {
         let failed = "return (" + rt + "){ .tag = 1, ." + extern_payload(f.name, "ReadError") + " = kei_str_lit("
-        body = "{ char *p = kei_cstr(v_path); FILE *fp = fopen(p, \"rb\"); free(p);\nif (!fp) " + failed
+        body = "{ char *p = kei_name(v_path); FILE *fp = fopen(p, \"rb\"); free(p);\nif (!fp) " + failed
             + "strerror(errno), (int64_t)strlen(strerror(errno))) };\nkei_arr *a = kei_read_all(fp); fclose(fp);\nif (!a) " + failed
             + "\"read error\", 10) };\nreturn (" + rt + "){ .tag = 0, ." + extern_payload(f.name, "Content") + " = a }; }"
     } else if short == "write_file" {
-        body = "{ char *p = kei_cstr(v_path); FILE *fp = fopen(p, \"wb\"); free(p); if (!fp) return false;\nbool ok = fwrite(v_data->data, 1, (size_t)v_data->len, fp) == (size_t)v_data->len; return fclose(fp) == 0 && ok; }"
+        body = "{ char *p = kei_name(v_path); FILE *fp = fopen(p, \"wb\"); free(p); if (!fp) return false;\nbool ok = fwrite(v_data->data, 1, (size_t)v_data->len, fp) == (size_t)v_data->len; return fclose(fp) == 0 && ok; }"
     } else if short == "read_stdin" {
         body = "{ kei_arr *a = kei_read_all(stdin); return a ? a : kei_str_lit(\"\", 0); }"
     } else if short == "print" {
@@ -4353,7 +4360,7 @@ fn reachable_from(prog: Prog, checked: Bool, roots: [Int]) -> [Bool]
         }
         done[pick] = true
         let f = prog.fns[pick]
-        if f.kind != "extern" && f.kind != "lemma" && 0 <= f.unit && f.unit < len(prog.units) {
+        if f.kind != "lemma" && 0 <= f.unit && f.unit < len(prog.units) {
             let p = prog.units[f.unit].p
             let fuel = small(len(p.nodes)) + 1
             if checked && f.kind != "spec" && f.name != "main" {
@@ -4376,7 +4383,9 @@ fn reachable_from(prog: Prog, checked: Bool, roots: [Int]) -> [Bool]
                     qi = qi + 1
                 }
             }
-            mark_calls(prog, p, f.body, checked, &reach, fuel)
+            if f.kind != "extern" {
+                mark_calls(prog, p, f.body, checked, &reach, fuel)
+            }
         }
         steps = steps + 1
     }
@@ -4726,7 +4735,7 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
     let ex = externs(g, reach, apart)
     // the prototypes of the functions come next, but how they are linked is
     // only known once the functions are written
-    let before = g.out + ex.protos + ex.bodies
+    let before = g.out + ex.protos
     g.out = ""
     var ti = 0
     while ti < len(spawned)
@@ -4768,7 +4777,7 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
     }
     let after = g.out
     let fs = functions(&g, reach)
-    let own = before + fs.protos + after + g.chan_out + fs.bodies
+    let own = before + fs.protos + after + g.chan_out + ex.bodies + fs.bodies
     let program = runtime + element_arrays(own) + own
     if !prune {
         return CProgram { c: program, libs: libs }
@@ -4808,16 +4817,37 @@ fn add_function(inout fs: Functions, g: Cg, f: FDecl, def: Str, chunk: Int) {
     fs.protos = fs.protos + linkage + " " + cty(g.prog, f.ret) + " k_" + f.name + "(" + params_c(g.prog, f) + ");\n"
 }
 
+// The definition of the extern `fi` in checked code, where its contract is
+// checked at each call as that of any other function: the proofs of the code
+// around it rest on this contract, and nothing else looks at its C code. A
+// contract needs no declaration of its own, so `g` stays as it is.
+fn checked_extern(g0: Cg, fi: Int) -> Str {
+    var g = g0
+    let f = get_fn(g, fi)
+    let ret = cty(g.prog, f.ret)
+    let sc = param_scope(f)
+    g.cur = f.unit
+    let fuel = fuel_of(g)
+    g.out = ""
+    precondition(&g, f, sc, fuel)
+    let impl = extern_impl(g, f, "kbody_")
+    g.out = g.out + "static " + impl
+    let params = params_c(g.prog, f)
+    checked_wrapper(&g, fi, f, sc, ret, params, fuel)
+    return g.out
+}
+
 // The externs `reach`. Those that call a C library are in the part that has
 // it, or, if it is a file of its own (`apart`), declare what they call.
 fn externs(g: Cg, reach: [Bool], apart: Bool) -> Functions {
     var fs = Functions { protos: "", bodies: "" }
+    let fns = g.prog.fns
     var e = 0
-    while e < len(g.prog.fns) && e < len(reach)
+    while e < len(fns) && e < len(reach)
         invariant 0 <= e
-        decreases len(g.prog.fns) - e
+        decreases len(fns) - e
     {
-        let f = g.prog.fns[e]
+        let f = fns[e]
         if f.kind == "extern" && reach[e] {
             var chunk = -1
             if in_library(extern_name(f.name)) {
@@ -4827,7 +4857,13 @@ fn externs(g: Cg, reach: [Bool], apart: Bool) -> Functions {
                     chunk = 0
                 }
             }
-            add_function(&fs, g, f, extern_impl(g, f), chunk)
+            var def = ""
+            if g.checked && (len(f.pres) > 0 || len(f.posts) > 0) {
+                def = checked_extern(g, e)
+            } else {
+                def = extern_impl(g, f, "k_")
+            }
+            add_function(&fs, g, f, def, chunk)
         }
         e = e + 1
     }

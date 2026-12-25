@@ -1,0 +1,13 @@
+// Imports the packages of std whose externs act on the outside world, so that
+// `kei cert` lists the evidence for all of them (roadmap V27).
+
+import "std/fs"
+import "std/net"
+import "std/os"
+import "std/time"
+
+fn main(io: Io) {
+    if fs.is_file(io, os.self_path(io)) && net.accepted_conns(io) == 0 {
+        time.sleep_millis(io, 1)
+    }
+}
