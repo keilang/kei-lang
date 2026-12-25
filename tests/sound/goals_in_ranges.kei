@@ -1,0 +1,162 @@
+// What the functions in a `forall` or `exists` promise is known beside the
+// goal, for the numbers of the range only, and only where the function could
+// be called (ADR 0156). The contracts of the `wrong_` functions are false.
+
+type Nat = Int where self >= 0
+
+fn ten(n: Int) -> Int
+    requires n >= 10
+    ensures result == n && n >= 10
+{
+    return n
+}
+
+fn natural(n: Nat) -> Int
+    ensures result == n && n >= 0
+{
+    let m = n
+    return m
+}
+
+fn small(n: Int) -> Int
+    ensures result <= 5
+{
+    return if n > 5 { 5 } else { n }
+}
+
+// never returns: no machine has the memory
+fn full(n: Int) -> Int
+    ensures 1 == 2
+{
+    let xs = array(9223372036854775807, n)
+    let ys = push(xs, 1)
+    return len(ys)
+}
+
+fn wrong_forall(m: Int) -> Int
+    ensures result == 5
+{
+    assert forall i in 0..5: ten(i) == ten(i)
+    return m
+}
+
+fn wrong_exists(m: Int) -> Int
+    ensures result == 5
+{
+    assert exists i in 0..5: ten(i) == ten(i)
+    return m
+}
+
+fn wrong_inner(m: Int) -> Int
+    ensures result == 5
+{
+    assert forall i in 0..5: forall j in i..5: ten(j) == ten(j)
+    return m
+}
+
+fn wrong_guarded(m: Int) -> Int
+    ensures result == 5
+{
+    assert forall i in 0..20: i >= 10 ==> ten(i) == i
+    return m
+}
+
+fn wrong_other_side(m: Int) -> Int
+    ensures result == 5
+{
+    assert forall i in 0..20: i < 10 || ten(i) == i
+    return m
+}
+
+fn wrong_type(m: Int) -> Int
+    ensures result == 5
+{
+    assert forall i in -5..5: natural(i) == natural(i)
+    return m
+}
+
+fn wrong_memory(m: Int) -> Int
+    ensures result == 5
+{
+    assert forall i in 0..5: full(i) == full(i)
+    return m
+}
+
+fn wrong_empty(m: Int) -> Int
+    ensures result == 5
+{
+    assert forall i in m..m: ten(i) == ten(i)
+    return m
+}
+
+fn wrong_entry(m: Int) -> Int
+    ensures result == 5
+{
+    var k = 0
+    while k < 3
+        invariant forall i in 0..5: ten(i) == ten(i)
+    {
+        k = k + 1
+    }
+    return m
+}
+
+fn wrong_ensures(m: Int) -> Int
+    ensures forall i in 0..5: ten(i) == ten(i)
+    ensures result == 5
+{
+    return m
+}
+
+fn wrong_asks(m: Int) -> Int
+    requires forall i in 0..5: ten(i) == ten(i)
+{
+    return m
+}
+
+fn wrong_requires(m: Int) -> Int
+    ensures result == 5
+{
+    return wrong_asks(m)
+}
+
+fn wrong_applied(k: fn(Int) -> Int, m: Int) -> Int
+    ensures result == 5
+{
+    assert forall i in 0..5: k(i) == k(i)
+    return m
+}
+
+fn wrong_called(m: Int) -> Int
+    ensures result == 5
+{
+    let n = wrong_applied(ten, m)
+    return m
+}
+
+// the goals themselves
+
+fn wrong_all(n: Int) {
+    assert forall i in 0..n: small(i) < 5
+}
+
+fn wrong_some(n: Int) {
+    assert exists i in 0..n: small(i) <= 5
+}
+
+fn wrong_any(k: fn(Int) -> Int, n: Int) {
+    assert forall i in 0..n: k(i) >= 0
+}
+
+fn wrong_neighbours(a: [Int], n: Int, k: fn(Int) -> Int)
+    requires 0 < n && n <= len(a)
+    requires forall i in 0..len(a): pre(k, a[i])
+    requires forall i in 0..n: forall j in i..n: k(a[i]) <= k(a[j])
+{
+    assert forall i in 0..len(a): k(a[i]) <= k(a[n - 1])
+}
+
+fn main() {
+    wrong_any(small, 3)
+    wrong_neighbours([1], 1, small)
+}

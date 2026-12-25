@@ -1637,6 +1637,8 @@ struct G {
     // the parameters, as at entry
     params: [Var],
     in_assert: Bool,
+    // whether the formula being read is to be proved (see `goal_of`)
+    goal: Bool,
     // the recursion group and the measure of the function being verified
     mgrp: Int,
     mterm: Str,
@@ -1692,6 +1694,9 @@ struct G {
     rec_defs_proof: Str,
     // the selectors that the definitions of `wf_T`, `cw_T` and `mw_T` read
     fits_sels: [Str],
+    // the recursive spec fns with a quantifier in their definition, each with
+    // the selectors of arrays, strings and structs that it has
+    asks_all: [Reads],
     // opaque spec fns whose definition is told for all arguments, by name
     told_all: [Str],
     // opaque spec fns revealed so far, by declaration name; applications not
@@ -1719,12 +1724,13 @@ struct State { env: [Bind], assume: [Int], left: Str }
 // arguments.
 struct OApp { decl: Str, app: Str, name: Str, env: [Bind], open: Bool }
 struct TaskF { t: Str, facts: [Int] }
+struct Reads { name: Str, sels: [Str] }
 struct SlitF { cid: Int, lenf: Int, full: Int }
 
 fn new_gen(prog: Prog) -> G {
     return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), facts: array(0, Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
-        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, paths: 1, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, mgrp: -1, mterm: "", defining: false, below: [], ghost: false, math: false, whole: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
-        pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, in_def: false, def_lits: [], rec_defs: "", rec_defs_proof: "", fits_sels: [],
+        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, paths: 1, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, goal: false, mgrp: -1, mterm: "", defining: false, below: [], ghost: false, math: false, whole: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
+        pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, in_def: false, def_lits: [], rec_defs: "", rec_defs_proof: "", fits_sels: [], asks_all: [],
         told_all: array(0, ""), revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }), open: false }), part_facts: array(0, 0), reveal_facts: array(0, 0),
         spawn_facts: array(0, 0), tasks: array(0, TaskF { t: "", facts: array(0, 0) }), skip: "", vunit: 0 }
 }
@@ -4209,17 +4215,24 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         var env2 = env
         env_set(&env2, n.text, qv, "Int")
         var scratch = array(0, 0)
+        let made = next_id(g)
         let b = eval(&g, u, kid(n, 2), env2, &scratch, true, fuel - 1)
         g.qdepth = q
         if g.mgrp >= 0 {
             g.vcs = asked
         }
-        // facts produced inside the body are scoped to it
+        let range = "(and (<= " + lo.t + " " + qv + ") (< " + qv + " " + hi.t + "))"
+        // facts produced inside the body are scoped to it. They are true, so
+        // they are not part of what is to be proved: a goal has them beside
+        // it. (One about a constant made in the body holds for one value of
+        // the variable only.)
         var tb = b.t
-        if len(scratch) > 0 {
+        if len(scratch) > 0 && g.goal && next_id(g) == made {
+            let known = fact_texts(g, scratch)
+            push_fact(&g, &assume, "(forall ((" + qv + " Int)) (=> " + range + " (and" + known + ")))")
+        } else if len(scratch) > 0 {
             tb = "(and" + fact_texts(g, scratch) + " " + b.t + ")"
         }
-        let range = "(and (<= " + lo.t + " " + qv + ") (< " + qv + " " + hi.t + "))"
         if n.kind == "forall" {
             return t2("(forall ((" + qv + " Int)) (=> " + range + " " + tb + "))", "Bool")
         }
@@ -5612,6 +5625,10 @@ fn add_sels(inout set: Ix, xs: [Str]) -> Bool {
     return changed
 }
 
+fn has_quantifier(t: Str) -> Bool {
+    return contains(t, "(forall ") || contains(t, "(exists ")
+}
+
 // Whether t speaks of `wf_T`, `cw_T` or `mw_T` (see `fits_name`).
 fn says_fits(t: Str) -> Bool {
     return contains(t, "|wf_") || contains(t, "|cw_") || contains(t, "|mw_")
@@ -5628,9 +5645,16 @@ fn prune_vc(g: G, v: Vc, goal: Str) -> Pruned {
     var needed_sels = ix_sized(len(ge.sels))
     let d10 = add_sels(&needed_sels, ge.sels)
     // that a value fits a recursive type follows, by the definition, from
-    // facts about what the definition reads
+    // facts about what the definition reads, and so does whether a quantifier
+    // in a definition holds
     if says_fits(goal) {
         let d16 = add_sels(&needed_sels, g.fits_sels)
+    }
+    for k in 0..len(g.asks_all) {
+        if contains(goal, g.asks_all[k].name) {
+            let d17 = add_sels(&needed_sels, g.asks_all[k].sels)
+            let d18 = set_flags(&dat_needed, ge.syms)
+        }
     }
     let n = len(v.assume)
     var keep = array(n, false)
@@ -7112,8 +7136,25 @@ fn stated(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], fuel: In
     }
     spec_wf_vc(&g, u, k, env, assume, fuel - 1)
     g.in_assert = true
-    let x = eval(&g, u, k, env, &assume, true, fuel - 1)
+    let x = goal_of(&g, u, k, env, &assume, fuel - 1)
     g.in_assert = false
+    return x
+}
+
+// The formula k of a specification, to be proved. It is read as elsewhere,
+// but what is known of the values that a `forall` or `exists` in it speaks of
+// goes to `assume`: in the formula, it would have to be proved too.
+fn goal_of(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], fuel: Int) -> T2
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return t2("0", "Int")
+    }
+    g.goal = true
+    let x = eval(&g, u, k, env, &assume, true, fuel - 1)
+    g.goal = false
     return x
 }
 
@@ -7294,7 +7335,7 @@ fn check_conditions(inout g: G, want: Str, t: Str, what: Str, line: Int, col: In
         if w != "true" {
             vc(&g, part, line, col, known, w)
         }
-        let pr = eval(&g, a.unit, cs[c], env, &scratch, true, fuel - 1)
+        let pr = goal_of(&g, a.unit, cs[c], env, &scratch, fuel - 1)
         vc(&g, part, line, col, known, pr.t)
         push_fact(&g, &known, pr.t)
     }
@@ -7612,7 +7653,7 @@ fn check_ensures(inout g: G, f: FDecl, st: State, at: Int, res: Str, has_result:
             invariant 0 <= j && j <= len(cs)
             decreases len(cs) - j
         {
-            let x = eval(&g, f.unit, cs[j], env, &a, true, fuel - 1)
+            let x = goal_of(&g, f.unit, cs[j], env, &a, fuel - 1)
             let en = parse.node(unit_p(g.prog, f.unit), cs[j])
             vc(&g, "postcondition", en.line, en.col, a, x.t)
             push_fact(&g, &a, x.t)
@@ -8827,7 +8868,7 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
         decreases len(invs) - i
     {
         var a = st.assume
-        let x = eval(&g, u, invs[i], st.env, &a, true, fuel - 1)
+        let x = goal_of(&g, u, invs[i], st.env, &a, fuel - 1)
         let n = parse.node(p, invs[i])
         vc(&g, "loop invariant on entry", n.line, n.col, a, x.t)
         i = i + 1
@@ -8925,7 +8966,7 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
                 decreases len(invs) - i
             {
                 var a = end.assume
-                let x = eval(&g, u, invs[i], end.env, &a, true, fuel - 1)
+                let x = goal_of(&g, u, invs[i], end.env, &a, fuel - 1)
                 let n = parse.node(p, invs[i])
                 vc(&g, "loop invariant preserved", n.line, n.col, a, x.t)
                 i = i + 1
@@ -9314,10 +9355,12 @@ struct Def {
     // what it needs before it, and what else is known of it
     before: Str,
     axioms: Str,
-    // for the proof-only pass, a spec fn with a Bool parameter is a function
-    // whose defining equation is an axiom instantiated per application (as a
+    // for the proof-only pass, a spec fn with a Bool parameter or with a
+    // quantifier in its body (which `==` of arrays is too) is a function
+    // whose defining equation is an axiom instantiated per application. (As a
     // recursive definition, Z3 fails to settle facts that follow by
-    // congruence)
+    // congruence, and does not look for the value at which a `forall` in the
+    // definition is false.)
     declared: Str,
     equation: Str,
 }
@@ -9413,6 +9456,13 @@ fn prepare_rec(inout g: G, own: Int, said: [Str], fuel: Int)
         }
     }
     g.fits_sels = reads
+    var asks = array(0, Reads { name: "", sels: [] })
+    for i in 0..len(defs) {
+        if has_quantifier(defs[i].body) && !says_fits(defs[i].name) {
+            asks = push(asks, Reads { name: defs[i].name, sels: extract(defs[i].body, 0, true).sels })
+        }
+    }
+    g.asks_all = asks
     var order = array(0, "")
     for i in 0..len(rts) {
         order = push(push(order, wf_name(rts[i])), ks_name(rts[i]))
@@ -9696,7 +9746,7 @@ fn define_spec(inout g: G, own: Int, n: Str, fuel: Int) -> Def
     }
     var declared = ""
     var equation = ""
-    if bool_param(g.prog, f.params) {
+    if bool_param(g.prog, f.params) || has_quantifier(body.t) {
         let app = "(" + sf + vars + ")"
         declared = "(declare-fun " + sf + signature
         equation = "(assert (forall (" + ps + ") (! (= " + app + " " + def + ") :pattern (" + app + "))))\n"

@@ -485,6 +485,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **P9** `kei verify` on a package of the compiler that was verified before takes less than a second (2.0 s to 0.85 s for the largest, `compiler/cli`): values that are only read no longer touch their reference counts, and the cache keys are made from the program itself
 - [x] **V27** the 49 externs that work on files, connections and processes are tested as well, by kei's own tests, which compare them with a model; the certificate names the test
 - [x] **V28** `kei test` runs functions with `inout` parameters as well and shrinks an input that breaks their contract; `kei verify` runs their counterexamples
+- [x] **V29** a `forall` in a contract may use functions, and structs that hold strings and arrays can be sorted, without the proof giving up
 - [x] **S12** `strconv.parse_float` reads the nearest `F64` from text; it is written in Kei, without the C library
 - [x] **L13** `struct Config: Json { name: Str, port: Port }`: a type can be read from JSON and written as JSON. What was read satisfies the `where` of its types, and an error says where it is: `db.pool: expected an integer, found a string`
 - [x] **L14** `json.schema()` makes the JSON Schema of a type. Comments become descriptions and a `where` its limits, so the tools for an AI model need no schema written by hand
