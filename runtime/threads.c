@@ -1217,12 +1217,12 @@ static void kei_pool_drain(void) {
         while (kei_pool[c]) {
             kei_arr *a = kei_pool[c];
             kei_pool[c] = a->next;
-            free(a);
+            kei_sys_free(a);
         }
         kei_pool_n[c] = 0;
     }
     kei_box_drain();
-    for (int i = 0; i < KEI_BIG; i++) { free(kei_big[i]); kei_big[i] = 0; }
+    for (unsigned i = 0; i < KEI_BIG; i++) if (kei_big[i]) { kei_sys_free(kei_big[i]); kei_big[i] = 0; }
     kei_cut_drain();
 }
 /* Tasks with a channel end run on threads of their own. A thread whose task
