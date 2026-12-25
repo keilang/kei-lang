@@ -291,28 +291,53 @@ lemma fn occurrences_same<T>(a: [T], b: [T], x: T, n: Int)
     }
 }
 
+// How many of the first n elements of xs are x: `occurrences`, opaque. The
+// proofs below are about numbers of elements, and need not know how they are
+// counted, nor how two elements are compared.
+opaque spec fn count<T>(xs: [T], x: T, n: Int) -> Int {
+    return occurrences(xs, x, n)
+}
+
+// Before the first element, nothing is counted.
+lemma fn count_none<T>(a: [T], b: [T], xs: [T])
+    ensures forall k in 0..len(xs): count(b, xs[k], 0) == count(a, xs[k], 0)
+{
+    reveal count
+}
+
+// Arrays in which every element of xs is counted as often as in xs.
+lemma fn count_all<T>(ys: [T], xs: [T])
+    requires len(ys) == len(xs) && (forall k in 0..len(xs): count(ys, xs[k], len(xs)) == count(xs, xs[k], len(xs)))
+    ensures is_permutation(ys, xs)
+{
+    reveal is_permutation
+    reveal count
+}
+
 // Writing a[p] to b[m], which gives c, counts for the elements before the end
 // of c what passing p counts for those of a.
-lemma fn occurrences_moved<T>(a: [T], p: Int, b: [T], c: [T], m: Int, x: T)
+lemma fn count_moved<T>(a: [T], p: Int, b: [T], c: [T], m: Int, x: T)
     requires 0 <= p && p < len(a) && 0 <= m && m < len(b)
     requires len(c) == len(b) && c[m] == a[p] && (forall i in 0..m: c[i] == b[i])
-    ensures occurrences(c, x, m + 1) - occurrences(b, x, m) == occurrences(a, x, p + 1) - occurrences(a, x, p)
+    ensures count(c, x, m + 1) - count(b, x, m) == count(a, x, p + 1) - count(a, x, p)
 {
+    reveal count
     occurrences_same(b, c, x, m)
     equal_to_same(c[m], a[p], x)
     assert occurrences(c, x, m + 1) == occurrences(c, x, m) + (if c[m] == x { 1 } else { 0 })
     assert occurrences(a, x, p + 1) == occurrences(a, x, p) + (if a[p] == x { 1 } else { 0 })
 }
 
-lemma fn occurrences_moved_all<T>(a: [T], p: Int, b: [T], c: [T], m: Int, xs: [T], n: Int)
+lemma fn count_moved_all<T>(a: [T], p: Int, b: [T], c: [T], m: Int, xs: [T], n: Int)
     requires 0 <= p && p < len(a) && 0 <= m && m < len(b) && 0 <= n && n <= len(xs)
     requires len(c) == len(b) && c[m] == a[p] && (forall i in 0..m: c[i] == b[i])
-    ensures forall k in 0..n: occurrences(c, xs[k], m + 1) - occurrences(b, xs[k], m) == occurrences(a, xs[k], p + 1) - occurrences(a, xs[k], p)
+    ensures forall k in 0..n: count(c, xs[k], m + 1) - count(b, xs[k], m) == count(a, xs[k], p + 1) - count(a, xs[k], p)
     decreases n
 {
     if n > 0 {
-        occurrences_moved(a, p, b, c, m, xs[n - 1])
-        occurrences_moved_all(a, p, b, c, m, xs, n - 1)
+        let x = xs[n - 1]
+        count_moved(a, p, b, c, m, x)
+        count_moved_all(a, p, b, c, m, xs, n - 1)
     }
 }
 
@@ -350,7 +375,7 @@ fn compare<K: Ord>(x: K, y: K) -> Bool
 // this for every stretch it merges, and it says less than `sorted_by`: what the
 // solver is told stays small.
 spec fn ascends<T, K: Ord>(xs: [T], lo: Int, hi: Int, key: fn(T) -> K) -> Bool {
-    return 0 <= lo && hi <= len(xs) && (forall i in lo + 1..hi: at_most(key(xs[i - 1]), key(xs[i])))
+    return 0 <= lo && hi <= len(xs) && (forall i in lo..hi - 1: at_most(key(xs[i]), key(xs[i + 1])))
 }
 
 // Does xs consist of stretches in order that end where `ends` says? (ends[0] is
@@ -385,16 +410,32 @@ fn find_stretches<T, K: Ord>(xs: [T], key: fn(T) -> K) -> [Int]
 // Merges a[lo..mid] and a[mid..hi] into b[lo..hi]. The stretches of b before
 // lo stay as they are (the first n that `ends` tells). xs are the elements to
 // be counted.
+// Writes a[p] to b[m], after the elements of b from lo on, which are in order,
+// as a[p] is with the last of them.
+fn move_one<T, K: Ord>(a: [T], p: Int, inout b: [T], lo: Int, m: Int, xs: [T], key: fn(T) -> K)
+    requires 0 <= p && p < len(a) && 0 <= lo && lo <= m && m < len(b)
+    requires (forall i in 0..len(a): pre(key, a[i])) && (forall i in 0..len(b): pre(key, b[i]))
+    requires ascends(b, lo, m, key) && (m > lo ==> at_most(key(b[m - 1]), key(a[p])))
+    ensures b == old(b) with { [m] = a[p] }
+    ensures ascends(b, lo, m + 1, key)
+    ensures forall i in 0..m - 1: at_most(key(old(b)[i]), key(old(b)[i + 1])) ==> at_most(key(b[i]), key(b[i + 1]))
+    ensures forall i in 0..len(a): at_most(key(a[p]), key(a[i])) ==> at_most(key(b[m]), key(a[i]))
+    ensures forall k in 0..len(xs): count(b, xs[k], m + 1) - count(old(b), xs[k], m) == count(a, xs[k], p + 1) - count(a, xs[k], p)
+{
+    count_moved_all(a, p, b, b with { [m] = a[p] }, m, xs, len(xs))
+    b[m] = a[p]
+}
+
 fn merge<T, K: Ord>(a: [T], inout b: [T], lo: Int, mid: Int, hi: Int, ends: [Int], n: Int, xs: [T], key: fn(T) -> K)
     requires len(b) == len(a) && ascends(a, lo, mid, key) && ascends(a, mid, hi, key)
     requires 0 <= lo && lo <= mid && mid <= hi && hi <= len(a) && 0 <= n && n < len(ends)
     requires forall t in 0..n: 0 <= ends[t] && ends[t + 1] <= lo && ascends(b, ends[t], ends[t + 1], key)
     requires forall i in 0..len(a): pre(key, a[i]) && pre(key, b[i])
-    requires forall k in 0..len(xs): occurrences(b, xs[k], lo) == occurrences(a, xs[k], lo)
+    requires forall k in 0..len(xs): count(b, xs[k], lo) == count(a, xs[k], lo)
     ensures len(b) == len(a) && ascends(b, lo, hi, key)
     ensures forall t in 0..n: ascends(b, ends[t], ends[t + 1], key)
     ensures forall i in 0..len(b): pre(key, b[i])
-    ensures forall k in 0..len(xs): occurrences(b, xs[k], hi) == occurrences(a, xs[k], hi)
+    ensures forall k in 0..len(xs): count(b, xs[k], hi) == count(a, xs[k], hi)
 {
     var p = lo
     var q = mid
@@ -406,19 +447,18 @@ fn merge<T, K: Ord>(a: [T], inout b: [T], lo: Int, mid: Int, hi: Int, ends: [Int
         invariant m > lo && q < hi ==> at_most(key(b[m - 1]), key(a[q]))
         invariant forall t in 0..n: ascends(b, ends[t], ends[t + 1], key)
         invariant forall i in 0..len(b): pre(key, b[i])
-        invariant forall k in 0..len(xs): occurrences(b, xs[k], m) == occurrences(a, xs[k], p) + occurrences(a, xs[k], q) - occurrences(a, xs[k], mid)
+        invariant forall k in 0..len(xs): count(b, xs[k], m) == count(a, xs[k], p) + count(a, xs[k], q) - count(a, xs[k], mid)
     {
         if q >= hi || (p < mid && compare(key(a[p]), key(a[q]))) {
-            occurrences_moved_all(a, p, b, b with { [m] = a[p] }, m, xs, len(xs))
-            b[m] = a[p]
+            move_one(a, p, &b, lo, m, xs, key)
             p = p + 1
         } else {
-            occurrences_moved_all(a, q, b, b with { [m] = a[q] }, m, xs, len(xs))
-            b[m] = a[q]
+            move_one(a, q, &b, lo, m, xs, key)
             q = q + 1
         }
         m = m + 1
     }
+    assert p == mid && q == hi
 }
 
 // What is at most xs[n - 1] is at most xs[n]. (For the proof: this and the next
@@ -455,17 +495,17 @@ pub fn sort_by_key<T, K: Ord>(xs: [T], key: fn(T) -> K) -> [T]
     ensures sorted_by(result, key)
     ensures is_permutation(result, xs)
 {
-    reveal is_permutation
     var a = xs
     var b = xs
     var ends = find_stretches(xs, key)
     while len(ends) > 2
         invariant len(a) == len(xs) && len(b) == len(xs) && stretches(a, ends, key)
         invariant forall i in 0..len(xs): pre(key, a[i]) && pre(key, b[i])
-        invariant forall k in 0..len(xs): occurrences(a, xs[k], len(xs)) == occurrences(xs, xs[k], len(xs))
+        invariant forall k in 0..len(xs): count(a, xs[k], len(xs)) == count(xs, xs[k], len(xs))
         decreases len(ends)
     {
         // the stretches of a, merged two by two into b
+        count_none(a, b, xs)
         var next = [0]
         var t = 0
         while t < len(ends) - 1
@@ -473,7 +513,7 @@ pub fn sort_by_key<T, K: Ord>(xs: [T], key: fn(T) -> K) -> [T]
             invariant len(next) >= 1 && 2 * len(next) - 2 <= t + 1 && (t < len(ends) - 1 ==> 2 * len(next) - 2 == t) && next[0] == 0 && next[len(next) - 1] == ends[t]
             invariant forall u in 0..len(next) - 1: 0 <= next[u] && next[u] <= next[u + 1] && next[u + 1] <= ends[t] && ascends(b, next[u], next[u + 1], key)
             invariant forall i in 0..len(xs): pre(key, b[i])
-            invariant forall k in 0..len(xs): occurrences(b, xs[k], ends[t]) == occurrences(a, xs[k], ends[t])
+            invariant forall k in 0..len(xs): count(b, xs[k], ends[t]) == count(a, xs[k], ends[t])
         {
             let e = if t + 2 < len(ends) { t + 2 } else { t + 1 }
             merge(a, &b, ends[t], ends[t + 1], ends[e], next, len(next) - 1, xs, key)
@@ -485,6 +525,7 @@ pub fn sort_by_key<T, K: Ord>(xs: [T], key: fn(T) -> K) -> [T]
         a = merged
         ends = next
     }
+    count_all(a, xs)
     in_order(a, key)
     reveal at_most
     return a
