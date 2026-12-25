@@ -17,6 +17,7 @@ change them only through this package.
 ## Contents
 
 - [`Map`](#map)
+- [`Entry`](#entry)
 - [`Set`](#set)
 - [`ok`](#ok)
 - [`has`](#has)
@@ -26,8 +27,11 @@ change them only through this package.
 - [`size`](#size)
 - [`key_at`](#key_at)
 - [`value_at`](#value_at)
+- [`keys`](#keys)
+- [`entries`](#entries)
 - [`contains`](#contains)
 - [`get`](#get)
+- [`get_or`](#get_or)
 - [`put`](#put)
 - [`remove`](#remove)
 - [`new_set`](#new_set)
@@ -36,6 +40,7 @@ change them only through this package.
 - [`set_add`](#set_add)
 - [`set_remove`](#set_remove)
 - [`set_at`](#set_at)
+- [`set_items`](#set_items)
 
 ## Types
 
@@ -54,6 +59,17 @@ pub struct Map<K, V> {
     used: Int,
 } where shaped(self) && distinct(self) && hashed(self) && homed(self) && placed(self) && probed(self) && slotted(self)
 ```
+
+### `Entry`
+
+```kei
+pub struct Entry<K, V> {
+    key: K,
+    value: V,
+}
+```
+
+A key of a map and its value.
 
 ### `Set`
 
@@ -159,6 +175,27 @@ pub fn value_at<K: Hash, V>(m: Map<K, V>, i: Int) -> V
 
 The value of entry i (0 <= i < size(m)).
 
+### `keys`
+
+```kei
+pub fn keys<K: Hash, V>(m: Map<K, V>) -> [K]
+    ensures len(result) == m.n
+    ensures forall i in 0..m.n: result[i] == m.keys[i]
+```
+
+The keys in insertion order, for `for k in keys(m)` or to be sorted.
+
+### `entries`
+
+```kei
+pub fn entries<K: Hash, V>(m: Map<K, V>) -> [Entry<K, V>]
+    ensures len(result) == m.n
+    ensures forall i in 0..m.n: result[i].key == m.keys[i] && result[i].value == m.vals[i]
+```
+
+The entries in insertion order, for `for e in entries(m)` or to be sorted
+by key or value.
+
 ### `contains`
 
 ```kei
@@ -176,6 +213,19 @@ pub fn get<K: Hash, V>(m: Map<K, V>, k: K) -> Option<V>
 ```
 
 The value for k, or None.
+
+### `get_or`
+
+```kei
+pub fn get_or<K: Hash, V>(m: Map<K, V>, k: K, d: V) -> V
+    ensures has(m, k) ==> exists e in 0..m.n: m.keys[e] == k && m.vals[e] == result
+    ensures !has(m, k) ==> result == d
+{
+    return match get(m, k) { Some(v) => v, None => d }
+}
+```
+
+The value of k, or d when m does not have k.
 
 ### `put`
 
@@ -269,3 +319,17 @@ pub fn set_at<K: Hash>(s: Set<K>, i: Int) -> K
 ```
 
 Element i (0 <= i < set_size(s)), in insertion order.
+
+### `set_items`
+
+```kei
+pub fn set_items<K: Hash>(s: Set<K>) -> [K]
+    ensures len(result) == s.m.n
+    ensures forall i in 0..s.m.n: result[i] == s.m.keys[i]
+{
+    return keys(s.m)
+}
+```
+
+The elements in insertion order, for `for x in set_items(s)` or to be
+sorted.

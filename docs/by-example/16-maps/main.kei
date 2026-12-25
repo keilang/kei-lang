@@ -4,7 +4,11 @@
 // `Int` keys). What keeps a map in order is part of its type,
 // so a loop that changes one needs no invariant about it.
 // `get` returns an `Option`: a missing key is a value, not a crash.
+// `get_or` gives a value for it. `entries` is an array, to loop over a map
+// in the order of insertion, or to sort it.
 
+import "std/arrays"
+import "std/math"
 import "std/strings"
 import "std/strmap"
 
@@ -12,36 +16,35 @@ fn word_counts(text: Str) -> strmap.Map<Int>
 {
     var m: strmap.Map<Int> = strmap.new()
     for word in strings.fields(text) {
-        match strmap.get(m, word) {
-            Some(n) => {
-                if n < 1000000 {
-                    strmap.put(&m, word, n + 1)
-                }
-            }
-            None => { strmap.put(&m, word, 1) }
-        }
+        let n = strmap.get_or(m, word, 0)
+        // a count that nothing bounds stops at the largest Int
+        strmap.put(&m, word, math.saturating_add(n, 1))
     }
     return m
-}
-
-fn count_of(m: strmap.Map<Int>, w: Str) -> Int
-{
-    return match strmap.get(m, w) {
-        Some(n) => n,
-        None => 0,
-    }
 }
 
 fn main(io: Io) {
     let m = word_counts("the cat saw the other cat and the dog")
     println(io, strmap.size(m))
-    println(io, count_of(m, "the"))
-    println(io, count_of(m, "cat"))
-    println(io, count_of(m, "bird"))
+    println(io, strmap.get_or(m, "bird", 0))
+    match strmap.get(m, "dog") {
+        Some(n) => { println(io, "dog: " + to_str(n)) }
+        None => { println(io, "no dog") }
+    }
+    // the most frequent words first
+    let sorted = arrays.sort_by_key(strmap.entries(m), fn(e: strmap.Entry<Int>) -> Int { return -math.clamp(e.value, 0, 1000000) })
+    for e in sorted {
+        println(io, e.key + ": " + to_str(e.value))
+    }
 }
 
 // Output:
 // 6
-// 3
-// 2
 // 0
+// dog: 1
+// the: 3
+// cat: 2
+// saw: 1
+// other: 1
+// and: 1
+// dog: 1

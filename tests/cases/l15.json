@@ -1,7 +1,7 @@
 [
   {"name": "loops over arrays and calls that change a variable", "args": ["run", "--strict", "tests/l15/ok.kei"], "exit": 0, "stdout": "6\nghijk\n8080\n0\n4\nx\n314600\n000122\n6\nnegative: -2\n2\n"},
   {"name": "the same without the proof", "args": ["run", "--no-verify", "tests/l15/ok.kei"], "exit": 0, "stdout": "6\nghijk\n8080\n0\n4\nx\n314600\n000122\n6\nnegative: -2\n2\n"},
-  {"name": "what the new forms refuse", "args": ["check", "tests/l15/bad.kei"], "exit": 1, "stderr_has": ["`for` loops over a range `a..b`, an array or a Str, found std/strmap.Map<Int>", "strmap.key_at(m, i)", "found Int", "count with a range", "function `c` may reach its end", "K0217", "`if` or a `match`"]},
+  {"name": "what the new forms refuse", "args": ["check", "tests/l15/bad.kei"], "exit": 1, "stderr_has": ["`for` loops over a range `a..b`, an array or a Str, found std/strmap.Map<Int>", "for e in strmap.entries(m)", "found Int", "count with a range", "function `c` may reach its end", "K0217", "`if` or a `match`"]},
   {"name": "the loop variables cannot be assigned", "sh": "cat > $T/m.kei <<'E'\nfn f(xs: [Int]) -> Int {\n    for i, x in xs {\n        i = x\n    }\n    return 1\n}\nE\n$KEI check $T/m.kei", "exit": 1, "stderr_has": ["K0203", "loop variable `i`"]},
   {"name": "a range has one loop variable", "sh": "cat > $T/m.kei <<'E'\nfn f(n: Int) -> Int {\n    for i, x in 0..n {\n    }\n    return 1\n}\nE\n$KEI check $T/m.kei", "exit": 1, "stderr_has": ["a range has one loop variable"]}
 ]

@@ -1,33 +1,33 @@
 # The Kei language
 
-Kei is a programming language whose compiler proves programs correct. You write a contract for each function (`requires`: what callers guarantee; `ensures`: what the function promises). The compiler sends the proof obligations to the Z3 SMT solver, generates property-based tests from the same contracts, and builds a static binary through C only when every function is proved. This is the complete language reference; `kei spec` prints it, followed by worked proof patterns. Every `kei` code block is a complete file that `kei verify` proves.
+Kei is a programming language whose compiler proves programs correct. You write a contract for each function (`requires`: what callers guarantee; `ensures`: what the function promises). The compiler sends the proof obligations to the Z3 SMT solver, generates property-based tests from the same contracts, and builds a static binary through C only when every function is proved. `kei spec` prints this complete reference, followed by worked proof patterns. Every `kei` code block is a complete file that proves.
 
 ## How to work
 
 1. Write the signature and the contract first, then the body. Add `example`s for the concrete cases a reader should check against the requirements, and describe a state machine as a `protocol` whose invariants `kei check-protocol` checks, and its implementation as an `actor` that `implements` it.
 2. `kei check PATH --json`: syntax and types. Diagnostics may carry a `fix`; `kei fix PATH` applies the fixes that reduce the error count. A code that covers several kinds of error (`K0208`, `K0229`, `K0241`) also carries a stable `reason`, such as `channel_direction`; `kei explain CODE` lists them.
-3. `kei verify PATH --strict --json`: proofs. A function that fails with a counterexample (`K0301`) or stays undecided (`K0302`) is run. `replay.status` is `reproduced` when the code really breaks the contract (fix the code), `not_reproduced` when it does not (the proof lacks a fact: strengthen a loop invariant, add an `assert`, or split the function), `fails_elsewhere` when it fails at another line first (fix that first), or `not_run` when it could not be run, as with a capability parameter (check it by hand). A failed `ensures` points at its false `&&` operand and names the `return`. For a function with loops, the first error may carry a `suggestion`: loop invariants shown to hold, with `proves: true` and a `fix` (edits inserting them) when they make the function verify. Make those edits (`kei fix` does not).
+3. `kei verify PATH --strict --json`: proofs. A function that fails with a counterexample (`K0301`) or stays undecided (`K0302`) is run. `replay.status` is `reproduced` when the code really breaks the contract (fix the code), `not_reproduced` when it does not (the proof lacks a fact: strengthen a loop invariant, add an `assert`, or split the function), `fails_elsewhere` when it fails at another line first (fix that first), or `not_run` when it could not be run, as with a capability parameter (check it by hand). For a function with loops, the first error may carry a `suggestion`: loop invariants shown to hold, with `proves: true` and a `fix` (edits inserting them) when they make the function verify. Make those edits (`kei fix` does not).
 4. `kei verify PATH --spec-check --json`: the contract itself. `K0304` (contradictory `requires`) makes every proof vacuous; `K0305` (an `ensures` implied by the types) and `K0306` (a body mutation that still verifies) mean the contract is weak; `K0308` (an `ensures` no result can meet) means the function never returns, so code after its calls is proved vacuously; `K0309` flags an `example` whose assertions hold for any arguments.
 5. `kei test PATH --strict`: property-based tests of the compiled program, generated from the contracts.
 6. `kei build PATH --strict`: a binary without runtime checks, refused unless every function is proved.
 7. `kei fmt PATH`: the one standard layout (CI runs `kei fmt --check .`).
 8. Before handing work back: `kei cert PATH > new.json`, `kei cert --diff old.json new.json` against a certificate saved before editing, and `kei review --markdown` for the pull request.
 
-Rules: never weaken a contract to make a proof pass (say the contract is wrong and stop); never use the escape hatches (`--no-verify`, `--allow-tested`, a raised `--timeout`, `extern fn`); always pass `--strict` (or set `KEI_STRICT=1`). When a proof is stuck, simplify the code: small functions with straight-line bodies prove best.
+Never weaken a contract to make a proof pass (say the contract is wrong and stop); never use the escape hatches (`--no-verify`, `--allow-tested`, a raised `--timeout`, `extern fn`); always pass `--strict` (or set `KEI_STRICT=1`). When a proof is stuck, simplify the code: small functions with straight-line bodies prove best.
 
 ## Lexical structure
 
 - Source files are UTF-8 text with the extension `.kei`. Comments run from `//` to the end of the line.
-- Names are ASCII letters, digits and `_`, starting with a letter or `_`. Names never shadow: a function declares each one once, parameters included. `_` is no name but marks a local that is not needed, any number of times, and is never read: `let _ = f(x)`, `Node(_, v, _)`.
+- Names are ASCII letters, digits and `_`, starting with a letter or `_`. Names never shadow: a function declares each one once, parameters included. `_` marks a local that is not needed, any number of times: `let _ = f(x)`, `Node(_, v, _)`.
 - Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma example protocol action actor implements refines capability`. The names `for`, `scope`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `select`, `after_millis`, `result`, `self` and `old` have meaning only in their positions.
-- Integer literals are decimal (`42`, `1_000_000`); there are no hex, octal or binary literals. A literal outside the 64-bit range is `K0102`.
+- Integer literals are decimal (`42`, `1_000_000`), never hex, octal or binary. A literal outside the 64-bit range is `K0102`.
 - `F64` literals have digits on both sides of the point and an optional exponent: `0.5`, `1.0e-9`; `1e5`, `.5` and `2.` are not literals. A literal that rounds to infinity is `K0102`.
-- String literals use double quotes; character literals use single quotes and denote the byte value as an `Int` (`'a'` is 97). The only escapes are `\n \t \r \0 \\ \' \"`; any other escape is `K0101`.
-- Statements end at the end of the line; there are no semicolons.
+- String literals use double quotes; character literals use single quotes and denote the byte value as an `Int` (`'a'` is 97). The only escapes are `\n \t \r \0 \\ \' \"` (`K0101`).
+- Statements end at the end of the line, without semicolons.
 
 ## Grammar
 
-EBNF: `{ x }` repeats zero or more times, `[ x ]` is optional, `|` separates choices, and quoted text is literal. `name` is an identifier, `qname` is `name` or `alias.name` for an imported package, and `int`, `float`, `string` and `char` are literals. Statements end at line breaks. Where a list allows a trailing comma, the rule says `[","]`.
+EBNF: `{ x }` repeats zero or more times, `[ x ]` is optional, `|` separates choices, and quoted text is literal. `name` is an identifier, `qname` is `name` or `alias.name` for an imported package, and `int`, `float`, `string` and `char` are literals. Where a list allows a trailing comma, the rule says `[","]`.
 
 ```text
 file      = { import } { ["pub"] decl }
@@ -844,21 +844,21 @@ Integer overflow of `+ - *` and unary `-`; division and remainder by zero and `M
 
 ## Standard library
 
-Bundled with the compiler; everything is proved except the OS calls (`std/os`, `std/net`, `std/fs`, `std/time`, `std/rand`) and the bundled verified C cryptography. `kei doc std/NAME` (MCP `kei_doc`) shows each function's contract.
+Bundled with the compiler; everything is proved except the calls of the OS and the bundled verified C cryptography. `kei doc std/NAME` (MCP `kei_doc`) shows each function's contract.
 
 | Package | Contents |
 |---|---|
 | `std/core` | `Option`, `Result` (prelude), `unwrap_or`, `ok_or`, `ok`, `some_or`; `Byte`, `U16`, `U32`, `I32`, `U64` (prelude) |
-| `std/math` | `Nat`, `abs`, `min`, `max`, `clamp`, `checked_add` (`Option<Int>`, for sums of outside values), `gcd` |
+| `std/math` | `Nat`, `abs`, `min`, `max`, `clamp`, `checked_add` (`Option<Int>`, for outside values), `saturating_add` (for counters), `gcd` |
 | `std/arrays` | `sorted`, `sorted_by`, `is_permutation`, `occurrences` (spec), `sort`, `sort_by_key`, `contains_spec` (spec), `contains`, `index_of`, `fill`, `slice`, `concat`, `map`, `filter`, `fold`, `any`, `all`, `par_map`, `count_where`, `folded` (spec) |
 | `std/strings` | `has_prefix`, `index` (`Option<Int>`), `contains`, `count`, `split`, `cut`, `join`, `trim_space`, `trim_prefix`, `fields`, `replace_all`, `to_lower`, `to_upper`, `equal_fold`, `repeat` |
 | `std/strconv` | `parse_int`, `parse_float` (strict, `Result`), `format_int`, `parse_bool`, `quote`, `unquote` |
-| `std/fmt` | `pad_left`, `pad_right`, `zero_pad`, `columns` (no format strings) |
+| `std/fmt` | `pad_left`, `pad_right`, `zero_pad`, `columns` |
 | `std/hashmap` | the same functions as `std/strmap` with `Map<K, V>` and `Set<K>` for any key type with `Hash` |
-| `std/strmap`, `std/intmap` | `Map<V>` with `Str`/`Int` keys: `new`, `put`, `get` (`Option<V>`), `contains`, `remove`, `size`, `key_at`, `value_at`; `Set`: `new_set`, `set_add`, `set_has`, `set_remove`, `set_size`, `set_at`. |
+| `std/strmap`, `std/intmap` | `Map<V>` with `Str`/`Int` keys: `new`, `put`, `get` (`Option<V>`), `get_or(m, k, d)`, `contains`, `remove`, `size`, `keys`, `entries` (`for e in strmap.entries(m)`: `e.key`, `e.value`); `Set`: `new_set`, `set_add`, `set_has`, `set_remove`, `set_size`, `set_items`. |
 | `std/json` | `Json` (`Null`, `Bool`, `Num` keeping the number's text, `Text`, `Arr`, `Obj`), `parse` (strict), `encode`, `decode`, `to_json`, `from_json`, `schema`, `describe`, `get`, `at`, `size`, `as_str`, `as_bool`, `as_int`, `int`, `number`, `equal` |
 | `std/cli` | `let a: Result<Args, cli.Stop> = cli.parse("prog", os.args(io))` reads arguments into a struct that declares `Json`: fields by position, `Option` and `Bool` as `--name`, an enum with payloads as commands; `--help` shows the comments; `cli.stop(io, s)` ends |
-| `std/log` | `log.info(io, l, "started", [log.field("port", p)])` writes one line to standard error (`debug`, `info`, `warn`, `error`); `log.new(log.Info, log.Text)` or `log.Lines` (JSON), `log.with_fields`; needs `log.Output` (`Console + Clock`) |
+| `std/log` | `log.info(io, l, "started", [log.field("port", p)])` writes one line to standard error (`debug`, `info`, `warn`, `error`); `log.new(log.Info, log.Text)` or `log.Lines` (JSON); needs `log.Output` (`Console + Clock`) |
 | `std/encoding` | hex, base64 (padded), base64url (unpadded), `is_utf8`/`utf8_error`, percent encoding; decoders return `Result<Str, DecodeError>` and reject non-canonical input |
 | `std/path` | `clean`, `join`, `join_all`, `split`, `base`, `dir`, `ext`, `is_abs`, `local` (`LocalPath` that cannot escape with `..`) |
 | `std/fs` | `read`, `lines` with `next_line(io, &ls)` (`None` at the end; nothing to close), `read_at`, `write`, `append`, `stat`, `is_file`, `is_dir`, `mkdir`, `mkdir_all`, `remove`, `rename`, `list`, `describe`; all take `Fs` and return `Result<_, fs.Error>` |
@@ -866,9 +866,9 @@ Bundled with the compiler; everything is proved except the OS calls (`std/os`, `
 | `std/rand` | `bytes`, `below`, `range`, `shuffle` (`Rand`, OS cryptographic randomness) |
 | `std/os` | `read_file`, `write_file`, `read_stdin`, `print`, `eprint`, `args` (without the program name), `exit`, `list_dir`, `real_path`, `run`, `env` |
 | `std/net` | non-blocking TCP (`listen`, `accept`, `recv`, `send`, `close`, `dial`), a poller (`watch`, `wait`), `workers`, `stopping` |
-| `std/http` | HTTP/1.1 server (`serve`, `next`, `reply`, `with_tls` for HTTPS), parser, responses (`text`, `html`, `json`, `with_header`), `SafePath`, `static_file`, `query_get`, `route_match`, router (`route`, `match_route` returning `Matched`/`NoRoute`/`NotAllowed`), `security_headers`, `allow_origin`, `access_line`, client (`get`, `fetch`, `https://` with certificate verification) |
+| `std/http` | HTTP/1.1 server (`serve`, `next`, `reply`, `with_tls` for HTTPS), parser, responses (`text`, `html`, `json`, `with_header`), `SafePath`, `static_file`, `query_get`, `route_match`, router (`route`, `match_route` returning `Matched`/`NoRoute`/`NotAllowed`), `security_headers`, `allow_origin`, `access_line`, client (`get`, `fetch`, also `https://`) |
 | `std/crypto` | SHA-2, SHA3-256, HMAC, HKDF, ChaCha20-Poly1305 (`seal`, `open`), X25519, Ed25519, ML-KEM-768/1024, ML-DSA-44/65/87 (`MlDsa`, `mldsa_sign`, `mldsa_verify`), certificate signatures, constant-time `equal`, `random` (`Rand`); keys, shared secrets, plaintexts and random bytes are `Secret<Str>` |
-| `std/tls` | TLS 1.3 only, ChaCha20-Poly1305, X25519MLKEM768 preferred with X25519 fallback; client `dial` (certificate chain verified), `dial_pinned`, server `identity`, `accept` |
+| `std/tls` | TLS 1.3 only, ChaCha20-Poly1305, X25519MLKEM768 preferred with X25519 fallback; client `dial`, `dial_pinned`, server `identity`, `accept` |
 | `std/x509` | strict DER certificate parsing, PEM, private keys, `verify(chain, roots, host, now)` |
 
 ## Commands

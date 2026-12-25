@@ -1,0 +1,62 @@
+// Maps and sets as arrays: `for e in strmap.entries(m)`, `keys`, `set_items`
+// and `get_or` (roadmap S17).
+
+import "std/arrays"
+import "std/hashmap"
+import "std/intmap"
+import "std/math"
+import "std/strmap"
+
+type Rank = Int where self >= 0 && self <= 9
+
+fn best(m: strmap.Map<Rank>) -> Rank
+    ensures forall i in 0..m.n: m.vals[i] <= result
+{
+    var top = 0
+    for i, e in strmap.entries(m)
+        invariant 0 <= top && top <= 9 && forall j in 0..i: m.vals[j] <= top
+    {
+        top = math.max(top, e.value)
+    }
+    return top
+}
+
+fn known(m: strmap.Map<Int>) -> Int {
+    var n = 0
+    for k in strmap.keys(m) {
+        // a key of the map is in the map
+        if !strmap.contains(m, k) {
+            assert false
+        }
+        n = n + 1
+    }
+    return n
+}
+
+fn main(io: Io) {
+    var m: strmap.Map<Rank> = strmap.new()
+    for w in ["a", "b", "c", "d"] {
+        let n = math.min(strmap.size(m), 8)
+        strmap.put(&m, w, n + 1)
+    }
+    let gone = strmap.remove(&m, "b")
+    for e in strmap.entries(m) {
+        println(io, e.key + "=" + to_str(e.value))
+    }
+    println(io, to_str(gone) + " " + to_str(best(m)) + " " + to_str(strmap.get_or(m, "b", 0)) + " " + to_str(strmap.get_or(m, "d", 0)))
+    var seen: intmap.Set = intmap.new_set()
+    for x in [5, 3, 5, 4] {
+        let new = intmap.set_add(&seen, x)
+    }
+    for x in arrays.sort(intmap.set_items(seen)) {
+        println(io, x)
+    }
+    var h: hashmap.Map<Int, Str> = hashmap.new()
+    hashmap.put(&h, 7, "seven")
+    for e in hashmap.entries(h) {
+        println(io, to_str(e.key) + e.value + hashmap.get_or(h, 8, "none") + to_str(len(hashmap.keys(h))))
+    }
+    println(io, math.saturating_add(9223372036854775807, 1))
+    println(io, math.saturating_add(-9223372036854775807, -5))
+    println(io, math.saturating_add(2, -5))
+}

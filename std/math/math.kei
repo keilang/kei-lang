@@ -67,6 +67,16 @@ pub fn checked_add(a: Int, b: Int) -> Option<Int>
     return Some(a + b)
 }
 
+// a + b, or the nearest Int when the sum does not fit in one: for counters
+// that nothing bounds, such as the requests a server has answered.
+pub fn saturating_add(a: Int, b: Int) -> Int
+    ensures b > 0 && a > 9223372036854775807 - b ==> result == 9223372036854775807
+    ensures b < 0 && a < -9223372036854775807 - 1 - b ==> result == -9223372036854775807 - 1
+    ensures !(b > 0 && a > 9223372036854775807 - b) && !(b < 0 && a < -9223372036854775807 - 1 - b) ==> result == a + b
+{
+    return match checked_add(a, b) { Some(r) => r, None => if b > 0 { 9223372036854775807 } else { -9223372036854775807 - 1 } }
+}
+
 // Euclid's algorithm, as `gcd` computes it.
 pub spec fn euclid(a: Int, b: Int) -> Int decreases if b > 0 { b } else { 0 } {
     return if b <= 0 { a } else { euclid(b, a % b) }

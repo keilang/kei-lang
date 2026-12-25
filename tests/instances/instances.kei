@@ -78,7 +78,8 @@ pub fn by_place(p: Place, text: Str) -> Bool {
     var m: hashmap.Map<Place, Str> = hashmap.new()
     hashmap.put(&m, p, text)
     if hashmap.contains(m, p) && hashmap.get(m, p) == Some(text) && hashmap.size(m) > 0 {
-        return hashmap.key_at(m, 0) == p || hashmap.value_at(m, 0) == text
+        return hashmap.key_at(m, 0) == p || hashmap.value_at(m, 0) == text || len(hashmap.keys(m)) == len(hashmap.entries(m))
+            || hashmap.get_or(m, p, "") == text
     }
     return hashmap.remove(&m, p)
 }
@@ -87,7 +88,7 @@ pub fn places(p: Place) -> Bool {
     var s: hashmap.Set<Place> = hashmap.new_set()
     let added = hashmap.set_add(&s, p)
     if hashmap.set_has(s, p) && hashmap.set_size(s) > 0 {
-        return added && near(hashmap.set_at(s, 0))
+        return added && near(hashmap.set_at(s, 0)) && len(hashmap.set_items(s)) > 0
     }
     return hashmap.set_remove(&s, p)
 }
@@ -97,6 +98,7 @@ pub fn by_number(k: Int, p: Place) -> Bool {
     intmap.put(&m, k, p)
     if intmap.contains(m, k) && intmap.size(m) > 0 {
         return near(intmap.value_at(m, 0)) && intmap.key_at(m, 0) == k && intmap.get(m, k) == Some(p)
+            && len(intmap.entries(m)) == len(intmap.keys(m)) && near(intmap.get_or(m, k, p))
     }
     return intmap.remove(&m, k)
 }
@@ -106,6 +108,7 @@ pub fn by_name(k: Str, p: Place) -> Bool {
     strmap.put(&m, k, p)
     if strmap.contains(m, k) && strmap.size(m) > 0 {
         return near(strmap.value_at(m, 0)) && strmap.key_at(m, 0) == k && strmap.get(m, k) == Some(p)
+            && len(strmap.entries(m)) == len(strmap.keys(m)) && near(strmap.get_or(m, k, p))
     }
     return strmap.remove(&m, k)
 }

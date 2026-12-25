@@ -493,6 +493,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **S14** `std/log`: logs with named values (logfmt or JSON). Every event is proved to be one line whatever its values hold, and a `Secret` cannot be logged
 - [x] **S15** `fs.next_line`: read a large file with the memory of one line. No file stays open between two lines, so none can be left open
 - [x] **S16** `arrays.sort` sorts a million integers in about 0.1 s, and it is proved that the result is in order and holds the same elements
+- [x] **S17** `for e in strmap.entries(m)` loops over a map, and the array can be sorted; with `strmap.get_or` and `math.saturating_add` a counting loop takes two lines
 - [x] **L15** `for x in xs` and `for i, x in xs` go through an array. A call that changes a variable can stand where its value is needed: `match f(&x)? { .. }`
 - [x] **L16** A loop that only counts needs no invariants and no `decreases`: the prover reads from its body how far a variable moves in a round, and from its condition where it stops
 - [x] **L17** Arrays of arrays: `[[Int]]` needs no struct around the rows. `g[y][x] = v` changes one cell in place, and a refinement as in `[[Nat]]` holds at every level
