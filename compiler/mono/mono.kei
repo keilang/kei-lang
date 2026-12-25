@@ -593,20 +593,22 @@ fn passes_inout(nodes: [parse.Node], k: Int) -> Bool {
 // `?` or the value of a `return`, an `if` or a `match`:
 //   match f(&x)? { .. }   becomes   let $call1 = f(&x)   match $call1? { .. }
 // The passes that follow know such a call only as a statement, a `let` or an
-// assignment.
+// assignment. They know `&x` only for a variable, too, so that the place in
+// `&x.a[i]` is read before the call and written after it (see `lend_places`).
 fn lower_inouts(inout p: parse.P) {
     let live = subtrees(p, p.decls)
     var nodes = p.nodes
     p.nodes = []
+    var temps = small(p.temps)
     let n0 = len(nodes)
     for k in 0..n0
-        invariant n0 <= len(nodes)
+        invariant n0 <= len(nodes) && 0 <= temps
     {
         if nodes[k].kind == "block" && k < len(live) && live[k] {
             let kids = nodes[k].kids
             var out = array(0, 0)
             for i in 0..len(kids)
-                invariant n0 <= len(nodes)
+                invariant n0 <= len(nodes) && 0 <= temps
             {
                 let s = kids[i]
                 let own = 0 <= s && s < len(nodes) && (nodes[s].kind == "return" || nodes[s].kind == "if" || nodes[s].kind == "smatch")
@@ -616,24 +618,148 @@ fn lower_inouts(inout p: parse.P) {
                     at = nodes[at].kids[0]
                     tried = true
                 }
+                var after = array(0, 0)
+                if passes_place(nodes, at) {
+                    after = lend_places(&nodes, at, &temps, &out)
+                    // the name that a `let` binds is not known to what is
+                    // written after the call
+                    tried = tried || (0 <= s && s < len(nodes) && (nodes[s].kind == "let" || nodes[s].kind == "var"))
+                }
                 if (own || tried) && passes_inout(nodes, at) && 0 <= at && at < len(nodes) {
                     let call = nodes[at]
-                    if p.temps < 1000000000 {
-                        p.temps = p.temps + 1
-                    }
-                    let v = "$call" + to_str(p.temps)
+                    let id = next(&temps)
+                    let v = "$call" + to_str(id)
                     let c2 = add_node(&nodes, call)
                     let bind = mk("let", v, call.line, call.col, [-1, c2])
                     let b = add_node(&nodes, bind)
                     out = push(out, b)
                     nodes[at] = mk("var", v, call.line, call.col, array(0, 0))
+                    out = cat(out, after)
+                    after = []
                 }
                 out = push(out, s)
+                out = cat(out, after)
             }
             nodes[k].kids = out
         }
     }
     p.nodes = nodes
+    p.temps = temps
+}
+
+// The number of the next name that the front end makes.
+fn next(inout temps: Int) -> Int
+    requires temps >= 0
+    ensures temps >= 0 && result == temps
+{
+    if temps < 1000000000 {
+        temps = temps + 1
+    }
+    return temps
+}
+
+// Whether node k is a call that passes a place in a variable, as `&x.a`.
+fn passes_place(nodes: [parse.Node], k: Int) -> Bool {
+    if k < 0 || k >= len(nodes) || nodes[k].kind != "call" {
+        return false
+    }
+    for a in nodes[k].kids {
+        if 0 <= a && a < len(nodes) && nodes[a].kind == "inout" && len(nodes[a].kids) == 1 {
+            return true
+        }
+    }
+    return false
+}
+
+// Lends the places that call k passes to variables of their own:
+//   f(&x.a[i], y)   becomes   let $idx1 = i   var $place2 = x.a
+//                             var $place3 = $place2[$idx1]   f(&$place3, y)
+//                             $place2[$idx1] = $place3   x.a = $place2
+// What comes before the call goes to `out`, the indexes first, and what comes
+// after it is the result. (compiler/gen knows this shape, and passes the
+// place itself, where nothing is copied.)
+fn lend_places(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int]) -> [Int]
+    requires temps >= 0
+    ensures temps >= 0 && len(nodes) >= len(old(nodes))
+{
+    let n0 = len(nodes)
+    var after = array(0, 0)
+    if k < 0 || k >= len(nodes) {
+        return after
+    }
+    var call = nodes[k]
+    var args = array(0, 0)
+    var reads = array(0, 0)
+    for a in call.kids
+        invariant n0 <= len(nodes) && 0 <= temps
+    {
+        if 0 <= a && a < len(nodes) && nodes[a].kind == "inout" && len(nodes[a].kids) == 1 {
+            var n = nodes[a]
+            let place = n.kids[0]
+            let fuel = small(len(nodes))
+            let holder = lend(&nodes, place, &temps, &out, &reads, &after, fuel)
+            n.text = holder
+            n.kids = array(0, 0)
+            let own = add_node(&nodes, n)
+            args = push(args, own)
+        } else {
+            args = push(args, a)
+        }
+    }
+    call.kids = args
+    out = cat(out, reads)
+    if k < len(nodes) {
+        nodes[k] = call
+    }
+    return after
+}
+
+// The variable that holds the place at node k: the variable itself, or a new
+// one. Its indexes are computed in `out`, `reads` fills it, and `after`
+// writes it back.
+fn lend(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int], inout reads: [Int], inout after: [Int], fuel: Int) -> Str
+    requires temps >= 0
+    ensures temps >= 0 && len(nodes) >= len(old(nodes))
+    decreases fuel
+{
+    if k < 0 || k >= len(nodes) {
+        return ""
+    }
+    var n = nodes[k]
+    if fuel <= 0 || n.kind == "var" || len(n.kids) == 0 {
+        return n.text
+    }
+    let holder = lend(&nodes, n.kids[0], &temps, &out, &reads, &after, fuel - 1)
+    let base = add_node(&nodes, mk("var", holder, n.line, n.col, array(0, 0)))
+    var idx = -1
+    if n.kind == "index" && len(n.kids) == 2 {
+        // evaluated once, before the call
+        idx = n.kids[1]
+        if idx < 0 || idx >= len(nodes) || nodes[idx].kind != "int" {
+            let id = next(&temps)
+            let v = "$idx" + to_str(id)
+            let s = add_node(&nodes, mk("let", v, n.line, n.col, [-1, idx]))
+            out = push(out, s)
+            idx = add_node(&nodes, mk("var", v, n.line, n.col, array(0, 0)))
+        }
+        n.kids = [base, idx]
+    } else {
+        n.kids = [base]
+    }
+    let read = add_node(&nodes, n)
+    let id = next(&temps)
+    let v = "$place" + to_str(id)
+    let s = add_node(&nodes, mk("var", v, n.line, n.col, [-1, read]))
+    reads = push(reads, s)
+    let value = add_node(&nodes, mk("var", v, n.line, n.col, array(0, 0)))
+    var back = mk("assign-field", holder, n.line, n.col, [value])
+    back.aux = n.text
+    if n.kind == "index" {
+        back = mk("assign-index", holder, n.line, n.col, [idx, value])
+    }
+    let b = add_node(&nodes, back)
+    after = cat([b], after)
+    return v
 }
 
 // Lower every `e?` of a unit into `match`.

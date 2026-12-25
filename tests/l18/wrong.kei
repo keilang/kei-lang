@@ -1,0 +1,30 @@
+// What is proved about a place that a call changes is what the call promises,
+// and the value around it must still satisfy its type.
+
+struct Span { lo: Int, hi: Int } where self.lo <= self.hi
+
+struct R { xs: [Int], s: Span }
+
+fn set(inout n: Int, v: Int)
+    ensures n == v
+{
+    n = v
+}
+
+fn outside(inout r: R, i: Int) {
+    set(&r.xs[i], 1)
+}
+
+fn broken(inout r: R) {
+    set(&r.s.lo, 100)
+}
+
+fn stale(inout r: R)
+    requires len(r.xs) > 1
+{
+    let k = r.xs[1]
+    let was = r.xs[0]
+    set(&r.xs[0], 5)
+    assert r.xs[1] == k
+    assert r.xs[0] == was
+}

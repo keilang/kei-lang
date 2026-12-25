@@ -164,6 +164,10 @@ fn names_in(c: Core, k: Int, out: [Str], fuel: Int) -> [Str]
         return o
     }
     let h = sx_head(c, k)
+    if h == "inout" && is_list(c, sx_kid(c, k, 2)) {
+        // `&x.a[i]` names x and i
+        return names_in(c, sx_kid(c, k, 2), o, fuel - 1)
+    }
     if h == "var" || h == "inout" {
         return add_name(o, sx_word(c, k, 1))
     }

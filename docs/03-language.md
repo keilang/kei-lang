@@ -548,7 +548,7 @@ fn outside(t: Tree, lo: Int, hi: Int, x: Int)
 
 ### inout 引数
 
-`inout` を付けた引数は、呼び出し側の変数をその場で書き換えます。呼び出し側は `&x` で可変な変数（`var` か、自分の `inout` 引数）を渡します。大きな配列や構造体をコピーせずに更新できるので、`xs = f(xs)` の形で毎回作り直すより速くなります。
+`inout` を付けた引数は、呼び出し側の変数をその場で書き換えます。呼び出し側は `&x` で可変な変数（`var` か、自分の `inout` 引数）を渡します。`&x.items[i].tags` のように、変数の中の場所も渡せます（[ADR 0158](adr/0158-places-as-inout-arguments.md)）。大きな配列や構造体をコピーせずに更新できるので、`xs = f(xs)` の形で毎回作り直すより速くなります。
 
 ```kei fragment
 fn bump(inout c: Counter, by: Int)
