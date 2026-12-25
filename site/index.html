@@ -19,7 +19,7 @@
 </header></div>
 <main>
 <div class="hero"><div class="wrap">
-  <p class="release"><span class="qed">∎</span>v0.3.0 · 研究用プロトタイプ</p>
+  <p class="release"><span class="qed">∎</span>v0.4.0 · 研究用プロトタイプ</p>
   <h1><span class="nb">証明できた</span><span class="nb">コードだけが、</span><span class="nb"><em>バイナリになる</em></span></h1>
   <div class="hero-row">
     <p class="lede">Kei は契約を書く言語です。<code>requires</code> と <code>ensures</code> を書けば、コンパイラが Z3 で証明し、テストを生成し、GC も VM もない静的バイナリを出力します。人がレビューするのは契約だけです。</p>
@@ -169,7 +169,7 @@ built midpoint (5024 bytes, fully verified: runtime checks erased)</pre></div>
       </div>
     </div>
   </div>
-  <p class="env">実行時間は CI の共有ランナーでの値なので、数パーセントの揺れがあります。<code>trees</code> のようにメモリ確保の多い再帰的なデータでは C や Go より遅く、改善を続けています。参照の共有と書き換えが入り組んだ大きなプログラムでの性能は、まだ測れていません。再ビルドの表は Linux コンテナ（Intel Xeon 2.30 GHz の 4 vCPU、Kei 0.3.0、Go 1.24.7）での値です。計測には <a href="https://github.com/keilang/kei-lang/tree/main/bench">bench/bench.py</a> を使っており、手元でも再現できます。</p>
+  <p class="env">実行時間は CI の共有ランナーでの値なので、数パーセントの揺れがあります。測っているのはどれも小さなプログラムで、大きなプログラムでの性能はまだ測れていません。再ビルドの表は Linux コンテナ（Intel Xeon 2.30 GHz の 4 vCPU、Kei 0.3.0、Go 1.24.7）での値です。計測には <a href="https://github.com/keilang/kei-lang/tree/main/bench">bench/bench.py</a> を使っており、手元でも再現できます。</p>
 </div></section>
 
 <section id="self"><div class="wrap boot">

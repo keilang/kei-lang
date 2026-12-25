@@ -5,7 +5,7 @@
 
 // The version of Kei, as `kei version` prints it and certificates record.
 pub fn version() -> Str {
-    return "0.3.0"
+    return "0.4.0"
 }
 
 pub fn language() -> Str {

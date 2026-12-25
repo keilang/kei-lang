@@ -109,7 +109,7 @@ The first time Zig compiles for a target and CPU level, it builds the C library 
 
 In programs that use `std/crypto`, the cryptographic C libraries are also compiled only once and then reused. On a 4-core Linux machine, compiling the C of the TLS server `examples/webserver` takes about 9 s the first time and about 2 s afterwards ([ADR 0109](docs/adr/0109-c-libraries-apart.md), Japanese).
 
-Release archives are reproducible: building the same tag twice produces the same bytes, and every release checks this. Each archive comes with an SBOM describing its contents (`kei-VERSION-TARGET.spdx.json`, SPDX 2.3) and attestations of its build provenance and SBOM, signed with Sigstore (roadmap R4, [ADR 0074](docs/adr/0074-reproducible-signed-releases.md), Japanese; releases after v0.3.0). With the GitHub CLI, you can check that a downloaded archive was built by this repository's release workflow:
+Release archives are reproducible: building the same tag twice produces the same bytes, and every release checks this. Each archive comes with an SBOM describing its contents (`kei-VERSION-TARGET.spdx.json`, SPDX 2.3) and attestations of its build provenance and SBOM, signed with Sigstore (roadmap R4, [ADR 0074](docs/adr/0074-reproducible-signed-releases.md), Japanese; since v0.4.0). With the GitHub CLI, you can check that a downloaded archive was built by this repository's release workflow:
 
 ```bash
 gh attestation verify kei-VERSION-aarch64-apple-darwin.tar.gz --repo keilang/kei-lang
