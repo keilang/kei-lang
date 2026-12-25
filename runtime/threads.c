@@ -30,7 +30,7 @@ static void kei_sim_spawn(kei_task *t);
 static kei_arr *kei_unshare(kei_arr *a, void (*share_elem)(void *), void (*unshare_elem)(void *)) {
     if (a->rc >= KEI_IMMORTAL_RC) return a;
     a = kei_unique(a, share_elem, 0);
-    if (unshare_elem) for (int64_t i = 0; i < a->len; i++) unshare_elem(a->data + i * kei_esz(a));
+    kei_each(a, unshare_elem);
     return a;
 }
 static kei_box *kei_box_unshare(kei_box *b, int64_t esz, void (*share_elem)(void *), void (*unshare_elem)(void *)) {

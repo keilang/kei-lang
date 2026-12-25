@@ -458,12 +458,20 @@ static KEI_NOINLINE kei_arr *kei_arr_make(int64_t n, int64_t esz, int line) {
 }
 static inline kei_arr *kei_arr_alloc(int64_t n, int64_t esz, int line) { KEI_RCS_ALLOC(); return kei_arr_make(n, esz, line); }
 static inline kei_arr *kei_share(kei_arr *a) { KEI_RC_INC(a); return a; }
+/* Calls f, if there is one, on each element. The length and the size are read
+   once: f writes to memory, so the C compiler would read them again for each
+   element, after that write. */
+static inline void kei_each(kei_arr *a, void (*f)(void *)) {
+    if (!f) return;
+    int64_t esz = kei_esz(a);
+    for (unsigned char *p = a->data, *end = p + a->len * esz; p < end; p += esz) f(p);
+}
 static KEI_NOINLINE kei_arr *kei_unique_slow(kei_arr *a, void (*share_elem)(void *), int line) {
     KEI_RCS_COPY(a);
     kei_arr *b = kei_arr_alloc(a->len, kei_esz(a), line);
     memcpy(b->data, a->data, (size_t)(a->len * kei_esz(a)));
     KEI_RC_DEC(a);
-    if (share_elem) for (int64_t i = 0; i < b->len; i++) share_elem(b->data + i * kei_esz(b));
+    kei_each(b, share_elem);
     return b;
 }
 static inline kei_arr *kei_unique(kei_arr *a, void (*share_elem)(void *), int line) {
@@ -471,7 +479,7 @@ static inline kei_arr *kei_unique(kei_arr *a, void (*share_elem)(void *), int li
     return kei_unique_slow(a, share_elem, line);
 }
 static KEI_NOINLINE void kei_release_slow(kei_arr *a, void (*release_elem)(void *)) {
-    if (release_elem) for (int64_t i = 0; i < a->len; i++) release_elem(a->data + i * kei_esz(a));
+    kei_each(a, release_elem);
     KEI_FREED();
     kei_pool_put(a);
 }
@@ -493,6 +501,29 @@ static KEI_NOINLINE kei_arr *kei_arr_grow(kei_arr *a, int64_t cap) {
 static inline void kei_release(kei_arr *a, void (*release_elem)(void *)) {
     if (!a || !KEI_RC_DROPS(a)) return;
     kei_release_slow(a, release_elem);
+}
+/* An element that is an array or a string: to share it is to count it. The
+   generated code uses the two functions after these for an array of them,
+   without a call for each element. */
+static void kse_str(void *p) { kei_share(*(kei_arr **)p); }
+static void kre_str(void *p) { kei_release(*(kei_arr **)p, 0); }
+static KEI_NOINLINE kei_arr *kei_unique_arrs_slow(kei_arr *a, int line) {
+    a = kei_unique_slow(a, 0, line);
+    for (kei_arr **p = (kei_arr **)(void *)a->data, **end = p + a->len; p < end; p++) KEI_RC_INC(*p);
+    return a;
+}
+static inline kei_arr *kei_unique_arrs(kei_arr *a, int line) {
+    if (KEI_LIKELY(a->rc == 1)) return a;
+    return kei_unique_arrs_slow(a, line);
+}
+/* Their elements have nothing else to release (kre_str). */
+static KEI_NOINLINE void kei_release_strs_slow(kei_arr *a) {
+    for (kei_arr **p = (kei_arr **)(void *)a->data, **end = p + a->len; p < end; p++) kei_release(*p, 0);
+    kei_release_slow(a, 0);
+}
+static inline void kei_release_strs(kei_arr *a) {
+    if (!a || !KEI_RC_DROPS(a)) return;
+    kei_release_strs_slow(a);
 }
 /* A box: the payload of a recursive type (ADR 0010), one value behind a
    reference count and nothing else (ADR 0079). Boxes are never written
@@ -591,7 +622,7 @@ static KEI_NOINLINE void kei_push_slow(kei_arr **pa, const void *elem, void (*sh
         b->len = a->len;
         if (a->len > 0) memcpy(b->data, a->data, (size_t)(a->len * kei_esz(a)));
         KEI_RC_DEC(a);
-        if (share_elem) for (int64_t i = 0; i < b->len; i++) share_elem(b->data + i * kei_esz(b));
+        kei_each(b, share_elem);
         a = b;
     } else {
         a = kei_arr_grow(a, cap);
@@ -800,8 +831,6 @@ static inline int64_t kei_str_at(kei_arr *s, int64_t i, int line) {
 static KEI_NOINLINE int64_t kei_str_at_spec(kei_arr *s, int64_t i, int line) {
     return kei_str_at(s, i, line);
 }
-static void kse_str(void *p) { kei_share(*(kei_arr **)p); }
-static void kre_str(void *p) { kei_release(*(kei_arr **)p, 0); }
 /* a line from one task is never split by a line from another */
 #if defined(KEI_THREADS) && !defined(_WIN32)
 #define KEI_OUT_LOCK() flockfile(stdout)

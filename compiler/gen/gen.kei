@@ -879,7 +879,7 @@ fn more_element_arrays(before: Str, c: Str) -> Str {
                 // what they call for a struct or an enum comes later in the text
                 protos = protos + "static void " + name + "(void *p);\nstatic void " + kind + "_" + id + "(void *p);\n"
                 if kind == "kre" {
-                    bodies = bodies + "static void " + name + "(void *p) { kei_release(*(kei_arr **)p, kre_" + id + "); }\n"
+                    bodies = bodies + "static void " + name + "(void *p) { " + release_array("*(kei_arr **)p", "kre_" + id) + " }\n"
                 } else {
                     protos = protos + "static void " + kse + "(void *p);\n"
                     bodies = bodies + "static void " + name + "(void *p) { *(kei_arr **)p = kei_unshare(*(kei_arr **)p, " + kse + ", kdu_" + id + "); }\n"
@@ -908,6 +908,29 @@ fn share(g: Prog, code: Str, t: Str) -> Str {
     return "ks_" + tid(g, b) + "(" + code + ")"
 }
 
+// The C statement that drops a reference to an array whose elements the C
+// function `re` releases, or "0". For strings the runtime has a loop without
+// a call for each.
+fn release_array(code: Str, re: Str) -> Str {
+    if re == "kre_str" {
+        return "kei_release_strs(" + code + ");"
+    }
+    return "kei_release(" + code + ", " + re + ");"
+}
+
+// The C statement that gives the array `at`, with elements of type e, a
+// buffer of its own when it shares one. `ln` is the line of the program.
+fn make_unique(g: Prog, at: Str, e: Str, ln: Str) -> Str {
+    var se = "0"
+    if has_rc(g, e) {
+        se = elem_fn(g, "kse", e)
+    }
+    if se == "kse_str" {
+        return at + " = kei_unique_arrs(" + at + ", " + ln + ");"
+    }
+    return at + " = kei_unique(" + at + ", " + se + ", " + ln + ");"
+}
+
 // The C statement that drops one reference held by `code`, or "".
 fn release(g: Prog, code: Str, t: Str) -> Str {
     if !has_rc(g, t) {
@@ -923,7 +946,7 @@ fn release(g: Prog, code: Str, t: Str) -> Str {
         if has_rc(g, e) {
             re = elem_fn(g, "kre", e)
         }
-        return "kei_release(" + code + ", " + re + ");"
+        return release_array(code, re)
     }
     if is_box(b) {
         let e = elem(b)
@@ -2133,11 +2156,7 @@ fn expr_with(inout g: Cg, n: parse.Node, inspec: Bool, f: Int) -> CE
                     ty = field_type(g.prog, ty, pn.text)
                 } else {
                     let e = elem_of(g.prog, ty)
-                    var se = "0"
-                    if has_rc(g.prog, e) {
-                        se = elem_fn(g.prog, "kse", e)
-                    }
-                    s = s + lv + " = kei_unique(" + lv + ", " + se + ", " + ln + "); "
+                    s = s + make_unique(g.prog, lv, e, ln) + " "
                     lv = elem_ptr(g.prog, lv, tis[j], e, n.line, g.checked)
                     ty = e
                 }
@@ -2753,12 +2772,9 @@ fn assign_place(inout g: Cg, ind: Int, p: Place, value: Int, ln: Int, f: Int)
             ty = field_type(g.prog, ty, st.field)
         } else {
             let e = elem_of(g.prog, ty)
-            var se = "0"
-            if has_rc(g.prog, e) {
-                se = elem_fn(g.prog, "kse", e)
-            }
             if k > 0 || !is_unique_var(g, p.root) {
-                line(&g, deep, at + " = kei_unique(" + at + ", " + se + ", " + to_str(ln) + ");")
+                let own = make_unique(g.prog, at, e, to_str(ln))
+                line(&g, deep, own)
             }
             if k < len(at_idx) {
                 at = elem_ptr(g.prog, at, at_idx[k], e, ln, g.checked)
@@ -3147,12 +3163,8 @@ fn stmt_while(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
             let b = base(g.prog, lookup(g, cn))
             if is_array(b) {
                 if node_unique_safe(g, x, cn, ufuel) && node_unique_safe(g, kid(s, 1), cn, ufuel) && node_unique_safe(g, kid(s, 2), cn, ufuel) && node_unique_safe(g, kid(s, 3), cn, ufuel) {
-                    let el = elem(b)
-                    var se = "0"
-                    if has_rc(g.prog, el) {
-                        se = elem_fn(g.prog, "kse", el)
-                    }
-                    line(&g, ind, "v_" + cn + " = kei_unique(v_" + cn + ", " + se + ", " + to_str(cl) + ");")
+                    let own = make_unique(g.prog, "v_" + cn, elem(b), to_str(cl))
+                    line(&g, ind, own)
                     g.unique_vars = push(g.unique_vars, cn)
                 }
             }
