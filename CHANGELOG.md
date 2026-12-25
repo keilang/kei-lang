@@ -6,6 +6,7 @@
 
 ### 追加
 - `inout` の引数に、変数の中の場所を渡せるようにした（ロードマップ L18、ADR 0158）: `count(&r.paths, p)`、`raise(&t.people[i].pay, 5)`。ほかと共有していなければ、何もコピーせずにその場で書き換える
+- `std/strmap`・`std/intmap`・`std/hashmap` に `entries`・`keys`・`get_or`・`set_items` を、`std/math` に `saturating_add` を加えた（ロードマップ S17、ADR 0160）
 
 ### 変更
 - `import` を忘れたパッケージの名前を使うと、「no import is named `strmap`」と言い、`kei fix` が std の `import` を足すようにした（ロードマップ D18、ADR 0159）。`x.f(..)` の形の呼び出しも 1 つのエラーになり、`kei fix` が `f(x, ..)` に直す

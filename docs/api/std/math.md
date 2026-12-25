@@ -11,6 +11,7 @@ std/math: small, fully verified integer helpers.
 - [`max`](#max)
 - [`clamp`](#clamp)
 - [`checked_add`](#checked_add)
+- [`saturating_add`](#saturating_add)
 - [`gcd`](#gcd)
 
 ## Types
@@ -84,6 +85,21 @@ pub fn checked_add(a: Int, b: Int) -> Option<Int>
 a + b, or None when the sum does not fit in an Int (written so that
 the contract itself cannot overflow when tests check it): for adding up
 values that come from outside, where a `requires` cannot bound them.
+
+### `saturating_add`
+
+```kei
+pub fn saturating_add(a: Int, b: Int) -> Int
+    ensures b > 0 && a > 9223372036854775807 - b ==> result == 9223372036854775807
+    ensures b < 0 && a < -9223372036854775807 - 1 - b ==> result == -9223372036854775807 - 1
+    ensures !(b > 0 && a > 9223372036854775807 - b) && !(b < 0 && a < -9223372036854775807 - 1 - b) ==> result == a + b
+{
+    return match checked_add(a, b) { Some(r) => r, None => if b > 0 { 9223372036854775807 } else { -9223372036854775807 - 1 } }
+}
+```
+
+a + b, or the nearest Int when the sum does not fit in one: for counters
+that nothing bounds, such as the requests a server has answered.
 
 ### `gcd`
 

@@ -2574,7 +2574,7 @@ fn loop_hint(h: Str) -> Str {
         return "count with a range: `for i in 0..n`"
     }
     if h == "std/strmap.Map" || h == "std/intmap.Map" || h == "std/hashmap.Map" {
-        return "visit a map by number: `for i in 0..strmap.size(m)`, then `strmap.key_at(m, i)` and `strmap.value_at(m, i)`"
+        return "loop over its entries: `for e in strmap.entries(m)`, then `e.key` and `e.value`; or over `strmap.keys(m)`"
     }
     return "loop over an array that the value holds"
 }

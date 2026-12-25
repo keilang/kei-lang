@@ -831,14 +831,14 @@ for i in lo..hi
 | パッケージ | 内容 |
 |---|---|
 | `std/core` | `Option<T>`・`Result<T, E>` とそのバリアント（import なしで使える）、`unwrap_or`、`ok_or`、`ok`、`some_or` |
-| `std/math` | `Nat`、`abs`、`min`、`max`、`clamp`、`gcd` |
+| `std/math` | `Nat`、`abs`、`min`、`max`、`clamp`、`checked_add`（外から来た値の足し算）、`saturating_add`（`Int` の上限で止まる。上限を決められないカウンターに使う）、`gcd` |
 | `std/arrays` | `sorted`、`contains_spec`（`spec fn`）、`contains`、`index_of`、`fill`、関数を受け取る `map`・`filter`・`fold`・`any`・`all`（仕様用の `count_where`・`folded`） |
 | `std/net` | ノンブロッキング TCP（`listen`、`accept`、`recv`、`send`、`close`）、ポーラー（`watch`、`wait`）、`workers`、`stopping`。ソケット・ポーラー・`stopping` は `Net`、`workers` は `Proc` が必要（時刻は `std/time`）。[05-net.md](05-net.md) |
 | `std/http` | HTTP/1.1 のパーサ（`parse_head`、`chunked_body`）、レスポンス（`text`、`html`、`json`、`with_header`、`serialize`）、サーバー（`serve`、`next`、`reply`。`with_tls` で HTTPS に対応）、パスと静的ファイル（`path_clean`、`SafePath`、`serve_file`、`static_file`）、クエリとルーティング（`query_get`、`route_match`）、クライアント（`get`、`fetch`、`parse_url`。`https://` は `std/tls` で証明書を検証して接続）。[05-net.md](05-net.md) |
 | `std/strings` | `has_prefix`、`index`（`Option<Int>`）、`contains`、`count`、`split`、`cut`（`Option<Cut>`）、`join`、`trim_space`、`trim_prefix`、`fields`、`replace_all`、`to_lower`/`to_upper`、`equal_fold`、`repeat`（上限付き、`Option<Str>`）。`Str` はバイト列なので、バイト列操作もこのパッケージで行う |
 | `std/strconv` | `parse_int`（`Result<Int, ParseError>`、前後の空白や `+` は受け付けない厳格な形式）、`parse_float`（`Result<F64, ParseError>`、JSON の数の書き方だけを受け付け、最も近い値に丸める）、`format_int`、`parse_bool`（`"true"`/`"false"` のみ）、`quote`（制御文字を必ずエスケープし、ログ注入を防ぐ）、`unquote` |
 | `std/fmt` | `pad_left`、`pad_right`、`zero_pad`、`columns`。書式文字列は持たない（書式と引数の食い違いを型で防げないため） |
-| `std/strmap` | `Str` キーのハッシュマップ `Map<V>`（`new`、`put`、`get`（`Option<V>`）、`contains`、`remove`、`size`、`key_at`、`value_at`）と集合 `Set`（`new_set`、`set_add`、`set_has`、`set_remove`、`set_size`、`set_at`）。エントリは挿入順に並び、`remove` は最後のエントリを空いた位置に移す。マップの内部の条件は型の `where` にあるので、使う側が契約や不変条件に書くことはない（[ADR 0014](adr/0014-hash-maps-strmap-intmap.md)） |
+| `std/strmap` | `Str` キーのハッシュマップ `Map<V>`（`new`、`put`、`get`（`Option<V>`）、`get_or(m, k, d)`、`contains`、`remove`、`size`、`key_at`、`value_at`、`keys`、`entries`（`for e in strmap.entries(m)` で `e.key` と `e.value`））と集合 `Set`（`new_set`、`set_add`、`set_has`、`set_remove`、`set_size`、`set_at`、`set_items`）。エントリは挿入順に並び、`remove` は最後のエントリを空いた位置に移す。マップの内部の条件は型の `where` にあるので、使う側が契約や不変条件に書くことはない（[ADR 0014](adr/0014-hash-maps-strmap-intmap.md)） |
 | `std/intmap` | `Int` キー版（API は `std/strmap` と同じ） |
 | `std/json` | JSON の値 `Json`（`Null`・`Bool`・`Num`（数値のテキスト）・`Text`・`Arr`・`Obj`）、`parse`/`parse_with`（`Result<Json, JsonError>`。不正な UTF-8・重複キー・単独サロゲート・深すぎる入れ子を拒否）、`encode`（`Result<Str, JsonError>`。出力は必ず同じ値に解析し直せる）、`Json` を宣言した型の `encode`・`decode`・`decode_with`・`to_json`・`from_json`、型の JSON Schema を作る `schema`、`describe`（エラーを 1 行にする）、`get`・`at`・`size`・`as_str`・`as_bool`・`as_int`・`int`・`number`・`equal`（[ADR 0016](adr/0016-json-values-and-strict-parsing.md)、[ADR 0133](adr/0133-json-of-your-own-types.md)） |
 | `std/cli` | コマンドの引数を構造体に読む `parse`（位置で渡す引数、`--name 値`、`--name`、コマンド。`Result<T, Stop>`）、使い方の文 `help`、理由を表示して終える `stop`（[ADR 0135](adr/0135-arguments-as-a-struct.md)） |
