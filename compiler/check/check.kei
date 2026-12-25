@@ -3411,10 +3411,45 @@ fn declare_all(inout c: Ck, binds: Frame, k: Int) {
     }
 }
 
-// Validate a pattern against an enum; returns the bindings and their types.
+// The patterns of an arm: those of `a | b`, or the only one.
+fn patterns_of(c: Ck, pk: Int) -> [Int] {
+    let pn = nd(c, pk)
+    return if pn.kind == "alt" { pn.kids } else { [pk] }
+}
+
+// Validate the pattern of an arm against the type `en` that is matched;
+// returns the bindings and their types.
 fn pattern(inout c: Ck, en: Str, pk: Int, k: Int) -> Frame {
+    if nd(c, pk).kind != "alt" {
+        let binds = one_pattern(&c, en, pk, k)
+        return binds
+    }
+    // which of the patterns matched is not known in the arm
+    for one in patterns_of(c, pk) {
+        one_pattern(&c, en, one, k)
+        for b in nd(c, one).kids {
+            let name = nd(c, b).text
+            if !starts_with(name, "$_") {
+                errh(&c, "K0204", one, "a pattern with `|` cannot name a field, found " + q(name), "write `_` for the field, or give the pattern an arm of its own")
+            }
+        }
+    }
+    return frame()
+}
+
+fn one_pattern(inout c: Ck, en: Str, pk: Int, k: Int) -> Frame {
     let pn = nd(c, pk)
     if pn.kind == "wild" {
+        return frame()
+    }
+    if en == "Int" || en == "Str" || parse.value_pattern(pn) {
+        let found = if pn.kind == "int" { "Int" } else if pn.kind == "str" { "Str" } else { "" }
+        if found == "" {
+            errh(&c, "K0201", pk, "a match on " + en + " takes values and `_`, found " + q(as_written(c, pn.text)),
+                "write a " + (if en == "Str" { "string such as `\"get\"`" } else { "number such as `1` or `'a'`" }) + "; compare with a named value with `if`")
+        } else if found != en {
+            err(&c, "K0202", pk, "this pattern is " + (if found == "Int" { "an Int" } else { "a Str" }) + ", but the match is on " + en)
+        }
         return frame()
     }
     if en == "Bool" {
@@ -3457,17 +3492,28 @@ fn check_exhaustive(inout c: Ck, en: Str, arms: [Int], k: Int) {
         invariant 0 <= i && i <= len(arms)
         decreases len(arms) - i
     {
-        let pn = nd(c, kid(nd(c, arms[i]), 0))
-        if pn.kind == "wild" {
-            wildcard = true
-        } else if contains(covered, pn.text) {
-            err(&c, "K0214", k, "variant " + q(pn.text) + " is matched more than once")
-        } else {
-            covered = push(covered, pn.text)
+        for pk in patterns_of(c, kid(nd(c, arms[i]), 0)) {
+            let pn = nd(c, pk)
+            let shown = if pn.kind == "int" { to_str(pn.num) } else { pn.text }
+            if pn.kind == "wild" {
+                wildcard = true
+            } else if contains(covered, shown) {
+                if parse.value_pattern(pn) {
+                    err(&c, "K0214", pk, "the value " + (if pn.kind == "int" { shown } else { parse.quote(shown) }) + " is matched more than once")
+                } else {
+                    err(&c, "K0214", k, "variant " + q(shown) + " is matched more than once")
+                }
+            } else {
+                covered = push(covered, shown)
+            }
         }
         i = i + 1
     }
     if wildcard {
+        return
+    }
+    if en == "Int" || en == "Str" {
+        errh(&c, "K0214", k, "non-exhaustive match on " + en + ": needs `_`", "add `_ => ...` for every other value")
         return
     }
     if en == "Bool" {
@@ -3558,10 +3604,10 @@ fn scrut_enum(inout c: Ck, k: Int, md: Int, g: Int) -> Str
         return ""
     }
     let b = base(c.prog, t)
-    if b == "Bool" || (is_named(b) && enum_inst(c.prog, b).name != "") {
+    if b == "Bool" || b == "Int" || b == "Str" || (is_named(b) && enum_inst(c.prog, b).name != "") {
         return b
     }
-    err(&c, "K0202", k, "can only match on an enum or Bool, found " + b)
+    err(&c, "K0202", k, "can only match on an enum, Bool, Int or Str, found " + b)
     return ""
 }
 

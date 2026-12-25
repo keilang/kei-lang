@@ -1120,6 +1120,8 @@ fn with_set(toks: [lex.Token], inout p: P) -> Int
     return k
 }
 
+// The pattern of an arm: one, or some with `|` between them. They are an
+// `alt`, which no other pattern holds.
 fn pattern(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
@@ -1129,6 +1131,75 @@ fn pattern(toks: [lex.Token], inout p: P) -> Int
 {
     let n0 = len(p.nodes)
     let t = toks[p.pos]
+    let first = one_pattern(toks, &p)
+    if p.failed || !is_sym(toks, p.pos, "|") {
+        return first
+    }
+    var alts = [first]
+    let start = p.pos
+    while is_sym(toks, p.pos, "|")
+        invariant n0 <= len(p.nodes) && refs(p, alts)
+        invariant good(toks, p) && !p.failed && start <= p.pos
+        decreases len(toks) - p.pos
+    {
+        bump(toks, &p)
+        let next = one_pattern(toks, &p)
+        if p.failed {
+            return -1
+        }
+        alts = push(alts, next)
+    }
+    let k = add(&p, mk("alt", "", t.line, t.col, alts))
+    return k
+}
+
+// Is node n a pattern that stands for a value: a number or a string?
+pub fn value_pattern(n: Node) -> Bool {
+    return n.kind == "int" || n.kind == "str"
+}
+
+fn one_pattern(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    let n0 = len(p.nodes)
+    let t = toks[p.pos]
+    let minus = is_sym(toks, p.pos, "-")
+    if minus {
+        bump(toks, &p)
+    }
+    match toks[p.pos].tok {
+        lex.IntLit(v) => {
+            if v == -9223372036854775808 && !minus {
+                fail_at(&p, "K0102", t.line, t.col, "integer literal does not fit in Int (64-bit)")
+                return -1
+            }
+            bump(toks, &p)
+            var n = mk("int", "", t.line, t.col, none())
+            n.num = if minus && v != -9223372036854775808 { -v } else { v }
+            let k = add(&p, n)
+            return k
+        }
+        lex.FloatLit(_) => {
+            fail(toks, &p, "a decimal number cannot be a pattern; compare it with `if`")
+            return -1
+        }
+        lex.StrLit(s) => {
+            if !minus {
+                bump(toks, &p)
+                let k = add(&p, mk("str", s, t.line, t.col, none()))
+                return k
+            }
+        }
+        _ => {}
+    }
+    if minus {
+        fail(toks, &p, "expected a number after `-` in a pattern")
+        return -1
+    }
     if is_sym(toks, p.pos, "true") || is_sym(toks, p.pos, "false") {
         var w = "false"
         if is_sym(toks, p.pos, "true") {
@@ -4551,8 +4622,24 @@ fn show_kids(p: P, n: Node, from: Int, fuel: Int) -> Str
 
 fn show_pat(p: P, k: Int) -> Str {
     let n = node(p, k)
+    if n.kind == "alt" {
+        var o = "(|"
+        for i in 0..len(n.kids) {
+            o = o + " " + show_one(p, n.kids[i])
+        }
+        return o + ")"
+    }
+    return show_one(p, k)
+}
+
+// A value is `(= 43)` or `(= "get")`, so no variant can look like it.
+fn show_one(p: P, k: Int) -> Str {
+    let n = node(p, k)
     if n.kind == "wild" {
         return "_"
+    }
+    if value_pattern(n) {
+        return "(= " + (if n.kind == "str" { quote(n.text) } else { to_str(n.num) }) + ")"
     }
     var o = "(" + n.text
     var i = 0

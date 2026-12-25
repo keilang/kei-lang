@@ -59,7 +59,7 @@ pub fn explanation(code: Str) -> Str {
         return "Malformed `spec fn` or `lemma fn`: a spec fn must have a return type and a body `{ return <expr> }`, and no contracts; a lemma fn takes data only (no capabilities, no `inout`), returns nothing and starts no tasks."
     }
     if code == "K0214" {
-        return "Invalid `match`: every variant must be covered exactly once (or use `_`)."
+        return "Invalid `match`: every variant must be covered exactly once (or use `_`). A `match` on an `Int` or a `Str` needs `_`, and names each value once (`43` and `'+'` are the same value)."
     }
     if code == "K0215" {
         return "Recursive function or `spec fn` without `decreases`. Add a termination measure: an Int expression over the parameters that is non-negative and strictly smaller at every recursive call, or a value of a recursive type, or an array of such values, whose parts are passed to every recursive call. Also a contract that calls its own function, directly or through other contracts: say what the function returns with a `spec fn` instead."

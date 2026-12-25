@@ -91,7 +91,9 @@ ifexpr    = "if" expr "{" expr "}" "else" ("{" expr "}" | ifexpr)
 args      = [arg { "," arg }]
 arg       = "&" name { "." name | "[" expr "]" } | expr
 finit     = name ":" expr
-pattern   = "_" | "true" | "false" | qname ["(" [name { "," name }] ")"]
+pattern   = pat { "|" pat }
+pat       = "_" | "true" | "false" | ["-"] int | char | string
+          | qname ["(" [name { "," name }] ")"]
 ```
 
 A struct literal's type name starts with an uppercase letter, and a `return` without a value ends its block. Dot calls are `spawn`, `cancel` and `channel` on a scope, and `send` and `recv` on a channel end; `t.await` is the result of a task. A `select` arm is `after_millis`, or a `send` or `recv` that may be bound with `let`. An `actor` has exactly one `refines`.
@@ -182,7 +184,7 @@ fn amount(t: Tx) -> Int {
 
 - A struct literal names every field: `Account { id: 1, owner: "kuni", balance: 0 }`. Fields are read and assigned with `a.balance`.
 - A variant without fields is written by its name (`Freeze`); a variant with fields is called like a function (`Deposit(5)`).
-- `match` must cover every variant exactly once, or end with `_` (`K0214`). Patterns are a variant name with names for its fields (`Deposit(x)`), `_`, or `true`/`false` for a `Bool`; patterns do not nest, so match again on an inner value.
+- `match` must cover every variant exactly once, or end with `_` (`K0214`). Patterns are a variant name with names for its fields (`Deposit(x)`), `_`, `true`/`false` for a `Bool`, or a literal for an `Int` or a `Str`, where `_` is required (`match op { '+' | '-' => 1, _ => 0 }`). After `|` comes another pattern for the same arm; its fields are `_`. Patterns do not nest: match again on an inner value.
 - `e is Freeze` tests the variant without taking it apart.
 
 ### Recursive types
@@ -409,14 +411,14 @@ The check covers the Kei source: what the C compiler and the processor make of i
 - Precedence from lowest: `==>` (right associative, specifications only), `||`, `&&`, comparisons `== != < <= > >=` (they do not chain: `a < b < c` is an error), `+ -`, `* / %`, unary `- !`, then calls, indexing `a[i]`, fields `a.f`, `?` and `with`.
 - `/` and `%` truncate toward zero, as in C; a zero divisor and `MIN / -1` are obligations.
 - `&&`, `||` and `==>` short-circuit, so `i < len(xs) && xs[i] > 0` is safe. Everything else is computed from left to right.
-- `if c { a } else { b }` is an expression (the `else` is required; `else if` chains), and `match` is an expression whose arms are `Pattern => expression,`.
+- `if c { a } else { b }` is an expression (the `else` is required; `else if` chains), and so is a `match` with arms `Pattern => expression,`.
 - In code, `==` and `!=` work on types with `Eq`, and `<` `<=` `>` `>=` on `Int`, `F64` and types with `Ord` (see Constraints). In specifications `==` and `!=` compare any two values of the same type structurally (fields, elements, variants).
 - `old(p)` (in `ensures`) is the entry value of an `inout` parameter `p`.
 - `b with { accounts[i].balance = v, fees = [] }` is b with each place replaced in turn (b is unchanged); indexes are obligations as in `a[i]`. `ensures result == b with { ... }` says what changes and that nothing else does. To change a variable, assign to it.
 
 ## Statements
 
-`let x = e` (immutable), `var x = e` (mutable; both may have a type, `let x: T = e`), `x = e`, `x[i] = e`, `x.f = e`, nested targets such as `x.items[i].balance = e`, `if`/`else if`/`else`, `match e { P => { ... } }`, `while`, `for`, `break`, `continue`, `return e`, `assert e`, a call statement, `scope`, `reveal`. A function with a return type must `return` on every path (`K0206`); a `while true` without a `break` needs nothing after it. Assigning to a `let` binding is `K0203`.
+`let x = e` (immutable), `var x = e` (mutable; both may have a type, `let x: T = e`), `x = e`, `x[i] = e`, `x.f = e`, nested targets such as `x.items[i].balance = e`, and the others of the grammar. A function with a return type must `return` on every path (`K0206`); a `while true` without a `break` needs nothing after it. Assigning to a `let` binding is `K0203`.
 
 ### Loops
 
@@ -426,7 +428,7 @@ A `while` has zero or more `invariant` clauses and a `decreases` clause, optiona
 
 `break` ends the innermost loop, `continue` its current iteration; both end their block. A `break` need not keep the invariants: after the loop, either the condition was false or the code up to a `break` ran from a state that satisfied them. A `continue` must keep them and shrink `decreases`; in a `for` it first steps `i`.
 
-`decreases *` declares a loop that may run forever (such as a server's accept loop). It is allowed only in a function that takes a capability (`K0218`), and `kei cert` records it.
+`decreases *` declares a loop that may run forever. It is allowed only in a function that takes a capability (`K0218`), and `kei cert` records it.
 
 ## Functions and contracts
 

@@ -3655,7 +3655,7 @@ fn spec_wf(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guards:
             decreases len(n.kids) - j
         {
             let arm = parse.node(p, n.kids[j])
-            let pt = bind_pattern(g.prog, e, p, kid(arm, 0), sx.t, env, prior)
+            let pt = bind_pattern(&g, e, p, kid(arm, 0), sx.t, env, prior)
             if !pt.ok {
                 unported(&g, "an unknown variant")
             }
@@ -3849,8 +3849,33 @@ fn variant_of(g: Prog, name: Str) -> VRef {
 // scrutinee's enum, -1 for Bool.
 struct Pat { cond: Str, env: [Bind], binds: [Str], ok: Bool }
 
-fn bind_pattern(g: Prog, e: Int, p: parse.P, pk: Int, scrut: Str, env: [Bind], prior: [Str]) -> Pat {
+fn bind_pattern(inout g: G, e: Int, p: parse.P, pk: Int, scrut: Str, env: [Bind], prior: [Str]) -> Pat {
     let pn = parse.node(p, pk)
+    if pn.kind != "alt" {
+        let one = bind_one(&g, e, p, pk, scrut, env, prior)
+        return one
+    }
+    // the patterns of `a | b` name no fields
+    var out = Pat { cond: "(or", env: env, binds: [], ok: true }
+    for k in pn.kids {
+        let one = bind_one(&g, e, p, k, scrut, env, prior)
+        out.cond = out.cond + " " + one.cond
+        out.ok = out.ok && one.ok
+    }
+    out.cond = out.cond + ")"
+    return out
+}
+
+fn bind_one(inout g: G, e: Int, p: parse.P, pk: Int, scrut: Str, env: [Bind], prior: [Str]) -> Pat {
+    let pn = parse.node(p, pk)
+    if pn.kind == "int" {
+        return Pat { cond: "(= " + scrut + " " + int_lit(pn.num) + ")", env: env, binds: [], ok: true }
+    }
+    if pn.kind == "str" {
+        // equal strings, as with `==`
+        let lit = str_lit_term(&g, pn.text)
+        return Pat { cond: "(= (str_canon " + scrut + ") (str_canon " + lit + "))", env: env, binds: [], ok: true }
+    }
     var env2 = env
     var binds = array(0, "")
     if pn.kind == "wild" {
@@ -3868,13 +3893,13 @@ fn bind_pattern(g: Prog, e: Int, p: parse.P, pk: Int, scrut: Str, env: [Bind], p
         }
         return Pat { cond: c + "))", env: env2, binds: binds, ok: true }
     }
-    if e < 0 || e >= len(g.enums) {
+    if e < 0 || e >= len(g.prog.enums) {
         if pn.text == "true" {
             return Pat { cond: scrut, env: env2, binds: binds, ok: true }
         }
         return Pat { cond: "(not " + scrut + ")", env: env2, binds: binds, ok: true }
     }
-    let vs = g.enums[e].vars
+    let vs = g.prog.enums[e].vars
     var vi = -1
     var i = 0
     while i < len(vs)
@@ -4254,7 +4279,7 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             decreases len(n.kids) - j
         {
             let arm = parse.node(p, n.kids[j])
-            let pt = bind_pattern(g.prog, e, p, kid(arm, 0), sx.t, env, conds)
+            let pt = bind_pattern(&g, e, p, kid(arm, 0), sx.t, env, conds)
             if !pt.ok {
                 unported(&g, "an unknown variant")
                 return t2("0", "Int")
@@ -8680,7 +8705,7 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
             decreases len(s.kids) - j
         {
             let arm_n = parse.node(p, s.kids[j])
-            let pt = bind_pattern(g.prog, e, p, kid(arm_n, 0), sx.t, st.env, prior)
+            let pt = bind_pattern(&g, e, p, kid(arm_n, 0), sx.t, st.env, prior)
             if !pt.ok {
                 unported(&g, "an unknown variant")
                 return one(st)

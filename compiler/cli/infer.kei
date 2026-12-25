@@ -221,7 +221,8 @@ fn add_name(xs: [Str], n: Str) -> [Str] {
 // The names a pattern `(Variant a b)` binds.
 fn pattern_binds(c: Core, p: Int, out: [Str]) -> [Str] {
     var o = out
-    if !is_list(c, p) {
+    // `(= 43)` and `(| p q)` name nothing
+    if !is_list(c, p) || sx_head(c, p) == "=" || sx_head(c, p) == "|" {
         return o
     }
     let ks = kids_of(c, p)
