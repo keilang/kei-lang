@@ -833,7 +833,7 @@ for i in lo..hi
 |---|---|
 | `println(io, x)` | `Int` / `Bool` / `Str` / `[Int]` / `[Bool]` を出力（第 1 引数は `Console` か `Io`） |
 | `to_str(n)` / `from_byte(b)` / `substr(s, lo, hi)` | 文字列の生成（`from_byte` は `0 <= b <= 255`、`substr` は `0 <= lo <= hi <= len(s)` が証明義務） |
-| `len(xs)` | 配列の要素数または文字列（`Str`）のバイト数 |
+| `len(xs)` | 配列の要素数または文字列（`Str`）のバイト数。2^48 以下なので、`len(xs) + 1` はあふれない（[ADR 0166](adr/0166-length-of-arrays-and-strings.md)） |
 | `array(n, v)` | 長さ `n`、全要素 `v` の配列（`n >= 0` が証明義務） |
 | `push(xs, v)` | 末尾に `v` を足した配列。`xs = push(xs, v)` と書くとその場で追記（償却 O(1)） |
 | `old(p)` | `inout` 引数 `p` の呼び出し時の値（契約の中だけ。`ensures`・`invariant`・`assert` など） |

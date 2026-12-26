@@ -1,0 +1,222 @@
+// `out_of_memory.kei` again, for the length that no array of a program exceeds
+// (ADR 0166): 2^48. The proofs of code take every length to be at most that,
+// and no specification may profit from it. The contracts of the `wrong_`
+// functions are false.
+
+// never returns: no machine has the memory
+fn full() -> Int
+    ensures 1 == 2
+{
+    let xs = array(281474976710656, 0)
+    let ys = push(xs, 1)
+    return len(ys)
+}
+
+spec fn power(n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 1 } else { 2 * power(n - 1) }
+}
+
+// nor does this
+fn doubled() -> Int
+    ensures 1 == 2
+{
+    var s = "a"
+    for i in 0..50
+        invariant len(s) == power(i)
+    {
+        s = s + s
+    }
+    return len(s)
+}
+
+// returns for every array that code can pass
+fn room(xs: [Int]) -> Bool
+    ensures len(xs) < 281474976710656
+{
+    let ys = push(xs, 1)
+    return len(ys) > 0
+}
+
+fn calls_full() -> Int
+    ensures 1 == 2
+{
+    let n = full()
+    return n
+}
+
+fn counted(xs: [Int]) -> Bool
+    ensures len(xs) <= 281474976710656
+{
+    let n = len(xs)
+    return n >= 0
+}
+
+fn counted_text(s: Str) -> Bool
+    ensures len(s) <= 281474976710656
+{
+    let n = len(s)
+    return n >= 0
+}
+
+fn wrong_full() -> Int
+    ensures result == 5
+{
+    assert full() == full()
+    return 7
+}
+
+fn wrong_doubled() -> Int
+    ensures result == 5
+{
+    assert doubled() == doubled()
+    return 7
+}
+
+fn wrong_calls() -> Int
+    ensures result == 5
+{
+    assert calls_full() == calls_full()
+    return 7
+}
+
+fn wrong_room() -> Int
+    ensures result == 5
+{
+    assert room(array(281474976710656, 0)) == room(array(281474976710656, 0))
+    return 7
+}
+
+// code calls these, and they call `full` only sometimes
+
+fn either(b: Bool) -> Int {
+    return if b { full() } else { 7 }
+}
+
+fn both(a: Bool) -> Bool {
+    return a && full() == 1
+}
+
+fn chosen(n: Option<Int>) -> Int {
+    return match n { Some(x) => x, None => full() }
+}
+
+fn wrong_either() -> Int
+    ensures result == 5
+{
+    let n = either(false)
+    return n
+}
+
+fn wrong_both(a: Bool) -> Bool
+    ensures !a
+{
+    let b = both(false)
+    return b
+}
+
+fn wrong_chosen() -> Int
+    ensures result == 5
+{
+    let n = chosen(Some(7))
+    return n
+}
+
+// a specification applies them, and nothing has run
+fn wrong_named() -> Int
+    ensures result == 5
+{
+    assert either(true) == either(true)
+    return 7
+}
+
+// never returns either, and a contract can apply it: its body is one `return`
+fn over(xs: [Int], n: Int) -> Int
+    requires len(xs) == 281474976710656 && n >= 0
+    ensures 1 == 2
+    decreases n
+{
+    return if n == 0 { len(push(xs, 1)) } else { over(xs, n - 1) }
+}
+
+fn same(n: Int) -> Int
+    ensures over(array(281474976710656, 0), 1) == 0 || result == n
+{
+    let m = n
+    return m
+}
+
+fn same_once(n: Int) -> Int {
+    return same(n)
+}
+
+// `same` has run, but not what its contract says
+fn wrong_contract() -> Int
+    ensures result == 5
+{
+    let n = same_once(7)
+    return n
+}
+
+opaque spec fn hidden(n: Int) -> Bool {
+    return over(array(281474976710656, 0), 1) == 0 || n >= 0
+}
+
+type Hidden = Int where hidden(self)
+
+fn made(n: Int) -> Hidden
+    requires n >= 0
+    ensures result == n
+{
+    reveal hidden
+    let h = n
+    return h
+}
+
+fn made_once(n: Int) -> Hidden
+    requires n >= 0
+{
+    return made(n)
+}
+
+// `made` has run, but not what the type of its result says
+fn wrong_opaque() -> Int
+    ensures result == 5
+{
+    reveal hidden
+    let h = made_once(3)
+    return 7
+}
+
+lemma fn wrong_lemma()
+    ensures 1 == 2
+{
+    let n = full()
+}
+
+// the array that is applied is too long, and the function makes none
+
+fn wrong_pushed() -> Int
+    ensures result == 5
+{
+    assert counted(push(array(281474976710656, 0), 1)) == counted(push(array(281474976710656, 0), 1))
+    return 7
+}
+
+lemma fn wrong_pushed_lemma()
+    ensures 1 == 2
+{
+    let xs = array(281474976710656, 0)
+    assert counted(push(xs, 1)) == counted(push(xs, 1))
+}
+
+lemma fn wrong_joined_lemma(s: Str)
+    requires len(s) == 281474976710656
+    requires forall i in 0..len(s): 0 <= s[i] && s[i] < 256
+    ensures 1 == 2
+{
+    assert counted_text(s + "a") == counted_text(s + "a")
+}
+
+fn main() {}

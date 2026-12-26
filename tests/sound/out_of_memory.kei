@@ -75,6 +75,22 @@ fn wrong_doubled() -> Int
     return 7
 }
 
+// nor does this, without a `push`: the runtime makes no array so long
+fn filled(n: Int) -> Int
+    requires n > 281474976710656
+    ensures 1 == 2
+{
+    let xs = array(n, 0)
+    return len(xs)
+}
+
+fn wrong_filled() -> Int
+    ensures result == 5
+{
+    assert filled(9223372036854775807) == filled(9223372036854775807)
+    return 7
+}
+
 fn wrong_calls() -> Int
     ensures result == 5
 {

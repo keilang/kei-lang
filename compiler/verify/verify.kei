@@ -920,9 +920,10 @@ fn has_int(xs: [Int], x: Int) -> Bool {
 // The functions that a body calls, and what running it can do.
 //
 // grows: it makes a string or an array longer than those it is given: it
-// pushes an element, joins strings, or calls a function that does. A machine
-// has no memory for more than an Int can count, so the proofs of code take
-// every length to fit 64 bits: where one does not, the code ended before.
+// pushes an element, joins strings, makes an array of a length that is not
+// plainly small, or calls a function that does. The runtime makes none longer
+// than `max_len`, so the proofs of code take every length to be at most that:
+// where one is not, the code ended before.
 // Nothing ends a specification that applies the function, and there it need
 // not have a value that meets its `ensures`.
 //
@@ -996,6 +997,13 @@ fn holds_text_or_array(g: Prog, t: Str) -> Bool {
     return len(ps) > 100000
 }
 
+// Whether node k is plainly a length that an array of the code can have: that
+// of a value that the code holds, or a number.
+fn fits_memory(p: parse.P, k: Int) -> Bool {
+    let n = parse.node(p, k)
+    return (n.kind == "call" && n.text == "len") || (n.kind == "int" && n.num <= 281474976710656)
+}
+
 // The type of the value of node k of a checked body, or "" where it has none
 // or is not known here. `names` are the names in scope with their types. What
 // running the node does is added to `runs`: `+` joins strings unless what it
@@ -1046,7 +1054,7 @@ fn value_type(g: Prog, p: parse.P, k: Int, inout names: [Bind], inout runs: Runs
             runs.calls = push(runs.calls, f)
             return g.fns[f].ret
         }
-        if n.text == "push" {
+        if n.text == "push" || (n.text == "array" && !fits_memory(p, kid(n, 0))) {
             runs.grows = true
         }
     }
@@ -2836,8 +2844,15 @@ fn new_literal(inout g: G, text: Str) -> Int {
     return j
 }
 
+// The most elements that an array, or bytes that a string, has in a running
+// program: 2^48 (ADR 0166). The runtime ends the program with "out of memory"
+// before that (KEI_CAP_MAX in runtime/core.c).
+fn max_len() -> Str {
+    return "281474976710656"
+}
+
 // That t, a string (`an` is "Str") or an array of sort `an`, has a length:
-// it is not negative and, for a value of the code, an Int.
+// it is not negative and, for a value of the code, at most `max_len`.
 fn length_fact(math: Bool, an: Str, t: Str) -> Str {
     var len_t = "(ln_"
     len_t = len_t + an
@@ -2847,7 +2862,7 @@ fn length_fact(math: Bool, an: Str, t: Str) -> Str {
     if math {
         return "(<= 0 " + len_t + ")"
     }
-    return "(and (<= 0 " + len_t + ") (<= " + len_t + " 9223372036854775807))"
+    return "(and (<= 0 " + len_t + ") (<= " + len_t + " " + max_len() + "))"
 }
 
 // The facts that a value t of type ty satisfies (see G.math and G.whole).
@@ -3167,7 +3182,7 @@ fn push_type_facts_ex(inout g: G, inout assume: [Int], ty: Str, t: Str, syms: [I
         }
         var b2 = "(<= (ln_Str "
         b2 = b2 + t
-        b2 = b2 + ") 9223372036854775807)"
+        b2 = b2 + ") " + max_len() + ")"
         push_sel_bound_with(&g, &assume, b2, syms, ls, dat)
         var ds = sels
         insert_str_in(&ds, "dat_Str")
@@ -3192,7 +3207,7 @@ fn push_type_facts_ex(inout g: G, inout assume: [Int], ty: Str, t: Str, syms: [I
             b2 = b2 + lna
             b2 = b2 + " "
             b2 = b2 + t
-            b2 = b2 + ") 9223372036854775807)"
+            b2 = b2 + ") " + max_len() + ")"
             push_sel_bound_with(&g, &assume, b2, syms, ls, dat)
         }
         let q = g.qdepth
@@ -4480,8 +4495,8 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             let def = intern(&g, "(= " + c + " (str_cat " + a.t + " " + b.t + "))", cid, false, false, array(1, "dat_Str"))
             assume = push(assume, def)
             push_def(&g, &assume, cid, "(= (ln_Str " + c + ") (+ (ln_Str " + a.t + ") (ln_Str " + b.t + ")))")
-            // a result longer than memory cannot exist: the runtime aborts first
-            push_type_fact(&g, &assume, "(<= (ln_Str " + c + ") 9223372036854775807)")
+            // the runtime makes no longer one
+            push_type_fact(&g, &assume, "(<= (ln_Str " + c + ") " + max_len() + ")")
             return t2(c, "Str")
         }
         if tbase(g.prog, a.ty) == "F64" {
@@ -6506,7 +6521,7 @@ fn known_type(g: G, t: Str) -> Str {
 // able to make: where those satisfy their types, so does the value of k, as a
 // type without a `where`. There are none if k is built, without arithmetic,
 // from values that satisfy their types. (To join strings that the code holds
-// is no arithmetic: no memory holds as many as an Int can count. See
+// is no arithmetic: their lengths add up to less than `max_len`. See
 // `held`.) `reads` is set if what it reads, such as `xs[i]`, has to be within
 // bounds too.
 fn unmade(g: G, u: Int, k: Int, env: [Bind], inout reads: Bool, fuel: Int) -> [Int]
@@ -6545,7 +6560,7 @@ fn unmade(g: G, u: Int, k: Int, env: [Bind], inout reads: Bool, fuel: Int) -> [I
         joins = tbase(g.prog, t) == "Str"
     }
     let pushes = n.kind == "call" && n.text == "push"
-    if (joins || pushes) && !held(g, p, k, env, fuel - 1) {
+    if (joins || pushes) && !(leaves(p, k, fuel - 1) <= 32 && held(g, p, k, env, fuel - 1)) {
         return [k]
     }
     let builds = pushes || (n.kind == "call" && (n.text == "old" || variant_of(g.prog, n.text).e >= 0))
@@ -6571,10 +6586,25 @@ fn unmade(g: G, u: Int, k: Int, env: [Bind], inout reads: Bool, fuel: Int) -> [I
     return out
 }
 
-// Whether the string or array that is the value of node k is plainly made of a
-// few that the code holds at this point, so that its length fits 64 bits. One
-// that only a specification speaks of, such as `array(n, 0)` or a variable of
-// a lemma, can be longer than any memory.
+// How many values are joined by `+` and `push` at node k.
+fn leaves(p: parse.P, k: Int, fuel: Int) -> Int
+    requires fuel >= 0
+    ensures 1 <= result && result <= 1000000
+    decreases fuel
+{
+    let n = parse.node(p, k)
+    if fuel == 0 || !(n.kind == "bin" && n.text == "+" || n.kind == "call" && n.text == "push") {
+        return 1
+    }
+    let all = leaves(p, kid(n, 0), fuel - 1) + leaves(p, kid(n, 1), fuel - 1)
+    return if all > 1000000 { 1000000 } else { all }
+}
+
+// Whether the string or array that is the value of node k is plainly made of
+// values that the code holds at this point. The runtime holds none of more
+// than 2^43 elements, so up to 32 of them (`leaves`) have at most `max_len`
+// together. A value that only a specification speaks of, such as `array(n, 0)`
+// or a variable of a lemma, can be longer.
 fn held(g: G, p: parse.P, k: Int, env: [Bind], fuel: Int) -> Bool
     requires fuel >= 0
     decreases fuel
@@ -6739,8 +6769,8 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             let cid = next_id(g)
             let c = fresh_const(&g, "psh", at)
             push_def(&g, &assume, cid, "(= " + c + " " + t + ")")
-            // longer than memory is impossible: the runtime aborts first
-            push_type_fact(&g, &assume, "(<= (ln_" + an + " " + c + ") 9223372036854775807)")
+            // the runtime makes no longer one
+            push_type_fact(&g, &assume, "(<= (ln_" + an + " " + c + ") " + max_len() + ")")
             return t2(c, at)
         }
         return t2(t, at)
@@ -6761,6 +6791,8 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         }
         if !inspec {
             vc(&g, "array length is non-negative", n.line, n.col, assume, "(>= " + targs[0].t + " 0)")
+            // the runtime makes no longer one
+            push_type_fact(&g, &assume, "(<= " + targs[0].t + " " + max_len() + ")")
         }
         let an = arr_name(g.prog, et)
         return t2("(mk_" + an + " ((as const (Array Int " + sort(g.prog, et) + ")) " + targs[1].t + ") " + targs[0].t + ")", "[" + et + "]")

@@ -283,7 +283,7 @@ fn main(io: Io) {
 
 ### Arrays
 
-`[3, 1, 4]` is a literal; `[]` takes its type from where it is used (`var xs: [Int] = []`). `array(n, v)` has `n` copies of `v` (`n >= 0` is an obligation). `xs[i]` and `xs[i] = v` need `0 <= i < len(xs)`. `push(xs, v)` returns the array with `v` appended; `xs = push(xs, v)` appends in place in amortized O(1). Assigning an array copies it (lazily).
+`[3, 1, 4]` is a literal; `[]` takes its type from where it is used (`var xs: [Int] = []`). `array(n, v)` has `n` copies of `v` (`n >= 0` is an obligation). `xs[i]` and `xs[i] = v` need `0 <= i < len(xs)`. `push(xs, v)` returns the array with `v` appended; `xs = push(xs, v)` appends in place in amortized O(1). Assigning an array copies it (lazily). No array or string is longer than 2^48.
 
 ### Fixed-width integers
 
@@ -851,7 +851,7 @@ Bundled with the compiler; everything is proved except the calls of the OS and t
 | Package | Contents |
 |---|---|
 | `std/core` | `Option`, `Result` (prelude), `unwrap_or`, `ok_or`, `ok`, `some_or`; `Byte`, `U16`, `U32`, `I32`, `U64` (prelude) |
-| `std/math` | `Nat`, `abs`, `min`, `max`, `clamp`, `checked_add` (`Option<Int>`), `saturating_add` (for counters), `gcd` |
+| `std/math` | `Nat`, `abs`, `min`, `max`, `clamp`, `checked_add` (`Option<Int>`), `saturating_add`, `gcd` |
 | `std/arrays` | `sorted`, `sorted_by`, `is_permutation`, `occurrences` (spec), `sort`, `sort_by_key`, `contains_spec` (spec), `contains`, `index_of` (`Option<Int>`), `fill`, `slice`, `concat`, `map`, `filter`, `fold`, `any`, `all`, `par_map`, `count_where`, `folded` (spec) |
 | `std/strings` | `has_prefix`, `index` (`Option<Int>`), `contains`, `count`, `split`, `cut`, `join`, `trim_space`, `trim_prefix`, `fields`, `replace_all`, `to_lower`, `to_upper`, `equal_fold`, `repeat` |
 | `std/strconv` | `parse_int`, `parse_float` (strict, `Result`), `format_int`, `parse_bool`, `quote`, `unquote` |
@@ -861,7 +861,7 @@ Bundled with the compiler; everything is proved except the calls of the OS and t
 | `std/json` | `Json` (`Null`, `Bool`, `Num` keeping the number's text, `Text`, `Arr`, `Obj`), `parse` (strict), `encode`, `decode`, `to_json`, `from_json`, `schema`, `describe`, `get`, `at`, `size`, `as_str`, `as_bool`, `as_int`, `int`, `number`, `equal` |
 | `std/cli` | `let a: Result<Args, cli.Stop> = cli.parse("prog", os.args(io))` reads arguments into a struct that declares `Json`: fields by position, `Option` and `Bool` as `--name`, an enum with payloads as commands; `--help` shows the comments; `cli.stop(io, s)` ends |
 | `std/log` | `log.info(io, l, "started", [log.field("port", p)])` writes one line to standard error (`debug`, `info`, `warn`, `error`); `log.new(log.Info, log.Text)` or `log.Lines` (JSON); needs `log.Output` (`Console + Clock`) |
-| `std/encoding` | hex, base64 (padded), base64url (unpadded), `is_utf8`/`utf8_error`, percent encoding; decoders return `Result<Str, DecodeError>` and reject non-canonical input |
+| `std/encoding` | hex, base64 (padded), base64url (unpadded), `is_utf8`/`utf8_error`, percent encoding; decoders return `Result<Str, DecodeError>` |
 | `std/path` | `clean`, `join`, `join_all`, `split`, `base`, `dir`, `ext`, `is_abs`, `local` (`LocalPath` that cannot escape with `..`) |
 | `std/fs` | `read`, `lines` with `next_line(io, &ls)` (`None` at the end; nothing to close), `read_at`, `write`, `append`, `stat`, `is_file`, `is_dir`, `mkdir`, `mkdir_all`, `remove`, `rename`, `list`, `describe`; all take `Fs` and return `Result<_, fs.Error>` |
 | `std/time` | `unix_seconds`, `unix_millis`, `monotonic_millis`, `sleep_millis` (`Clock`); `utc`, `unix_of`, `weekday`, `format`, `parse` (strict RFC 3339) |

@@ -1,0 +1,5 @@
+// The longest array that the proofs allow is one that no program can make.
+fn main(io: Io) {
+    let xs = array(281474976710656, 0)
+    println(io, len(xs) + 1)
+}

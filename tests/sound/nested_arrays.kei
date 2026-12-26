@@ -136,7 +136,7 @@ fn wrong_grow(m: [[Int]]) -> [[Int]]
 fn wrong_full(m: [[Int]]) -> Int
     ensures 1 == 2
 {
-    let g = push(m, array(9223372036854775807, 0))
+    let g = push(m, array(281474976710656, 0))
     return len(g)
 }
 

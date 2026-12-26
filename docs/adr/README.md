@@ -167,6 +167,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0163](0163-calls-that-change-a-variable-inside-expressions.md) | 変数を変える呼び出しを式の途中に書く | 採用 |
 | [0164](0164-public-functions-of-std-before-v1.md) | v1.0 の前に std の公開関数を見直す | 採用 |
 | [0165](0165-entry-values-inside-a-body.md) | 関数の本体の中で入ったときの値を使う | 採用 |
+| [0166](0166-length-of-arrays-and-strings.md) | 配列と文字列の長さは 2^48 以下 | 採用 |
 | [0170](0170-compile-only-what-changed.md) | 大きなプログラムは、変わった部分の C だけをコンパイルし直す | 採用 |
 
 ## 書き方

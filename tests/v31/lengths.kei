@@ -1,0 +1,39 @@
+// What adds a little to a length does not overflow: no array and no string has
+// more than 2^48 elements (ADR 0166). `wrong` fails on purpose.
+
+pub fn next(xs: [Int]) -> Int
+    ensures result == len(xs) + 1
+{
+    return len(xs) + 1
+}
+
+pub fn left(xs: [Int], i: Int) -> Int
+    requires 0 <= i && i < len(xs)
+    ensures result == 2 * i + 1
+{
+    return 2 * i + 1
+}
+
+pub fn both(a: Str, b: Str, ys: [Str]) -> Int
+    ensures result == (len(a) + len(b) + len(ys)) * 8
+{
+    return (len(a) + len(b) + len(ys)) * 8
+}
+
+pub fn made(n: Int) -> Int
+    requires n >= 0
+{
+    let xs = array(n, 0)
+    return n + 1
+}
+
+pub fn joined(a: Str) -> Int
+    ensures result > 0
+{
+    let s = a + a + a
+    return len(s) + 1
+}
+
+pub fn wrong(xs: [Int]) -> Int {
+    return len(xs) * 40000
+}
