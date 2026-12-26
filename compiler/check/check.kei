@@ -3467,6 +3467,28 @@ fn pattern(inout c: Ck, en: Str, pk: Int, k: Int) -> Frame {
     return frame()
 }
 
+// Says at k that `name` is no variant of the enum en. The variants of an
+// imported enum are written with its package.
+fn no_variant(inout c: Ck, k: Int, name: Str, en: Str) {
+    let msg = q(as_written(c, name)) + " is not a variant of " + q(en)
+    let pkg = package_of(en)
+    let e = enum_inst(c.prog, en)
+    if variant_index(e, pkg + "." + name) < 0 {
+        err(&c, "K0201", k, msg)
+        return
+    }
+    var from = 0
+    for i in 0..len(pkg)
+        invariant 0 <= from && from <= i
+    {
+        if pkg[i] == '/' {
+            from = i + 1
+        }
+    }
+    let to = substr(pkg, from, len(pkg)) + "." + name
+    errh(&c, "K0201", k, msg, "write " + q(to) + ": a variant of an imported enum is written with its package")
+}
+
 fn one_pattern(inout c: Ck, en: Str, pk: Int, k: Int) -> Frame {
     let pn = nd(c, pk)
     if pn.kind == "wild" {
@@ -3491,8 +3513,7 @@ fn one_pattern(inout c: Ck, en: Str, pk: Int, k: Int) -> Frame {
     let e = enum_inst(c.prog, en)
     let vi = variant_index(e, pn.text)
     if vi < 0 {
-        let shown = as_written(c, pn.text)
-        err(&c, "K0201", k, q(shown) + " is not a variant of " + q(en))
+        no_variant(&c, pk, pn.text, en)
         return frame()
     }
     record_variant(&c, pk, pn.text, en)
@@ -3838,8 +3859,7 @@ fn expr0(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
         if en != "" {
             let e = enum_inst(c.prog, en)
             if variant_index(e, n.text) < 0 {
-                let shown = as_written(c, n.text)
-                err(&c, "K0201", k, q(shown) + " is not a variant of " + q(en))
+                no_variant(&c, k, n.text, en)
             } else {
                 record_variant(&c, k, n.text, en)
             }

@@ -609,8 +609,9 @@ fn uses_prelude(parsed: [parse.P], info: PkgInfo) -> Bool {
             if n.kind == "call" && (is_wrap(n.text) || is_u64_fn(n.text)) {
                 return true
             }
-            // so does receiving on a channel
-            if n.kind == "recv" {
+            // so does receiving on a channel, and so does `t.await` in a scope
+            // that can cancel its tasks
+            if n.kind == "recv" || (n.kind == "scope" && n.aux == "cancels") {
                 return true
             }
             k = k + 1
