@@ -141,6 +141,16 @@ pub struct Child {
     id: Int,
 }
 
+// No program, to hold the place of one until it is started.
+pub fn no_child() -> Child {
+    return Child { id: -1 }
+}
+
+// Whether `start` could start it.
+pub fn started(c: Child) -> Bool {
+    return c.id >= 0
+}
+
 // What a child wrote in reply to `exchange`: its output up to the line that
 // ends the answer (`Answer`), or, if it ended its output before that line,
 // all it wrote (`Ended`).
@@ -151,7 +161,7 @@ pub enum Reply {
 
 // Starts a program (searched in PATH) with arguments, its standard input
 // and output connected to this program and its standard error inherited.
-// The child's id is -1 if it could not be started.
+// `started` says whether it could be.
 pub fn start(proc: Proc, argv: [Str]) -> Child {
     let id = sys_child_start(proc, argv)
     return Child { id: id }

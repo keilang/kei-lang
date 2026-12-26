@@ -1,0 +1,57 @@
+// The same box, made in another way: every other value is in an array of its
+// own.
+pub opaque struct Box<T> {
+    even: [T],
+    odd: [T],
+} where len(self.odd) <= len(self.even) && len(self.even) <= len(self.odd) + 1
+
+pub fn new<T>() -> Box<T>
+    ensures size(result) == 0
+{
+    return Box { even: [], odd: [] }
+}
+
+pub fn size<T>(b: Box<T>) -> Int
+    ensures 0 <= result
+{
+    return len(b.even) + len(b.odd)
+}
+
+pub fn at<T>(b: Box<T>, i: Int) -> T
+    requires 0 <= i && i < size(b)
+{
+    return if i % 2 == 0 { b.even[i / 2] } else { b.odd[i / 2] }
+}
+
+pub fn add<T>(inout b: Box<T>, x: T)
+    ensures size(b) == size(old(b)) + 1
+    ensures at(b, size(old(b))) == x
+    ensures forall i in 0..size(old(b)): at(b, i) == at(old(b), i)
+{
+    if len(b.even) == len(b.odd) {
+        b.even = push(b.even, x)
+    } else {
+        b.odd = push(b.odd, x)
+    }
+}
+
+// The values for which `keep` says yes, in the same order.
+pub fn only<T>(b: Box<T>, keep: fn(T) -> Bool) -> Box<T>
+    ensures size(result) <= size(b)
+{
+    var out: Box<T> = new()
+    for i in 0..size(b)
+        invariant size(out) <= i
+    {
+        let x = at(b, i)
+        if keep(x) {
+            add(&out, x)
+        }
+    }
+    return out
+}
+
+// Whether every value has its place.
+pub opaque spec fn tidy(b: Box<Int>) -> Bool {
+    return len(b.odd) <= len(b.even)
+}

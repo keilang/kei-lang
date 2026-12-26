@@ -13,7 +13,7 @@ import "std/x509"
 
 fn connect(io: Io, host: Str, port: Int, trust: Str) -> Result<tls.Conn, Str>
     requires 0 <= port && port <= 65535
-    ensures match result { Ok(c) => tls.session_ok(c.session), _ => true }
+    ensures match result { Ok(c) => tls.session_ok(tls.session(c)), _ => true }
 {
     if strings.has_prefix(trust, "root=") {
         let der = core.ok_or(encoding.hex_decode(substr(trust, 5, len(trust))), "")
@@ -40,7 +40,7 @@ fn main(io: Io) {
     match d {
         Ok(conn) => {
             var c = conn
-            os.eprint(io, "key exchange: " + tls.key_exchange(c.session) + "\n")
+            os.eprint(io, "key exchange: " + tls.key_exchange(tls.session(c)) + "\n")
             match tls.write(io, &c, a[3] + "\n", 5000) {
                 Ok(_) => {}
                 Err(e) => {
@@ -50,7 +50,7 @@ fn main(io: Io) {
             }
             var done = false
             while !done
-                invariant tls.session_ok(c.session)
+                invariant tls.session_ok(tls.session(c))
                 decreases *
             {
                 let r = tls.read(io, &c, 5000)
@@ -69,6 +69,9 @@ fn main(io: Io) {
                 }
             }
             tls.shutdown(io, &c)
+            if tls.write(io, &c, "late", 0) is Ok {
+                os.print(io, "sent on a closed connection\n")
+            }
             os.print(io, "closed\n")
         }
         Err(why) => {

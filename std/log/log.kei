@@ -58,7 +58,7 @@ pub struct Field {
 } where !reserved(self.name)
 
 // Which events to write, how, and the values that all of them have.
-pub struct Logger {
+pub opaque struct Logger {
     level: Level,
     format: Format,
     fields: [Field],

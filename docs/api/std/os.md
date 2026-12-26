@@ -31,6 +31,8 @@ part of the trusted base listed by `kei cert`.
 - [`run_io`](#run_io)
 - [`read_line`](#read_line)
 - [`read_bytes`](#read_bytes)
+- [`no_child`](#no_child)
+- [`started`](#started)
 - [`start`](#start)
 - [`exchange`](#exchange)
 - [`stop`](#stop)
@@ -268,6 +270,26 @@ length of a message before it (such as `Content-Length:`) needs. It reads
 from the same buffer as `read_line`, so a header line and the body after
 it can be read in turn. Standard output is flushed first.
 
+### `no_child`
+
+```kei
+pub fn no_child() -> Child {
+    return Child { id: -1 }
+}
+```
+
+No program, to hold the place of one until it is started.
+
+### `started`
+
+```kei
+pub fn started(c: Child) -> Bool {
+    return c.id >= 0
+}
+```
+
+Whether `start` could start it.
+
 ### `start`
 
 ```kei
@@ -276,7 +298,7 @@ pub fn start(proc: Proc, argv: [Str]) -> Child
 
 Starts a program (searched in PATH) with arguments, its standard input
 and output connected to this program and its standard error inherited.
-The child's id is -1 if it could not be started.
+`started` says whether it could be.
 
 ### `exchange`
 

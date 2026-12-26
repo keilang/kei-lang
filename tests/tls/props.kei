@@ -185,10 +185,35 @@ property roots_client_survives_any_input(a: Str, b: Str)
 
 // ---- the server
 
-// A server identity with an Ed25519 key; the certificate bytes are not
-// examined by a pinned client.
+// A certificate for the Ed25519 key whose seed is SHA-256("server key"),
+// signed with that key (made with Python's `cryptography`). A pinned client
+// does not look at it.
+fn ed_cert() -> Str {
+    return "-----BEGIN CERTIFICATE-----\n"
+        + "MIHqMIGdoAMCAQICAQEwBQYDK2VwMBYxFDASBgNVBAMMC2tlaS5leGFtcGxlMB4X\n"
+        + "DTI1MDEwMTAwMDAwMFoXDTM1MDEwMTAwMDAwMFowFjEUMBIGA1UEAwwLa2VpLmV4\n"
+        + "YW1wbGUwKjAFBgMrZXADIQCsUSnrTqSHnT24KLsCdsGTTMv49HzBZWAH6n5bNAej\n"
+        + "AaMQMA4wDAYDVR0TAQH/BAIwADAFBgMrZXADQQBiIVuw5sZtOiz7gROTyvLa0HWE\n"
+        + "M0g7BRDZdGqvzYr547ayT5SIHfaFJ7oyIjeNE4hWIIMZ1QPCSPqIdgSzbj8C\n"
+        + "-----END CERTIFICATE-----\n"
+}
+
+// Not reached: `kei test` checks the `requires`.
+fn refused(e: Str) -> Never
+    requires false
+    decreases len(e)
+{
+    refused(e)
+}
+
+// The server identity with that key, in a PKCS#8 block (RFC 8410).
 fn ed_identity() -> tls.Identity {
-    return tls.Identity { chain: ["not a certificate"], key: x509.Ed25519Secret(crypto.sha256("server key")) }
+    let der = bytes("302e020100300506032b657004220420") + crypto.sha256("server key")
+    let key = "-----BEGIN PRIVATE KEY-----\n" + encoding.base64_encode(der) + "\n-----END PRIVATE KEY-----\n"
+    match tls.identity(ed_cert(), key) {
+        Ok(id) => { return id }
+        Err(e) => { refused(e) }
+    }
 }
 
 fn fresh_server() -> tls.Session {

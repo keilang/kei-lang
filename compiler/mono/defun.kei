@@ -456,6 +456,7 @@ fn lift(inout units: [load.Unit], u: Int, lk: Int, inout st: Df) -> Str
     let el = add_node(&nodes, mk("ensures", "", ln.line, ln.col, array(0, 0)))
     var f = mk("fn", name, ln.line, ln.col, [pl, kid_of(ln, 1), kid_of(ln, 2), el, -1, kid_of(ln, 3)])
     f.aux = "function"
+    f.num = ln.num
     let fk = add_node(&nodes, f)
     p.nodes = nodes
     p.decls = push(p.decls, fk)
@@ -505,6 +506,8 @@ fn pre_of(inout units: [load.Unit], name: Str, inout st: Df) -> Str
     let el = add_node(&nodes, mk("ensures", "", fnode.line, fnode.col, array(0, 0)))
     var s = mk("fn", pname, fnode.line, fnode.col, [kid_of(fnode, 0), ret, rl, el, -1, body])
     s.aux = "spec"
+    // it is what the contract is
+    s.num = if parse.contract_inside(fnode) { 6 } else { 0 }
     let sk = add_node(&nodes, s)
     p.nodes = nodes
     p.decls = push(p.decls, sk)

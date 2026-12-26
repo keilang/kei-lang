@@ -533,7 +533,7 @@ pub enum Phase {
 // if its certificate chain leads to one of `roots` and is valid for `host`
 // at `now`, or, for a pinned client, if it proves possession of the pinned
 // Ed25519 key; there is no way to skip that check.
-pub struct Session {
+pub opaque struct Session {
     phase: Phase,
     // our X25519 secret and the pinned server key (zeros unless pinned)
     secret: Secret<Str>,
@@ -1135,7 +1135,7 @@ fn on_certificate(c: Session, msg: Str, body: Str) -> Session
                         Err(why) => { return failed(c, why) }
                         Ok(depth) => {
                             var d = c
-                            d.key = chain[0].key
+                            d.key = x509.cert_key(chain[0])
                             d.transcript = c.transcript + msg
                             d.phase = WaitVerify
                             return d
@@ -1275,7 +1275,7 @@ fn on_post_handshake(c: Session, t: Int, body: Str) -> Step
 // What a server presents: its certificate chain (DER, leaf first) and the
 // private key of the leaf. Build it with `identity`, which checks that the
 // two belong together.
-pub struct Identity { chain: [Str], key: x509.PrivateKey }
+pub opaque struct Identity { chain: [Str], key: x509.PrivateKey }
 
 fn scheme_rsa_pss() -> Int {
     return 2052
@@ -1834,7 +1834,13 @@ pub capability Handshake = Transport + Rand
 pub capability TrustStore = Fs + Env
 
 // A TLS connection over TCP: the socket and the session state.
-pub struct Conn { tcp: net.Conn, session: Session }
+pub opaque struct Conn { tcp: net.Conn, session: Session }
+
+// The session of a connection, for what was agreed on: `key_exchange`,
+// `server_name`.
+pub fn session(c: Conn) -> Session {
+    return c.session
+}
 
 fn left_ms(io: Clock, deadline: Int) -> Int
     ensures 0 <= result
@@ -1910,7 +1916,7 @@ fn pump(io: Transport, inout c: Conn, deadline: Int) -> Str
 // TCP connection included, must finish within `timeout_ms` milliseconds.
 pub fn dial(io: Handshake, host: Str, port: Int, roots: [x509.Cert], timeout_ms: Int) -> Result<Conn, Str>
     requires 0 <= port && port <= 65535 && 0 <= timeout_ms && timeout_ms <= 3600000
-    ensures match result { Ok(c) => session_ok(c.session), _ => true }
+    ensures match result { Ok(c) => session_ok(session(c)), _ => true }
 {
     if len(host) > 255 || len(host) == 0 {
         return Err("bad host name")
@@ -1993,7 +1999,7 @@ pub fn roots_of(pem: Str) -> Result<[x509.Cert], Str> {
 // (its Ed25519 public key); the certificate it sends is not examined.
 pub fn dial_pinned(io: Handshake, host: Str, port: Int, pin: Str, timeout_ms: Int) -> Result<Conn, Str>
     requires 0 <= port && port <= 65535 && 0 <= timeout_ms && timeout_ms <= 3600000
-    ensures match result { Ok(c) => session_ok(c.session), _ => true }
+    ensures match result { Ok(c) => session_ok(session(c)), _ => true }
 {
     if len(pin) != 32 || len(host) > 255 {
         return Err("bad pin or host name")
@@ -2046,7 +2052,7 @@ fn handshake_on(io: Transport, tcp: net.Conn, st: Start, deadline: Int) -> Resul
 // the socket is closed (after an alert, where one can be sent).
 pub fn accept(io: Handshake, tcp: net.Conn, id: Identity, timeout_ms: Int) -> Result<Conn, Str>
     requires 0 <= timeout_ms && timeout_ms <= 3600000
-    ensures match result { Ok(c) => session_ok(c.session), _ => true }
+    ensures match result { Ok(c) => session_ok(session(c)), _ => true }
 {
     let deadline = time.monotonic_millis(io) + timeout_ms
     match server_for(io, id) {
@@ -2084,9 +2090,9 @@ fn handshake_server(io: Transport, tcp: net.Conn, sess: Session, deadline: Int) 
 // them. After an error the connection has failed: part of a record may be on
 // its way, so nothing can follow it, and only `shutdown` is left.
 pub fn write(io: Transport, inout c: Conn, data: Str, timeout_ms: Int) -> Result<Int, Str>
-    requires session_ok(c.session) && 0 <= timeout_ms && timeout_ms <= 3600000
-    ensures session_ok(c.session)
-    ensures match result { Ok(n) => n == len(data), Err(_) => is_done(c.session) }
+    requires session_ok(session(c)) && 0 <= timeout_ms && timeout_ms <= 3600000
+    ensures session_ok(session(c))
+    ensures match result { Ok(n) => n == len(data), Err(_) => is_done(session(c)) }
 {
     let s = seal(c.session, data)
     c.session = s.session
@@ -2104,8 +2110,8 @@ pub fn write(io: Transport, inout c: Conn, data: Str, timeout_ms: Int) -> Result
 // Waits up to `timeout_ms` for application data. `Ok("")` means the peer
 // closed the connection cleanly (close_notify).
 pub fn read(io: Transport, inout c: Conn, timeout_ms: Int) -> Result<Str, Str>
-    requires session_ok(c.session) && 0 <= timeout_ms && timeout_ms <= 3600000
-    ensures session_ok(c.session)
+    requires session_ok(session(c)) && 0 <= timeout_ms && timeout_ms <= 3600000
+    ensures session_ok(session(c))
 {
     let deadline = time.monotonic_millis(io) + timeout_ms
     while len(c.session.app) == 0
@@ -2131,8 +2137,8 @@ pub fn read(io: Transport, inout c: Conn, timeout_ms: Int) -> Result<Str, Str>
 
 // Sends close_notify (best effort) and closes the socket.
 pub fn shutdown(io: Transport, inout c: Conn)
-    requires session_ok(c.session)
-    ensures session_ok(c.session)
+    requires session_ok(session(c))
+    ensures session_ok(session(c))
 {
     let s = close(c.session)
     c.session = s.session

@@ -1,10 +1,10 @@
-// The fields of a map are plain, but its type keeps them right: a map that
-// lost its order cannot be used.
+// A map is an `opaque struct`: nothing outside its package can break its
+// order.
 import "std/strmap"
 
 fn main(io: Io) {
     var m: strmap.Map<Int> = strmap.new()
     strmap.put(&m, "k", 1)
-    m.slots = []
+    m.cap = 0
     println(io, strmap.size(m))
 }

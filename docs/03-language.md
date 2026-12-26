@@ -187,6 +187,43 @@ fn shift(s: Span, d: Int) -> Span
 - 条件には `spec fn` を使えます。`spec fn` は条件を満たさない値についても定義されるので、引数が `Span` でも `s.lo <= s.hi` を使えません。条件を、その構造体自身を中に持つものについて書くと K0244 です。
 - `kei test` が作る入力も、条件を満たす値だけです。`std/strmap` などのマップは、この仕組みで内部の条件を持っています（[ADR 0131](adr/0131-where-on-structs.md)）。
 
+### opaque struct
+
+`pub opaque struct` のフィールドは、その型を作ったパッケージだけのものです。ほかのパッケージは、公開された関数を通して使います。
+
+```kei
+// 0 から数える数。
+pub opaque struct Counter {
+    n: Int,
+} where 0 <= self.n
+
+pub fn start() -> Counter
+    ensures count(result) == 0
+{
+    return Counter { n: 0 }
+}
+
+pub fn count(c: Counter) -> Int
+    ensures 0 <= result
+{
+    return c.n
+}
+
+pub fn step(inout c: Counter)
+    requires count(c) < 1000
+    ensures count(c) == count(old(c)) + 1
+{
+    c.n = c.n + 1
+}
+```
+
+- ほかのパッケージがフィールドを読む・変える、フィールドから値を作ると K0245 です。契約の中でも同じです。
+- 作ったパッケージの中でも、`pub` な関数の契約と、ほかの型の `where` には、フィールドを書けません（K0245）。`count` のように、公開の `spec fn` か、本体が 1 つの `return` の関数で書きます。
+- ほかのパッケージの証明は、契約に書いてあることだけを使います。`count` の本体が `c.n` を返すことも、`where` の中身も使いません。中身を作り替えても契約が同じなら、使う側のコードも証明もそのまま通ります。`where` は、受け取った値を渡すだけなら証明する必要がありません。
+- `Eq`・`Hash`・`Ord`・`Show`・`Json` は持てません（K0238）。`==` は契約の中でだけ使えます。反例には `box.Box { .. }` のように出ます。
+- 中身を使う `opaque spec fn` を `reveal` できるのも、作ったパッケージだけです。その関数から言えることは、`lemma fn` にして公開します。
+- `std` のマップ、接続、証明書などの型は `opaque struct` です（[ADR 0181](adr/0181-opaque-struct.md)）。
+
 `match` は網羅的でなければなりません（K0214）。`_` で残りをまとめて受けられます。
 
 `Int` と `Str` の `match` には、整数・文字・文字列のリテラルを書けます。`_` は必ず要り、同じ値を 2 回書くと K0214 です。`|` で、同じ分岐に進むパターンを並べられます。`|` は列挙型にも使えますが、フィールドに名前は付けられません（`Num(_) | Neg(_)`）。小数、変数の名前、範囲は書けないので、`if` で比べます（[ADR 0162](adr/0162-values-in-patterns.md)）。

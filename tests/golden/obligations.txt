@@ -524,11 +524,12 @@ fn example.com/todo/api.is_json
 fn example.com/todo/api.list
   array length is non-negative 169:30
   loop invariant on entry 172:26
-  loop measure (decreases) is non-negative 173:31
+  specification reads within bounds 172:26
+  loop measure (decreases) is non-negative 173:42
   precondition of `std/intmap.value_at<example.com/todo/api.Todo>` 175:39
   integer overflow 176:15
   loop invariant preserved 172:26
-  loop measure (decreases) strictly decreases 173:31
+  loop measure (decreases) strictly decreases 173:42
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 178:12
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 178:12
   return value satisfies its type 178:5

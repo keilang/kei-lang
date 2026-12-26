@@ -43,7 +43,7 @@ fn serve(io: Io, tcp: net.Conn, id: tls.Identity) {
             let got = tls.read(io, &c, 5000)
             match got {
                 Ok(data) => {
-                    let reply = "echo " + tls.server_name(c.session) + " " + tls.key_exchange(c.session) + ": " + data
+                    let reply = "echo " + tls.server_name(tls.session(c)) + " " + tls.key_exchange(tls.session(c)) + ": " + data
                     match tls.write(io, &c, reply, 5000) {
                         Ok(_) => {}
                         Err(e) => { os.print(io, "write: " + e + "\n") }

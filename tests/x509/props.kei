@@ -6,7 +6,7 @@ import "std/x509"
 // Any input either parses or is refused with a message; nothing fails.
 property parse_is_total(s: Str) {
     match x509.parse(s) {
-        Ok(c) => { assert len(c.tbs) < len(s) }
+        Ok(c) => { let signed = x509.check_signature(c, x509.cert_key(c)) }
         Err(e) => { assert len(e) > 0 }
     }
 }

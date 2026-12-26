@@ -17,7 +17,8 @@ import "github.com/keilang/kei-lang/compiler/parse"
 
 struct Field { name: Str, ty: Str }
 // `tps` are the type parameters of a generic declaration (empty otherwise)
-struct SDecl { name: Str, unit: Int, node: Int, fields: [Field], tps: [Str], pred: Int }
+// closed: an `opaque struct`, whose fields only its package sees (ADR 0181)
+struct SDecl { name: Str, unit: Int, node: Int, fields: [Field], tps: [Str], pred: Int, closed: Bool }
 struct VDecl { name: Str, fields: [Str] }
 struct EDecl { name: Str, unit: Int, node: Int, variants: [VDecl], tps: [Str] }
 struct TDecl { name: Str, unit: Int, node: Int, base: Str, pred: Int }
@@ -116,6 +117,17 @@ struct Ck {
     fname: Str,
     // the package of the declaration being checked, "" for the main one
     pkg: Str,
+    // the function, or the literal of one, that is noted if what is being
+    // checked, its contract or not, uses the fields of an `opaque struct`;
+    // and what to say if it must not, as every package sees it
+    part: Int,
+    in_contract: Bool,
+    shown: Str,
+    // the `reveal`s of another package's functions: the unit and the node of
+    // each and the function
+    reveal_u: [Int],
+    reveal_k: [Int],
+    reveal_f: [Int],
     // the return type of the function being checked
     fn_ret: Str,
     // the expression being checked is a whole statement's value, where `?` is allowed
@@ -250,7 +262,7 @@ fn struct_of(p: parse.P, ui: Int, k: Int) -> SDecl {
         }
         j = j + 1
     }
-    return SDecl { name: n.text, unit: ui, node: k, fields: fs, tps: tps_of(p, k), pred: pred }
+    return SDecl { name: n.text, unit: ui, node: k, fields: fs, tps: tps_of(p, k), pred: pred, closed: parse.looks_inside(n) }
 }
 
 fn enum_of(p: parse.P, ui: Int, k: Int) -> EDecl {
@@ -367,7 +379,7 @@ fn empty_fn() -> FDecl {
 }
 
 fn empty_struct() -> SDecl {
-    return SDecl { name: "", unit: 0, node: -1, fields: array(0, Field { name: "", ty: "" }), tps: array(0, ""), pred: -1 }
+    return SDecl { name: "", unit: 0, node: -1, fields: array(0, Field { name: "", ty: "" }), tps: array(0, ""), pred: -1, closed: false }
 }
 
 fn empty_enum() -> EDecl {
@@ -469,7 +481,7 @@ fn struct_inst(g: Prog, t: Str) -> SDecl {
         fs = push(fs, Field { name: s.fields[j].name, ty: mono.subst(s.fields[j].ty, s.tps, args) })
         j = j + 1
     }
-    return SDecl { name: t, unit: s.unit, node: s.node, fields: fs, tps: array(0, ""), pred: -1 }
+    return SDecl { name: t, unit: s.unit, node: s.node, fields: fs, tps: array(0, ""), pred: -1, closed: s.closed }
 }
 
 // The enum a type names, with the type arguments of an instance substituted.
@@ -1572,7 +1584,9 @@ fn check_aliases(inout c: Ck) {
             err(&c, "K0202", t.node, "refinement types must refine Int, Bool, Str, F64, U64, or another refinement")
         }
         c.pkg = package_of(t.name)
+        c.shown = "the `where` of " + q(t.name)
         self_pred(&c, b, t.pred)
+        c.shown = ""
         c.pkg = ""
         i = i + 1
     }
@@ -1724,10 +1738,12 @@ fn check_structs(inout c: Ck) {
             j = j + 1
         }
         if s.pred >= 0 {
+            c.shown = if s.closed { "" } else { "the `where` of " + q(s.name) }
             // what it needs of a type parameter is asked of each type argument
             c.tbounds = array(len(s.tps), all_constraints())
             self_pred(&c, self_type(s), s.pred)
             c.tbounds = array(0, "")
+            c.shown = ""
         }
         i = i + 1
     }
@@ -2352,7 +2368,12 @@ fn check_fn(inout c: Ck, f: FDecl, recursive: Bool) {
     c.vars = [scope]
     c.inouts = inout_names(f)
     let fuel = fuel_of(c)
+    c.shown = if parse.is_public(nd(c, f.node)) { "the contract of " + q(f.name) + ", a `pub` function," } else { "" }
+    c.part = f.node
+    c.in_contract = true
     check_contracts(&c, f, recursive, fuel)
+    c.in_contract = false
+    c.shown = ""
     push_frame(&c)
     if is_spec(f.kind) {
         if f.ebody >= 0 {
@@ -2390,6 +2411,7 @@ fn check_fn(inout c: Ck, f: FDecl, recursive: Bool) {
     c.tbounds = array(0, "")
     c.fname = ""
     c.pkg = ""
+    c.part = -1
 }
 
 // `T` for the name `T$json`, "" for one without a `$`.
@@ -2551,6 +2573,10 @@ fn stmt(inout c: Ck, k: Int, ret: Str, h: Int)
         if fi < 0 || c.prog.fns[fi].kind != "opaque" {
             errh(&c, "K0202", k, "`reveal` needs an opaque spec fn, but " + q(s.text) + " is not one",
                 "declare the definition as `opaque spec fn` to hide it until `reveal`")
+        } else if package_of(c.prog.fns[fi].name) != c.pkg {
+            c.reveal_u = push(c.reveal_u, c.cur)
+            c.reveal_k = push(c.reveal_k, k)
+            c.reveal_f = push(c.reveal_f, fi)
         }
     } else if s.kind == "expr" {
         let e = kid(s, 0)
@@ -3650,6 +3676,9 @@ fn field_type(inout c: Ck, t: Str, field: Str, k: Int) -> Str {
         err(&c, "K0202", k, q(b) + " is not a struct")
         return ""
     }
+    if !open_here(&c, s, k, "read or change its fields") {
+        return ""
+    }
     var i = 0
     while i < len(s.fields)
         invariant 0 <= i && i <= len(s.fields)
@@ -3662,6 +3691,30 @@ fn field_type(inout c: Ck, t: Str, field: Str, k: Int) -> Str {
     }
     err(&c, "K0201", k, "struct " + q(b) + " has no field " + q(field))
     return ""
+}
+
+// Whether the fields of s can be used here: those of an `opaque struct` only in
+// its package, and there not in what other packages see or in the `where` of
+// another type (an error is reported). `to`: what somebody wants to do with them.
+fn open_here(inout c: Ck, s: SDecl, k: Int, to: Str) -> Bool {
+    if !s.closed {
+        return true
+    }
+    let own = package_of(mono.head(s.name))
+    if own != c.pkg {
+        errh(&c, "K0245", k, q(show_type(mono.head(s.name))) + " is an `opaque struct`: only its package can " + to,
+            "use the functions of " + q(own) + ", also in contracts")
+        return false
+    }
+    if c.shown != "" {
+        errh(&c, "K0245", k, c.shown + " cannot use the fields of the `opaque struct` " + q(show_type(mono.head(s.name))) + ", which other packages do not see",
+            "say it with the public functions of the package: a `spec fn`, or a function that is one `return`")
+        return false
+    }
+    if c.part >= 0 {
+        record(&c, c.part, mono.inside_mark(c.in_contract))
+    }
+    return true
 }
 
 // The type of expression k. A specification is never executed, so there a
@@ -4141,6 +4194,10 @@ fn expr_lambda(inout c: Ck, k: Int, n: parse.Node, fn_ok: Bool, md: Int, g: Int)
     let p = cur_p(c)
     let pl = parse.node(p, kid(n, 0))
     let base = len(c.vars)
+    let part = c.part
+    let within = c.in_contract
+    c.part = k
+    c.in_contract = true
     c.lam_base = push(c.lam_base, base)
     c.lam_caps = push(c.lam_caps, "")
     push_frame(&c)
@@ -4169,6 +4226,7 @@ fn expr_lambda(inout c: Ck, k: Int, n: parse.Node, fn_ok: Bool, md: Int, g: Int)
         bool_expr(&c, reqs.kids[i], 1, g)
         i = i + 1
     }
+    c.in_contract = within
     let e = expr_body(p, kid(n, 3))
     c.want = ret
     let t = expr(&c, e, 0, g)
@@ -4176,6 +4234,7 @@ fn expr_lambda(inout c: Ck, k: Int, n: parse.Node, fn_ok: Bool, md: Int, g: Int)
         mismatch(&c, e, ret, t)
     }
     pop_frame(&c)
+    c.part = part
     var caps = ""
     let last = len(c.lam_caps) - 1
     if last >= 0 {
@@ -4435,7 +4494,7 @@ fn has_con(c: Ck, t: Str, cons: Str, seen: [Str], fuel: Int) -> Bool
     let inner = push(seen, b)
     let s = struct_inst(c.prog, b)
     if s.name != "" {
-        if is_declared_con(cons) && !gives(declared(c, s.unit, s.node), cons) {
+        if s.closed || (is_declared_con(cons) && !gives(declared(c, s.unit, s.node), cons)) {
             return false
         }
         var i = 0
@@ -4588,6 +4647,10 @@ fn lacks(inout c: Ck, k: Int, what: Str, t: Str, cons: Str) {
     let e = enum_inst(c.prog, t)
     var kind = ""
     var decl = ""
+    if s.closed {
+        lacks_closed(&c, k, what, t, cons)
+        return
+    }
     if s.name != "" {
         kind = "struct"
         decl = declared(c, s.unit, s.node)
@@ -4624,6 +4687,12 @@ fn lacks(inout c: Ck, k: Int, what: Str, t: Str, cons: Str) {
     errh(&c, "K0238", k, what + " needs `" + cons + "`, which " + q(show_type(t)) + " does not have", hint)
 }
 
+// The same for t, an `opaque struct`.
+fn lacks_closed(inout c: Ck, k: Int, what: Str, t: Str, cons: Str) {
+    errh(&c, "K0238", k, what + " needs `" + cons + "`, and an `opaque struct` like " + q(show_type(t)) + " has none: it would show its fields",
+        "use what the functions of " + q(package_of(mono.head(t))) + " say of the value")
+}
+
 // What `what` needs is `Json` for the type t of the parts of a value.
 fn lacks_in(inout c: Ck, k: Int, what: Str, t: Str, fuel: Int)
     requires fuel >= 0
@@ -4641,6 +4710,10 @@ fn lacks_in(inout c: Ck, k: Int, what: Str, t: Str, fuel: Int)
         return
     }
     let s = struct_inst(c.prog, b)
+    if s.closed {
+        lacks_closed(&c, k, what, b, "Json")
+        return
+    }
     let e = enum_inst(c.prog, b)
     let kind = if s.name != "" { "struct" } else if e.name != "" { "enum" } else { "" }
     let decl = if s.name != "" { declared(c, s.unit, s.node) } else if e.name != "" { declared(c, e.unit, e.node) } else { "" }
@@ -5091,6 +5164,9 @@ fn expr_lit(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, g: Int) -> S
         return ""
     }
     var s = c.prog.structs[si]
+    if !open_here(&c, s, k, "make one from its fields") {
+        return ""
+    }
     if len(s.tps) > 0 {
         var ftys = array(0, "")
         var vals = array(0, 0)
@@ -6588,11 +6664,41 @@ fn finite_type(g: Prog, t: Str) -> Bool {
     return true
 }
 
+// `reveal` of a function of another package that uses the fields of an
+// `opaque struct` would show them.
+fn check_reveals(inout c: Ck) {
+    let us = c.reveal_u
+    let ks = c.reveal_k
+    for i in 0..len(us) {
+        if i >= len(ks) || i >= len(c.reveal_f) || c.reveal_f[i] < 0 || c.reveal_f[i] >= len(c.prog.fns) {
+            continue
+        }
+        let f = c.prog.fns[c.reveal_f[i]]
+        let own = package_of(f.name)
+        if uses_inside(c, f) {
+            c.cur = us[i]
+            errh(&c, "K0245", ks[i], q(f.name) + " uses the fields of an `opaque struct`, so only " + q(own) + " can reveal it",
+                "say what follows from it with a `lemma fn` of " + q(own))
+        }
+    }
+}
+
+// Whether the body of f was seen to use the fields of an `opaque struct`.
+fn uses_inside(c: Ck, f: FDecl) -> Bool {
+    let mark = mono.inside_mark(false)
+    for j in 0..len(c.ann_u) {
+        if c.ann_u[j] == f.unit && j < len(c.ann_k) && c.ann_k[j] == f.node && j < len(c.ann_t) && c.ann_t[j] == mark {
+            return true
+        }
+    }
+    return false
+}
+
 pub fn check_all(units: [load.Unit]) -> Checked {
     let g = program_of(units)
     var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }), vars: array(0, frame()),
         result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, ghost: false, ex_assert: false, ex_call: false, never_ok: false, old_ok: false, cur: 0, io_fn: false, loops: 0,
-        tvars: array(0, ""), tbounds: array(0, ""), needs: array(0, Need { name: "", param: 0, con: "" }), want: "", args_first: false, no_json: array(0, ""), ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "", pkg: "",
+        tvars: array(0, ""), tbounds: array(0, ""), needs: array(0, Need { name: "", param: 0, con: "" }), want: "", args_first: false, no_json: array(0, ""), ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "", pkg: "", part: -1, in_contract: false, shown: "", reveal_u: array(0, 0), reveal_k: array(0, 0), reveal_f: array(0, 0),
         fn_ret: "", tries: array(0, 0), fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
         scopes: array(0, ""), scope_cancel: array(0, 0), spawn_ok: false, spawn_stmt: false,
         chan_args: array(0, 0), ch_names: array(0, ""), ch_scopes: array(0, ""), ch_depths: array(0, 0), scope_depths: array(0, 0),
@@ -6641,5 +6747,6 @@ pub fn check_all(units: [load.Unit]) -> Checked {
         i = i + 1
     }
     check_pure_uses(&c, adj)
+    check_reveals(&c)
     return Checked { diags: c.diags, ann_u: c.ann_u, ann_k: c.ann_k, ann_t: c.ann_t }
 }

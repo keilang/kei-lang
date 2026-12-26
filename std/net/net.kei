@@ -37,10 +37,21 @@ extern fn sys_workers(proc: Proc, n: Int) -> Int
     ensures 0 <= result && (n <= 1 ==> result == 0) && (n > 1 ==> result < n)
 
 // A listening socket.
-pub struct Listener { h: Int }
+pub opaque struct Listener { h: Int }
 
 // A connection.
-pub struct Conn { h: Int }
+pub opaque struct Conn { h: Int }
+
+// No socket, to hold the place of one until there is one: what is done with it
+// fails.
+pub fn no_listener() -> Listener {
+    return Listener { h: -1 }
+}
+
+// No connection, in the same way.
+pub fn no_conn() -> Conn {
+    return Conn { h: -1 }
+}
 
 // Listens for TCP connections on host:port ("" or "0.0.0.0" for every IPv4
 // address, "::" for IPv6). With `shared`, several processes may listen on

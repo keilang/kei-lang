@@ -1,0 +1,10 @@
+// A factor.
+pub opaque struct Scale { by: F64 }
+
+pub fn of(x: F64) -> Scale {
+    return Scale { by: x }
+}
+
+pub fn text(s: Scale) -> Str {
+    return to_str(s.by)
+}

@@ -18,10 +18,8 @@ change them only through this package.
 - [`Map`](#map)
 - [`Entry`](#entry)
 - [`Set`](#set)
-- [`ok`](#ok)
 - [`ihash`](#ihash)
 - [`has`](#has)
-- [`set_ok`](#set_ok)
 - [`set_holds`](#set_holds)
 - [`int_hash`](#int_hash)
 - [`new`](#new)
@@ -42,23 +40,14 @@ change them only through this package.
 - [`set_remove`](#set_remove)
 - [`set_at`](#set_at)
 - [`set_items`](#set_items)
+- [`keys_differ`](#keys_differ)
 
 ## Types
 
 ### `Map`
 
 ```kei
-pub struct Map<V> {
-    n: Int,
-    keys: [Int],
-    vals: [V],
-    hs: [Int],
-    hm: [Int],
-    pos: [Int],
-    slots: [Int],
-    cap: Int,
-    used: Int,
-} where shaped(self) && distinct(self) && hashed(self) && homed(self) && placed(self) && probed(self) && slotted(self)
+pub opaque struct Map<V> { .. }
 ```
 
 ### `Entry`
@@ -75,26 +64,10 @@ A key of a map and its value.
 ### `Set`
 
 ```kei
-pub struct Set {
-    m: Map<Bool>,
-}
+pub opaque struct Set { .. }
 ```
 
 ## Specifications
-
-### `ok`
-
-```kei
-pub spec fn ok<V>(m: Map<V>) -> Bool {
-    return shaped(m) && distinct(m) && hashed(m) && homed(m) && placed(m) && probed(m) && slotted(m)
-}
-```
-
-The map's invariant. Entries 0..n are live: their keys are distinct, hs
-holds their hashes and hm their home slots (hs[e] % cap), and entry e sits
-in slot pos[e], at or after its home slot with no empty slot (-1) in
-between. A slot holds an
-entry, -1 (empty) or -2 (removed). Entries past n are stale.
 
 ### `ihash`
 
@@ -114,25 +87,17 @@ the remainders are not unfolded inside the invariant's quantifiers.
 
 ```kei
 pub spec fn has<V>(m: Map<V>, k: Int) -> Bool {
-    return exists e in 0..m.n: m.keys[e] == k
+    return exists e in 0..size(m): key_at(m, e) == k
 }
 ```
 
 k is a key of m.
 
-### `set_ok`
-
-```kei
-pub spec fn set_ok(s: Set) -> Bool {
-    return ok(s.m)
-}
-```
-
 ### `set_holds`
 
 ```kei
 pub spec fn set_holds(s: Set, k: Int) -> Bool {
-    return has(s.m, k)
+    return exists e in 0..set_size(s): set_at(s, e) == k
 }
 ```
 
@@ -157,10 +122,7 @@ The hash of k: a value in 0..2147483647 that spreads nearby keys apart.
 
 ```kei
 pub fn new<V>() -> Map<V>
-    ensures result.n == 0
-{
-    return Map { n: 0, keys: [], vals: [], hs: [], hm: [], pos: [], slots: array(8, -1), cap: 8, used: 0 }
-}
+    ensures size(result) == 0
 ```
 
 An empty map.
@@ -169,10 +131,7 @@ An empty map.
 
 ```kei
 pub fn size<V>(m: Map<V>) -> Int
-    ensures result == m.n && 0 <= result
-{
-    return m.n
-}
+    ensures 0 <= result
 ```
 
 The number of entries.
@@ -181,11 +140,7 @@ The number of entries.
 
 ```kei
 pub fn key_at<V>(m: Map<V>, i: Int) -> Int
-    requires 0 <= i && i < m.n
-    ensures result == m.keys[i]
-{
-    return m.keys[i]
-}
+    requires 0 <= i && i < size(m)
 ```
 
 The key of entry i (0 <= i < size(m)), in insertion order.
@@ -194,11 +149,7 @@ The key of entry i (0 <= i < size(m)), in insertion order.
 
 ```kei
 pub fn value_at<V>(m: Map<V>, i: Int) -> V
-    requires 0 <= i && i < m.n
-    ensures result == m.vals[i]
-{
-    return m.vals[i]
-}
+    requires 0 <= i && i < size(m)
 ```
 
 The value of entry i (0 <= i < size(m)).
@@ -207,8 +158,8 @@ The value of entry i (0 <= i < size(m)).
 
 ```kei
 pub fn keys<V>(m: Map<V>) -> [Int]
-    ensures len(result) == m.n
-    ensures forall i in 0..m.n: result[i] == m.keys[i]
+    ensures len(result) == size(m)
+    ensures forall i in 0..size(m): result[i] == key_at(m, i)
 ```
 
 The keys in insertion order, for `for k in keys(m)` or to be sorted.
@@ -217,8 +168,8 @@ The keys in insertion order, for `for k in keys(m)` or to be sorted.
 
 ```kei
 pub fn entries<V>(m: Map<V>) -> [Entry<V>]
-    ensures len(result) == m.n
-    ensures forall i in 0..m.n: result[i].key == m.keys[i] && result[i].value == m.vals[i]
+    ensures len(result) == size(m)
+    ensures forall i in 0..size(m): result[i].key == key_at(m, i) && result[i].value == value_at(m, i)
 ```
 
 The entries in insertion order, for `for e in entries(m)` or to be sorted
@@ -237,7 +188,7 @@ k is a key of m.
 
 ```kei
 pub fn get<V>(m: Map<V>, k: Int) -> Option<V>
-    ensures match result { Some(v) => exists e in 0..m.n: m.keys[e] == k && m.vals[e] == v, None => !has(m, k) }
+    ensures match result { Some(v) => exists e in 0..size(m): key_at(m, e) == k && value_at(m, e) == v, None => !has(m, k) }
 ```
 
 The value for k, or None.
@@ -246,7 +197,7 @@ The value for k, or None.
 
 ```kei
 pub fn get_or<V>(m: Map<V>, k: Int, d: V) -> V
-    ensures has(m, k) ==> exists e in 0..m.n: m.keys[e] == k && m.vals[e] == result
+    ensures has(m, k) ==> exists e in 0..size(m): key_at(m, e) == k && value_at(m, e) == result
     ensures !has(m, k) ==> result == d
 {
     return match get(m, k) { Some(v) => v, None => d }
@@ -260,10 +211,10 @@ The value of k, or d when m does not have k.
 ```kei
 pub fn put<V>(inout m: Map<V>, k: Int, v: V)
     ensures has(m, k)
-    ensures (m.n == old(m).n) == has(old(m), k)
-    ensures m.n == old(m).n || (m.n == old(m).n + 1 && m.keys[old(m).n] == k && m.vals[old(m).n] == v)
-    ensures forall f in 0..old(m).n: m.keys[f] == old(m).keys[f] && (m.vals[f] == old(m).vals[f] || (m.keys[f] == k && m.vals[f] == v))
-    ensures forall f in 0..m.n: m.keys[f] == k ==> m.vals[f] == v
+    ensures (size(m) == size(old(m))) == has(old(m), k)
+    ensures size(m) == size(old(m)) || (size(m) == size(old(m)) + 1 && key_at(m, size(old(m))) == k && value_at(m, size(old(m))) == v)
+    ensures forall f in 0..size(old(m)): key_at(m, f) == key_at(old(m), f) && (value_at(m, f) == value_at(old(m), f) || (key_at(m, f) == k && value_at(m, f) == v))
+    ensures forall f in 0..size(m): key_at(m, f) == k ==> value_at(m, f) == v
 ```
 
 Set or add the value for k.
@@ -274,9 +225,9 @@ Set or add the value for k.
 pub fn remove<V>(inout m: Map<V>, k: Int) -> Bool
     ensures !has(m, k)
     ensures result == has(old(m), k)
-    ensures result ==> m.n == old(m).n - 1
-    ensures !result ==> m.n == old(m).n
-    ensures forall f in 0..m.n: (m.keys[f] == old(m).keys[f] && m.vals[f] == old(m).vals[f]) || (old(m).keys[f] == k && m.keys[f] == old(m).keys[m.n] && m.vals[f] == old(m).vals[m.n])
+    ensures result ==> size(m) == size(old(m)) - 1
+    ensures !result ==> size(m) == size(old(m))
+    ensures forall f in 0..size(m): (key_at(m, f) == key_at(old(m), f) && value_at(m, f) == value_at(old(m), f)) || (key_at(old(m), f) == k && key_at(m, f) == key_at(old(m), size(m)) && value_at(m, f) == value_at(old(m), size(m)))
 ```
 
 Remove k. The last entry moves into its place. Returns whether k was a key.
@@ -286,9 +237,6 @@ Remove k. The last entry moves into its place. Returns whether k was a key.
 ```kei
 pub fn new_set() -> Set
     ensures set_size(result) == 0
-{
-    return Set { m: new() }
-}
 ```
 
 An empty set.
@@ -297,10 +245,7 @@ An empty set.
 
 ```kei
 pub fn set_size(s: Set) -> Int
-    ensures result == s.m.n && 0 <= result
-{
-    return size(s.m)
-}
+    ensures 0 <= result
 ```
 
 The number of elements.
@@ -320,7 +265,7 @@ Is k in s?
 pub fn set_add(inout s: Set, k: Int) -> Bool
     ensures set_holds(s, k)
     ensures result == !set_holds(old(s), k)
-    ensures forall f in 0..old(s).m.n: s.m.keys[f] == old(s).m.keys[f]
+    ensures forall f in 0..set_size(old(s)): set_at(s, f) == set_at(old(s), f)
 ```
 
 Add k. Returns whether it was new.
@@ -339,11 +284,7 @@ Remove k. Returns whether it was in s.
 
 ```kei
 pub fn set_at(s: Set, i: Int) -> Int
-    requires 0 <= i && i < s.m.n
-    ensures result == s.m.keys[i]
-{
-    return key_at(s.m, i)
-}
+    requires 0 <= i && i < set_size(s)
 ```
 
 Element i (0 <= i < set_size(s)), in insertion order.
@@ -352,12 +293,20 @@ Element i (0 <= i < set_size(s)), in insertion order.
 
 ```kei
 pub fn set_items(s: Set) -> [Int]
-    ensures len(result) == s.m.n
-    ensures forall i in 0..s.m.n: result[i] == s.m.keys[i]
-{
-    return keys(s.m)
-}
+    ensures len(result) == set_size(s)
+    ensures forall i in 0..set_size(s): result[i] == set_at(s, i)
 ```
 
 The elements in insertion order, for `for x in set_items(s)` or to be
 sorted.
+
+## Lemmas
+
+### `keys_differ`
+
+```kei
+pub lemma fn keys_differ<V>(m: Map<V>)
+    ensures forall a in 0..size(m): forall b in 0..size(m): a != b ==> key_at(m, a) != key_at(m, b)
+```
+
+No key is in a map twice.

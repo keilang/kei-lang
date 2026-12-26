@@ -97,7 +97,7 @@ fn candidate(n: parse.Node) -> Str {
     if n.kind != "fn" && n.kind != "struct" && n.kind != "enum" && n.kind != "type" && n.kind != "capability" {
         return ""
     }
-    if n.num != 0 || n.text == "" || n.text == "main" || has_char(n.text, '.') || has_char(n.text, '@') || has_char(n.text, '$') {
+    if parse.is_public(n) || n.text == "" || n.text == "main" || has_char(n.text, '.') || has_char(n.text, '@') || has_char(n.text, '$') {
         return ""
     }
     if n.kind == "fn" && (n.aux == "function" || n.aux == "spec" || n.aux == "opaque") {

@@ -1,12 +1,10 @@
 // The parts of std that S18 changed: `arrays.index_of` for any type,
-// `fs.read_at` on what has no offsets, `http.serialize` and `tls.write`.
+// `fs.read_at` on what has no offsets, and `http.serialize`.
 import "std/arrays"
 import "std/core"
 import "std/fs"
 import "std/http"
-import "std/net"
 import "std/os"
-import "std/tls"
 
 struct Item {
     name: Str,
@@ -36,30 +34,6 @@ fn part(io: Io, p: Str, at: Int) -> Str
     }
 }
 
-// Writes on a connection that is already closed.
-fn late(io: Io) -> Str {
-    let start = tls.client(arrays_of(32), arrays_of(64), arrays_of(32), arrays_of(32), "example.com")
-    let closed = tls.close(start.session)
-    var c = tls.Conn { tcp: net.Conn { h: -1 }, session: closed.session }
-    return match tls.write(io, &c, "lost", 0) {
-        Ok(n) => "sent " + to_str(n),
-        Err(why) => why,
-    }
-}
-
-fn arrays_of(n: Int) -> Str
-    requires 0 <= n && n <= 64
-    ensures len(result) == n
-{
-    var s = ""
-    for i in 0..n
-        invariant len(s) == i
-    {
-        s = s + "k"
-    }
-    return s
-}
-
 fn main(io: Io) {
     println(io, first(["b", "a", "b", "a"], "a"))
     println(io, first(["b"], "a"))
@@ -71,7 +45,7 @@ fn main(io: Io) {
     }
     os.print(io, "\n")
     os.print(io, http.serialize(http.text(200, "hi"), false, true))
-    os.print(io, "\n" + late(io) + "\n")
+    os.print(io, "\n")
     let a = os.args(io)
     for i in 0..len(a) {
         os.print(io, part(io, a[i], 0) + part(io, a[i], 3) + part(io, a[i], 9) + "\n")

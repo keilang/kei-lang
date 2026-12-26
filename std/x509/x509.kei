@@ -351,7 +351,7 @@ pub fn time_of_unix(t: Int) -> Int
 // ---- extensions
 
 // What the extensions say. `path_len` is -1 when there is no limit.
-pub struct Ext {
+struct Ext {
     is_ca: Bool,
     path_len: Int,
     has_key_usage: Bool,
@@ -550,7 +550,7 @@ fn extensions(d: Str, x: Der) -> Result<Ext, Str>
 
 // ---- certificates
 
-pub struct Cert {
+pub opaque struct Cert {
     // the whole certificate and the signed part, as DER
     raw: Str,
     tbs: Str,
@@ -564,6 +564,31 @@ pub struct Cert {
     not_after: Int,
     key: PublicKey,
     ext: Ext
+}
+
+// The key that the certificate vouches for.
+pub fn cert_key(c: Cert) -> PublicKey {
+    return c.key
+}
+
+// How the certificate is signed.
+pub fn signature_algorithm(c: Cert) -> SigAlg {
+    return c.alg
+}
+
+// The first and the last second it is valid, as YYYYMMDDHHMMSS (see
+// `time_of_unix`).
+pub fn not_before(c: Cert) -> Int {
+    return c.not_before
+}
+
+pub fn not_after(c: Cert) -> Int {
+    return c.not_after
+}
+
+// Whether it is that of a certificate authority, which signs others.
+pub fn is_ca(c: Cert) -> Bool {
+    return c.ext.is_ca
 }
 
 // The fields of the signed part that follow the version, serial number and

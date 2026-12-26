@@ -1,0 +1,95 @@
+import "std/arrays"
+
+// A box of values, which keeps them in an array with room to spare.
+pub opaque struct Box<T> {
+    n: Int,
+    xs: [T],
+} where 0 <= self.n && self.n <= len(self.xs)
+
+pub fn new<T>() -> Box<T>
+    ensures size(result) == 0
+{
+    return Box { n: 0, xs: [] }
+}
+
+pub fn size<T>(b: Box<T>) -> Int
+    ensures 0 <= result
+{
+    return b.n
+}
+
+pub fn at<T>(b: Box<T>, i: Int) -> T
+    requires 0 <= i && i < size(b)
+{
+    return b.xs[i]
+}
+
+pub fn add<T>(inout b: Box<T>, x: T)
+    ensures size(b) == size(old(b)) + 1
+    ensures at(b, size(old(b))) == x
+    ensures forall i in 0..size(old(b)): at(b, i) == at(old(b), i)
+{
+    let n = b.n
+    if n == len(b.xs) {
+        b.xs = roomier(b.xs, x)
+    }
+    b.xs[n] = x
+    b.n = n + 1
+}
+
+// The array with 8 more elements.
+fn roomier<T>(xs: [T], x: T) -> [T]
+    ensures len(result) == len(xs) + 8
+    ensures forall i in 0..len(xs): result[i] == xs[i]
+{
+    var out = xs
+    for k in 0..8
+        invariant len(out) == len(xs) + k
+        invariant forall i in 0..len(xs): out[i] == xs[i]
+    {
+        out = push(out, x)
+    }
+    return out
+}
+
+// The values for which `keep` says yes, in the same order.
+pub fn only<T>(b: Box<T>, keep: fn(T) -> Bool) -> Box<T>
+    ensures size(result) <= size(b)
+{
+    var out: Box<T> = new()
+    for i in 0..b.n
+        invariant out.n <= i
+    {
+        if keep(b.xs[i]) {
+            add(&out, b.xs[i])
+        }
+    }
+    return out
+}
+
+// Whether nothing is in the room to spare.
+pub opaque spec fn tidy(b: Box<Int>) -> Bool {
+    return forall i in b.n..len(b.xs): b.xs[i] == 0
+}
+
+// The first n even numbers. The function that is given to `arrays.map` needs
+// what only this package sees.
+pub fn evens(n: Int) -> [Int]
+    requires 0 <= n && n <= 100
+    ensures len(result) == n
+{
+    var b: Box<Int> = new()
+    for i in 0..n
+        invariant b.n == i
+    {
+        add(&b, 2 * i)
+    }
+    var places: [Int] = []
+    for i in 0..n
+        invariant len(places) == i && forall j in 0..i: 0 <= places[j] && places[j] < n
+    {
+        places = push(places, i)
+    }
+    let c = b
+    return arrays.map(places, fn(i: Int) -> Int requires 0 <= i && i < c.n { return c.xs[i] })
+}

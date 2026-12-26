@@ -1,0 +1,60 @@
+import "example.com/l23/box"
+
+struct Bag { name: Str, b: box.Box<Str> } where box.size(self.b) <= 3
+
+fn two(x: Int) -> box.Box<Int>
+    ensures box.size(result) == 2 && box.at(result, 0) == x
+{
+    var b: box.Box<Int> = box.new()
+    box.add(&b, x)
+    box.add(&b, 6)
+    return b
+}
+
+fn count(b: box.Box<Int>, x: Int) -> Int
+    ensures 0 <= result && result <= box.size(b)
+{
+    var n = 0
+    for i in 0..box.size(b)
+        invariant 0 <= n && n <= i
+    {
+        if box.at(b, i) == x {
+            n = n + 1
+        }
+    }
+    return n
+}
+
+fn put(inout g: Bag, s: Str) -> Bool
+    ensures result ==> box.size(g.b) == box.size(old(g).b) + 1
+{
+    if box.size(g.b) >= 3 {
+        return false
+    }
+    box.add(&g.b, s)
+    return true
+}
+
+// Equal boxes have equal values, whatever is in them.
+fn same(a: box.Box<Int>, b: box.Box<Int>, i: Int) -> Int
+    requires a == b && 0 <= i && i < box.size(a)
+    ensures result == box.at(b, i)
+{
+    return box.at(a, i)
+}
+
+fn main(io: Io) {
+    let b = two(5)
+    var g = Bag { name: "bag", b: box.new() }
+    var boxes: [box.Box<Int>] = []
+    boxes = push(boxes, b)
+    for w in ["a", "b", "c", "d"] {
+        let done = put(&g, w)
+        println(io, w + " " + to_str(done) + " " + to_str(box.size(g.b)))
+    }
+    let six = box.only(b, fn(x: Int) -> Bool { return x == 6 })
+    println(io, to_str(count(b, 5)) + " " + to_str(count(b, 7)) + " " + to_str(box.size(six)) + " " + to_str(same(b, b, 1)))
+    for a in boxes {
+        println(io, to_str(box.size(a)))
+    }
+}
