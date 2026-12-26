@@ -1,0 +1,61 @@
+import "example.com/l23/box"
+import "std/arrays"
+import "std/hashmap"
+import "std/intmap"
+import "std/strmap"
+
+// Functions of one package that are given to a function of another, and see
+// the fields of an `opaque struct` there.
+fn labels(b: box.Box<Int>) -> [Str]
+    ensures len(result) == 3
+{
+    return arrays.map([1, 2, 3], fn(i: Int) -> Str { return to_str(box.size(b)) + to_str(i) })
+}
+
+// Two places of a map have two keys.
+pub fn apart(m: strmap.Map<Int>, i: Int, j: Int)
+    requires 0 <= i && i < j && j < strmap.size(m)
+    ensures strmap.key_at(m, i) != strmap.key_at(m, j)
+{
+    strmap.keys_differ(m)
+}
+
+pub fn apart_int(m: intmap.Map<Str>, i: Int, j: Int)
+    requires 0 <= i && i < j && j < intmap.size(m)
+    ensures intmap.key_at(m, i) != intmap.key_at(m, j)
+{
+    intmap.keys_differ(m)
+}
+
+pub fn apart_hash(m: hashmap.Map<Bool, Str>, i: Int, j: Int)
+    requires 0 <= i && i < j && j < hashmap.size(m)
+    ensures hashmap.key_at(m, i) != hashmap.key_at(m, j)
+{
+    hashmap.keys_differ(m)
+}
+
+// What a map says of its order is all that is used here.
+fn last_key(inout m: strmap.Map<Int>, k: Str)
+    requires !strmap.has(m, k)
+    ensures strmap.key_at(m, strmap.size(old(m))) == k
+{
+    strmap.put(&m, k, 1)
+}
+
+fn main(io: Io) {
+    let b: box.Box<Int> = box.new()
+    for w in labels(b) {
+        println(io, w)
+    }
+    for x in box.evens(4) {
+        println(io, to_str(x))
+    }
+    var m: strmap.Map<Int> = strmap.new()
+    strmap.put(&m, "a", 0)
+    if !strmap.contains(m, "b") {
+        last_key(&m, "b")
+    }
+    for e in strmap.entries(m) {
+        println(io, e.key + " " + to_str(e.value))
+    }
+}

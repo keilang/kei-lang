@@ -1,0 +1,16 @@
+pub opaque struct Count { n: Int }
+
+pub fn up(c: Count) -> Count
+    requires c.n < 100
+    ensures result.n == c.n + 1
+{
+    return Count { n: c.n + 1 }
+}
+
+struct Pair { a: Count, b: Count } where self.a.n == self.b.n
+
+fn inner(c: Count) -> Int
+    requires c.n > 0
+{
+    return c.n
+}

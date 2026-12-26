@@ -1,0 +1,33 @@
+import "example.com/l23/box"
+
+struct Two { b: box.Box<Int>, c: box.Box<Int> }
+
+fn reads(b: box.Box<Int>) -> Int
+    requires b.n > 0
+{
+    return b.n
+}
+
+fn makes() -> box.Box<Int> {
+    return box.Box { n: 0, xs: [] }
+}
+
+fn changes(b: box.Box<Int>) -> box.Box<Int> {
+    return b with { n = 3 }
+}
+
+fn assigns(inout b: box.Box<Int>) {
+    b.n = 4
+}
+
+fn compares(t: Two) -> Bool {
+    return t.b == t.c
+}
+
+fn reveals(b: box.Box<Int>) {
+    reveal box.tidy
+}
+
+fn main(io: Io) {
+    println(io, "x")
+}

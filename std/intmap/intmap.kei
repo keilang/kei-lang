@@ -19,7 +19,7 @@ pub fn int_hash(k: Int) -> Int
     return (k % 2147483647 + 2147483647) % 2147483647 * 48271 % 2147483647
 }
 
-pub struct Map<V> {
+pub opaque struct Map<V> {
     n: Int,
     keys: [Int],
     vals: [V],
@@ -36,10 +36,6 @@ pub struct Map<V> {
 // in slot pos[e], at or after its home slot with no empty slot (-1) in
 // between. A slot holds an
 // entry, -1 (empty) or -2 (removed). Entries past n are stale.
-pub spec fn ok<V>(m: Map<V>) -> Bool {
-    return shaped(m) && distinct(m) && hashed(m) && homed(m) && placed(m) && probed(m) && slotted(m)
-}
-
 spec fn shaped<V>(m: Map<V>) -> Bool {
     return 0 <= m.n && m.n <= len(m.keys) && len(m.vals) == len(m.keys) && len(m.hs) == len(m.keys) && len(m.hm) == len(m.keys) && len(m.pos) == len(m.keys)
         && 1 <= m.cap && m.cap <= len(m.slots) && 0 <= m.used
@@ -91,43 +87,47 @@ spec fn slotted<V>(m: Map<V>) -> Bool {
 
 // k is a key of m.
 pub spec fn has<V>(m: Map<V>, k: Int) -> Bool {
-    return exists e in 0..m.n: m.keys[e] == k
+    return exists e in 0..size(m): key_at(m, e) == k
 }
 
 // An empty map.
 pub fn new<V>() -> Map<V>
-    ensures result.n == 0
+    ensures size(result) == 0
 {
     return Map { n: 0, keys: [], vals: [], hs: [], hm: [], pos: [], slots: array(8, -1), cap: 8, used: 0 }
 }
 
 // The number of entries.
 pub fn size<V>(m: Map<V>) -> Int
-    ensures result == m.n && 0 <= result
+    ensures 0 <= result
 {
     return m.n
 }
 
 // The key of entry i (0 <= i < size(m)), in insertion order.
 pub fn key_at<V>(m: Map<V>, i: Int) -> Int
-    requires 0 <= i && i < m.n
-    ensures result == m.keys[i]
+    requires 0 <= i && i < size(m)
 {
     return m.keys[i]
 }
 
 // The value of entry i (0 <= i < size(m)).
 pub fn value_at<V>(m: Map<V>, i: Int) -> V
-    requires 0 <= i && i < m.n
-    ensures result == m.vals[i]
+    requires 0 <= i && i < size(m)
 {
     return m.vals[i]
 }
 
+// No key is in a map twice.
+pub lemma fn keys_differ<V>(m: Map<V>)
+    ensures forall a in 0..size(m): forall b in 0..size(m): a != b ==> key_at(m, a) != key_at(m, b)
+{
+}
+
 // The keys in insertion order, for `for k in keys(m)` or to be sorted.
 pub fn keys<V>(m: Map<V>) -> [Int]
-    ensures len(result) == m.n
-    ensures forall i in 0..m.n: result[i] == m.keys[i]
+    ensures len(result) == size(m)
+    ensures forall i in 0..size(m): result[i] == key_at(m, i)
 {
     var out: [Int] = []
     for i in 0..m.n
@@ -147,8 +147,8 @@ pub struct Entry<V> {
 // The entries in insertion order, for `for e in entries(m)` or to be sorted
 // by key or value.
 pub fn entries<V>(m: Map<V>) -> [Entry<V>]
-    ensures len(result) == m.n
-    ensures forall i in 0..m.n: result[i].key == m.keys[i] && result[i].value == m.vals[i]
+    ensures len(result) == size(m)
+    ensures forall i in 0..size(m): result[i].key == key_at(m, i) && result[i].value == value_at(m, i)
 {
     var out: [Entry<V>] = []
     for i in 0..m.n
@@ -200,7 +200,7 @@ pub fn contains<V>(m: Map<V>, k: Int) -> Bool
 
 // The value for k, or None.
 pub fn get<V>(m: Map<V>, k: Int) -> Option<V>
-    ensures match result { Some(v) => exists e in 0..m.n: m.keys[e] == k && m.vals[e] == v, None => !has(m, k) }
+    ensures match result { Some(v) => exists e in 0..size(m): key_at(m, e) == k && value_at(m, e) == v, None => !has(m, k) }
 {
     let h = int_hash(k)
     let e = find(m, k, h, home_of(h, m.cap))
@@ -212,7 +212,7 @@ pub fn get<V>(m: Map<V>, k: Int) -> Option<V>
 
 // The value of k, or d when m does not have k.
 pub fn get_or<V>(m: Map<V>, k: Int, d: V) -> V
-    ensures has(m, k) ==> exists e in 0..m.n: m.keys[e] == k && m.vals[e] == result
+    ensures has(m, k) ==> exists e in 0..size(m): key_at(m, e) == k && value_at(m, e) == result
     ensures !has(m, k) ==> result == d
 {
     return match get(m, k) { Some(v) => v, None => d }
@@ -253,10 +253,10 @@ fn free_slot(slots: [Int], h: Int) -> Int
 // Set or add the value for k.
 pub fn put<V>(inout m: Map<V>, k: Int, v: V)
     ensures has(m, k)
-    ensures (m.n == old(m).n) == has(old(m), k)
-    ensures m.n == old(m).n || (m.n == old(m).n + 1 && m.keys[old(m).n] == k && m.vals[old(m).n] == v)
-    ensures forall f in 0..old(m).n: m.keys[f] == old(m).keys[f] && (m.vals[f] == old(m).vals[f] || (m.keys[f] == k && m.vals[f] == v))
-    ensures forall f in 0..m.n: m.keys[f] == k ==> m.vals[f] == v
+    ensures (size(m) == size(old(m))) == has(old(m), k)
+    ensures size(m) == size(old(m)) || (size(m) == size(old(m)) + 1 && key_at(m, size(old(m))) == k && value_at(m, size(old(m))) == v)
+    ensures forall f in 0..size(old(m)): key_at(m, f) == key_at(old(m), f) && (value_at(m, f) == value_at(old(m), f) || (key_at(m, f) == k && value_at(m, f) == v))
+    ensures forall f in 0..size(m): key_at(m, f) == k ==> value_at(m, f) == v
 {
     let h = int_hash(k)
     let e = find(m, k, h, home_of(h, m.cap))
@@ -443,9 +443,9 @@ fn link(inout slots: [Int], inout hm: [Int], inout pos: [Int], h: Int)
 pub fn remove<V>(inout m: Map<V>, k: Int) -> Bool
     ensures !has(m, k)
     ensures result == has(old(m), k)
-    ensures result ==> m.n == old(m).n - 1
-    ensures !result ==> m.n == old(m).n
-    ensures forall f in 0..m.n: (m.keys[f] == old(m).keys[f] && m.vals[f] == old(m).vals[f]) || (old(m).keys[f] == k && m.keys[f] == old(m).keys[m.n] && m.vals[f] == old(m).vals[m.n])
+    ensures result ==> size(m) == size(old(m)) - 1
+    ensures !result ==> size(m) == size(old(m))
+    ensures forall f in 0..size(m): (key_at(m, f) == key_at(old(m), f) && value_at(m, f) == value_at(old(m), f)) || (key_at(old(m), f) == k && key_at(m, f) == key_at(old(m), size(m)) && value_at(m, f) == value_at(old(m), size(m)))
 {
     let h = int_hash(k)
     let e = find(m, k, h, home_of(h, m.cap))
@@ -498,17 +498,13 @@ fn drop_entry<V>(inout m: Map<V>, e: Int)
 
 // ---- sets
 
-pub struct Set {
+pub opaque struct Set {
     m: Map<Bool>,
-}
-
-pub spec fn set_ok(s: Set) -> Bool {
-    return ok(s.m)
 }
 
 // k is in s.
 pub spec fn set_holds(s: Set, k: Int) -> Bool {
-    return has(s.m, k)
+    return exists e in 0..set_size(s): set_at(s, e) == k
 }
 
 // An empty set.
@@ -520,7 +516,7 @@ pub fn new_set() -> Set
 
 // The number of elements.
 pub fn set_size(s: Set) -> Int
-    ensures result == s.m.n && 0 <= result
+    ensures 0 <= result
 {
     return size(s.m)
 }
@@ -537,7 +533,7 @@ pub fn set_has(s: Set, k: Int) -> Bool
 pub fn set_add(inout s: Set, k: Int) -> Bool
     ensures set_holds(s, k)
     ensures result == !set_holds(old(s), k)
-    ensures forall f in 0..old(s).m.n: s.m.keys[f] == old(s).m.keys[f]
+    ensures forall f in 0..set_size(old(s)): set_at(s, f) == set_at(old(s), f)
 {
     let had = contains(s.m, k)
     var m = s.m
@@ -559,8 +555,7 @@ pub fn set_remove(inout s: Set, k: Int) -> Bool
 
 // Element i (0 <= i < set_size(s)), in insertion order.
 pub fn set_at(s: Set, i: Int) -> Int
-    requires 0 <= i && i < s.m.n
-    ensures result == s.m.keys[i]
+    requires 0 <= i && i < set_size(s)
 {
     return key_at(s.m, i)
 }
@@ -568,8 +563,8 @@ pub fn set_at(s: Set, i: Int) -> Int
 // The elements in insertion order, for `for x in set_items(s)` or to be
 // sorted.
 pub fn set_items(s: Set) -> [Int]
-    ensures len(result) == s.m.n
-    ensures forall i in 0..s.m.n: result[i] == s.m.keys[i]
+    ensures len(result) == set_size(s)
+    ensures forall i in 0..set_size(s): result[i] == set_at(s, i)
 {
     return keys(s.m)
 }

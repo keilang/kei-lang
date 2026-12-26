@@ -197,6 +197,10 @@ fn read_node(g: Prog, p: parse.P, k: Int, inout r: Reading, fuel: Int)
     }
     put_text(&r, n.aux)
     put_int(&r, n.num)
+    if n.kind == "lit" && sealed(g, struct_of(g, n.text)) {
+        // the element that no `[]` has, made of fields that are not seen
+        return
+    }
     put_int(&r, len(n.kids))
     if n.kind == "block" && r.stmts < 100000 && len(n.kids) < 100000 {
         r.stmts = r.stmts + len(n.kids)
@@ -240,6 +244,7 @@ fn read_head(g: Prog, f: FDecl, inout r: Reading) {
     let p = unit_p(g, f.unit)
     let fuel = len(p.nodes)
     put_text(&r, f.kind)
+    put_int(&r, if f.closed { 1 } else { 0 })
     put_text(&r, name_class(f.name))
     put_int(&r, len(f.params))
     for q in f.params {
@@ -429,13 +434,22 @@ fn work_of(n0: Int) -> Int
     return n * r
 }
 
-// The functions of a program to prove, with the keys of their proofs.
+// What `goals` reads of the program as some of its functions see it.
+struct Seen { prog: Prog, parts: Parts, reached: Reached }
+
+fn seen_parts(g: Prog) -> Seen {
+    return Seen { prog: g, parts: parts_of(g), reached: Reached { order: [], at: array(enum_no(g, len(g.enums)), -1) } }
+}
+
+// The functions of a program to prove, with the keys of their proofs. The
+// proof of a function rests on what it sees of the program (view.kei).
 // What `salt` says is part of every key: the versions of the verifier and the
 // solver, and the time that a proof may take.
 pub fn goals(g: Prog, salt: [Str]) -> [Goal] {
-    let ps = parts_of(g)
+    // one for each set of packages whose structs are opaque
+    var keys = array(0, "")
+    var seen: [Seen] = []
     var out: [Goal] = []
-    var q = Reached { order: [], at: array(enum_no(g, len(g.enums)), -1) }
     var r = Reading { out: "", refs: [], at: [], stmts: 0, deep: false }
     for s in salt {
         put_text(&r, s)
@@ -444,8 +458,26 @@ pub fn goals(g: Prog, salt: [Str]) -> [Goal] {
     for i in 0..len(g.fns) {
         if provable(g, i) {
             let f = g.fns[i]
-            let key = key_of(g, ps, i, first, &q, &r)
-            let n = if i < len(ps.stmts) && 0 <= ps.stmts[i] { ps.stmts[i] } else { 0 }
+            let closed = closed_to(g, i)
+            var v = 0
+            while v < len(keys) && keys[v] != joined_tabs(closed)
+                invariant 0 <= v
+                decreases len(keys) - v
+            {
+                v = v + 1
+            }
+            if v == len(keys) {
+                keys = push(keys, joined_tabs(closed))
+                seen = push(seen, seen_parts(if len(closed) == 0 { g } else { view(g, closed) }))
+            }
+            if v >= len(seen) {
+                continue
+            }
+            var q = seen[v].reached
+            seen[v].reached = Reached { order: [], at: [] }
+            let key = key_of(seen[v].prog, seen[v].parts, i, first, &q, &r)
+            seen[v].reached = q
+            let n = if i < len(seen[v].parts.stmts) && 0 <= seen[v].parts.stmts[i] { seen[v].parts.stmts[i] } else { 0 }
             out = push(out, Goal { name: f.name, kind: f.kind, cost: work_of(plus(plus(n, 2), plus(len(f.pres), len(f.posts)))), key: key })
         }
     }

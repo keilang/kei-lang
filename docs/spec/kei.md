@@ -35,7 +35,7 @@ import    = "import" [name] string
 decl      = ["spec" | "opaque" "spec" | "lemma"] "fn" sig block | "extern" "fn" sig
           | "property" sig block | "example" name block
           | "type" name "=" type "where" expr | "capability" name "=" qname { "+" qname }
-          | "struct" name [tparams] [":" bounds] "{" [field { "," field } [","]] "}" ["where" expr]
+          | ["opaque"] "struct" name [tparams] [":" bounds] "{" [field { "," field } [","]] "}" ["where" expr]
           | "enum" name [tparams] [":" bounds] "{" [variant { "," variant } [","]] "}"
           | protocol | actor
 sig       = name [tparams] "(" [param { "," param }] ")" ["->" type] { contract }
@@ -153,6 +153,8 @@ replace github.com/alice/vec => ../vec
 There are no implicit conversions: `Int`, `F64` and `U64` never mix (`K0202`).
 
 A struct's `where` is proved where a value is made, passed, returned or stored. After `x.f = v` it may fail until `x` is next used whole, a loop round ends or, for `inout`, the function returns, so fields can change in turn, and no `invariant` repeats it. A `spec fn` does not assume it of its arguments.
+
+Only its package sees the fields of a `pub opaque struct`, in code and in proofs (`K0245`): others use its functions, also in contracts (`strmap.size(m)`).
 
 Use a refinement type for a range every value keeps; reject values that may arrive out of range (input, a growing sum) with an `if`, before the overflow.
 
@@ -512,7 +514,7 @@ spec fn size(t: Tree) -> Nat
 
 ### opaque spec fn and reveal
 
-An `opaque spec fn` hides its body from the prover: each use is just a name, so functions that only pass the property along prove faster. A function that needs the definition writes `reveal name` (`reveal pkg.name` for another package) before the point that needs it; from there on, every use in that function gets the defining equation. An opaque function cannot be recursive (`K0215`), and `reveal` takes only opaque functions (`K0202`). When a proof fails because a definition is hidden, the diagnostic's hint names the `reveal` to add.
+An `opaque spec fn` hides its body from the prover: each use is just a name, so functions that only pass the property along prove faster. A function that needs the definition writes `reveal name` (`reveal pkg.name` for another package) before the point that needs it; from there on, every use in that function gets the defining equation.
 
 ```kei
 opaque spec fn strict(xs: [Int]) -> Bool {
@@ -953,6 +955,7 @@ Bundled with the compiler; everything is proved except the calls of the OS and t
 | `K0242` | an unused private function or type (warning) |
 | `K0243` | `break` or `continue` outside of a loop |
 | `K0244` | a struct's `where` about values that hold the struct |
+| `K0245` | the fields of an `opaque struct` used where they are not seen |
 | `K0301` | counterexample found |
 | `K0302` | solver limit reached, or unknown |
 | `K0303` | solver not found or failed |

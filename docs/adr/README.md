@@ -173,6 +173,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0169](0169-changing-errors-and-large-floats.md) | エラーを変える関数と、大きすぎると `None` を返す小数の計算 | 採用 |
 | [0170](0170-compile-only-what-changed.md) | 大きなプログラムは、変わった部分の C だけをコンパイルし直す | 採用 |
 | [0180](0180-one-hard-obligation-at-a-time.md) | 証明できない関数では、長く探す義務を 1 つだけにする | 採用 |
+| [0181](0181-opaque-struct.md) | `opaque struct`: フィールドを、型を作ったパッケージだけのものにする | 採用 |
 
 ## 書き方
 

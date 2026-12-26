@@ -1,0 +1,366 @@
+// ---- what a package sees of the `opaque struct`s of others (ADR 0181)
+//
+// The fields of an `opaque struct` are its package's own business: a proof of
+// another package must not depend on them, or a change of them would break it.
+// So a function is verified in the program as its package sees it. There
+//
+//   - the struct has one field, `$inside`, of which nothing is known;
+//   - what a `where` that reads its fields says of a value x is `$is_T(x)`,
+//     which has no definition: only the package makes values that satisfy it;
+//   - if there is an F64 in it, it also has an F64 `$float`, so that what holds
+//     only of types without one is not taken to hold of it;
+//   - a function that reads its fields keeps its contract, but its body is not
+//     read. It stays a function: equal arguments give equal results.
+//
+// Everything that is proved there is true of the program as it is: it is told
+// less of it, and nothing else. No program can write a `$`.
+
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/mono"
+import "github.com/keilang/kei-lang/compiler/parse"
+
+// The program as it is seen where the structs of the packages `closed`,
+// joined with tabs, are opaque.
+struct View { closed: Str, prog: Prog }
+
+// The type of `$inside`.
+fn inside() -> Str {
+    return "$inside"
+}
+
+// The name that `$is_` says is satisfied.
+fn is_name(t: Str) -> Str {
+    return "$is_" + t
+}
+
+// The name of `==` for two values with an F64 in them.
+fn same_name(t: Str) -> Str {
+    return "$same_" + t
+}
+
+fn name_package(n: Str) -> Str {
+    let h = mono.head(n)
+    var i = len(h)
+    while i > 0
+        invariant 0 <= i && i <= len(h)
+        decreases i
+    {
+        i = i - 1
+        if h[i] == '.' {
+            return substr(h, 0, i)
+        }
+    }
+    return ""
+}
+
+// The package of each unit: that of its first declaration with a name.
+fn unit_packages(units: [load.Unit]) -> [Str] {
+    var out = array(0, "")
+    for u in 0..len(units) {
+        let p = units[u].p
+        var pkg = ""
+        for i in 0..len(p.decls) {
+            let n = parse.node(p, p.decls[i])
+            if n.kind == "fn" || n.kind == "struct" || n.kind == "enum" || n.kind == "type" {
+                pkg = name_package(n.text)
+                break
+            }
+        }
+        out = push(out, pkg)
+    }
+    return out
+}
+
+// The packages that have an `opaque struct`, each once.
+fn closing(units: [load.Unit]) -> [Str] {
+    let pkgs = unit_packages(units)
+    var out = array(0, "")
+    for u in 0..len(units) {
+        let p = units[u].p
+        for i in 0..len(p.decls) {
+            let n = parse.node(p, p.decls[i])
+            if n.kind == "struct" && parse.looks_inside(n) && u < len(pkgs) && !has(out, pkgs[u]) {
+                out = push(out, pkgs[u])
+            }
+        }
+    }
+    return out
+}
+
+// The packages whose structs are opaque where function fi is verified: all
+// but its own and those of the functions that it calls though only their
+// packages can: it was made from a function that takes functions, for them.
+fn closed_to(prog: Prog, fi: Int) -> [Str] {
+    if fi < 0 || fi >= len(prog.fns) {
+        return array(0, "")
+    }
+    var open = [package_at(prog, prog.fns[fi].unit)]
+    let to = if fi < len(prog.calls) { prog.calls[fi].to } else { array(0, 0) }
+    for i in 0..len(to) {
+        let c = to[i]
+        if 0 <= c && c < len(prog.fns) {
+            let f = prog.fns[c]
+            if parse.contract_inside(parse.node(unit_p(prog, f.unit), f.node)) {
+                open = push(open, package_at(prog, f.unit))
+            }
+        }
+    }
+    var out = array(0, "")
+    for i in 0..len(prog.closing) {
+        if !has(open, prog.closing[i]) {
+            out = push(out, prog.closing[i])
+        }
+    }
+    return out
+}
+
+fn package_at(prog: Prog, u: Int) -> Str {
+    return if 0 <= u && u < len(prog.packages) { prog.packages[u] } else { "" }
+}
+
+// The program in which function fi is verified.
+fn seen_by(prog: Prog, fi: Int) -> Prog {
+    if len(prog.closing) == 0 {
+        return prog
+    }
+    let closed = closed_to(prog, fi)
+    if len(closed) == 0 {
+        return prog
+    }
+    return view(prog, closed)
+}
+
+fn no_views() -> [View] {
+    return []
+}
+
+// The same. `views` keeps those of prog, and of no other program, that were
+// asked for: most functions of a package see the same.
+fn seen_in(inout views: [View], prog: Prog, fi: Int) -> Prog {
+    let closed = closed_to(prog, fi)
+    if len(closed) == 0 {
+        return prog
+    }
+    let key = joined_tabs(closed)
+    for i in 0..len(views) {
+        if views[i].closed == key {
+            return views[i].prog with { seed = prog.seed }
+        }
+    }
+    let v = view(prog, closed)
+    views = push(views, View { closed: key, prog: v })
+    return v
+}
+
+fn joined_tabs(xs: [Str]) -> Str {
+    var o = ""
+    for i in 0..len(xs) {
+        o = if i == 0 { xs[i] } else { o + "\t" + xs[i] }
+    }
+    return o
+}
+
+fn new_node(inout nodes: [parse.Node], kind: Str, text: Str, at: parse.Node, kids: [Int]) -> Int
+    ensures len(nodes) == len(old(nodes)) + 1
+{
+    nodes = push(nodes, parse.Node { kind: kind, text: text, aux: "", num: 0, line: at.line, col: at.col, kids: kids })
+    return len(nodes) - 1
+}
+
+fn set_kids(inout nodes: [parse.Node], k: Int, kids: [Int])
+    ensures len(nodes) == len(old(nodes))
+{
+    if 0 <= k && k < len(nodes) {
+        nodes[k].kids = kids
+    }
+}
+
+// What a view adds to the program: the nodes of the declarations `decls`,
+// `$is_T` and `$same_T` for each T and `$in_T`, the type of the `$inside` of a T whose fields
+// have to satisfy something. shut: the structs whose fields are not seen.
+struct Added { nodes: [parse.Node], decls: [Int], shut: [Str] }
+
+// The nodes of p, a unit of a package whose structs are opaque, as other
+// packages see them.
+fn hide_unit(prog: Prog, p: parse.P, inout add: Added) -> [parse.Node] {
+    var nodes = p.nodes
+    for k in p.decls {
+        if k < 0 || k >= len(nodes) {
+            continue
+        }
+        let n = nodes[k]
+        if n.kind == "type" && parse.looks_inside(n) && len(n.kids) > 1 {
+            // the `where` of a struct is a type that refines it
+            // (compiler/mono/where.kei)
+            set_kids(&nodes, k, [kid(n, 0), is_of_self(&nodes, n)])
+            add_predicate(&add, n, is_name(n.text), ["self"], tstr(p, kid(n, 0)))
+        } else if n.kind == "struct" && parse.looks_inside(n) {
+            var t = inside()
+            if has_where(prog, n.text) {
+                t = "$in_" + n.text
+                add_predicate(&add, n, is_name(n.text), ["self"], inside())
+                let b = new_node(&add.nodes, "ty", inside(), n, array(0, 0))
+                let c = is_of_self(&add.nodes, n)
+                let d = new_node(&add.nodes, "type", t, n, [b, c])
+                add.decls = push(add.decls, d)
+            }
+            let ty = new_node(&nodes, "ty", t, n, array(0, 0))
+            var fields = [new_node(&nodes, "fdecl", inside(), n, [ty])]
+            if has(parts(prog, n.text), "F64") {
+                let float = new_node(&nodes, "ty", "F64", n, array(0, 0))
+                fields = push(fields, new_node(&nodes, "fdecl", "$float", n, [float]))
+                add_predicate(&add, n, same_name(n.text), ["a", "b"], n.text)
+            }
+            set_kids(&nodes, k, fields)
+            add.shut = push(add.shut, n.text)
+        } else if n.kind == "fn" && len(n.kids) == 6 {
+            var kids = n.kids
+            if parse.contract_inside(n) {
+                // nobody who does not see the fields calls it
+                let no = new_node(&nodes, "bool", "false", n, array(0, 0))
+                kids[2] = new_node(&nodes, "requires", "", n, [no])
+                kids[3] = new_node(&nodes, "ensures", "", n, array(0, 0))
+            }
+            if parse.looks_inside(n) {
+                kids[5] = -1
+                if n.aux == "spec" && k < len(nodes) {
+                    nodes[k].aux = "opaque"
+                }
+            }
+            set_kids(&nodes, k, kids)
+        }
+    }
+    return nodes
+}
+
+// `$is_T(self)` for the declaration n of T.
+fn is_of_self(inout nodes: [parse.Node], n: parse.Node) -> Int {
+    let x = new_node(&nodes, "var", "self", n, array(0, 0))
+    return new_node(&nodes, "call", is_name(n.text), n, [x])
+}
+
+// Adds the declaration of a predicate `name`, of which nothing is known, about
+// values `xs` of type `ty`, for the declaration n.
+fn add_predicate(inout add: Added, n: parse.Node, name: Str, xs: [Str], ty: Str) {
+    var params: [Int] = []
+    for x in xs {
+        let t = new_node(&add.nodes, "ty", ty, n, array(0, 0))
+        params = push(params, new_node(&add.nodes, "param", x, n, [t]))
+    }
+    let ps = new_node(&add.nodes, "params", "", n, params)
+    let r = new_node(&add.nodes, "ty", "Bool", n, array(0, 0))
+    let rs = new_node(&add.nodes, "requires", "", n, array(0, 0))
+    let es = new_node(&add.nodes, "ensures", "", n, array(0, 0))
+    let f = new_node(&add.nodes, "fn", name, n, [ps, r, rs, es, -1, -1])
+    if 0 <= f && f < len(add.nodes) {
+        add.nodes[f].aux = "opaque"
+    }
+    add.decls = push(add.decls, f)
+}
+
+// prog as it is seen where the structs of the packages `closed` are opaque.
+// The units, the nodes and the functions keep their numbers.
+fn view(prog: Prog, closed: [Str]) -> Prog {
+    var add = Added { nodes: [], decls: [], shut: [] }
+    var hidden: [load.Unit] = []
+    for u in 0..len(prog.units) {
+        var un = prog.units[u]
+        if has(closed, package_at(prog, u)) {
+            un.p.nodes = hide_unit(prog, un.p, &add)
+        }
+        hidden = push(hidden, un)
+    }
+    var units: [load.Unit] = []
+    for un in hidden {
+        var seen = un
+        for k in un.p.decls {
+            seen.p.nodes = same_inside(seen.p, k, prog, add.shut)
+        }
+        units = push(units, seen)
+    }
+    var last = load.Unit { file: "", p: empty_p() }
+    last.p.nodes = add.nodes
+    last.p.decls = add.decls
+    var g = tables(push(units, last))
+    var fns: [FDecl] = []
+    let declared = g.fns
+    for i in 0..len(declared) {
+        let f = seen_fn(g, declared[i], prog, closed, i)
+        fns = push(fns, f)
+        let known = i < len(prog.fns) && f.kind == prog.fns[i].kind
+        g.calls = push(g.calls, if i < len(prog.calls) { prog.calls[i] } else { Adj { to: array(0, 0) } })
+        g.grp = push(g.grp, if known && i < len(prog.grp) { prog.grp[i] } else { -1 })
+        g.runs = push(g.runs, if i < len(prog.runs) { prog.runs[i] } else { no_runs() })
+    }
+    g.fns = fns
+    summarize(&g)
+    g.seed = prog.seed
+    return g
+}
+
+// Function i, f0 in g, a view of prog that is being made.
+fn seen_fn(g: Prog, f0: FDecl, prog: Prog, closed: [Str], i: Int) -> FDecl
+    requires 0 <= i
+{
+    if i >= len(prog.fns) {
+        // a `$is_T` or a `$same_T`
+        return f0 with { closed = true }
+    }
+    var f = f0
+    if compares_inside(g, f) {
+        return f
+    }
+    let n = parse.node(unit_p(g, f.unit), f.node)
+    let foreign = has(closed, package_at(prog, f.unit))
+    if foreign && parse.looks_inside(n) {
+        f.closed = is_spec(f) || expr_body(prog, prog.fns[i]) >= 0
+        return f
+    }
+    if foreign && parse.contract_inside(n) {
+        return f
+    }
+    // a mutant has another body than its declaration
+    return prog.fns[i]
+}
+
+// The nodes of p where, if declaration k is the `==` of specifications for one
+// of the structs `shut` (compiler/mono/eq.kei), it compares their `$inside`:
+// functions cannot tell equal values apart. They can if there is an F64 in
+// them, for 0.0 == -0.0: then two values with another `$inside` may be equal.
+fn same_inside(p: parse.P, k: Int, prog: Prog, shut: [Str]) -> [parse.Node] {
+    let n = parse.node(p, k)
+    if n.kind != "fn" || !starts(n.text, "__eq<") || len(n.kids) != 6 {
+        return p.nodes
+    }
+    let x = parse.node(p, kid(parse.node(p, n.kids[0]), 0))
+    let t = tstr(p, kid(x, 0))
+    if !has(shut, t) || k < 0 || k >= len(p.nodes) {
+        return p.nodes
+    }
+    var nodes = p.nodes
+    var kids = n.kids
+    kids[4] = -1
+    let a = new_node(&nodes, "var", "a", n, array(0, 0))
+    let b = new_node(&nodes, "var", "b", n, array(0, 0))
+    let fa = new_node(&nodes, "field", inside(), n, [a])
+    let fb = new_node(&nodes, "field", inside(), n, [b])
+    var e = new_node(&nodes, "bin", "==", n, [fa, fb])
+    if has(parts(prog, t), "F64") {
+        let c = new_node(&nodes, "call", same_name(t), n, [a, b])
+        e = new_node(&nodes, "bin", "||", n, [e, c])
+    }
+    let r = new_node(&nodes, "return", "", n, [e])
+    kids[5] = new_node(&nodes, "block", "", n, [r])
+    set_kids(&nodes, k, kids)
+    return nodes
+}
+
+// Whether function f is the `==` of a struct whose fields are not seen in g.
+fn compares_inside(g: Prog, f: FDecl) -> Bool {
+    return starts(f.name, "__eq<") && len(f.params) == 2 && sealed(g, struct_of(g, f.params[0].ty))
+}
+
+// Whether the fields of struct i are not seen in prog.
+fn sealed(prog: Prog, i: Int) -> Bool {
+    return 0 <= i && i < len(prog.structs) && len(prog.structs[i].fields) > 0 && prog.structs[i].fields[0].name == inside()
+}

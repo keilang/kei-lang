@@ -427,7 +427,7 @@ fn pkg_info(key: Str, files: [parse.P]) -> PkgInfo {
             decreases len(p.decls) - i
         {
             let n = parse.node(p, p.decls[i])
-            let public = if n.num == 1 { 2 } else { 1 }
+            let public = if parse.is_public(n) { 2 } else { 1 }
             if n.kind == "fn" || n.kind == "type" || n.kind == "struct" || n.kind == "enum" || n.kind == "capability" {
                 index.set(&decls, n.text, public)
             }

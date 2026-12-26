@@ -1,0 +1,71 @@
+// A specification calls a function only with values of its parameters' types.
+// That is not asked again of a variable of such a type, but it is of any
+// other value: one of a wider type, one that a `spec fn` was given, and a
+// struct whose fields changed. The contracts of the `wrong_` functions are
+// false.
+
+type Pos = Int where self > 0
+
+struct Pair { a: Int, b: Int } where self.a < self.b
+
+fn id(p: Pos) -> Int
+    ensures result > 0
+{
+    return p
+}
+
+fn gap(p: Pair) -> Int
+    requires p.a >= 0
+    ensures result > 0
+{
+    return p.b - p.a
+}
+
+spec fn given(p: Pos) -> Bool {
+    return id(p) > 0
+}
+
+spec fn apart(p: Pair) -> Bool {
+    return p.a >= 0 ==> gap(p) > 0
+}
+
+fn right_param(p: Pos, q: Pair) -> Int
+    requires q.a >= 0
+    ensures id(p) > 0 && gap(q) > 0 && given(p) && apart(q)
+{
+    return p
+}
+
+fn wrong_wider(x: Int) -> Int
+    ensures id(x) > 0
+{
+    return x
+}
+
+fn wrong_given(x: Int) -> Int
+    ensures given(x)
+{
+    return x
+}
+
+fn wrong_result(x: Int) -> Int
+    ensures id(result) > 0
+{
+    return x
+}
+
+fn wrong_changed(p: Pair)
+    requires p.a >= 0
+{
+    var q = p
+    q.b = q.a
+    assert gap(q) > 0
+}
+
+fn wrong_changed_given(p: Pair)
+    requires p.a >= 0
+{
+    var q = p
+    q.b = q.a
+    assert apart(q)
+}

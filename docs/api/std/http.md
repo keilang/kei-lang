@@ -251,26 +251,7 @@ pub struct Config {
 ### `Server`
 
 ```kei
-pub struct Server {
-    cfg: Config,
-    ok: Bool,
-    err: Str,
-    lst: net.Listener,
-    watching: Bool,
-    slots: [Slot],
-    // indices of slots in state 3, oldest first, and where the queue starts
-    ready: [Int],
-    head: Int,
-    active: Int,
-    worker: Int,
-    draining: Bool,
-    drain_until: Int,
-    now: Int,
-    date_t: Int,
-    date: Str,
-    // the next time to look for expired deadlines
-    sweep_at: Int,
-}
+pub opaque struct Server { .. }
 ```
 
 ### `Next`
@@ -287,13 +268,7 @@ pub enum Next {
 ### `Conn`
 
 ```kei
-pub struct Conn {
-    s: Slot,
-    cfg: Config,
-    // the Date header and the second it was made for
-    date_t: Int,
-    date: Str,
-}
+pub opaque struct Conn { .. }
 ```
 
 A connection served by its own task.
@@ -724,10 +699,7 @@ handshake must finish within the read timeout.
 ### `server_ok`
 
 ```kei
-pub fn server_ok(s: Server) -> Bool {
-    return config_ok(s.cfg) && 0 <= s.head && s.head <= len(s.ready) && 0 <= s.active && s.active <= s.cfg.max_conns
-        && 0 <= s.now && s.now <= 4611686018427387903
-}
+pub fn server_ok(s: Server) -> Bool
 ```
 
 ### `serve`
@@ -744,9 +716,7 @@ worker. If listening fails, `running` is false and `error` says why.
 ### `running`
 
 ```kei
-pub fn running(srv: Server) -> Bool {
-    return srv.ok
-}
+pub fn running(srv: Server) -> Bool
 ```
 
 The server is still serving: true until listening failed, or until it
@@ -756,9 +726,7 @@ requests in progress.
 ### `error`
 
 ```kei
-pub fn error(srv: Server) -> Str {
-    return srv.err
-}
+pub fn error(srv: Server) -> Str
 ```
 
 Why the server is not running ("" if it stopped normally).
@@ -766,9 +734,7 @@ Why the server is not running ("" if it stopped normally).
 ### `worker`
 
 ```kei
-pub fn worker(srv: Server) -> Int {
-    return srv.worker
-}
+pub fn worker(srv: Server) -> Int
 ```
 
 The index of this worker process, from 0.

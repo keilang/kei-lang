@@ -17,6 +17,7 @@
 - `std/arrays` に `pop(&xs)` と `truncate(&xs, n)` を加えた（ロードマップ S19、ADR 0168）。配列の最後の要素を、残りをコピーせずに取り除く
 - `std/core` に、`Result` のエラーを変える `map_err` を、`std/math` に、結果が大きすぎると `None` を返す小数の計算 `checked_add_f64`・`checked_sub_f64`・`checked_mul_f64`・`checked_div_f64` を加えた（ロードマップ S20、ADR 0169）
 - 証明できない関数の `kei verify` が早く終わるようになった。長く探す義務を、関数ごとに 1 つだけにした。ループの不変条件の候補に `i < len(xs)` の形を加え、候補を試す時間も短くした（ロードマップ V32、ADR 0180）
+- `opaque struct` を加えた（ロードマップ L23、ADR 0181）: `pub opaque struct Map<V> { .. }`。フィールドは、作ったパッケージだけが読み書きできる（ほかは K0245）。検証器も中身を使わないので、中身を変えても、使う側の証明は壊れない
 
 ### 変更
 - `import` を忘れたパッケージの名前を使うと、「no import is named `strmap`」と言い、`kei fix` が std の `import` を足すようにした（ロードマップ D18、ADR 0159）。`x.f(..)` の形の呼び出しも 1 つのエラーになり、`kei fix` が `f(x, ..)` に直す
@@ -27,11 +28,18 @@
   - `tls.write` は `Result<Int, Str>` を返す（前は、成功なら `""`）
   - `http.serialize` の 4 番目の引数 `extra` をなくした。ヘッダーは `http.with_header` で足す
   - `fs.read_at` は、パイプや端末をエラーにする。全部を読むなら `fs.read`、1 行ずつなら `fs.next_line` を使う
+- **互換性のない変更**: std の次の型の中身を見えなくした（ロードマップ L23、ADR 0181）: `strmap`・`intmap`・`hashmap` の `Map` と `Set`、`fs.Lines`、`log.Logger`、`net.Listener`・`net.Conn`、`http.Server`・`http.Conn`、`tls.Session`・`tls.Conn`・`tls.Identity`、`x509.Cert`
+  - マップの `m.n`・`m.keys[i]`・`m.vals[i]` は `size(m)`・`key_at(m, i)`・`value_at(m, i)` に変える。集合は `set_size(s)`・`set_at(s, i)`
+  - 同じキーが 2 度入らないことを証明に使うときは、`keys_differ(m)` を呼ぶ
+  - いつも成り立つ `ok(m)`・`set_ok(s)` はなくした。書いてある所を消せばよい
+  - まだつないでいない接続は `net.no_conn()`・`net.no_listener()` で作る
+  - TLS の状態は `tls.session(c)`、証明書の中身は `x509.not_after(c)`・`x509.is_ca(c)`・`x509.cert_key(c)` などで読む
 
 ### 修正
 - `https://` の応答が途中で切られても、長さの書かれていない応答だと成功として返していた。エラーを返すようにした。`http.fetch` の制限時間も、接続・送信・受信の全体に 1 つだけ使う（ロードマップ S18、ADR 0164）
 - 正しいのに証明できなかった 2 つの形を、証明できるようにした（ロードマップ V29、ADR 0156）。`forall` や `exists` の中で関数を使う `assert`・`ensures`・不変条件と、配列を持つ値を `==` で比べる再帰の `spec fn` である。配列を持つ構造体を `arrays.sort_by_key` で並べるプログラムは、このせいで `std` の中の補題が証明できず、ビルドできなかった。
 - `where` を持つ構造体を受け取る関数を値として渡すと（`arrays.map(spans, moved)` など）、その関数の中で `where` の条件を使えず、正しいのに証明できないことがあったのを直した
+- `where` の中で関数を呼ぶ構造体が、`where` を持つ別の構造体を中に持つと、`kei test` が異常終了することがあった。直した
 - 1 つの式に入出力をする呼び出しが 2 つ以上あると、gcc でビルドしたときに右から動くことがあった（`f(read(io), read(io))`）。どの C コンパイラでも左から動くようにした（ロードマップ L19、ADR 0161）
 
 ## [0.4.0] - 2026-12-25

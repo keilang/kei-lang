@@ -1514,7 +1514,7 @@ struct Slot {
     sess: Option<tls.Session>,
 }
 
-pub struct Server {
+pub opaque struct Server {
     cfg: Config,
     ok: Bool,
     err: Str,
@@ -1546,7 +1546,7 @@ fn blank_request() -> Request {
 }
 
 fn blank_slot() -> Slot {
-    return Slot { st: 0, conn: net.Conn { h: -1 }, id: -1, inbuf: "", scanned: 0, req: blank_request(), hlen: 0, used: 0, want: 0, out: "",
+    return Slot { st: 0, conn: net.no_conn(), id: -1, inbuf: "", scanned: 0, req: blank_request(), hlen: 0, used: 0, want: 0, out: "",
         sent: 0, deadline: 0, head_only: false, keep: false, sess: None }
 }
 
@@ -1578,7 +1578,7 @@ pub fn serve(io: Host, cfg: Config) -> Server
     requires config_ok(cfg)
     ensures server_ok(result)
 {
-    var srv = Server { cfg: cfg, ok: false, err: "", lst: net.Listener { h: -1 }, watching: false,
+    var srv = Server { cfg: cfg, ok: false, err: "", lst: net.no_listener(), watching: false,
         slots: array(0, blank_slot()), ready: array(0, 0), head: 0, active: 0, worker: 0, draining: false, drain_until: 0,
         now: time.monotonic_millis(io), date_t: -1, date: "", sweep_at: 0 }
     match net.listen(io, cfg.host, cfg.port, cfg.backlog, false) {
@@ -2399,7 +2399,7 @@ fn send_response(io: Serve, inout s: Slot, resp: Response, draining: Bool, cfg: 
 // request in progress and closes, so the scope ends within the timeouts.
 
 // A connection served by its own task.
-pub struct Conn {
+pub opaque struct Conn {
     s: Slot,
     cfg: Config,
     // the Date header and the second it was made for
@@ -2413,7 +2413,7 @@ pub fn listen(io: Host, cfg: Config) -> Server
     requires config_ok(cfg)
     ensures server_ok(result)
 {
-    var srv = Server { cfg: cfg, ok: false, err: "", lst: net.Listener { h: -1 }, watching: false,
+    var srv = Server { cfg: cfg, ok: false, err: "", lst: net.no_listener(), watching: false,
         slots: array(0, blank_slot()), ready: array(0, 0), head: 0, active: 0, worker: 0, draining: false, drain_until: 0,
         now: time.monotonic_millis(io), date_t: -1, date: "", sweep_at: 0 }
     match net.listen(io, cfg.host, cfg.port, cfg.backlog, false) {
@@ -3554,14 +3554,14 @@ fn budget(io: Clock, deadline: Int) -> Int
 }
 
 fn receive_tls(io: tls.Transport, inout c: tls.Conn, head_only: Bool, lim: Limits, deadline: Int) -> Result<ClientResponse, Str>
-    requires limits_ok(lim) && tls.session_ok(c.session)
-    ensures tls.session_ok(c.session)
+    requires limits_ok(lim) && tls.session_ok(tls.session(c))
+    ensures tls.session_ok(tls.session(c))
 {
     var buf = ""
     var closed = false
     var st = response_state(buf, closed, head_only, lim)
     while st == 0
-        invariant tls.session_ok(c.session)
+        invariant tls.session_ok(tls.session(c))
         decreases *
     {
         var t = left(io, deadline)

@@ -144,7 +144,7 @@ pub fn read_at(fs: Fs, p: Str, at: Int, n: Int) -> Result<Str, Error>
 
 // A file that is read line by line, and how far. Nothing stays open between
 // two lines, so there is nothing to close.
-pub struct Lines {
+pub opaque struct Lines {
     path: Str,
     // where the bytes that were not read yet start in the file
     at: Int,

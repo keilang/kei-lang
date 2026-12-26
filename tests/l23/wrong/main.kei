@@ -1,0 +1,45 @@
+import "example.com/l23/box"
+import "example.com/l23/scale"
+
+// Nothing says that values of the same size are the same.
+fn wrong_same(a: box.Box<Int>, b: box.Box<Int>)
+    requires box.size(a) == box.size(b)
+    ensures a == b
+{
+}
+
+// Nor what is inside.
+fn wrong_tidy(b: box.Box<Int>)
+    ensures box.tidy(b)
+{
+}
+
+// A contract is all that is known of a function.
+fn wrong_order(b: box.Box<Int>, i: Int) -> Int
+    requires 0 <= i && i < box.size(b)
+    ensures result >= 0
+{
+    return box.at(b, i)
+}
+
+// 0.0 == -0.0, but they are not written the same.
+fn wrong_zero(a: scale.Scale, b: scale.Scale)
+    requires a == b
+    ensures scale.text(a) == scale.text(b)
+{
+}
+
+// Every value is equal to itself.
+fn right_itself(a: scale.Scale)
+    ensures a == a
+{
+}
+
+// There are values, so nothing false follows from having one.
+fn wrong_false(a: scale.Scale, b: box.Box<Int>)
+    ensures false
+{
+}
+
+fn main(io: Io) {
+}

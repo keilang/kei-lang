@@ -1424,6 +1424,7 @@ fn smt_fn(g: G, name: Str) -> Str {
 // The solver scripts of every function, in the format of `kei __vcs --smt`.
 pub fn smt(units: [load.Unit]) -> Str {
     let prog = program_of(units)
+    var views = no_views()
     var o = ""
     var i = 0
     while i < len(prog.fns)
@@ -1432,7 +1433,7 @@ pub fn smt(units: [load.Unit]) -> Str {
     {
         let f = prog.fns[i]
         if provable(prog, i) {
-            append_smt_fn(gen_fn(prog, i), f.name, &o)
+            append_smt_fn(gen_fn(seen_in(&views, prog, i), i), f.name, &o)
         }
         i = i + 1
     }
@@ -1445,6 +1446,7 @@ pub fn smt(units: [load.Unit]) -> Str {
 pub fn write_smt(con: Console, units: [load.Unit], seed: Int) {
     var prog = program_of(units)
     prog.seed = seed
+    var views = no_views()
     var i = 0
     while i < len(prog.fns)
         invariant 0 <= i && i <= len(prog.fns)
@@ -1452,7 +1454,7 @@ pub fn write_smt(con: Console, units: [load.Unit], seed: Int) {
     {
         let f = prog.fns[i]
         if provable(prog, i) {
-            os.print(con, smt_fn(gen_fn(prog, i), f.name))
+            os.print(con, smt_fn(gen_fn(seen_in(&views, prog, i), i), f.name))
         }
         i = i + 1
     }

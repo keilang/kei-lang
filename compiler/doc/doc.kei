@@ -426,11 +426,71 @@ fn start_lines(p: parse.P, machines: [Int]) -> [Int] {
     return out
 }
 
+// `pub opaque struct S<T> { .. }` for the line that it starts on.
+fn without_fields(line: Str) -> Str {
+    for i in 0..len(line) {
+        if line[i] == '{' {
+            return trim_right(substr(line, 0, i)) + " { .. }"
+        }
+    }
+    return line
+}
+
+// The names of the fields of the `opaque struct`s of p, and of the structs.
+fn closed_fields(p: parse.P) -> [Str] {
+    var out = array(0, "")
+    for i in 0..len(p.decls) {
+        let n = parse.node(p, p.decls[i])
+        if n.kind == "struct" && parse.looks_inside(n) {
+            out = push(out, n.text)
+            for j in 0..len(n.kids) {
+                let f = parse.node(p, n.kids[j])
+                if f.kind == "fdecl" {
+                    out = push(out, f.text)
+                }
+            }
+        }
+    }
+    return out
+}
+
+// Whether what is under node n reads one of these fields or makes one of these
+// structs. Such a definition is not part of what other packages see. (A field
+// of another struct can have the name too: then its header says less than it
+// could.)
+fn names_field(p: parse.P, n: parse.Node, names: [Str], fuel: Int) -> Bool
+    requires 0 <= fuel
+    decreases fuel
+{
+    if len(names) == 0 || fuel == 0 {
+        return false
+    }
+    if (n.kind == "field" || n.kind == "lit") && has_name(names, n.text) {
+        return true
+    }
+    for k in n.kids {
+        if names_field(p, parse.node(p, k), names, fuel - 1) {
+            return true
+        }
+    }
+    return false
+}
+
+fn has_name(names: [Str], x: Str) -> Bool {
+    for s in names {
+        if s == x {
+            return true
+        }
+    }
+    return false
+}
+
 fn items_of(p: parse.P, ls: [Str], private: Bool) -> [Item]
     requires fits(ls)
 {
     let machines = machine_lines(p)
     let starts_at = start_lines(p, machines)
+    let closed = closed_fields(p)
     var out = array(0, Item { section: 0, name: "", sig: "", doc: "" })
     var i = 0
     while i < len(p.decls)
@@ -438,10 +498,12 @@ fn items_of(p: parse.P, ls: [Str], private: Bool) -> [Item]
         decreases len(p.decls) - i
     {
         let n = parse.node(p, p.decls[i])
-        if written(n, machines) && (private || n.num == 1) {
+        if written(n, machines) && (private || parse.is_public(n)) {
             var sig = ""
             let b = parse.node(p, kid(n, 5))
-            if shown_whole(n) || transparent(p, b) {
+            if n.kind == "struct" && parse.looks_inside(n) && !private {
+                sig = without_fields(line_at(ls, n.line))
+            } else if (shown_whole(n) || transparent(p, b)) && (private || !names_field(p, b, closed, len(p.nodes))) {
                 sig = whole(ls, starts_at, n.line)
             } else {
                 sig = header(ls, n.line, b.line, b.col)

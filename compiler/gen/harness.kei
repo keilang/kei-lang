@@ -381,7 +381,7 @@ pub fn harness_types(g: Prog) -> Str {
 // How a value of a type with a `where` is made smaller and read back:
 // like one of its base type (`bid`), as long as it satisfies `holds`.
 fn refined_changes(id: Str, bid: Str, ct: Str, holds: Str) -> Str {
-    return "static int ksh_" + id + "(" + ct + " v, int k, " + ct + " *out) { if (!ksh_" + bid + "(v, k, out)) return 0; if (!(" + holds + ")) ktest_bad = 1; return 1; }\n"
+    return "static int ksh_" + id + "(" + ct + " v, int k, " + ct + " *out) { if (!ksh_" + bid + "(v, k, out)) return 0; if (!ktest_bad && !(" + holds + ")) ktest_bad = 1; return 1; }\n"
         + "static int kq_" + id + "(" + ct + " *out) { return kq_" + bid + "(out) && " + holds + "; }\n"
 }
 
@@ -422,14 +422,16 @@ fn alias_gens(g: Prog) -> Str {
                 o = o + refined_changes(id, bid, ct, "1")
             } else {
                 // a small input that does not satisfy the type is passed
-                // over; a random one is made again, 1,000 times at most
+                // over; a random one is made again, 1,000 times at most. If a
+                // part of it is not a value of its type, the `where` cannot be
+                // asked: a function that it calls may take only values
                 let holds = "KTEST_HOLDS(kok_" + n + "("
                 let drop = release(g, "x", b)
                 var make = "kg_" + bid + "()"
                 if b == "Str" {
                     make = str_of_length(where_lengths(g, g.types[i]))
                 }
-                o = o + "static " + ct + " kg_" + id + "(void) { for (int i = ktest_enum ? 999 : 0; ; i++) { " + ct + " x = " + make + "; if (" + holds
+                o = o + "static " + ct + " kg_" + id + "(void) { for (int i = ktest_enum ? 999 : 0; ; i++) { " + ct + " x = " + make + "; if (ktest_bad || " + holds
                     + "x))) return x; if (i >= 999) { ktest_bad = 1; return x; } " + drop + " } }\n"
                 o = o + "static void kp_" + id + "(" + ct + " v) { kp_" + bid + "(v); }\n"
                 o = o + refined_changes(id, bid, ct, holds + "*out))")

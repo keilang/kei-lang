@@ -18,6 +18,8 @@ the trusted base listed by `kei cert`. Windows is not supported yet: every call 
 - [`Accept`](#accept)
 - [`Recv`](#recv)
 - [`Event`](#event)
+- [`no_listener`](#no_listener)
+- [`no_conn`](#no_conn)
 - [`listen`](#listen)
 - [`accept`](#accept-1)
 - [`recv`](#recv-1)
@@ -45,7 +47,7 @@ the trusted base listed by `kei cert`. Windows is not supported yet: every call 
 ### `Listener`
 
 ```kei
-pub struct Listener { h: Int }
+pub opaque struct Listener { .. }
 ```
 
 A listening socket.
@@ -53,7 +55,7 @@ A listening socket.
 ### `Conn`
 
 ```kei
-pub struct Conn { h: Int }
+pub opaque struct Conn { .. }
 ```
 
 A connection.
@@ -92,6 +94,23 @@ pub struct Event { id: Int, readable: Bool, writable: Bool }
 A ready socket: its handle (compare with `conn_id` / `listener_id`).
 
 ## Functions
+
+### `no_listener`
+
+```kei
+pub fn no_listener() -> Listener
+```
+
+No socket, to hold the place of one until there is one: what is done with it
+fails.
+
+### `no_conn`
+
+```kei
+pub fn no_conn() -> Conn
+```
+
+No connection, in the same way.
 
 ### `listen`
 
@@ -169,9 +188,7 @@ pub fn close_listener(net: Net, l: Listener)
 ### `peer`
 
 ```kei
-pub fn peer(net: Net, c: Conn) -> Str {
-    return sys_peer(net, c.h)
-}
+pub fn peer(net: Net, c: Conn) -> Str
 ```
 
 The peer's IP address, or "" if unknown.
@@ -195,9 +212,6 @@ longer. The connection is non-blocking, like an accepted one. On failure,
 pub fn ready(net: Net, c: Conn, writable: Bool, timeout_ms: Int) -> Int
     requires 0 <= timeout_ms
     ensures -1 <= result && result <= 1
-{
-    return sys_poll_one(net, c.h, writable, timeout_ms)
-}
 ```
 
 Waits until c can be read (or written, with `writable`), at most
@@ -210,9 +224,6 @@ ready, 0 on timeout, -1 on error. For clients; a server should use `wait`.
 pub fn accept_ready(net: Net, l: Listener, timeout_ms: Int) -> Int
     requires 0 <= timeout_ms
     ensures -1 <= result && result <= 1
-{
-    return sys_poll_one(net, l.h, false, timeout_ms)
-}
 ```
 
 Waits until a connection is waiting on l, at most `timeout_ms`
@@ -233,9 +244,7 @@ compares it with its limit before accepting another.
 ### `watch`
 
 ```kei
-pub fn watch(net: Net, c: Conn, readable: Bool, writable: Bool) -> Bool {
-    return sys_watch(net, c.h, readable, writable)
-}
+pub fn watch(net: Net, c: Conn, readable: Bool, writable: Bool) -> Bool
 ```
 
 Which readiness of a connection `wait` reports.
@@ -243,25 +252,19 @@ Which readiness of a connection `wait` reports.
 ### `watch_listener`
 
 ```kei
-pub fn watch_listener(net: Net, l: Listener) -> Bool {
-    return sys_watch(net, l.h, true, false)
-}
+pub fn watch_listener(net: Net, l: Listener) -> Bool
 ```
 
 ### `unwatch_listener`
 
 ```kei
-pub fn unwatch_listener(net: Net, l: Listener) -> Bool {
-    return sys_watch(net, l.h, false, false)
-}
+pub fn unwatch_listener(net: Net, l: Listener) -> Bool
 ```
 
 ### `unwatch`
 
 ```kei
-pub fn unwatch(net: Net, c: Conn) -> Bool {
-    return sys_watch(net, c.h, false, false)
-}
+pub fn unwatch(net: Net, c: Conn) -> Bool
 ```
 
 ### `wait`
@@ -277,17 +280,13 @@ Waits until a watched socket is ready, at most `timeout_ms` milliseconds
 ### `conn_id`
 
 ```kei
-pub fn conn_id(c: Conn) -> Int {
-    return c.h
-}
+pub fn conn_id(c: Conn) -> Int
 ```
 
 ### `listener_id`
 
 ```kei
-pub fn listener_id(l: Listener) -> Int {
-    return l.h
-}
+pub fn listener_id(l: Listener) -> Int
 ```
 
 ### `workers`

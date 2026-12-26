@@ -626,6 +626,9 @@ fn render(g: Prog, ns: [SN], i: Int, t: Str, fuel: Int) -> Str
     let si = struct_of(g, b)
     if si >= 0 {
         let fs = g.structs[si].fields
+        if sealed(g, si) {
+            return source_name(b) + " { .. }"
+        }
         if !n.atom {
             var o = ""
             var k = 0
@@ -788,7 +791,8 @@ fn render_json(g: Prog, ns: [SN], i: Int, t: Str, fuel: Int) -> Str
     let si = struct_of(g, b)
     if si >= 0 {
         let fs = g.structs[si].fields
-        if n.atom && len(fs) > 0 {
+        // no value can be made without the fields
+        if (n.atom && len(fs) > 0) || sealed(g, si) {
             return ""
         }
         var o = "{"

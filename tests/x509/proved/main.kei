@@ -5,7 +5,7 @@ import "std/x509"
 
 fn main(io: Io) {
     match x509.parse("") {
-        Ok(c) => { os.print(io, to_str(c.not_after) + "\n") }
+        Ok(c) => { os.print(io, to_str(x509.not_after(c)) + "\n") }
         Err(e) => { os.print(io, e + "\n") }
     }
 }

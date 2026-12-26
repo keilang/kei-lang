@@ -169,8 +169,8 @@ fn list(app: App) -> http.Response
     var items: [json.Json] = []
     var i = 0
     while i < intmap.size(app.todos)
-        invariant 0 <= i && i <= app.todos.n
-        decreases app.todos.n - i
+        invariant 0 <= i && i <= intmap.size(app.todos)
+        decreases intmap.size(app.todos) - i
     {
         items = push(items, todo_json(intmap.value_at(app.todos, i)))
         i = i + 1

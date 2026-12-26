@@ -43,9 +43,7 @@ fn wrong_generic(inout f: Few<Int>) { f.xs = push(f.xs, 1) }
 fn wrong_generic_of(inout f: Few<Pair>) requires len(f.xs) > 0 { f.xs[0].a = 5 }
 fn wrong_generic_literal(xs: [Pair]) -> Few<Pair> { return Few { xs: xs } }
 fn wrong_map(inout m: strmap.Map<Pair>) { strmap.put(&m, "a", Pair { a: 1, b: 0 }) }
-fn wrong_map_field(inout m: strmap.Map<Pair>) { m.cap = 0 }
 fn wrong_part(inout p: Part) { p.t.xs = [1, 2, 3, 4] }
-fn wrong_part_map(inout p: Part) { p.m.slots = [] }
 
 // A variable whose fields changed.
 fn wrong_field(p: Pair) -> Pair { var q = p q.a = 5 return q }

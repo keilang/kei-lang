@@ -1569,6 +1569,31 @@ fn lower_nevers(inout p: parse.P) {
     }
 }
 
+// What the checker says of a function, or a function literal, that uses the
+// fields of an `opaque struct` (ADR 0181), and of one whose contract does.
+pub fn inside_mark(contract: Bool) -> Str {
+    return if contract { "$inside contract" } else { "$inside" }
+}
+
+// Notes that in node k of unit u (see `parse.looks_inside`).
+fn mark_inside(inout units: [load.Unit], u: Int, k: Int, contract: Bool)
+    requires u < len(units)
+    ensures len(units) == len(old(units))
+{
+    if 0 <= u && 0 <= k {
+        var p = take(&units, u)
+        if k < len(p.nodes) {
+            let n = p.nodes[k].num
+            if contract && !parse.contract_inside(p.nodes[k]) && 0 <= n && n < 4 {
+                p.nodes[k].num = n + 4
+            } else if !contract && !parse.looks_inside(p.nodes[k]) && 0 <= n && n < 6 {
+                p.nodes[k].num = n + 2
+            }
+        }
+        units[u].p = p
+    }
+}
+
 // Monomorphize a checked program. `ann_u`, `ann_k` and `ann_t` are the
 // instance names the checker chose for nodes (unit, node, name).
 pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mono {
@@ -1584,7 +1609,11 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
     }
     for i in 0..len(ann_u) {
         let at = ann_u[i]
-        if i < len(ann_k) && i < len(ann_t) && 0 <= at && at < len(ks) && at < len(ts) {
+        if i < len(ann_k) && i < len(ann_t) && (ann_t[i] == inside_mark(false) || ann_t[i] == inside_mark(true)) {
+            if at < len(units) {
+                mark_inside(&units, at, ann_k[i], ann_t[i] == inside_mark(true))
+            }
+        } else if i < len(ann_k) && i < len(ann_t) && 0 <= at && at < len(ks) && at < len(ts) {
             ks[at] = push(ks[at], ann_k[i])
             ts[at] = push(ts[at], public_type(ann_t[i]))
         }

@@ -91,17 +91,7 @@ pub struct Info {
 ### `Lines`
 
 ```kei
-pub struct Lines {
-    path: Str,
-    // where the bytes that were not read yet start in the file
-    at: Int,
-    // bytes that were read, and how many of them earlier lines used
-    held: Str,
-    used: Int,
-    // how much to read next
-    step: Int,
-    ended: Bool,
-} where 0 <= self.at && 0 <= self.used && self.used <= len(self.held) && 1 <= self.step && self.step <= 1073741824
+pub opaque struct Lines { .. }
 ```
 
 A file that is read line by line, and how far. Nothing stays open between
@@ -140,9 +130,7 @@ terminal has no offsets, so it is an error: `read` and `next_line` read one.
 ### `lines`
 
 ```kei
-pub fn lines(p: Str) -> Lines {
-    return Lines { path: p, at: 0, held: "", used: 0, step: 65536, ended: false }
-}
+pub fn lines(p: Str) -> Lines
 ```
 
 The lines of a file, for `next_line`. A file that does not exist is an
@@ -254,9 +242,7 @@ of subdirectories end with `/`.
 ### `describe`
 
 ```kei
-pub fn describe(e: Error) -> Str {
-    return e.op + " " + e.path + ": " + e.message
-}
+pub fn describe(e: Error) -> Str
 ```
 
 A one-line description of an error, such as

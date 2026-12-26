@@ -92,11 +92,7 @@ A named value of an event.
 ### `Logger`
 
 ```kei
-pub struct Logger {
-    level: Level,
-    format: Format,
-    fields: [Field],
-}
+pub opaque struct Logger { .. }
 ```
 
 Which events to write, how, and the values that all of them have.
@@ -128,9 +124,7 @@ Whether s has no line break and no other control character.
 ### `new`
 
 ```kei
-pub fn new(level: Level, format: Format) -> Logger {
-    return Logger { level: level, format: format, fields: [] }
-}
+pub fn new(level: Level, format: Format) -> Logger
 ```
 
 ### `field`
@@ -148,9 +142,7 @@ A value to log under a name.
 ### `with_fields`
 
 ```kei
-pub fn with_fields(l: Logger, fields: [Field]) -> Logger {
-    return Logger { level: l.level, format: l.format, fields: joined(l.fields, fields) }
-}
+pub fn with_fields(l: Logger, fields: [Field]) -> Logger
 ```
 
 The logger l whose events all have these values too, such as the number of
@@ -183,9 +175,7 @@ pub fn error(out: Output, l: Logger, msg: Str, fields: [Field])
 ### `enabled`
 
 ```kei
-pub fn enabled(l: Logger, level: Level) -> Bool {
-    return rank(level) >= rank(l.level)
-}
+pub fn enabled(l: Logger, level: Level) -> Bool
 ```
 
 Whether l writes the events of a level. Ask before you compute something

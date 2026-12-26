@@ -2996,6 +2996,10 @@ fn struct_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     p.tvars = tps
     // `struct V: Ord { .. }`: the constraints the type declares
     var derives = ""
+    if public == 3 && is_sym(toks, p.pos, ":") {
+        fail(toks, &p, "an `opaque struct` declares no `Eq`, `Ord`, `Hash`, `Show` or `Json`: they would show its fields")
+        return -1
+    }
     let colon = eat(toks, &p, ":")
     if colon {
         derives = constraints(toks, &p)
@@ -4446,13 +4450,22 @@ fn decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     }
     if is_sym(toks, p.pos, "opaque") || is_sym(toks, p.pos, "lemma") {
         // `opaque spec fn`: a definition the prover sees only after `reveal`;
+        // `pub opaque struct`: fields that other packages do not see;
         // `lemma fn`: a proof, erased from the program
         var kind = "lemma"
         if is_sym(toks, p.pos, "opaque") {
             kind = "opaque"
             bump(toks, &p)
+            if is_sym(toks, p.pos, "struct") {
+                if public != 1 {
+                    fail(toks, &p, "an `opaque struct` is `pub`: only other packages do not see its fields")
+                    return -1
+                }
+                let k = struct_decl(toks, &p, 3)
+                return k
+            }
             if !is_sym(toks, p.pos, "spec") {
-                fail(toks, &p, "expected `spec fn` after `opaque`")
+                fail(toks, &p, "expected `spec fn` or `struct` after `opaque`")
                 return -1
             }
         }
@@ -4494,7 +4507,7 @@ fn decl(toks: [lex.Token], inout p: P, public: Int) -> Int
         return k
     }
     let found = describe(toks[p.pos].tok)
-    fail(toks, &p, "expected `fn`, `spec fn`, `opaque spec fn`, `lemma fn`, `property`, `example`, `protocol`, `actor`, `type`, `capability`, `struct` or `enum` at top level, found " + found)
+    fail(toks, &p, "expected `fn`, `spec fn`, `opaque spec fn`, `lemma fn`, `property`, `example`, `protocol`, `actor`, `type`, `capability`, `struct`, `opaque struct` or `enum` at top level, found " + found)
     return -1
 }
 
@@ -4962,11 +4975,30 @@ fn show_stmt(p: P, k: Int, ind: Int, fuel: Int) -> Str
     return sp + "(? " + n.kind + ")\n"
 }
 
+// How declaration n is seen from other packages: not at all, as declared, or
+// (a struct) without its fields.
 fn public_word(n: Node) -> Str {
-    if n.num == 1 {
-        return "pub"
+    if !is_public(n) {
+        return "-"
     }
-    return "-"
+    return if n.kind == "struct" && looks_inside(n) { "opaque" } else { "pub" }
+}
+
+// Whether declaration n is `pub`.
+pub fn is_public(n: Node) -> Bool {
+    return n.num % 2 == 1
+}
+
+// Of a struct, whether it is an `opaque struct`; of a function, whether it
+// uses the fields of one (see `mark_inside` in compiler/mono).
+pub fn looks_inside(n: Node) -> Bool {
+    return n.num % 4 >= 2
+}
+
+// Whether the contract of function n uses the fields of an `opaque struct`:
+// only a function that no other package calls has such a contract.
+pub fn contract_inside(n: Node) -> Bool {
+    return n.num >= 4
 }
 
 fn show_list(p: P, head: Str, k: Int, fuel: Int) -> Str

@@ -428,9 +428,9 @@ fn fast_script(jobs: [Job], timeout: Int) -> Str {
 
 // The verdicts on the functions fis, in order: each function's fast pass, then
 // exact queries for the obligations it leaves open. The scripts of all the
-// functions go to the solver together. `quick`: only in the ways that take
+// functions go to the solver together. `views`: see `seen_in`. `quick`: only in the ways that take
 // little, as the search for loop invariants asks.
-fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: Int, quick: Bool) -> [Str] {
+fn verdict(proc: Proc, inout solver: Solver, inout views: [View], prog: Prog, fis: [Int], timeout: Int, quick: Bool) -> [Str] {
     var jobs = array(0, Job { name: "", kind: "", g: new_gen(prog), p: no_pruning(), st: array(0, ""), context: "", fp: false })
     var sizes = ""
     var k = 0
@@ -440,7 +440,7 @@ fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: In
     {
         let fi = fis[k]
         if 0 <= fi && fi < len(prog.fns) {
-            let g = gen_fn(prog, fi)
+            let g = gen_fn(seen_in(&views, prog, fi), fi)
             let n = len(g.vcs)
             var st = array(n, "")
             let p = pruning(g)
@@ -789,7 +789,7 @@ fn diagnostic(g: G, vc: Vc, name: Str, kind: Str, answer: Answer, contradicts: B
     }
     let at = sev + " " + file + " " + to_str(vc.line) + ":" + to_str(vc.col) + " "
     let context = opaque_context(g, vc)
-    var ohint = opaque_hint(context, g.revealed)
+    var ohint = opaque_hint(g.prog, context, g.revealed)
     if ohint == "" {
         ohint = unrun_hint(g, context)
     }
@@ -1055,12 +1055,14 @@ fn beyond_int(v: Str) -> Bool {
 
 // A goal that speaks of an opaque spec fn that was not revealed may need
 // its definition (roadmap V5); "" when it speaks of none.
-fn opaque_hint(goal: Str, revealed: [Str]) -> Str {
+fn opaque_hint(prog: Prog, goal: Str, revealed: [Str]) -> Str {
     let names = op_parts(goal)
     var hidden = array(0, "")
     for k in 0..len(names) {
         let name = decl_name(names[k])
-        if !has(revealed, name) && !has(hidden, name) {
+        let fi = find_fn(prog, names[k])
+        let sealed = 0 <= fi && fi < len(prog.fns) && prog.fns[fi].closed
+        if !sealed && !has(revealed, name) && !has(hidden, name) {
             hidden = push(hidden, name)
         }
     }
@@ -1240,6 +1242,7 @@ fn provable(prog: Prog, i: Int) -> Bool {
 // the processes become free (ADR 0069).
 pub fn serve(io: Io, z3: Str, units: [load.Unit], timeout: Int) {
     var prog = program_of(units)
+    var views = no_views()
     var solver = new_solver(z3)
     var done = false
     var n = 0
@@ -1264,7 +1267,8 @@ pub fn serve(io: Io, z3: Str, units: [load.Unit], timeout: Int) {
                     let items = split_tabs(substr(l, if quick { 7 } else { 5 }, len(l)))
                     let x = with_invariants(prog, items)
                     if x.ok {
-                        let vs = verdict(io, &solver, x.prog, [x.fi], timeout, quick)
+                        var other = no_views()
+                        let vs = verdict(io, &solver, &other, x.prog, [x.fi], timeout, quick)
                         os.print(io, join_all(vs) + "@@end\n")
                     } else {
                         os.print(io, "@@end\n")
@@ -1280,7 +1284,7 @@ pub fn serve(io: Io, z3: Str, units: [load.Unit], timeout: Int) {
                     os.print(io, pv + "@@end\n")
                 } else {
                     let fis = requested(prog, l)
-                    let vs = verdict(io, &solver, prog, fis, timeout, false)
+                    let vs = verdict(io, &solver, &views, prog, fis, timeout, false)
                     os.print(io, join_all(vs) + "@@end\n")
                 }
             }
@@ -1695,6 +1699,7 @@ fn add_requested(prog: Prog, name: Str, inout fis: [Int]) {
 fn prove_part(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], t: Int, step: Int, timeout: Int) -> [Str]
     requires 0 <= t && 1 <= step && step <= 64
 {
+    var views = no_views()
     var out = array(0, "")
     var batch = array(0, 0)
     var i = t
@@ -1704,7 +1709,7 @@ fn prove_part(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], t: Int, 
     {
         batch = push(batch, fis[i])
         if len(batch) == 16 {
-            let vs = verdict(proc, &solver, prog, batch, timeout, false)
+            let vs = verdict(proc, &solver, &views, prog, batch, timeout, false)
             out = append_strs_to(out, vs)
             batch = array(0, 0)
         }
@@ -1715,7 +1720,7 @@ fn prove_part(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], t: Int, 
         }
     }
     if len(batch) > 0 {
-        let vs = verdict(proc, &solver, prog, batch, timeout, false)
+        let vs = verdict(proc, &solver, &views, prog, batch, timeout, false)
         out = append_strs_to(out, vs)
     }
     return out

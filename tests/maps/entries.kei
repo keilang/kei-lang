@@ -10,11 +10,11 @@ import "std/strmap"
 type Rank = Int where self >= 0 && self <= 9
 
 fn best(m: strmap.Map<Rank>) -> Rank
-    ensures forall i in 0..m.n: m.vals[i] <= result
+    ensures forall i in 0..strmap.size(m): strmap.value_at(m, i) <= result
 {
     var top = 0
     for i, e in strmap.entries(m)
-        invariant 0 <= top && top <= 9 && forall j in 0..i: m.vals[j] <= top
+        invariant 0 <= top && top <= 9 && forall j in 0..i: strmap.value_at(m, j) <= top
     {
         top = math.max(top, e.value)
     }

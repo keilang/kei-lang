@@ -75,6 +75,7 @@ contracts (lengths, the nonce construction, record size limits) are proved.
 - [`server`](#server)
 - [`server_for`](#server_for)
 - [`is_valid`](#is_valid)
+- [`session`](#session-1)
 - [`dial`](#dial)
 - [`system_roots`](#system_roots)
 - [`roots_of`](#roots_of)
@@ -142,54 +143,7 @@ Where a client is in the handshake.
 ### `Session`
 
 ```kei
-pub struct Session {
-    phase: Phase,
-    // our X25519 secret and the pinned server key (zeros unless pinned)
-    secret: Secret<Str>,
-    pin: Str,
-    pinned: Bool,
-    // certificate validation: trusted roots, host name, time as
-    // YYYYMMDDHHMMSS, and the key of the validated server certificate
-    roots: [x509.Cert],
-    host: Str,
-    now: Int,
-    key: x509.PublicKey,
-    // handshake messages so far, for the transcript hash
-    transcript: Str,
-    // traffic secrets: client and server, handshake then application
-    c_secret: Secret<Str>,
-    s_secret: Secret<Str>,
-    read: Keys,
-    read_seq: Int,
-    write: Keys,
-    write_seq: Int,
-    // received bytes not yet framed into records, and handshake bytes not
-    // yet framed into messages
-    inbuf: Str,
-    hsbuf: Str,
-    // application data received and not yet taken
-    app: Str,
-    // the handshake secret, kept until the master secret is derived
-    hs: Secret<Str>,
-    // the server side: whether this is a server, the certificate chain it
-    // presents (DER, leaf first) and its signing key, the random bytes and
-    // PSS salt for this handshake, the name the client asked for, and how
-    // many bytes of refused early data may still be skipped
-    server: Bool,
-    chain: [Str],
-    skey: x509.PrivateKey,
-    random: Str,
-    salt: Str,
-    sni: Str,
-    early: Int,
-    // a HelloRetryRequest was sent (only one is allowed), and the group it
-    // asked for
-    hrr: Bool,
-    group: Int,
-    // ML-KEM: a client's decapsulation key (2400 bytes); a server's 32
-    // random bytes for encapsulation
-    kem: Secret<Str>,
-}
+pub opaque struct Session { .. }
 ```
 
 A TLS 1.3 connection, client or server, without I/O: feed it the bytes
@@ -221,7 +175,7 @@ What a step produced: the new state and the bytes to send.
 ### `Identity`
 
 ```kei
-pub struct Identity { chain: [Str], key: x509.PrivateKey }
+pub opaque struct Identity { .. }
 ```
 
 What a server presents: its certificate chain (DER, leaf first) and the
@@ -253,7 +207,7 @@ pub capability TrustStore = Fs + Env
 ### `Conn`
 
 ```kei
-pub struct Conn { tcp: net.Conn, session: Session }
+pub opaque struct Conn { .. }
 ```
 
 A TLS connection over TCP: the socket and the session state.
@@ -263,9 +217,7 @@ A TLS connection over TCP: the socket and the session state.
 ### `session_ok`
 
 ```kei
-pub spec fn session_ok(c: Session) -> Bool {
-    return len(c.secret) == 32 && len(c.pin) == 32 && len(c.read.key) == 32 && len(c.read.iv) == 12 && len(c.write.key) == 32 && len(c.write.iv) == 12 && 0 <= c.read_seq && c.read_seq <= max_seq() && 0 <= c.write_seq && c.write_seq <= max_seq() && len(c.c_secret) == 32 && len(c.s_secret) == 32
-}
+pub spec fn session_ok(c: Session) -> Bool
 ```
 
 ## Functions
@@ -522,9 +474,7 @@ the hellos are exchanged, "" before.
 ### `server_name`
 
 ```kei
-pub fn server_name(c: Session) -> Str {
-    return c.sni
-}
+pub fn server_name(c: Session) -> Str
 ```
 
 The name the client asked for (server_name), or "".
@@ -532,9 +482,7 @@ The name the client asked for (server_name), or "".
 ### `is_connected`
 
 ```kei
-pub fn is_connected(c: Session) -> Bool {
-    return c.phase is Connected
-}
+pub fn is_connected(c: Session) -> Bool
 ```
 
 ### `error`
@@ -548,9 +496,7 @@ Why the connection failed, or "" if it has not.
 ### `is_done`
 
 ```kei
-pub fn is_done(c: Session) -> Bool {
-    return c.phase is Closed || c.phase is Failed
-}
+pub fn is_done(c: Session) -> Bool
 ```
 
 Whether the connection is over (closed by the peer or failed).
@@ -636,20 +582,26 @@ A new server connection with fresh secrets from the operating system, or
 ```kei
 pub fn is_valid(c: Session) -> Bool
     ensures result ==> session_ok(c)
-{
-    return len(c.secret) == 32 && len(c.pin) == 32 && len(c.read.key) == 32 && len(c.read.iv) == 12 && len(c.write.key) == 32 && len(c.write.iv) == 12 && 0 <= c.read_seq && c.read_seq <= max_seq() && 0 <= c.write_seq && c.write_seq <= max_seq() && len(c.c_secret) == 32 && len(c.s_secret) == 32
-}
 ```
 
 The run-time form of `session_ok`, for callers that keep sessions where
 the invariant cannot be carried (inside an `Option` in a table).
+
+### `session`
+
+```kei
+pub fn session(c: Conn) -> Session
+```
+
+The session of a connection, for what was agreed on: `key_exchange`,
+`server_name`.
 
 ### `dial`
 
 ```kei
 pub fn dial(io: Handshake, host: Str, port: Int, roots: [x509.Cert], timeout_ms: Int) -> Result<Conn, Str>
     requires 0 <= port && port <= 65535 && 0 <= timeout_ms && timeout_ms <= 3600000
-    ensures match result { Ok(c) => session_ok(c.session), _ => true }
+    ensures match result { Ok(c) => session_ok(session(c)), _ => true }
 ```
 
 Connects to host:port and completes a TLS 1.3 handshake, trusting the
@@ -681,7 +633,7 @@ The certificates of a PEM bundle; those that do not parse are skipped.
 ```kei
 pub fn dial_pinned(io: Handshake, host: Str, port: Int, pin: Str, timeout_ms: Int) -> Result<Conn, Str>
     requires 0 <= port && port <= 65535 && 0 <= timeout_ms && timeout_ms <= 3600000
-    ensures match result { Ok(c) => session_ok(c.session), _ => true }
+    ensures match result { Ok(c) => session_ok(session(c)), _ => true }
 ```
 
 Like `dial`, but trusts the server only if it proves possession of `pin`
@@ -692,7 +644,7 @@ Like `dial`, but trusts the server only if it proves possession of `pin`
 ```kei
 pub fn accept(io: Handshake, tcp: net.Conn, id: Identity, timeout_ms: Int) -> Result<Conn, Str>
     requires 0 <= timeout_ms && timeout_ms <= 3600000
-    ensures match result { Ok(c) => session_ok(c.session), _ => true }
+    ensures match result { Ok(c) => session_ok(session(c)), _ => true }
 ```
 
 Completes the server side of a TLS 1.3 handshake on an accepted TCP
@@ -703,9 +655,9 @@ the socket is closed (after an alert, where one can be sent).
 
 ```kei
 pub fn write(io: Transport, inout c: Conn, data: Str, timeout_ms: Int) -> Result<Int, Str>
-    requires session_ok(c.session) && 0 <= timeout_ms && timeout_ms <= 3600000
-    ensures session_ok(c.session)
-    ensures match result { Ok(n) => n == len(data), Err(_) => is_done(c.session) }
+    requires session_ok(session(c)) && 0 <= timeout_ms && timeout_ms <= 3600000
+    ensures session_ok(session(c))
+    ensures match result { Ok(n) => n == len(data), Err(_) => is_done(session(c)) }
 ```
 
 Sends application data; the result is the number of bytes sent, all of
@@ -716,8 +668,8 @@ its way, so nothing can follow it, and only `shutdown` is left.
 
 ```kei
 pub fn read(io: Transport, inout c: Conn, timeout_ms: Int) -> Result<Str, Str>
-    requires session_ok(c.session) && 0 <= timeout_ms && timeout_ms <= 3600000
-    ensures session_ok(c.session)
+    requires session_ok(session(c)) && 0 <= timeout_ms && timeout_ms <= 3600000
+    ensures session_ok(session(c))
 ```
 
 Waits up to `timeout_ms` for application data. `Ok("")` means the peer
@@ -727,8 +679,8 @@ closed the connection cleanly (close_notify).
 
 ```kei
 pub fn shutdown(io: Transport, inout c: Conn)
-    requires session_ok(c.session)
-    ensures session_ok(c.session)
+    requires session_ok(session(c))
+    ensures session_ok(session(c))
 ```
 
 Sends close_notify (best effort) and closes the socket.

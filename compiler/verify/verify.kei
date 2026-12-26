@@ -183,6 +183,9 @@ struct FDecl {
     posts: [Int],
     dec: Int,
     body: Int,
+    // it is a definition, a `spec fn` or a single `return`, that is not seen
+    // here (view.kei): its value depends on its arguments alone
+    closed: Bool,
 }
 struct TDecl { name: Str, base: Str, unit: Int, pred: Int }
 struct FixedOp { op: Str, kind: Str }
@@ -232,6 +235,10 @@ pub struct Prog {
     // --stability`): nonzero sets Z3's random seeds and reorders the facts
     // of the fast pass; 0 for an ordinary proof
     seed: Int,
+    // the package of each unit, and those that have an `opaque struct`; empty
+    // in a program as one of them sees it (view.kei)
+    packages: [Str],
+    closing: [Str],
 }
 
 // An action `A@a` of an actor, the protocol action `P@a` that it
@@ -308,7 +315,7 @@ fn fn_of(p: parse.P, ui: Int, k: Int, n: parse.Node) -> FDecl {
         j = j + 1
     }
     return FDecl { name: n.text, kind: n.aux, unit: ui, node: k, params: ps, ret: tstr(p, kid(n, 1)),
-        pres: parse.node(p, kid(n, 2)).kids, posts: parse.node(p, kid(n, 3)).kids, dec: kid(n, 4), body: kid(n, 5) }
+        pres: parse.node(p, kid(n, 2)).kids, posts: parse.node(p, kid(n, 3)).kids, dec: kid(n, 4), body: kid(n, 5), closed: false }
 }
 
 fn has(xs: [Str], x: Str) -> Bool {
@@ -327,14 +334,27 @@ fn has(xs: [Str], x: Str) -> Bool {
 
 pub fn program_of(units0: [load.Unit]) -> Prog {
     let units = unboxed(units0)
+    var g = tables(units)
+    g.calls = call_graph(g)
+    g.grp = groups(g.calls)
+    g.runs = running(g)
+    summarize(&g)
+    g.packages = unit_packages(units)
+    g.closing = closing(units)
+    return g
+}
+
+// The declarations of a program, by name.
+fn tables(units: [load.Unit]) -> Prog {
     var g = Prog { units: units, fns: array(0, FDecl { name: "", kind: "", unit: 0, node: -1, params: array(0, Param { name: "", ty: "", byref: false }),
-        ret: "()", pres: array(0, 0), posts: array(0, 0), dec: -1, body: -1 }), fix: ix_new(),
+        ret: "()", pres: array(0, 0), posts: array(0, 0), dec: -1, body: -1, closed: false }), fix: ix_new(),
         types: array(0, TDecl { name: "", base: "", unit: 0, pred: -1 }), tix: ix_new(), variants: ix_new(),
         structs: array(0, SDecl { name: "", smt: "", fields: array(0, Param { name: "", ty: "", byref: false }) }), six: ix_new(),
         enums: array(0, EDecl { name: "", smt: "", vars: array(0, VDecl { name: "", fields: array(0, "") }) }), eix: ix_new(), calls: [], grp: array(0, 0), runs: array(0, no_runs()),
         rec_types: array(0, ""), rec_specs: false, nan_equal: false,
         steps: array(0, Step { fname: "", act: "", view: "", label: "", proto: "" }),
-        s_ref: array(0, false), e_ref: array(0, false), s_port: array(0, false), e_port: array(0, false), s_where: array(0, false), e_where: array(0, false), seed: 0 }
+        s_ref: array(0, false), e_ref: array(0, false), s_port: array(0, false), e_port: array(0, false), s_where: array(0, false), e_where: array(0, false), seed: 0,
+        packages: array(0, ""), closing: array(0, "") }
     var actors = array(0, UK { u: 0, k: 0 })
     var protocols = array(0, UK { u: 0, k: 0 })
     var trefs = array(0, TRefs { name: "", refs: array(0, ""), data: false })
@@ -425,9 +445,11 @@ pub fn program_of(units0: [load.Unit]) -> Prog {
     g.eix = eix
     short_names(&g)
     g.rec_types = data_order(g, recursive_types(trefs))
-    g.calls = call_graph(g)
-    g.grp = groups(g.calls)
-    g.runs = running(g)
+    return g
+}
+
+// Fills in what `Prog` keeps of each struct and enum.
+fn summarize(inout g: Prog) {
     var f = 0
     while f < len(g.fns) && f < len(g.grp)
         invariant 0 <= f
@@ -460,7 +482,6 @@ pub fn program_of(units0: [load.Unit]) -> Prog {
     g.e_ref = er
     g.e_port = ep
     g.e_where = ew
-    return g
 }
 
 // The actions of the actors: an actor node's kids are its state struct,
@@ -1352,9 +1373,9 @@ fn ported_n(g: Prog, t: Str, fuel: Int) -> Bool
 }
 
 // A type whose values carry nothing a proof can use: channels and their
-// ends (roadmap C2) and ().
+// ends (roadmap C2), () and what is in an `opaque struct` of another package.
 fn no_facts(t: Str) -> Bool {
-    if t == "()" {
+    if t == "()" || t == inside() {
         return true
     }
     if len(t) < 6 || t[len(t) - 1] != '>' {
@@ -1493,7 +1514,7 @@ fn exact(g: Prog, t: Str) -> Bool {
     let ps = parts(g, t)
     for i in 0..len(ps) {
         let p = ps[i]
-        if p != "Int" && p != "Bool" && !is_refinement(g, p) && struct_of(g, p) < 0 && enum_of(g, p) < 0 {
+        if p != "Int" && p != "Bool" && p != inside() && !is_refinement(g, p) && struct_of(g, p) < 0 && enum_of(g, p) < 0 {
             return false
         }
     }
@@ -3555,7 +3576,8 @@ fn spec_wf(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guards:
                     decreases len(f.params) - j
                 {
                     let pt = f.params[j].ty
-                    if !is_cap(pt) && has_where(g.prog, pt) {
+                    // a variable of the code satisfies its type already
+                    if !is_cap(pt) && has_where(g.prog, pt) && known_type(g, targs[j].t) != pt {
                         let fs = type_facts_strings(&g, pt, targs[j].t, fuel - 1)
                         var m = 0
                         while m < len(fs)
@@ -4375,6 +4397,11 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         if si < 0 {
             unported(&g, "values of type " + n.text)
             return t2("0", "Int")
+        }
+        if sealed(g.prog, si) {
+            // the element that no `[]` has (compiler/mono/zero.kei): nothing
+            // else writes a value whose fields are not seen
+            return t2(default_of(&g, n.text), n.text)
         }
         let sd = g.prog.structs[si]
         var vals = ""
@@ -7078,7 +7105,7 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         j = j + 1
     }
     // a deterministic function applied in a specification is one SMT function
-    var pure_app = inspec && f.kind == "function" && f.ret != "()" && len(f.params) > 0
+    var pure_app = (inspec || (f.closed && !runs_of(g.prog, name).timed)) && f.kind == "function" && f.ret != "()" && len(f.params) > 0
     j = 0
     while j < len(f.params)
         invariant 0 <= j && j <= len(f.params)
@@ -7123,6 +7150,7 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
     }
     var r = "0"
     var rid = -1
+    var same = ""
     // `result` is what the function returns in its postconditions alone: in
     // its preconditions and its body the name can be a parameter's
     var post_env = cenv
@@ -7132,6 +7160,9 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         } else {
             rid = next_id(g)
             r = fresh_const(&g, name + "_result", f.ret)
+            if pure_app {
+                same = "(= " + r + " " + app + ")"
+            }
             if !(known.ok || typed) || len(known.conds) > 0 {
                 g.loose = push(g.loose, rid)
             }
@@ -7164,6 +7195,9 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
     }
     if f.ret == "()" {
         return t2(r, "()")
+    }
+    if same != "" {
+        push_def(&g, &assume, rid, same)
     }
     // a call to an expression function also yields its definition, which is
     // mathematics and holds of every argument, unless its value depends on
@@ -9925,7 +9959,7 @@ fn gen_fn(prog: Prog, fi: Int) -> G {
 // calls pass: see G.forget_args).
 fn gen_probe(prog: Prog, fi: Int, probe: Str, k: Int) -> G {
     let fuel = 1000000
-    var g = new_gen(prog)
+    var g = new_gen(seen_by(prog, fi))
     obligations(&g, fi, probe, k, fuel)
     let own = if g.defining && 0 <= fi && fi < len(prog.grp) { prog.grp[fi] } else { -1 }
     let texts = said(g)
@@ -10513,6 +10547,7 @@ fn has_byref(f: FDecl) -> Bool {
 // The obligations of every function, in the format of `keifront --vcs`.
 pub fn vcs(units: [load.Unit]) -> Str {
     let prog = program_of(units)
+    var views = no_views()
     var o = ""
     var i = 0
     while i < len(prog.fns)
@@ -10521,7 +10556,7 @@ pub fn vcs(units: [load.Unit]) -> Str {
     {
         let f = prog.fns[i]
         if provable(prog, i) {
-            o = o + dump_fn(gen_fn(prog, i), f.name)
+            o = o + dump_fn(gen_fn(seen_in(&views, prog, i), i), f.name)
         }
         i = i + 1
     }

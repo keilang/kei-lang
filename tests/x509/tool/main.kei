@@ -28,7 +28,7 @@ fn key(k: x509.PublicKey) -> Str {
 }
 
 fn describe(c: x509.Cert) -> Str {
-    return "ok " + alg(c.alg) + " " + key(c.key) + " ca=" + (if c.ext.is_ca { "1" } else { "0" }) + " self=" + (if x509.check_signature(c, c.key) { "1" } else { "0" }) + " " + to_str(c.not_before) + "-" + to_str(c.not_after)
+    return "ok " + alg(x509.signature_algorithm(c)) + " " + key(x509.cert_key(c)) + " ca=" + (if x509.is_ca(c) { "1" } else { "0" }) + " self=" + (if x509.check_signature(c, x509.cert_key(c)) { "1" } else { "0" }) + " " + to_str(x509.not_before(c)) + "-" + to_str(x509.not_after(c))
 }
 
 fn parse_all(io: Io, list: [Str]) -> [x509.Cert] {
@@ -66,7 +66,7 @@ fn chain(io: Io, certs: [x509.Cert], host: Str) {
         invariant 0 <= j && j < len(certs)
         decreases len(certs) - j
     {
-        let ok = x509.check_signature(certs[j], certs[j + 1].key)
+        let ok = x509.check_signature(certs[j], x509.cert_key(certs[j + 1]))
         os.print(io, "signed " + to_str(j) + " " + (if ok { "1" } else { "0" }) + "\n")
         j = j + 1
     }
