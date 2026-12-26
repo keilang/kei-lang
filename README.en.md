@@ -501,6 +501,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **L19** `?` can stand inside an expression, as in `Ok(Point { x: read(a)?, y: read(b)? })`, and the other arguments can read the variable that a call changes, as in `put(&m, k, size(m))`
 - [x] **L20** `match op { '+' | '-' => 1, _ => 0 }`: a `match` can name numbers, characters and strings, and naming a value twice is an error
 - [x] **L21** a call that changes a variable can stand inside an expression too, as in `Ok(Neg(expr(&p)?))`; everything is computed, and proved, from left to right
+- [x] **S18** the public functions of std, looked over before v1.0: `arrays.index_of` returns the first place as an `Option<Int>` for any element type with `==`, `tls.write` returns a `Result`, and `fs.read_at` never reads more than it was asked for
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D18** a forgotten `import` is named in the error and `kei fix` adds it; a call written as a method, `xs.len()`, becomes `len(xs)`

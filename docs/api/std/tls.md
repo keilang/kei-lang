@@ -702,12 +702,15 @@ the socket is closed (after an alert, where one can be sent).
 ### `write`
 
 ```kei
-pub fn write(io: Transport, inout c: Conn, data: Str, timeout_ms: Int) -> Str
+pub fn write(io: Transport, inout c: Conn, data: Str, timeout_ms: Int) -> Result<Int, Str>
     requires session_ok(c.session) && 0 <= timeout_ms && timeout_ms <= 3600000
     ensures session_ok(c.session)
+    ensures match result { Ok(n) => n == len(data), Err(_) => is_done(c.session) }
 ```
 
-Sends application data; "" on success, else why not.
+Sends application data; the result is the number of bytes sent, all of
+them. After an error the connection has failed: part of a record may be on
+its way, so nothing can follow it, and only `shutdown` is left.
 
 ### `read`
 

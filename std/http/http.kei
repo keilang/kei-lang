@@ -1272,9 +1272,14 @@ fn framing(name: Str) -> Bool {
 }
 
 // The bytes of `r` on the wire, after `HTTP/1.1 <status> <reason>`. The body
-// is omitted for HEAD requests and bodiless statuses. `extra` is added as is
-// (the server's Date line, already terminated by CR LF).
-pub fn serialize(r: Response, head_only: Bool, keep_alive: Bool, extra: Str) -> Str {
+// is omitted for HEAD requests and bodiless statuses.
+pub fn serialize(r: Response, head_only: Bool, keep_alive: Bool) -> Str {
+    return wire(r, head_only, keep_alive, "")
+}
+
+// `serialize` with a line of the server's own after the headers: `date` is a
+// result of `date_line`, or empty.
+fn wire(r: Response, head_only: Bool, keep_alive: Bool, date: Str) -> Str {
     let hs = r.headers
     var o = ""
     var k = 0
@@ -1313,7 +1318,7 @@ pub fn serialize(r: Response, head_only: Bool, keep_alive: Bool, extra: Str) -> 
         }
         k = k + 1
     }
-    o = o + extra
+    o = o + date
     let has_body = !bodiless(r.status)
     if has_body {
         if keep_alive {
@@ -1691,7 +1696,7 @@ fn fail(inout s: Slot, status: Status, cfg: Config, now: Int, date: Str)
     requires slot_ok(s) && config_ok(cfg) && now_ok(now)
     ensures slot_ok(s) && s.st == 6
 {
-    queue_out(&s, serialize(text(status, reason(status) + "\n"), false, false, date))
+    queue_out(&s, wire(text(status, reason(status) + "\n"), false, false, date))
     s.st = 6
     s.deadline = after(now, cfg.write_timeout_ms)
 }
@@ -2342,7 +2347,7 @@ fn send_response(io: Serve, inout s: Slot, resp: Response, draining: Bool, cfg: 
         return false
     }
     let keep = s.keep && !draining
-    let bytes = serialize(resp, s.head_only, keep, date)
+    let bytes = wire(resp, s.head_only, keep, date)
     s.keep = keep
     queue_out(&s, bytes)
     s.st = 6
@@ -3522,21 +3527,30 @@ fn exchange(io: Client, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -
 fn exchange_tls(io: Client, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -> Result<ClientResponse, Str>
     requires 1 <= opt.timeout_ms && opt.timeout_ms <= 86400000 && limits_ok(opt.limits) && 0 <= u.port && u.port <= 65535
 {
+    let deadline = time.monotonic_millis(io) + opt.timeout_ms
     var roots = opt.roots
     if len(roots) == 0 {
         roots = tls.system_roots(io)?
     }
-    let deadline = time.monotonic_millis(io) + opt.timeout_ms
-    let budget = if opt.timeout_ms > 3600000 { 3600000 } else { opt.timeout_ms }
-    var c = tls.dial(io, u.host, u.port, roots, budget)?
-    let e = tls.write(io, &c, req, budget)
-    if e != "" {
-        tls.shutdown(io, &c)
-        return Err(e)
+    var c = tls.dial(io, u.host, u.port, roots, budget(io, deadline))?
+    match tls.write(io, &c, req, budget(io, deadline)) {
+        Ok(_) => {}
+        Err(why) => {
+            tls.shutdown(io, &c)
+            return Err(why)
+        }
     }
     let r = receive_tls(io, &c, head_only, opt.limits, deadline)
     tls.shutdown(io, &c)
     return r
+}
+
+// What is left before the deadline, in the range that std/tls takes.
+fn budget(io: Clock, deadline: Int) -> Int
+    ensures 0 <= result && result <= 3600000
+{
+    let t = left(io, deadline)
+    return if t > 3600000 { 3600000 } else { t }
 }
 
 fn receive_tls(io: tls.Transport, inout c: tls.Conn, head_only: Bool, lim: Limits, deadline: Int) -> Result<ClientResponse, Str>
@@ -3566,13 +3580,9 @@ fn receive_tls(io: tls.Transport, inout c: tls.Conn, head_only: Bool, lim: Limit
                     buf = buf + data
                 }
             }
-            Err(why) => {
-                if why == "connection closed by the server" {
-                    closed = true
-                } else {
-                    return Err(why)
-                }
-            }
+            // also when the connection ends without TLS's own closing
+            // message: whoever cut it off may have cut off the body
+            Err(why) => { return Err(why) }
         }
         st = response_state(buf, closed, head_only, lim)
     }

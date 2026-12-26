@@ -668,12 +668,13 @@ Statuses whose responses never carry a body (RFC 9110 sections 15.2, 15.3.5, 15.
 ### `serialize`
 
 ```kei
-pub fn serialize(r: Response, head_only: Bool, keep_alive: Bool, extra: Str) -> Str
+pub fn serialize(r: Response, head_only: Bool, keep_alive: Bool) -> Str {
+    return wire(r, head_only, keep_alive, "")
+}
 ```
 
 The bytes of `r` on the wire, after `HTTP/1.1 <status> <reason>`. The body
-is omitted for HEAD requests and bodiless statuses. `extra` is added as is
-(the server's Date line, already terminated by CR LF).
+is omitted for HEAD requests and bodiless statuses.
 
 ### `date_line`
 

@@ -511,8 +511,8 @@ static kei_arr *kei_x_fs_read(kei_arr *path) {
     return a;
 }
 /* Up to n bytes of a file from an offset, "" at its end. What has no offsets
-   (a pipe, a terminal) is read to its end at offset 0 and is empty after
-   that. The file is opened for each call, so nothing stays open between them. */
+   (a pipe, a terminal) is an error. The file is opened for each call, so
+   nothing stays open between them. */
 static kei_arr *kei_x_fs_read_at(kei_arr *path, int64_t at, int64_t n) {
     char *p = kei_name(path);
     FILE *fp = fopen(p, "rb");
@@ -532,8 +532,6 @@ static kei_arr *kei_x_fs_read_at(kei_arr *path, int64_t at, int64_t n) {
         size_t r = fread(buf, 1, (size_t)n, fp);
         a = ferror(fp) ? NULL : kei_str_lit((const char *)buf, (int64_t)r);
         free(buf);
-    } else if (errno == ESPIPE) {
-        a = at == 0 ? kei_read_all(fp) : kei_str_lit("", 0);
     } else {
         a = NULL;
     }

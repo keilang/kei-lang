@@ -50,6 +50,9 @@ pub fn lists(ps: [Place], names: [Str]) -> Bool {
     let lines = arrays.par_map(arrays.slice(ps, 0, len(ps)), line_of, 8)
     let last = arrays.fold(both, 0, later)
     let ordered = arrays.sort_by_key(ps, line_of)
+    if arrays.contains(names, "x") && arrays.index_of(ps, Place { line: 1, file: "x" }) is Some {
+        return len(arrays.fill(3, "x")) == 3
+    }
     if arrays.any(ps, near) && !arrays.all(ps, near) {
         return len(arrays.sort(names)) == len(ordered)
     }

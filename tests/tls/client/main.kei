@@ -41,10 +41,12 @@ fn main(io: Io) {
         Ok(conn) => {
             var c = conn
             os.eprint(io, "key exchange: " + tls.key_exchange(c.session) + "\n")
-            let e = tls.write(io, &c, a[3] + "\n", 5000)
-            if e != "" {
-                os.eprint(io, "write: " + e + "\n")
-                os.exit(io, 1)
+            match tls.write(io, &c, a[3] + "\n", 5000) {
+                Ok(_) => {}
+                Err(e) => {
+                    os.eprint(io, "write: " + e + "\n")
+                    os.exit(io, 1)
+                }
             }
             var done = false
             while !done

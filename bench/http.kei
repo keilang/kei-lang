@@ -46,7 +46,7 @@ fn main(io: Io) {
                         }
                         let id = if len(caps) > 0 { caps[0] } else { "" }
                         let body = "{\"user\":\"" + id + "\",\"page\":" + page + ",\"keep\":" + (if r.keep_alive { "true" } else { "false" }) + "}"
-                        let out = http.serialize(http.json(200, body), false, r.keep_alive, "")
+                        let out = http.serialize(http.json(200, body), false, r.keep_alive)
                         if bytes < 999000000000 && len(out) < 1000000 {
                             bytes = bytes + len(out)
                         }

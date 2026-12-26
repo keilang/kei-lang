@@ -131,11 +131,11 @@ The whole contents of a file.
 ```kei
 pub fn read_at(fs: Fs, p: Str, at: Int, n: Int) -> Result<Str, Error>
     requires 0 <= at && 1 <= n && n <= 1073741824
-    ensures match result { Ok(s) => len(s) <= 4611686018427387904, Err(_) => true }
+    ensures match result { Ok(s) => len(s) <= n, Err(_) => true }
 ```
 
 Up to n bytes of a file from the offset at, "" at its end. A pipe or a
-terminal has no offsets: it is read to its end at offset 0, whatever n is.
+terminal has no offsets, so it is an error: `read` and `next_line` read one.
 
 ### `lines`
 
@@ -156,7 +156,8 @@ pub fn next_line(fs: Fs, inout ls: Lines) -> Result<Option<Str>, Error>
 
 The next line of a file without its line break (`\n` or `\r\n`), or `None`
 after the last one. Memory is needed for one line, not for the file; a line
-of more than 1 GiB is an error.
+of more than 1 GiB is an error. A pipe or a terminal has no offsets to
+read parts from, so it is held as a whole.
 
     var ls = fs.lines("access.log")
     while true
