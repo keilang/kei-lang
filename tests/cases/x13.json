@@ -129,5 +129,23 @@
    "### Needs a person's approval",
    "`runtime/x.c`"
   ]
+ },
+ {
+  "name": "a review that fits is the comment as it is",
+  "sh": "printf '## kei review\\n\\n- **R1** a\\n   why\\n\\n### Machine-checked: no need to read\\n\\n| f |\\n' > $T/r.md\nsh tools/fit-comment.sh $T/r.md https://example.com/run | cmp - $T/r.md && echo same",
+  "exit": 0,
+  "stdout": "same\n"
+ },
+ {
+  "name": "a review too long for a comment loses the machine-checked changes, then the details, then the end",
+  "sh": "{\n    echo '<!-- needs-approval: ci -->'\n    i=0\n    while [ $i -lt 20 ]; do\n        i=$((i + 1))\n        echo \"- **R$i** changed\"\n        echo \"   the details of item $i\"\n    done\n    echo '### Machine-checked: no need to read'\n    i=0\n    while [ $i -lt 20 ]; do\n        i=$((i + 1))\n        echo '| f | proved |'\n    done\n} > $T/r.md\nfor max in 1330 900 600; do\n    KEI_COMMENT_MAX=$max sh tools/fit-comment.sh $T/r.md https://example.com/run > $T/o.md\n    [ $(wc -c < $T/o.md) -le $max ] || echo too long\n    for what in needs-approval 'R[0-9]' 'the details of item' '| f' example.com/run; do\n        grep -c \"$what\" $T/o.md\n    done | paste -sd' ' -\ndone",
+  "exit": 0,
+  "stdout": "1 20 20 0 1\n1 20 0 0 1\n1 10 0 0 1\n"
+ },
+ {
+  "name": "a pull request without a review is not approved",
+  "sh": "mkdir $T/bin\ncat > $T/bin/gh <<'END'\n#!/bin/sh\n# the calls of approval-status.sh, with COMMENT as the review\ncase \"$2\" in\n*/comments*) cat \"$COMMENT\" ;;\n*/labels) echo \"$LABELS\" ;;\n*/statuses/*) echo \"$@\" ;;\nesac\nEND\nchmod +x $T/bin/gh\nexport PATH=$T/bin:$PATH LABELS=other COMMENT=$T/c.md\n: > $T/c.md\nsh tools/approval-status.sh o/r 1 abc | tail -1\nprintf '<!-- kei-review -->\\n<!-- needs-approval: ci -->\\n' > $T/c.md\nsh tools/approval-status.sh o/r 1 abc | tail -1\nLABELS=human-approved\nsh tools/approval-status.sh o/r 1 abc | tail -1",
+  "exit": 0,
+  "stdout": "human-approval: failure (no kei review comment)\nhuman-approval: failure (needs a person's approval (label human-approved): ci)\nhuman-approval: success (approved by a person: ci)\n"
  }
 ]

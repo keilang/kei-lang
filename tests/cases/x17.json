@@ -202,7 +202,7 @@
  },
  {
   "name": "a change to the code that judges a change needs approval",
-  "sh": "R=$PWD\ncd \"$T\" || exit 1\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p compiler/cli tools\nprintf 'pub fn f() -> Int {\\n    return 1\\n}\\n' > compiler/cli/review.kei\necho 'echo 1' > tools/base-certs.sh\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nprintf 'pub fn f() -> Int {\\n    return 2\\n}\\n' > compiler/cli/review.kei\necho 'echo 2' > tools/base-certs.sh\n\"$KEI\" review --base HEAD --json --require-approval",
+  "sh": "R=$PWD\ncd \"$T\" || exit 1\ngit init -q\nprintf 'module example.com/t\\n' > kei.mod\nmkdir -p compiler/cli tools\nprintf 'pub fn f() -> Int {\\n    return 1\\n}\\n' > compiler/cli/review.kei\necho 'echo 1' > tools/base-certs.sh\necho 'echo 1' > tools/fit-comment.sh\ngit add -A && git -c user.name=t -c user.email=t@example.com commit -qm base\nprintf 'pub fn f() -> Int {\\n    return 2\\n}\\n' > compiler/cli/review.kei\necho 'echo 2' > tools/base-certs.sh\necho 'echo 2' > tools/fit-comment.sh\n\"$KEI\" review --base HEAD --json --require-approval",
   "exit": 3,
   "json": {
    "needs_approval": {
@@ -217,6 +217,12 @@
       "$some": {
        "kind": "ci",
        "what": "tools/base-certs.sh"
+      }
+     },
+     {
+      "$some": {
+       "kind": "ci",
+       "what": "tools/fit-comment.sh"
       }
      }
     ]

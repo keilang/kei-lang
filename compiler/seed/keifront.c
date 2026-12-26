@@ -1,4 +1,4 @@
-/* keifront, compiled by itself from compiler/ (sources e9ec17962eb63260); `kei __seed` writes it */
+/* keifront, compiled by itself from compiler/ (sources c458ea0cb0faa988); `kei __seed` writes it */
 #define KEI_THREADS 1
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE /* accept4 */
@@ -195687,7 +195687,7 @@ bool k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_sym_
 #if KEI_CHUNK(224)
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_file_approval(kei_arr * v_f) {
     {
-        bool kl_c41871 = (((((k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_starts(v_f, KEI_LIT(".github/", 8)) || k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_starts(v_f, KEI_LIT(".claude/skills/kei-review-summary/", 34))) || kei_str_eq(v_f, KEI_LIT("kei.review", 10))) || kei_str_eq(v_f, KEI_LIT("tools/approval-status.sh", 24))) || kei_str_eq(v_f, KEI_LIT("tools/assurance.py", 18))) || kei_str_eq(v_f, KEI_LIT("tools/assurance-scope.txt", 25)));
+        bool kl_c41871 = ((((((k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_starts(v_f, KEI_LIT(".github/", 8)) || k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_cli_x2e_starts(v_f, KEI_LIT(".claude/skills/kei-review-summary/", 34))) || kei_str_eq(v_f, KEI_LIT("kei.review", 10))) || kei_str_eq(v_f, KEI_LIT("tools/approval-status.sh", 24))) || kei_str_eq(v_f, KEI_LIT("tools/fit-comment.sh", 20))) || kei_str_eq(v_f, KEI_LIT("tools/assurance.py", 18))) || kei_str_eq(v_f, KEI_LIT("tools/assurance-scope.txt", 25)));
         if (kl_c41871) {
             kei_arr * kl_ret41872 = KEI_LIT("ci", 2);
             return kl_ret41872;
