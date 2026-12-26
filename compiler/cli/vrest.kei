@@ -8,6 +8,7 @@ import "std/fs"
 import "std/json"
 import "std/crypto"
 import "std/encoding"
+import "github.com/keilang/kei-lang/compiler/check"
 import "github.com/keilang/kei-lang/compiler/load"
 import "github.com/keilang/kei-lang/compiler/gen"
 import "github.com/keilang/kei-lang/compiler/verify"
@@ -651,8 +652,22 @@ fn replay(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n: Int
     return r
 }
 
-// A function that takes a capability or a channel is not a test entry, so it
-// is not run: say so, rather than leave the reader to guess (roadmap D9).
+// Why a function is no test entry (gen.testees).
+fn why_no_test(info: verify.FnInfo) -> Str {
+    let name = "`" + info.name + "`"
+    for t in info.types {
+        if check.is_cap(t) || check.is_chan(t) || check.is_chan_end(t) {
+            return name + " takes a capability or a channel, so it cannot be run as a test"
+        }
+    }
+    if contains(info.name, ".") {
+        return name + " is of an imported package, and only the functions of the file itself are run as tests"
+    }
+    return name + " never returns, so it cannot be run as a test"
+}
+
+// A function that is no test entry is not run: say so, rather than leave the
+// reader to guess (roadmap D9).
 fn not_testable(units: [load.Unit], infos: [verify.FnInfo], ns: [Note]) -> [Note] {
     let ts = gen.testees(units)
     var out = ns
@@ -667,7 +682,7 @@ fn not_testable(units: [load.Unit], infos: [verify.FnInfo], ns: [Note]) -> [Note
         if wants_run(nt) && !nt.proof.has_replay && name != ""
             && 0 <= fi && fi < len(infos) && infos[fi].kind == "function" && testee_of(ts, name) < 0
         {
-            let why = "`" + name + "` takes a capability or a channel, so it cannot be run as a test"
+            let why = why_no_test(infos[fi])
             let on = if nt.d.code == "K0301" { "on the counterexample " } else { "" }
             nt.proof.has_replay = true
             nt.proof.replay = obj3("status", text("not_run"), "reason", text(why), "note",
