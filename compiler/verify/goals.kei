@@ -29,7 +29,9 @@ pub struct Goal { name: Str, kind: Str, cost: Int, key: Str }
 
 // A part of a declaration: a digest of its text, in which the declarations it
 // names are numbered, and those declarations. They are numbers of `decl_no`.
-struct Part { sum: Str, refs: [Int] }
+// stmts: the statements in it; deep: it is too deep to read. The digest of a
+// part that was not read yet is "".
+struct Part { sum: Str, refs: [Int], stmts: Int, deep: Bool }
 
 struct Reading {
     out: Str,
@@ -77,7 +79,7 @@ fn mark(inout r: Reading, b: Int) {
 // Appends n: one byte, or a mark of its sign and eight.
 fn put_int(inout r: Reading, n: Int) {
     if 0 <= n && n < 254 {
-        mark(&r, n)
+        r.out = r.out + from_byte(n)
         return
     }
     mark(&r, if n < 0 { 255 } else { 254 })
@@ -111,10 +113,11 @@ fn put_ref(inout r: Reading, d: Int) {
 // none. A variant is its enum and its place in it.
 fn put_name(g: Prog, inout r: Reading, s: Str) {
     let start = len(r.out)
-    let f = ix_get(g.fix, s)
-    let t = ix_get(g.tix, s)
-    let d = ix_get(g.six, s)
-    let e = ix_get(g.eix, s)
+    let h = str_hash(s)
+    let f = ix_get_h(g.fix, s, h)
+    let t = ix_get_h(g.tix, s, h)
+    let d = ix_get_h(g.six, s, h)
+    let e = ix_get_h(g.eix, s, h)
     if f >= 0 {
         put_ref(&r, f)
     }
@@ -127,15 +130,16 @@ fn put_name(g: Prog, inout r: Reading, s: Str) {
     if e >= 0 {
         put_ref(&r, enum_no(g, e))
     }
-    put_variant(g, &r, s)
+    put_variant(g, &r, s, h)
     if len(r.out) == start {
         mark(&r, 2)
         put_text(&r, s)
     }
 }
 
-fn put_variant(g: Prog, inout r: Reading, s: Str) {
-    let v = ix_get(g.variants, s)
+// h: the hash of s.
+fn put_variant(g: Prog, inout r: Reading, s: Str, h: Int) {
+    let v = ix_get_h(g.variants, s, h)
     if 0 <= v && v < len(g.enums) {
         put_ref(&r, enum_no(g, v))
         for i, d in g.enums[v].vars {
@@ -192,7 +196,7 @@ fn read_node(g: Prog, p: parse.P, k: Int, inout r: Reading, fuel: Int)
         // declaration at all
         put_text(&r, n.text)
         if n.kind == "var" {
-            put_variant(g, &r, n.text)
+            put_variant(g, &r, n.text, str_hash(n.text))
         }
     }
     put_text(&r, n.aux)
@@ -222,7 +226,7 @@ fn read_all(g: Prog, p: parse.P, ks: [Int], inout r: Reading, fuel: Int)
 // Ends a part, and leaves the reading empty for the next one.
 fn part_end(inout r: Reading) -> Part {
     let refs = r.refs
-    let part = Part { sum: crypto.sha256(r.out), refs: refs }
+    let part = Part { sum: crypto.sha256(r.out), refs: refs, stmts: r.stmts, deep: r.deep }
     for d in refs {
         if 0 <= d && d < len(r.at) {
             r.at[d] = -1
@@ -230,6 +234,8 @@ fn part_end(inout r: Reading) -> Part {
     }
     r.refs = []
     r.out = ""
+    r.stmts = 0
+    r.deep = false
     return part
 }
 
@@ -312,45 +318,67 @@ fn read_type(g: Prog, i: Int, inout r: Reading) {
     }
 }
 
-// The parts of all declarations: of a function its head and its body, of a
-// type all of it and nothing.
-struct Parts { heads: [Part], bodies: [Part], stmts: [Int], deep: [Bool] }
+// The parts of the declarations that were read: of a function its head and its
+// body, of a type all of it and nothing. They are read when a key first needs
+// them: a program has a `Parts` for each view of it (view.kei), and in most of
+// them, most functions are only called, so that their bodies are not needed.
+struct Parts { heads: [Part], bodies: [Part], r: Reading }
 
-fn parts_of(g: Prog) -> Parts {
-    var out = Parts { heads: [], bodies: [], stmts: [], deep: [] }
+fn unread(g: Prog) -> Parts {
     let n = enum_no(g, len(g.enums))
-    var r = Reading { out: "", refs: [], at: array(n, -1), stmts: 0, deep: false }
-    for i in 0..n {
-        r.stmts = 0
-        r.deep = false
-        if i < len(g.fns) {
-            read_head(g, g.fns[i], &r)
+    let part = Part { sum: "", refs: [], stmts: 0, deep: false }
+    return Parts { heads: array(n, part), bodies: array(n, part), r: Reading { out: "", refs: [], at: array(n, -1), stmts: 0, deep: false } }
+}
+
+fn read_part(g: Prog, inout ps: Parts, d: Int, body: Bool) -> Part
+    requires 0 <= d
+{
+    if d < len(g.fns) {
+        if body {
+            read_body(g, g.fns[d], &ps.r)
         } else {
-            read_type(g, i - len(g.fns), &r)
+            read_head(g, g.fns[d], &ps.r)
         }
-        let head = part_end(&r)
-        out.heads = push(out.heads, head)
-        if i < len(g.fns) {
-            read_body(g, g.fns[i], &r)
-        }
-        let body = part_end(&r)
-        out.bodies = push(out.bodies, body)
-        out.stmts = push(out.stmts, r.stmts)
-        out.deep = push(out.deep, r.deep)
+    } else if !body {
+        read_type(g, d - len(g.fns), &ps.r)
     }
-    return out
+    return part_end(&ps.r)
+}
+
+fn head_of(g: Prog, inout ps: Parts, d: Int) -> Part
+    requires 0 <= d && d < len(ps.heads)
+{
+    if ps.heads[d].sum != "" {
+        return ps.heads[d]
+    }
+    let part = read_part(g, &ps, d, false)
+    if d < len(ps.heads) {
+        ps.heads[d] = part
+    }
+    return part
+}
+
+fn body_of(g: Prog, inout ps: Parts, d: Int) -> Part
+    requires 0 <= d && d < len(ps.bodies)
+{
+    if ps.bodies[d].sum != "" {
+        return ps.bodies[d]
+    }
+    let part = read_part(g, &ps, d, true)
+    if d < len(ps.bodies) {
+        ps.bodies[d] = part
+    }
+    return part
 }
 
 // The declarations that a key speaks of, in the order in which it reaches
 // them, and where each is in that order (-1 for the others).
 struct Reached { order: [Int], at: [Int] }
 
-fn put_part(ps: [Part], d: Int, inout q: Reached, inout r: Reading) {
-    if d < 0 || d >= len(ps) {
-        return
-    }
-    r.out = r.out + ps[d].sum
-    for x in ps[d].refs {
+fn put_part(part: Part, inout q: Reached, inout r: Reading) {
+    r.out = r.out + part.sum
+    r.deep = r.deep || part.deep
+    for x in part.refs {
         if 0 <= x && x < len(q.at) {
             var at = q.at[x]
             if at < 0 {
@@ -365,16 +393,16 @@ fn put_part(ps: [Part], d: Int, inout q: Reached, inout r: Reading) {
 
 // The key of the proof of function fi. `salt` is the digest of what all
 // keys depend on.
-fn key_of(g: Prog, ps: Parts, fi: Int, salt: Str, inout q: Reached, inout r: Reading) -> Str {
+fn key_of(g: Prog, inout ps: Parts, fi: Int, salt: Str, inout q: Reached, inout r: Reading) -> Str {
     if fi < 0 || fi >= len(g.fns) || fi >= len(q.at) {
         return ""
     }
     let group = group_of(g, g.fns[fi].name)
     let step = step_of(g, g.fns[fi].name)
     r.out = salt
+    r.deep = false
     q.at[fi] = 0
     q.order = [fi]
-    var deep = false
     let count = len(q.at)
     var i = 0
     while i < len(q.order) && i < count
@@ -382,8 +410,9 @@ fn key_of(g: Prog, ps: Parts, fi: Int, salt: Str, inout q: Reached, inout r: Rea
         decreases count - i
     {
         let d = q.order[i]
-        put_part(ps.heads, d, &q, &r)
-        deep = deep || (0 <= d && d < len(ps.deep) && ps.deep[d])
+        if 0 <= d && d < len(ps.heads) {
+            put_part(head_of(g, &ps, d), &q, &r)
+        }
         if 0 <= d && d < len(g.fns) {
             let f = g.fns[d]
             let mine = group_of(g, f.name)
@@ -393,8 +422,8 @@ fn key_of(g: Prog, ps: Parts, fi: Int, salt: Str, inout q: Reached, inout r: Rea
             put_int(&r, if runs.grows { 1 } else { 0 })
             put_int(&r, if runs.timed { 1 } else { 0 })
             put_int(&r, if whole { 1 } else { 0 })
-            if whole {
-                put_part(ps.bodies, d, &q, &r)
+            if whole && d < len(ps.bodies) {
+                put_part(body_of(g, &ps, d), &q, &r)
             }
         }
         if i == 0 && 0 <= step && step < len(g.steps) {
@@ -402,12 +431,14 @@ fn key_of(g: Prog, ps: Parts, fi: Int, salt: Str, inout q: Reached, inout r: Rea
             // and the view that the states are compared through
             let act = ix_get(g.fix, g.steps[step].act)
             let view = ix_get(g.fix, g.steps[step].view)
-            put_part([Part { sum: "step", refs: [act, view] }], 0, &q, &r)
-            put_part(ps.bodies, act, &q, &r)
+            put_part(Part { sum: "step", refs: [act, view], stmts: 0, deep: false }, &q, &r)
+            if 0 <= act && act < len(ps.bodies) {
+                put_part(body_of(g, &ps, act), &q, &r)
+            }
         }
         i = i + 1
     }
-    let key = if deep { "" } else { encoding.hex_encode(crypto.sha256(r.out)) }
+    let key = if r.deep { "" } else { encoding.hex_encode(crypto.sha256(r.out)) }
     for d in q.order {
         if 0 <= d && d < len(q.at) {
             q.at[d] = -1
@@ -437,8 +468,14 @@ fn work_of(n0: Int) -> Int
 // What `goals` reads of the program as some of its functions see it.
 struct Seen { prog: Prog, parts: Parts, reached: Reached }
 
-fn seen_parts(g: Prog) -> Seen {
-    return Seen { prog: g, parts: parts_of(g), reached: Reached { order: [], at: array(enum_no(g, len(g.enums)), -1) } }
+fn seen_as(g: Prog) -> Seen {
+    return Seen { prog: g, parts: unread(g), reached: Reached { order: [], at: array(enum_no(g, len(g.enums)), -1) } }
+}
+
+fn stmts_at(ps: [Part], i: Int) -> Int
+    ensures result >= 0
+{
+    return if 0 <= i && i < len(ps) && ps[i].stmts > 0 { ps[i].stmts } else { 0 }
 }
 
 // The functions of a program to prove, with the keys of their proofs. The
@@ -455,6 +492,7 @@ pub fn goals(g: Prog, salt: [Str]) -> [Goal] {
         put_text(&r, s)
     }
     let first = crypto.sha256(r.out)
+    let nothing = Parts { heads: [], bodies: [], r: Reading { out: "", refs: [], at: [], stmts: 0, deep: false } }
     for i in 0..len(g.fns) {
         if provable(g, i) {
             let f = g.fns[i]
@@ -468,16 +506,20 @@ pub fn goals(g: Prog, salt: [Str]) -> [Goal] {
             }
             if v == len(keys) {
                 keys = push(keys, joined_tabs(closed))
-                seen = push(seen, seen_parts(if len(closed) == 0 { g } else { view(g, closed) }))
+                seen = push(seen, seen_as(if len(closed) == 0 { g } else { view(g, closed) }))
             }
             if v >= len(seen) {
                 continue
             }
+            // taken out of `seen` while they change, so that they are not copied
             var q = seen[v].reached
+            var ps = seen[v].parts
             seen[v].reached = Reached { order: [], at: [] }
-            let key = key_of(seen[v].prog, seen[v].parts, i, first, &q, &r)
+            seen[v].parts = nothing
+            let key = key_of(seen[v].prog, &ps, i, first, &q, &r)
+            let n = plus(stmts_at(ps.heads, i), stmts_at(ps.bodies, i))
             seen[v].reached = q
-            let n = if i < len(seen[v].parts.stmts) && 0 <= seen[v].parts.stmts[i] { seen[v].parts.stmts[i] } else { 0 }
+            seen[v].parts = ps
             out = push(out, Goal { name: f.name, kind: f.kind, cost: work_of(plus(plus(n, 2), plus(len(f.pres), len(f.posts)))), key: key })
         }
     }
