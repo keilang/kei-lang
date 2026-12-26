@@ -297,7 +297,7 @@ fn main(io: Io) {
 | `shl(x, n)`, `shr(x, n)`, `rotl(x, n)`, `rotr(x, n)` | unsigned types only; `0 <= n < width` is an obligation |
 | `u64_from(n)`, `u64_to_int(x)` | `Int` to `U64` (`0 <= n`) and back (`x < 2^63`) |
 | `u64_of(hi, lo)`, `u64_hi(x)`, `u64_lo(x)` | build or split a `U64` from two `U32` halves |
-| `<`, `<=`, `>`, `>=`, `==`, `!=` | compare two `U64` values as unsigned (`u64_lt` and `u64_le` are gone; `kei fix` rewrites them) |
+| `<`, `<=`, `>`, `>=`, `==`, `!=` | compare two `U64` values as unsigned |
 
 ```kei
 fn big0(x: U32) -> U32 {
@@ -413,7 +413,7 @@ The check covers the Kei source: what the C compiler and the processor make of i
 - `&&`, `||` and `==>` short-circuit, so `i < len(xs) && xs[i] > 0` is safe. Everything else is computed from left to right.
 - `if c { a } else { b }` is an expression (the `else` is required; `else if` chains), and so is a `match` with arms `Pattern => expression,`.
 - In code, `==` and `!=` work on types with `Eq`, and `<` `<=` `>` `>=` on `Int`, `F64` and types with `Ord` (see Constraints). In specifications `==` and `!=` compare any two values of the same type structurally (fields, elements, variants).
-- `old(p)` (in `ensures`) is the entry value of an `inout` parameter `p`.
+- `old(p)` is the entry value of an `inout` parameter `p`, in `ensures`, invariants, `assert` and lemma calls.
 - `b with { accounts[i].balance = v, fees = [] }` is b with each place replaced in turn (b is unchanged); indexes are obligations as in `a[i]`. `ensures result == b with { ... }` says what changes and that nothing else does. To change a variable, assign to it.
 
 ## Statements

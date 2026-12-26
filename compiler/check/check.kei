@@ -86,7 +86,8 @@ struct Ck {
     // `example` needs both)
     ex_assert: Bool,
     ex_call: Bool,
-    in_ensures: Bool,
+    // checking `ensures` or a body, whose contracts may use `old(p)`
+    old_ok: Bool,
     // the unit whose nodes are being checked
     cur: Int,
     // the function being checked takes `Io` (and may loop forever)
@@ -2315,7 +2316,7 @@ fn check_contracts(inout c: Ck, f: FDecl, recursive: Bool, fuel: Int)
         c.result_ty = f.ret
         result_param(&c, f)
     }
-    c.in_ensures = true
+    c.old_ok = true
     i = 0
     while i < len(f.posts)
         invariant 0 <= i && i <= len(f.posts)
@@ -2324,7 +2325,7 @@ fn check_contracts(inout c: Ck, f: FDecl, recursive: Bool, fuel: Int)
         bool_expr(&c, f.posts[i], 1, fuel)
         i = i + 1
     }
-    c.in_ensures = false
+    c.old_ok = false
     c.result_ty = ""
 }
 
@@ -2355,10 +2356,12 @@ fn check_fn(inout c: Ck, f: FDecl, recursive: Bool) {
         // see `no_json`
     } else {
         c.ghost = f.kind == "lemma"
+        c.old_ok = true
         c.ex_assert = false
         c.ex_call = false
         block(&c, f.body, f.ret, fuel)
         c.ghost = false
+        c.old_ok = false
         if f.kind == "example" && !(c.ex_assert && c.ex_call) {
             errh(&c, "K0230", f.node, "example " + q(f.name) + " must call a function and `assert` its outcome",
                 "an example is a concrete case of a contract: set up the inputs, call the function, then `assert` the result the contract must lead to")
@@ -5449,7 +5452,7 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
         }
     }
     if name == "old" {
-        let t = call_old(&c, k, args)
+        let t = call_old(&c, k, args, md)
         return t
     }
     if name == "println" {
@@ -5563,7 +5566,7 @@ fn call_value(inout c: Ck, k: Int, name: Str, t: Str, args: [Int], skip: Int, md
     return fn_result(t)
 }
 
-fn call_old(inout c: Ck, k: Int, args: [Int]) -> Str {
+fn call_old(inout c: Ck, k: Int, args: [Int], md: Int) -> Str {
     var p = ""
     if len(args) == 1 {
         let an = nd(c, args[0])
@@ -5575,8 +5578,11 @@ fn call_old(inout c: Ck, k: Int, args: [Int]) -> Str {
         err(&c, "K0217", k, "`old(p)` takes the name of an `inout` parameter")
         return ""
     }
-    if !c.in_ensures {
-        err(&c, "K0207", k, "`old(p)` can only be used in `ensures`")
+    if !c.old_ok {
+        errh(&c, "K0207", k, "`old(p)` cannot be used here", "when the function is called, `" + p + "` is the entry value itself")
+    } else if md == 0 {
+        errh(&c, "K0207", k, "`old(p)` can only be used in `ensures`, an invariant, an `assert` or an argument of a lemma",
+            "to compute with the entry value, keep it: `let before = " + p + "` at the start of the function")
     }
     let v = lookup(c, p)
     return v.ty
@@ -6518,7 +6524,7 @@ fn finite_type(g: Prog, t: Str) -> Bool {
 pub fn check_all(units: [load.Unit]) -> Checked {
     let g = program_of(units)
     var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }), vars: array(0, frame()),
-        result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, ghost: false, ex_assert: false, ex_call: false, in_ensures: false, cur: 0, io_fn: false, loops: 0,
+        result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, ghost: false, ex_assert: false, ex_call: false, old_ok: false, cur: 0, io_fn: false, loops: 0,
         tvars: array(0, ""), tbounds: array(0, ""), needs: array(0, Need { name: "", param: 0, con: "" }), want: "", args_first: false, no_json: array(0, ""), ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "", pkg: "",
         fn_ret: "", tries: array(0, 0), fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
         scopes: array(0, ""), scope_cancel: array(0, 0), spawn_ok: false, spawn_stmt: false,

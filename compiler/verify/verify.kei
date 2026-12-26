@@ -6690,9 +6690,7 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
                 return t2(env[j].t, env[j].ty)
             }
         }
-        if len(targs) > 0 {
-            return targs[0]
-        }
+        unported(&g, "`old` of what is no `inout` parameter")
     }
     if (name == "__str_le" || name == "__str_lt") && len(targs) == 2 {
         // the bytewise order of strings, which `<=` and `<` on Str become
