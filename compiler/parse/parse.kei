@@ -2047,19 +2047,26 @@ fn stmt(toks: [lex.Token], inout p: P) -> Int
         let k = select_stmt(toks, &p)
         return k
     }
-    if ident_at(toks, p.pos) == "scope" && ident_at(toks, ahead(toks, p.pos, 1)) != "" && sym_ahead(toks, p.pos, 2, "{") {
+    if ident_at(toks, p.pos) == "scope" && ident_at(toks, ahead(toks, p.pos, 1)) != ""
+        && (sym_ahead(toks, p.pos, 2, "{") || (ident_at(toks, ahead(toks, p.pos, 2)) == "cancels" && sym_ahead(toks, p.pos, 3, "{")))
+    {
         // `scope s { ... }`: tasks spawned with `s.spawn` run in parallel
-        // and are all finished when the block ends (roadmap C1)
+        // and are all finished when the block ends (roadmap C1). A scope that
+        // can cancel tasks says `cancels` (roadmap C5).
         bump(toks, &p)
         let name = ident(toks, &p, "scope name")
         if p.failed {
             return -1
         }
+        let cancels = ident_at(toks, p.pos) == "cancels"
+        if cancels {
+            bump(toks, &p)
+        }
         let body = block(toks, &p)
         if p.failed {
             return -1
         }
-        let k = stmt_node(&p, "scope", name, "", t.line, t.col, [body])
+        let k = stmt_node(&p, "scope", name, if cancels { "cancels" } else { "" }, t.line, t.col, [body])
         return k
     }
     if jumps(toks, p.pos) {
@@ -4933,7 +4940,7 @@ fn show_stmt(p: P, k: Int, ind: Int, fuel: Int) -> Str
         return sp + "(if " + show_expr(p, x, f) + " " + a + "\n" + then_b + sp + "else\n" + else_b + sp + ")\n"
     }
     if n.kind == "scope" {
-        return sp + "(scope " + n.text + " " + a + "\n" + show_block(p, x, ind + 1, f) + sp + ")\n"
+        return sp + "(scope " + n.text + (if n.aux == "" { "" } else { " " + n.aux }) + " " + a + "\n" + show_block(p, x, ind + 1, f) + sp + ")\n"
     }
     if n.kind == "select" {
         var o = sp + "(select " + a + "\n"

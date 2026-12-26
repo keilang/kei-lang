@@ -10,7 +10,7 @@
 #include <errno.h>
 #include <time.h>
 /* live: tasks started without a handle that have not returned (roadmap C3) */
-typedef struct kei_scope { int cancelled; int live; } kei_scope;
+typedef struct kei_scope { int cancelled; int live; int cancels; /* `scope s cancels { .. }` */ } kei_scope;
 typedef struct kei_task {
     void (*run)(struct kei_task *);
     kei_scope *scope;
@@ -923,6 +923,8 @@ static void kei_scope_cancel(kei_scope *s) {
     pthread_mutex_unlock(&kei_tq_mu);
 }
 #endif
+/* A task of s returned an Err. */
+static void kei_scope_failed(kei_scope *s) { if (s->cancels) kei_scope_cancel(s); }
 
 /* ---- channels (roadmap C2): a bounded FIFO between the tasks of a scope.
    Only tasks send. A channel counts the tasks holding its send end and its

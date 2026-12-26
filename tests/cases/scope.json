@@ -2,6 +2,7 @@
   {"name": "tasks are proved as calls", "args": ["verify", "tests/scope/ok.kei", "--strict", "--json"], "exit": 0, "json": {"functions": {"$all": [{"$some": {"name": "total", "status": "proved"}}, {"$some": {"name": "first_error", "status": "proved"}}, {"$some": {"name": "cancelled", "status": "proved"}}, {"$some": {"name": "std/arrays.par_map<Int,Int>@sq", "status": "proved"}}]}}},
   {"name": "tasks run in parallel", "args": ["run", "tests/scope/ok.kei", "--strict"], "exit": 0, "stdout": "15\nn:0 n:1 n:2 \nok 2 4\nbad 3\ntrue\n[1, 4, 9, 16, 25, 36, 49, 64, 81, 100]\n53\ntrue\n"},
   {"name": "property tests run the tasks where they are awaited", "args": ["test", "tests/scope/ok.kei", "--strict", "-n", "100"], "exit": 0},
+  {"name": "a scope that does not say `cancels` runs every task", "sh": "$KEI verify tests/scope/all.kei --strict > /dev/null || exit 1\nexec $KEI run tests/scope/all.kei --strict", "exit": 0, "stdout": "wrong 0\ntrue\n"},
   {"name": "injected failures cancel and every scope ends", "sh": "$KEI run tests/scope/inject.kei --strict | head -1", "exit": 0, "stdout": "tasks 20000 errors 4000 wrong 0\n"},
   {"name": "misused scope: err1.kei", "args": ["check", "tests/scope/err1.kei"], "exit": 1, "stderr_has": ["K0229", "`s.spawn(...)` must be the value of a `let` or a statement of its own"]},
   {"name": "misused scope: err2.kei", "args": ["check", "tests/scope/err2.kei"], "exit": 1, "stderr_has": ["K0229", "the task `t` can only be awaited"]},
@@ -13,5 +14,6 @@
   {"name": "misused scope: err8.kei", "args": ["check", "tests/scope/err8.kei"], "exit": 1, "stderr_has": ["K0229", "`spawn` needs a scope"]},
   {"name": "misused scope: err9.kei", "args": ["check", "tests/scope/err9.kei"], "exit": 1, "stderr_has": ["K0229", "`count` returns a value: a task started without a handle returns nothing"]},
   {"name": "misused scope: err10.kei", "args": ["check", "tests/scope/err10.kei"], "exit": 1, "stderr_has": ["K0229", "`log` returns nothing: a task bound with `let` must return a value"]},
+  {"name": "misused scope: err12.kei", "args": ["check", "tests/scope/err12.kei"], "exit": 1, "stderr_has": ["err12.kei:5:9: error[K0229]: the scope `s` does not say that it cancels tasks", "write `scope s cancels { ... }`"], "stderr_lacks": ["K0202"]},
   {"name": "a value that depends on timing: err11.kei", "args": ["check", "tests/scope/err11.kei"], "exit": 1, "stderr_has": ["err11.kei:26:23: error[K0208]: what `twice` returns depends on whether a task was cancelled before it started, not only on the arguments: it cannot be used in a specification", "err11.kei:28:12: error[K0208]: what `both` returns", "err11.kei:33:27: error[K0227]: what `twice` returns", "err11.kei:37:54: error[K0227]: what `twice` returns"]}
 ]

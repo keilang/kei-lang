@@ -95,7 +95,7 @@ pub fn explanation(code: Str) -> Str {
         return "Misused function value. A function type `fn(A) -> R` can only be the type of a parameter of an ordinary function or spec fn; a function literal `fn(x: A) -> R { return e }` or a function's name can only be passed as an argument for such a parameter, and a parameter of function type can only be called or passed on. Function literals are pure: they cannot use `Io` or another function value, nor call a function whose result depends on whether a task was cancelled in time. Generic functions and functions with `inout` parameters cannot be passed; wrap the call in a function literal."
     }
     if code == "K0229" {
-        return "Misused scope, task or channel: inside `scope s { ... }`, `let t = s.spawn(f, x)` starts a task whose `f` returns a value, and the statement `s.spawn(f, x)` starts a task without a handle whose `f` returns nothing; `f` must name a function without `inout` parameters (it may take capabilities the spawner holds), and a channel given to a task without a handle must be made directly in the scope's body or outside it; a task can only be awaited (`t.await`) and a scope only used as `s.spawn(...)` or `s.cancel()`: neither can be stored, returned, passed or captured, so no task outlives its scope. Tasks and scopes cannot appear in specifications."
+        return "Misused scope, task or channel: inside `scope s { ... }`, `let t = s.spawn(f, x)` starts a task whose `f` returns a value, and the statement `s.spawn(f, x)` starts a task without a handle whose `f` returns nothing; `f` must name a function without `inout` parameters (it may take capabilities the spawner holds), and a channel given to a task without a handle must be made directly in the scope's body or outside it; a task can only be awaited (`t.await`) and a scope only used as `s.spawn(...)`, `s.channel(n)` or, in `scope s cancels { ... }`, `s.cancel()`: neither can be stored, returned, passed or captured, so no task outlives its scope. Tasks and scopes cannot appear in specifications."
     }
     if code == "K0228" {
         return "Recursion through a function value: a function passed as a value ends up calling itself through the function it was passed to. Its termination cannot be checked (`decreases` belongs to direct recursion); write the recursion in a named function with `decreases`."
@@ -223,6 +223,7 @@ pub fn reasons() -> [Reason] {
     rs = push(rs, Reason { code: "K0229", name: "in_specification", meaning: "a scope, task or channel used in a specification" })
     rs = push(rs, Reason { code: "K0229", name: "in_function_literal", meaning: "a function literal that makes or uses a channel or awaits a task" })
     rs = push(rs, Reason { code: "K0229", name: "needs_scope", meaning: "`spawn`, `channel` or `cancel` without a scope" })
+    rs = push(rs, Reason { code: "K0229", name: "cannot_cancel", meaning: "`cancel()` in a scope that does not say `cancels`" })
     rs = push(rs, Reason { code: "K0229", name: "needs_channel", meaning: "`send` or `recv` on something that is not a channel end" })
     rs = push(rs, Reason { code: "K0229", name: "not_a_task", meaning: "`await` on something that is not a task" })
     rs = push(rs, Reason { code: "K0229", name: "task_function", meaning: "the function given to `spawn` cannot run as that kind of task" })
