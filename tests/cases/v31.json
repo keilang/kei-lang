@@ -1,0 +1,4 @@
+[
+  {"name": "lengths are at most 2^48", "sh": "$KEI verify tests/v31/lengths.kei 2>&1 | grep -E '^ *(FAILED|proved) '", "exit": 0, "stdout": "  proved   function `next` (2/2 obligations)\n  proved   function `left` (3/3 obligations)\n  proved   function `both` (4/4 obligations)\n  proved   function `made` (2/2 obligations)\n  proved   function `joined` (2/2 obligations)\n  FAILED   function `wrong` (0/1 obligations)\n"},
+  {"name": "a longer array ends the program", "sh": "$KEI build --strict tests/v31/long.kei -o $T/long > $T/b 2>&1 || { cat $T/b; exit 1; }\n$T/long 2>&1", "exit": 102, "stdout": "kei: out of memory\n"}
+]

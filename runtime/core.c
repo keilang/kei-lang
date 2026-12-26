@@ -171,6 +171,9 @@ static inline int64_t kei_ck_mod(int64_t a, int64_t b, int line) { if (b == 0) k
 #define KEI_ESZ_BITS 20
 #define KEI_ROOM(cap, esz) ((int64_t)(cap) * (INT64_C(1) << KEI_ESZ_BITS) + (int64_t)(esz))
 #define KEI_CAP_MAX (INT64_MAX >> KEI_ESZ_BITS)
+/* The proofs take it that 32 arrays have no more than 2^48 elements together
+   (ADR 0166, max_len and `held` in compiler/verify). */
+_Static_assert(KEI_CAP_MAX < (INT64_C(1) << 43), "an array longer than the proofs assume");
 #define KEI_ESZ_MAX ((INT64_C(1) << KEI_ESZ_BITS) - 1)
 typedef struct kei_arr { KEI_ARR_HEAD; _Alignas(8) unsigned char data[]; } kei_arr;
 static inline int64_t kei_cap(const kei_arr *a) { return a->room >> KEI_ESZ_BITS; }
