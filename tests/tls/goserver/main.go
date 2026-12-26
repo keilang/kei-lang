@@ -14,7 +14,8 @@
 // then a P-256 intermediate, under an RSA-2048 root that signs with PKCS#1
 // v1.5. They print the root certificate (DER, hex) in place of the key.
 // Mode "https" serves HTTP/1.1 over the "chain-ed" chain instead of the
-// echo protocol: every request gets "hello https <method> <path>".
+// echo protocol: every request gets "hello https <method> <path>", but /end
+// and /cut get a body without a length, which /cut ends without close_notify.
 package main
 
 import (
@@ -138,6 +139,10 @@ func main() {
 	fmt.Printf("ready %d %s\n", ln.Addr().(*net.TCPAddr).Port, shown)
 	if mode == "https" {
 		http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/end" || r.URL.Path == "/cut" {
+				unsized(w, r.URL.Path == "/cut")
+				return
+			}
 			fmt.Fprintf(w, "hello https %s %s", r.Method, r.URL.Path)
 		}))
 		return
@@ -149,6 +154,20 @@ func main() {
 		}
 		go serve(c.(*tls.Conn), mode)
 	}
+}
+
+// unsized answers without a Content-Length, so the body ends with the
+// connection: with close_notify, or cut off without it.
+func unsized(w http.ResponseWriter, cut bool) {
+	conn, _, err := w.(http.Hijacker).Hijack()
+	if err != nil {
+		panic(err)
+	}
+	conn.Write([]byte("HTTP/1.1 200 OK\r\n\r\nup to the end"))
+	if cut {
+		conn.(*tls.Conn).NetConn().Close()
+	}
+	conn.Close()
 }
 
 func serve(c *tls.Conn, mode string) {

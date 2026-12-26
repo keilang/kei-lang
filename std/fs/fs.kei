@@ -49,7 +49,7 @@ extern fn fs_message(e: Int) -> Str
 extern fn fs_read(fs: Fs, path: Str) -> Str
 extern fn fs_read_at(fs: Fs, path: Str, at: Int, n: Int) -> Str
     requires 0 <= at && 1 <= n && n <= 1073741824
-    ensures len(result) <= 4611686018427387904
+    ensures len(result) <= n
 extern fn fs_write(fs: Fs, path: Str, data: Str) -> Int
 extern fn fs_append(fs: Fs, path: Str, data: Str) -> Int
 extern fn fs_stat(fs: Fs, path: Str) -> [Int]
@@ -126,10 +126,10 @@ pub fn read(fs: Fs, p: Str) -> Result<Str, Error> {
 }
 
 // Up to n bytes of a file from the offset at, "" at its end. A pipe or a
-// terminal has no offsets: it is read to its end at offset 0, whatever n is.
+// terminal has no offsets, so it is an error: `read` and `next_line` read one.
 pub fn read_at(fs: Fs, p: Str, at: Int, n: Int) -> Result<Str, Error>
     requires 0 <= at && 1 <= n && n <= 1073741824
-    ensures match result { Ok(s) => len(s) <= 4611686018427387904, Err(_) => true }
+    ensures match result { Ok(s) => len(s) <= n, Err(_) => true }
 {
     if !valid(p) {
         return Err(invalid("read", p))
@@ -164,7 +164,8 @@ pub fn lines(p: Str) -> Lines {
 
 // The next line of a file without its line break (`\n` or `\r\n`), or `None`
 // after the last one. Memory is needed for one line, not for the file; a line
-// of more than 1 GiB is an error.
+// of more than 1 GiB is an error. A pipe or a terminal has no offsets to
+// read parts from, so it is held as a whole.
 //
 //     var ls = fs.lines("access.log")
 //     while true
@@ -192,22 +193,33 @@ pub fn next_line(fs: Fs, inout ls: Lines) -> Result<Option<Str>, Error> {
             ls.used = len(ls.held)
             return Ok(Some(line))
         }
-        let more = read_at(fs, ls.path, ls.at, ls.step)?
+        let parts = ls.at > 0 || has_offsets(fs, ls.path)
+        let got = if parts { read_at(fs, ls.path, ls.at, ls.step) } else { read(fs, ls.path) }
+        let more = got?
         let left = len(ls.held) - ls.used
         // where nothing that was read held a line break, more is read at
         // once, so that a long line is not copied again for every 64 KiB
         let step = if ls.used > 0 || left == 0 { 65536 } else if ls.step > 536870912 { ls.step } else { ls.step * 2 }
         ls = Lines {
             path: ls.path,
-            at: ls.at + len(more),
+            at: if parts { ls.at + len(more) } else { 0 },
             held: substr(ls.held, ls.used, len(ls.held)) + more,
             used: 0,
             step: step,
-            ended: more == "",
+            ended: more == "" || !parts,
         }
         seen = left
     }
     return Err(Error { op: "read", path: ls.path, kind: Other, message: "a line, or input that cannot be read in parts, is longer than 1 GiB" })
+}
+
+// Whether parts of what p names can be read: not of a pipe or a terminal. What
+// cannot be looked at is left to `read_at`, which says why.
+fn has_offsets(fs: Fs, p: Str) -> Bool {
+    return match stat(fs, p) {
+        Ok(i) => !(i.kind is Special),
+        Err(_) => true,
+    }
 }
 
 // The offset of the first line break in s from i on, or the length of s.

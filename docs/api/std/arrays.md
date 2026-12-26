@@ -42,7 +42,7 @@ Are the elements in order? (`T: Ord`, ADR 0052)
 ### `contains_spec`
 
 ```kei
-pub spec fn contains_spec(xs: [Int], x: Int) -> Bool {
+pub spec fn contains_spec<T>(xs: [T], x: T) -> Bool {
     return exists i in 0..len(xs): xs[i] == x
 }
 ```
@@ -123,23 +123,29 @@ Are the elements in the order of their keys?
 ### `contains`
 
 ```kei
-pub fn contains(xs: [Int], x: Int) -> Bool
+pub fn contains<T: Eq>(xs: [T], x: T) -> Bool
     ensures result == contains_spec(xs, x)
+{
+    return index_of(xs, x) is Some
+}
 ```
 
 ### `index_of`
 
 ```kei
-pub fn index_of(xs: [Int], x: Int) -> Int
-    ensures -1 <= result && result < len(xs)
-    ensures result >= 0 ==> xs[result] == x
-    ensures result == -1 ==> (forall j in 0..len(xs): xs[j] != x)
+pub fn index_of<T: Eq>(xs: [T], x: T) -> Option<Int>
+    ensures match result {
+        Some(i) => 0 <= i && i < len(xs) && xs[i] == x && (forall j in 0..i: xs[j] != x),
+        None => forall j in 0..len(xs): xs[j] != x,
+    }
 ```
+
+The first place of x in xs.
 
 ### `fill`
 
 ```kei
-pub fn fill(n: Int, v: Int) -> [Int]
+pub fn fill<T>(n: Int, v: T) -> [T]
     requires 0 <= n && n <= 100000000
     ensures len(result) == n
     ensures forall i in 0..n: result[i] == v
@@ -147,6 +153,8 @@ pub fn fill(n: Int, v: Int) -> [Int]
     return array(n, v)
 }
 ```
+
+n times v.
 
 ### `map`
 

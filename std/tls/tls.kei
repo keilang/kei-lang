@@ -674,7 +674,7 @@ pub fn server_name(c: Session) -> Str {
 
 fn failed(c: Session, why: Str) -> Session
     requires session_ok(c)
-    ensures session_ok(result)
+    ensures session_ok(result) && is_done(result)
 {
     var d = c
     d.phase = Failed(why)
@@ -1884,7 +1884,11 @@ fn pump(io: Transport, inout c: Conn, deadline: Int) -> Str
             let s = input(c.session, bytes)
             c.session = s.session
             if len(s.out) > 0 {
-                return send_all(io, c.tcp, s.out, deadline)
+                let why = send_all(io, c.tcp, s.out, deadline)
+                if why != "" {
+                    c.session = failed(c.session, why)
+                }
+                return why
             }
             return ""
         },
@@ -2076,17 +2080,25 @@ fn handshake_server(io: Transport, tcp: net.Conn, sess: Session, deadline: Int) 
     return Ok(c)
 }
 
-// Sends application data; "" on success, else why not.
-pub fn write(io: Transport, inout c: Conn, data: Str, timeout_ms: Int) -> Str
+// Sends application data; the result is the number of bytes sent, all of
+// them. After an error the connection has failed: part of a record may be on
+// its way, so nothing can follow it, and only `shutdown` is left.
+pub fn write(io: Transport, inout c: Conn, data: Str, timeout_ms: Int) -> Result<Int, Str>
     requires session_ok(c.session) && 0 <= timeout_ms && timeout_ms <= 3600000
     ensures session_ok(c.session)
+    ensures match result { Ok(n) => n == len(data), Err(_) => is_done(c.session) }
 {
     let s = seal(c.session, data)
     c.session = s.session
     if is_done(c.session) {
-        return error(c.session)
+        return Err(error(c.session))
     }
-    return send_all(io, c.tcp, s.out, time.monotonic_millis(io) + timeout_ms)
+    let why = send_all(io, c.tcp, s.out, time.monotonic_millis(io) + timeout_ms)
+    if why != "" {
+        c.session = failed(c.session, why)
+        return Err(why)
+    }
+    return Ok(len(data))
 }
 
 // Waits up to `timeout_ms` for application data. `Ok("")` means the peer
