@@ -329,7 +329,7 @@ pub fn stability_cmd(io: Io, args: [Str]) -> Int {
         let at = from[p]
         if pkgs[p].ok && 0 <= at && at <= 1000000000 {
             let gs = goals_at(pkgs[p], left[p].v)
-            let r = measured_package(pkgs[p], gs, replies, at, a)
+            let r = measured_package(pkgs[p].path, len(pkgs[p].goals), gs, replies, at, a)
             if r.missing {
                 os.eprint(io, no_solver())
                 return 1
@@ -541,9 +541,10 @@ struct Measured {
     text: Str,
 }
 
-// The report on the functions `gs` of `pk`, whose replies start at `from`
+// The report on the functions `gs` of the package `path`, which has `all`
+// (the others are measured in other parts); their replies start at `from`
 // (`plus_asks`).
-fn measured_package(pk: Pkg, gs: [Goal], replies: [Heard], from: Int, a: StabilityArgs) -> Measured
+fn measured_package(path: Str, all: Int, gs: [Goal], replies: [Heard], from: Int, a: StabilityArgs) -> Measured
     requires 1 <= a.runs && a.runs <= 100 && 0 <= from && from <= 1000000000
 {
     let runs = a.runs
@@ -572,7 +573,7 @@ fn measured_package(pk: Pkg, gs: [Goal], replies: [Heard], from: Int, a: Stabili
             }
             g = g + 1
         }
-        let v = read_verdicts(gs, texts, [pk.path])
+        let v = read_verdicts(gs, texts, [path])
         var d = 0
         while d < len(v.notes)
             invariant 0 <= d
@@ -649,7 +650,7 @@ fn measured_package(pk: Pkg, gs: [Goal], replies: [Heard], from: Int, a: Stabili
         g = g + 1
     }
     if a.as_json {
-        var ms = [member("path", text(pk.path))]
+        var ms = [member("path", text(path))]
         ms = push(ms, member("runs", json.int(runs)))
         ms = push(ms, member("timeout_ms", json.int(a.timeout)))
         ms = push(ms, member("functions", json.Arr(rows)))
@@ -674,8 +675,8 @@ fn measured_package(pk: Pkg, gs: [Goal], replies: [Heard], from: Int, a: Stabili
         tail = to_str(unstable) + " unstable"
     }
     var which = to_str(ng)
-    if a.part.of > 1 || ng != len(pk.goals) {
-        which = which + " of " + to_str(len(pk.goals))
+    if a.part.of > 1 || ng != all {
+        which = which + " of " + to_str(all)
     }
     which = which + " functions"
     if a.part.of > 1 {

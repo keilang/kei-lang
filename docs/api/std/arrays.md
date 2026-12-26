@@ -20,6 +20,8 @@ std/arrays: verified helpers for arrays.
 - [`all`](#all)
 - [`filter`](#filter)
 - [`fold`](#fold)
+- [`pop`](#pop)
+- [`truncate`](#truncate)
 - [`slice`](#slice)
 - [`concat`](#concat)
 - [`par_map`](#par_map)
@@ -207,6 +209,30 @@ pub fn fold<T, A>(xs: [T], init: A, f: fn(A, T) -> A) -> A
 ```
 
 Every element combined into an accumulator, from the left.
+
+### `pop`
+
+```kei
+pub fn pop<T>(inout xs: [T]) -> T
+    requires len(xs) > 0
+    ensures len(xs) == len(old(xs)) - 1
+    ensures result == old(xs)[len(xs)]
+    ensures forall i in 0..len(xs): xs[i] == old(xs)[i]
+```
+
+Removes the last element of xs and returns it. In place, so a stack costs
+O(1) a step, unless xs shares its elements with a copy.
+
+### `truncate`
+
+```kei
+pub fn truncate<T>(inout xs: [T], n: Int)
+    requires 0 <= n && n <= len(xs)
+    ensures len(xs) == n
+    ensures forall i in 0..n: xs[i] == old(xs)[i]
+```
+
+Keeps the first n elements of xs and drops the others, in place.
 
 ### `slice`
 

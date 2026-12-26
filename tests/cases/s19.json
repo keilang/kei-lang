@@ -1,0 +1,7 @@
+[
+  {"name": "elements are taken from the end of an array: proved, and a copy keeps them", "sh": "$KEI build --strict tests/s19/pop.kei -o $T/a > $T/b 2>&1 || { cat $T/b; exit 1; }\n$T/a\n", "exit": 0, "stdout": "[d2][c][b1][a]\n[a][b1][z]\n[a][b1][c][d2]\n2\n7\n21\n0\n"},
+  {"name": "what is taken is released once", "sh": "KEI_CC='cc -DKEI_TRACK_ALLOC -fsanitize=address,undefined' $KEI run --no-verify tests/s19/pop.kei > $T/out 2> $T/err || { cat $T/err; exit 1; }\ntail -1 $T/out\ngrep -o 'live=.*' $T/err\n", "exit": 0, "stdout": "0\nlive=0\n"},
+  {"name": "taking too much, and wrong contracts", "args": ["verify", "tests/s19/wrong.kei"], "exit": 1, "stderr_has": ["wrong.kei:4:12: error[K0301]: in `empty_pop`: cannot prove precondition of `std/arrays.pop<Int>`", "wrong.kei:8:5: error[K0301]: in `too_long`: cannot prove precondition of `std/arrays.truncate<Int>`", "wrong.kei:13:20: error[K0301]: in `wrong_last`: cannot prove postcondition for the `return` on line 15", "wrong.kei:20:21: error[K0301]: in `wrong_same`: cannot prove postcondition"]},
+  {"name": "taking from the end does not depend on the length", "sh": "$KEI build --strict tests/s19/many.kei -o $T/a > $T/b 2>&1 || { cat $T/b; exit 1; }\nperl -e 'alarm 10; exec @ARGV' $T/a\n", "exit": 0, "stdout": "5999995\n"},
+  {"name": "`__keep` is for std/arrays alone", "sh": "printf 'fn main() {\\n    var xs = [1]\\n    xs = __keep(xs, 0)\\n}\\n' > $T/a.kei\n$KEI check $T/a.kei\n", "exit": 1, "stderr_has": ["error[K0201]: unknown function `__keep`"]}
+]

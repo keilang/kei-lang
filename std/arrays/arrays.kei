@@ -159,6 +159,28 @@ pub fn fold<T, A>(xs: [T], init: A, f: fn(A, T) -> A) -> A
     return acc
 }
 
+// Removes the last element of xs and returns it. In place, so a stack costs
+// O(1) a step, unless xs shares its elements with a copy.
+pub fn pop<T>(inout xs: [T]) -> T
+    requires len(xs) > 0
+    ensures len(xs) == len(old(xs)) - 1
+    ensures result == old(xs)[len(xs)]
+    ensures forall i in 0..len(xs): xs[i] == old(xs)[i]
+{
+    let x = xs[len(xs) - 1]
+    xs = __keep(xs, len(xs) - 1)
+    return x
+}
+
+// Keeps the first n elements of xs and drops the others, in place.
+pub fn truncate<T>(inout xs: [T], n: Int)
+    requires 0 <= n && n <= len(xs)
+    ensures len(xs) == n
+    ensures forall i in 0..n: xs[i] == old(xs)[i]
+{
+    xs = __keep(xs, n)
+}
+
 // The elements of xs from index lo up to (not including) hi.
 pub fn slice<T>(xs: [T], lo: Int, hi: Int) -> [T]
     requires 0 <= lo && lo <= hi && hi <= len(xs)

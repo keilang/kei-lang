@@ -5525,6 +5525,12 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
         let t = call_push(&c, k, args, md, g)
         return t
     }
+    if name == "__keep" && in_std(c, "arrays") && len(args) == 2 {
+        // `xs = __keep(xs, n)` in std/arrays: its first n elements, in place
+        expect_ty(&c, args[1], "Int", md, g)
+        let t = expr(&c, args[0], md, g)
+        return t
+    }
     if name == "to_str" || name == "from_byte" || name == "substr" {
         let t = call_str(&c, k, name, args, md, g)
         return t
@@ -5783,11 +5789,16 @@ fn call_to_str(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
 // Whether the function being checked is one of std/json, which may be the
 // main package (`kei verify std/json`).
 fn in_json(c: Ck) -> Bool {
+    return in_std(c, "json")
+}
+
+// Whether the code at hand is that of the package std/NAME.
+fn in_std(c: Ck, name: Str) -> Bool {
     if c.pkg != "" || c.cur < 0 || c.cur >= len(c.prog.units) {
-        return c.pkg == "std/json"
+        return c.pkg == "std/" + name
     }
     let f = c.prog.units[c.cur].file
-    let own = "std/json/json.kei"
+    let own = "std/" + name + "/" + name + ".kei"
     return len(f) >= len(own) && substr(f, len(f) - len(own), len(f)) == own
 }
 
