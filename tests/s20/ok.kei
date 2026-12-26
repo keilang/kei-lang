@@ -1,0 +1,55 @@
+// Errors of another type, and floats that may grow too large.
+import "std/core"
+import "std/math"
+import "std/strconv"
+
+enum Bad: Show {
+    Number(Str),
+    TooLarge,
+}
+
+struct Pos {
+    x: Int,
+    y: Int,
+}
+
+fn number(s: Str) -> Result<Int, Bad> {
+    return core.map_err(strconv.parse_int(s), fn(_: strconv.ParseError) -> Bad { return Number(s) })
+}
+
+// `?` with an error that says where
+fn pos(x: Str, y: Str) -> Result<Pos, Str> {
+    let at = core.map_err(number(x), fn(e: Bad) -> Str { return "x: " + to_str(e) })?
+    return Ok(Pos { x: at, y: core.map_err(number(y), fn(e: Bad) -> Str { return "y: " + to_str(e) })? })
+}
+
+// the value and the kind of the result are known
+fn same(r: Result<Int, Int>) -> Bool
+    ensures result
+{
+    let s = core.map_err(r, fn(e: Int) -> Bool { return e > 0 })
+    match s {
+        Ok(x) => { return r is Ok }
+        Err(b) => { return match r { Ok(_) => false, Err(e) => b == (e > 0) } }
+    }
+}
+
+fn apply(op: Int, a: F64, b: F64) -> Result<F64, Bad> {
+    return core.some_or(match op {
+        '+' => math.checked_add_f64(a, b),
+        '-' => math.checked_sub_f64(a, b),
+        '*' => math.checked_mul_f64(a, b),
+        '/' => math.checked_div_f64(a, b),
+        _ => None,
+    }, TooLarge)
+}
+
+fn main(io: Io) {
+    println(io, match pos("3", "4") { Ok(p) => to_str(p.x + 0) + "," + to_str(p.y + 0), Err(e) => e })
+    println(io, match pos("3", "4z") { Ok(p) => "", Err(e) => e })
+    println(io, same(Ok(1)) && same(Err(0)))
+    for op in "+-*/" {
+        println(io, to_str(apply(op, 1.0e308, 1.0e308)) + " " + to_str(apply(op, 6.0, 0.0)) + " " + to_str(apply(op, -1.5, 0.5)))
+    }
+    println(io, to_str(apply('/', 1.0e300, 1.0e-300)))
+}

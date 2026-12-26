@@ -439,7 +439,13 @@ fn two(s: Str) -> Result<Int, Str>
 - `e?` は `Ok(v)`/`Some(v)` なら `v` になり、`Err(x)`/`None` なら関数からそれを返します。関数の戻り値は対応する `Result<_, E>`（エラー型 `E` も同じ）または `Option<_>` でなければなりません（K0225）。
 - `?` は、文がいつも計算する所なら、式の途中にも書けます（`return Ok(digit(s[0])? * 10 + digit(s[1])?)`、[ADR 0161](adr/0161-question-marks-inside-expressions.md)）。書けないのは、`&&`・`||` の右側、`if`・`match` 式の分岐の中、関数の値の中、`while` の条件です。計算されないことがある、または何度も計算されるからです。
 - コンパイラは `?` を `match` に展開し、後続の文を `Ok`/`Some` の分岐に入れます（[ADR 0008](adr/0008-option-result-and-question-mark.md)）。
-- `unwrap_or`・`ok_or`・`ok`・`some_or` は `import "std/core"` を書いて `core.unwrap_or(o, 0)` のように呼びます。
+- `unwrap_or`・`ok_or`・`ok`・`some_or`・`map_err` は `import "std/core"` を書いて `core.unwrap_or(o, 0)` のように呼びます。
+- `?` は、エラーの型が同じ関数でだけ使えます。違うときは `map_err` で変えます。同じ型のエラーに、起きた場所を書き足すときにも使えます（[ADR 0169](adr/0169-changing-errors-and-large-floats.md)）。
+
+```kei fragment
+let port = core.map_err(number(s), fn(e: Str) -> Str { return "port: " + e })?
+```
+
 
 ### ケイパビリティとエフェクト
 
@@ -868,8 +874,8 @@ fn main(io: Io) {
 
 | パッケージ | 内容 |
 |---|---|
-| `std/core` | `Option<T>`・`Result<T, E>` とそのバリアント（import なしで使える）、`unwrap_or`、`ok_or`、`ok`、`some_or` |
-| `std/math` | `Nat`、`abs`、`min`、`max`、`clamp`、`checked_add`（外から来た値の足し算）、`saturating_add`（`Int` の上限で止まる。上限を決められないカウンターに使う）、`gcd` |
+| `std/core` | `Option<T>`・`Result<T, E>` とそのバリアント（import なしで使える）、`unwrap_or`、`ok_or`、`ok`、`some_or`、`map_err`（エラーを変える） |
+| `std/math` | `Nat`、`abs`、`min`、`max`、`clamp`、`checked_add`（外から来た値の足し算）、`checked_add_f64`・`checked_sub_f64`・`checked_mul_f64`・`checked_div_f64`（`F64` の計算。結果が大きすぎるときと 0.0 で割るときは `None`）、`saturating_add`（`Int` の上限で止まる。上限を決められないカウンターに使う）、`gcd` |
 | `std/arrays` | `sorted`、`contains_spec`（`spec fn`）、`contains`、`index_of`（最初の場所を `Option<Int>` で返す）、`fill`、`slice`、`concat`、最後の要素を取り除いて返す `pop(&xs)` と、先頭の n 個だけを残す `truncate(&xs, n)`（どちらもその場で変えるので、要素の数によらず速い。[ADR 0168](adr/0168-taking-from-the-end-of-an-array.md)）、関数を受け取る `map`・`filter`・`fold`・`any`・`all`（仕様用の `count_where`・`folded`） |
 | `std/net` | ノンブロッキング TCP（`listen`、`accept`、`recv`、`send`、`close`）、ポーラー（`watch`、`wait`）、`workers`、`stopping`。ソケット・ポーラー・`stopping` は `Net`、`workers` は `Proc` が必要（時刻は `std/time`）。[05-net.md](05-net.md) |
 | `std/http` | HTTP/1.1 のパーサ（`parse_head`、`chunked_body`）、レスポンス（`text`、`html`、`json`、`with_header`、`serialize`）、サーバー（`serve`、`next`、`reply`。`with_tls` で HTTPS に対応）、パスと静的ファイル（`path_clean`、`SafePath`、`serve_file`、`static_file`）、クエリとルーティング（`query_get`、`route_match`）、クライアント（`get`、`fetch`、`parse_url`。`https://` は `std/tls` で証明書を検証して接続）。[05-net.md](05-net.md) |

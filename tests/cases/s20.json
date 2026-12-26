@@ -1,0 +1,5 @@
+[
+  {"name": "errors of another type, and floats that may grow too large", "sh": "$KEI build --strict tests/s20/ok.kei -o $T/a > $T/b 2>&1 || { cat $T/b; exit 1; }\n$T/a\n", "exit": 0, "stdout": "3,4\ny: Number(\"4z\")\ntrue\nErr(TooLarge) Ok(6.0) Ok(-1.0)\nOk(0.0) Ok(6.0) Ok(-2.0)\nErr(TooLarge) Ok(0.0) Ok(-0.75)\nOk(1.0) Err(TooLarge) Ok(-3.0)\nErr(TooLarge)\n"},
+  {"name": "what is not promised is not proved", "args": ["verify", "tests/s20/wrong.kei"], "exit": 1, "stderr_has": ["wrong.kei:5:13: error[K0301]: in `wrong_kind`: cannot prove postcondition for the `return` on line 7", "wrong.kei:11:13: error[K0301]: in `wrong_error`: cannot prove postcondition for the `return` on line 13", "wrong.kei:17:12: error[K0301]: in `wrong_pre`: cannot prove precondition of `std/core.map_err<Int,Int,Int>@lambda_17_28`", "wrong.kei:21:20: error[K0301]: in `wrong_fits`: cannot prove postcondition for the `return` on line 23"]},
+  {"name": "`__finite` is for std/math alone", "sh": "printf 'fn main() {\\n    let b = __finite(1.0 * 2.0)\\n}\\n' > $T/a.kei\n$KEI check $T/a.kei\n", "exit": 1, "stderr_has": ["error[K0201]: unknown function `__finite`"]}
+]

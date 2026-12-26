@@ -973,7 +973,8 @@ fn fast_limits(timeout_ms: Int, fp: Bool, share: Int) -> Str
 // conversion gives. The solver turns each of those into the circuit of the
 // operation before it searches, whether the goal needs it or not; what the
 // size of the operands says of the result (see `size_of_result`) is mostly
-// enough. A sum is a small circuit. Nor is there use for what is known of the
+// enough. A fact about an operation of the goal itself adds no circuit, and is
+// kept. A sum is a small circuit. Nor is there use for what is known of the
 // values on another way through the function, or of values that have nothing to
 // do with the goal: with only floating-point values left, the solver has a
 // faster procedure. With fewer facts, only a proof counts.
@@ -984,7 +985,7 @@ fn without_exact(g: G, pvs: [PV]) -> [PV] {
         let other = other_ways(g, fs)
         var kept = array(0, 0)
         for j in 0..len(fs) {
-            if 0 <= fs[j] && fs[j] < len(g.facts) && !has_circuit(g.facts[fs[j]].text) && !starts_with_one(g.facts[fs[j]].text, other) {
+            if 0 <= fs[j] && fs[j] < len(g.facts) && !adds_circuit(g.facts[fs[j]].text, pvs[k].goal) && !starts_with_one(g.facts[fs[j]].text, other) {
                 kept = push(kept, fs[j])
             }
         }
@@ -1056,6 +1057,51 @@ fn starts_with_one(t: Str, ps: [Str]) -> Bool {
 // circuit.
 fn has_circuit(t: Str) -> Bool {
     return contains(t, "(fp.mul ") || contains(t, "(fp.div ") || contains(t, "(fp.sqrt ") || contains(t, "to_fp ") || contains(t, "(fp.to_real ")
+}
+
+// Whether the fact t computes with floating-point values in a way that is a
+// large circuit, and the goal does not have that operation itself.
+fn adds_circuit(t: Str, goal: Str) -> Bool {
+    if !has_circuit(t) {
+        return false
+    }
+    if !has_circuit(goal) {
+        return true
+    }
+    for i in 0..len(t) {
+        if t[i] == '(' && starts_circuit(t, i) && !contains(goal, term_at(t, i)) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether an operation of `has_circuit` begins at t[i].
+fn starts_circuit(t: Str, i: Int) -> Bool
+    requires 0 <= i && i < len(t)
+{
+    let head = substr(t, i, if i + 13 < len(t) { i + 13 } else { len(t) })
+    return starts(head, "(fp.mul ") || starts(head, "(fp.div ") || starts(head, "(fp.sqrt ") || starts(head, "(fp.to_real ") || starts(head, "((_ to_fp ")
+}
+
+// The term that begins at t[i], up to its closing parenthesis.
+fn term_at(t: Str, i: Int) -> Str
+    requires 0 <= i && i < len(t)
+{
+    var depth = 0
+    for j in i..len(t)
+        invariant -(j - i) <= depth && depth <= j - i
+    {
+        if t[j] == '(' {
+            depth = depth + 1
+        } else if t[j] == ')' {
+            depth = depth - 1
+        }
+        if depth <= 0 {
+            return substr(t, i, j + 1)
+        }
+    }
+    return substr(t, i, len(t))
 }
 
 // The command that checks an obligation of the fast pass. Its obligations

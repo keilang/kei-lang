@@ -1,0 +1,27 @@
+import "std/core"
+import "std/math"
+
+fn wrong_kind(r: Result<Int, Int>) -> Bool
+    ensures result
+{
+    return core.map_err(r, fn(e: Int) -> Bool { return e > 0 }) is Ok
+}
+
+fn wrong_error(r: Result<Int, Int>) -> Result<Int, Int>
+    ensures match result { Ok(_) => true, Err(e) => e == 1 }
+{
+    return core.map_err(r, fn(e: Int) -> Int { return if e > 0 { 1 } else { 0 } })
+}
+
+fn wrong_pre(r: Result<Int, Int>) -> Result<Int, Int> {
+    return core.map_err(r, fn(e: Int) -> Int requires e < 100 { return e + 1 })
+}
+
+fn wrong_fits(a: F64, b: F64) -> F64
+    ensures result == a + b
+{
+    return match math.checked_add_f64(a, b) { Some(r) => r, None => 0.0 }
+}
+
+fn main() {
+}

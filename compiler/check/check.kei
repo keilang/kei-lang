@@ -5531,6 +5531,12 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
         let t = expr(&c, args[0], md, g)
         return t
     }
+    if name == "__finite" && in_std(c, "math") && len(args) == 1 {
+        // in std/math: whether a sum, difference, product or quotient of
+        // floats is one itself
+        expect_ty(&c, args[0], "F64", md, g)
+        return "Bool"
+    }
     if name == "to_str" || name == "from_byte" || name == "substr" {
         let t = call_str(&c, k, name, args, md, g)
         return t
