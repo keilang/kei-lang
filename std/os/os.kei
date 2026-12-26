@@ -137,7 +137,7 @@ extern fn sys_read_bytes(con: Console, n: Int) -> Str
 
 // A program started by `start`, running alongside this one. Only the
 // thread that started it can talk to it.
-pub struct Child {
+pub opaque struct Child {
     id: Int,
 }
 

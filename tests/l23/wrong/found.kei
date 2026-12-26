@@ -1,0 +1,42 @@
+import "std/strmap"
+
+fn wrong_none(m: strmap.Map<Int>, k: Str) -> Option<Int>
+    ensures match result { Some(_) => !strmap.has(m, k), None => true }
+{
+    return strmap.get(m, k)
+}
+
+fn wrong_missing(m: strmap.Map<Int>, k: Str)
+    requires !strmap.has(m, k)
+    ensures strmap.size(m) == 0
+{
+}
+
+// A key that is not there does not make every key be there, and what is known
+// of the places of a map holds only of the places it has.
+fn wrong_places(m: strmap.Map<Int>, k: Str, i: Int)
+    requires !strmap.has(m, k) && 0 <= i
+    ensures i < strmap.size(m)
+{
+}
+
+fn wrong_either(m: strmap.Map<Int>, k: Str, b: Bool)
+    requires b == strmap.has(m, k)
+    ensures b
+{
+}
+
+fn wrong_all(m: strmap.Map<Int>, k: Str)
+    requires strmap.has(m, k) ==> strmap.size(m) == 1
+    ensures strmap.size(m) == 1
+{
+}
+
+fn wrong_false(m: strmap.Map<Int>, k: Str)
+    requires !strmap.has(m, k)
+    ensures false
+{
+}
+
+fn main(io: Io) {
+}

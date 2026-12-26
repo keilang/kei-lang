@@ -285,7 +285,7 @@ fn view(prog: Prog, closed: [Str]) -> Prog {
     var fns: [FDecl] = []
     let declared = g.fns
     for i in 0..len(declared) {
-        let f = seen_fn(g, declared[i], prog, closed, i)
+        let f = of_whole(g, seen_fn(g, declared[i], prog, closed, i), add.shut)
         fns = push(fns, f)
         let known = i < len(prog.fns) && f.kind == prog.fns[i].kind
         g.calls = push(g.calls, if i < len(prog.calls) { prog.calls[i] } else { Adj { to: array(0, 0) } })
@@ -321,6 +321,30 @@ fn seen_fn(g: Prog, f0: FDecl, prog: Prog, closed: [Str], i: Int) -> FDecl
     }
     // a mutant has another body than its declaration
     return prog.fns[i]
+}
+
+// f with parameters that satisfy the `where` of the structs `shut`. A `spec fn`
+// is about any value of the fields (compiler/mono/where.kei), but nobody who
+// does not see the fields has another value than those that satisfy it, and a
+// recursive definition may read one (`m` in `total(m, n - 1) + value_at(m, n)`)
+// only if it does.
+fn of_whole(g: Prog, f: FDecl, shut: [Str]) -> FDecl {
+    if !is_spec(f) || starts(f.name, "$") || has_byte(f.name, '$') {
+        return f
+    }
+    var params: [Param] = []
+    for p in f.params {
+        var q = p
+        if has(shut, p.ty) {
+            for t in g.types {
+                if t.base == p.ty {
+                    q.ty = t.name
+                }
+            }
+        }
+        params = push(params, q)
+    }
+    return f with { params = params }
 }
 
 // The nodes of p where, if declaration k is the `==` of specifications for one

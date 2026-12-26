@@ -412,7 +412,7 @@ fn packages(io: Io, paths: [Str], st: Setup, cores: Int) -> [Pkg] {
 // One process for each package this task has worked on; the answers of
 // the jobs it takes, until there are none.
 fn prover(io: Proc, jobs: Recv<Job>, done: Send<Got>, cmds: [Pkg]) {
-    var kids = array(0, Server { pkg: 0, child: os.Child { id: -1 } })
+    var kids = array(0, Server { pkg: 0, child: os.no_child() })
     kids = []
     var go = true
     while go
@@ -435,7 +435,7 @@ fn prover(io: Proc, jobs: Recv<Job>, done: Send<Got>, cmds: [Pkg]) {
                 }
                 if at < 0 && 0 <= j.pkg && j.pkg < len(cmds) {
                     let c = os.start(io, cmds[j.pkg].argv)
-                    if c.id >= 0 {
+                    if os.started(c) {
                         kids = push(kids, Server { pkg: j.pkg, child: c })
                         at = len(kids) - 1
                     }

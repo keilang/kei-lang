@@ -108,9 +108,7 @@ ended first, the bytes that were left.
 ### `Child`
 
 ```kei
-pub struct Child {
-    id: Int,
-}
+pub opaque struct Child { .. }
 ```
 
 A program started by `start`, running alongside this one. Only the
@@ -273,9 +271,7 @@ it can be read in turn. Standard output is flushed first.
 ### `no_child`
 
 ```kei
-pub fn no_child() -> Child {
-    return Child { id: -1 }
-}
+pub fn no_child() -> Child
 ```
 
 No program, to hold the place of one until it is started.
@@ -283,9 +279,7 @@ No program, to hold the place of one until it is started.
 ### `started`
 
 ```kei
-pub fn started(c: Child) -> Bool {
-    return c.id >= 0
-}
+pub fn started(c: Child) -> Bool
 ```
 
 Whether `start` could start it.
