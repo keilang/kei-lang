@@ -195,5 +195,9 @@ extern fn sys_child_answered(proc: Proc) -> Int
 extern fn sys_child_stop(proc: Proc, id: Int) -> Int
     ensures -1 <= result && result <= 255
 
+// Every environment variable, each as `NAME=value`, in the order the system
+// gives them.
+pub extern fn environ(vars: Env) -> [Str]
+
 // The value of an environment variable, or "" if it is not set.
 pub extern fn env(vars: Env, name: Str) -> Str

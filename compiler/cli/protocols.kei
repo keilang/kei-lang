@@ -236,14 +236,14 @@ fn ask_explorer(io: Io, exe: Str, errf: Str, args: [Str]) -> Reply {
         Err(e) => {}
     }
     var why = ""
-    match os.read_file(io, errf) {
-        os.Content(t) => {
+    match fs.read(io, errf) {
+        Ok(t) => {
             let es = lines(t)
             if len(es) > 0 {
                 why = ": " + es[0]
             }
         }
-        os.ReadError(e) => {}
+        Err(e) => {}
     }
     return Reply { v: json.Null, err: "the protocol explorer stopped without an answer (" + exit_text(o.status) + ")" + why }
 }

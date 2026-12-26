@@ -60,6 +60,7 @@
 // (package compiler/doc), to OUT/REL, and an index of the pages to
 // OUT/README.md or OUT/index.html; with OUT `-` it prints the pages instead.
 import "std/os"
+import "std/fs"
 import "github.com/keilang/kei-lang/compiler/doc"
 import "github.com/keilang/kei-lang/compiler/fmt"
 import "github.com/keilang/kei-lang/compiler/gen"
@@ -91,8 +92,8 @@ fn diag_line(code: Str, line: Int, col: Int, file: Str, msg: Str) -> Str {
 
 // Format one file; returns false on error.
 fn fmt_file(io: Io, mode: Str, path: Str) -> Bool {
-    match os.read_file(io, path) {
-        os.Content(src) => {
+    match fs.read(io, path) {
+        Ok(src) => {
             if len(src) > 4611686018427387904 {
                 os.print(io, diag_line("K0120", 1, 1, path, "file too large"))
                 return false
@@ -102,7 +103,7 @@ fn fmt_file(io: Io, mode: Str, path: Str) -> Bool {
                     if mode == "stdout" {
                         os.print(io, out)
                     } else if out != src {
-                        if mode == "write" && !os.write_file(io, path, out) {
+                        if mode == "write" && fs.write(io, path, out) is Err {
                             os.print(io, diag_line("K0120", 1, 1, path, "cannot write the file"))
                             return false
                         }
@@ -116,8 +117,8 @@ fn fmt_file(io: Io, mode: Str, path: Str) -> Bool {
                 }
             }
         }
-        os.ReadError(msg) => {
-            os.print(io, diag_line("K0120", 1, 1, path, "cannot read the file: " + msg))
+        Err(e) => {
+            os.print(io, diag_line("K0120", 1, 1, path, "cannot read the file: " + e.message))
             return false
         }
     }
@@ -155,8 +156,8 @@ fn doc_page(io: Io, html: Bool, private: Bool, out: Str, rel: Str, name: Str, fi
         invariant 0 <= i
         decreases len(files) - i
     {
-        match os.read_file(io, files[i]) {
-            os.Content(src) => {
+        match fs.read(io, files[i]) {
+            Ok(src) => {
                 if len(src) > 4611686018427387904 {
                     os.print(io, diag_line("K0110", 1, 1, files[i], "file too large"))
                     return false
@@ -184,8 +185,8 @@ fn doc_page(io: Io, html: Bool, private: Bool, out: Str, rel: Str, name: Str, fi
                     }
                 }
             }
-            os.ReadError(msg) => {
-                os.print(io, diag_line("K0110", 1, 1, files[i], "cannot read the file: " + msg))
+            Err(e) => {
+                os.print(io, diag_line("K0110", 1, 1, files[i], "cannot read the file: " + e.message))
                 return false
             }
         }
@@ -202,7 +203,7 @@ fn doc_page(io: Io, html: Bool, private: Bool, out: Str, rel: Str, name: Str, fi
         os.print(io, page)
         return true
     }
-    if !os.write_file(io, out + "/" + rel, page) {
+    if fs.write(io, out + "/" + rel, page) is Err {
         os.print(io, diag_line("K0110", 1, 1, out + "/" + rel, "cannot write the file"))
         return false
     }
@@ -275,7 +276,7 @@ fn doc_main(io: Io, argv: [Str]) {
         index = doc.markdown_index(names, rels, summaries)
         file = out + "/README.md"
     }
-    if !os.write_file(io, file, index) {
+    if fs.write(io, file, index) is Err {
         os.print(io, diag_line("K0110", 1, 1, file, "cannot write the file"))
         os.exit(io, 1)
     }
@@ -365,12 +366,12 @@ fn main(io: Io) {
         i = 3
         // `--seeds FILE`: inputs to run first, `NAME V1 V2 ...` per line
         if len(argv) > 4 && argv[3] == "--seeds" {
-            match os.read_file(io, argv[4]) {
-                os.Content(text) => {
+            match fs.read(io, argv[4]) {
+                Ok(text) => {
                     seeds = gen.parse_seeds(text)
                 }
-                os.ReadError(e) => {
-                    os.eprint(io, "keifront: cannot read " + argv[4] + ": " + e + "\n")
+                Err(e) => {
+                    os.eprint(io, "keifront: cannot read " + argv[4] + ": " + e.message + "\n")
                     os.exit(io, 2)
                     return
                 }
@@ -440,12 +441,12 @@ fn main(io: Io) {
     var only_given = false
     if z3 != "" && i + 1 < len(argv) && argv[i] == "--only" {
         only_given = true
-        match os.read_file(io, argv[i + 1]) {
-            os.Content(text) => {
+        match fs.read(io, argv[i + 1]) {
+            Ok(text) => {
                 only = lines(text)
             }
-            os.ReadError(e) => {
-                os.eprint(io, "keifront: cannot read " + argv[i + 1] + ": " + e + "\n")
+            Err(e) => {
+                os.eprint(io, "keifront: cannot read " + argv[i + 1] + ": " + e.message + "\n")
                 os.exit(io, 2)
                 return
             }

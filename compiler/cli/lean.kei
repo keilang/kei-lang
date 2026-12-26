@@ -449,17 +449,17 @@ fn lean_run(io: Io, dir: Str, prog: Str, args: [Str]) -> Ran2 {
         return Ran2 { ok: false, err: "cannot run " + prog + " (" + why + "); set KEI_LEAN to a Lean 4 toolchain directory", success: false, out: "" }
     }
     var t = ""
-    match os.read_file(io, path_join(dir, ".kei-out")) {
-        os.Content(x) => {
+    match fs.read(io, path_join(dir, ".kei-out")) {
+        Ok(x) => {
             t = x
         }
-        os.ReadError(e) => {}
+        Err(e) => {}
     }
-    match os.read_file(io, path_join(dir, ".kei-err")) {
-        os.Content(x) => {
+    match fs.read(io, path_join(dir, ".kei-err")) {
+        Ok(x) => {
             t = t + x
         }
-        os.ReadError(e) => {}
+        Err(e) => {}
     }
     return Ran2 { ok: true, err: "", success: o.status == 0, out: t }
 }
@@ -537,11 +537,11 @@ fn checked_err(e: Str) -> Checked {
 // axioms only.
 fn lean_check(io: Io, dir: Str, obs: [Obligation]) -> Checked {
     var proofs = ""
-    match os.read_file(io, path_join(dir, "Proofs.lean")) {
-        os.Content(t) => {
+    match fs.read(io, path_join(dir, "Proofs.lean")) {
+        Ok(t) => {
             proofs = t
         }
-        os.ReadError(e) => {}
+        Err(e) => {}
     }
     var wanted = array(0, Obligation { name: "", statement: "", what: "" })
     wanted = []

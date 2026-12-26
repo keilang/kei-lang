@@ -261,8 +261,8 @@ fn run_case(io: Io, kei: Str, root: Str, errfile: Str, c: Case) -> Ran {
 // What a run gave: its output and the standard error it left in `errfile`.
 fn finish(io: Io, o: os.Output, errfile: Str) -> Ran {
     var err = ""
-    match os.read_file(io, errfile) {
-        os.Content(s) => {
+    match fs.read(io, errfile) {
+        Ok(s) => {
             err = s
         }
         _ => {
@@ -741,8 +741,8 @@ fn main(io: Io) {
     {
         if strings.has_suffix(names[k], ".json") {
             let file = "tests/cases/" + names[k]
-            match os.read_file(io, root + "/" + file) {
-                os.Content(text) => {
+            match fs.read(io, root + "/" + file) {
+                Ok(text) => {
                     let cs = read_cases(io, file, text)
                     if !cs.ok {
                         os.eprint(io, "FAIL " + cs.err + "\n")

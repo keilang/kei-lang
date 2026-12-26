@@ -4862,7 +4862,7 @@ fn needs(prog: Prog, reach: [Bool]) -> Needs
                     need.mldsa = true
                 }
             } else if short == "read_file" || short == "write_file" || short == "read_stdin"
-                || short == "list_dir" || short == "real_path" || short == "run" || short == "env"
+                || short == "list_dir" || short == "real_path" || short == "run" || short == "env" || short == "environ"
             {
                 need.os = true
             } else if has_prefix(short, "fs_") || has_prefix(short, "time_") || has_prefix(short, "rand_") || short == "crypto_random" {

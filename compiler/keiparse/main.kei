@@ -1,5 +1,6 @@
 // keiparse: print the parsed program, like `kei ast FILE`.
 import "std/os"
+import "std/fs"
 import "github.com/keilang/kei-lang/compiler/lex"
 import "github.com/keilang/kei-lang/compiler/parse"
 
@@ -10,8 +11,8 @@ fn main(io: Io) {
         os.exit(io, 2)
         return
     }
-    match os.read_file(io, argv[0]) {
-        os.Content(src) => {
+    match fs.read(io, argv[0]) {
+        Ok(src) => {
             if len(src) > 4611686018427387904 {
                 os.eprint(io, "keiparse: file too large\n")
                 os.exit(io, 2)
@@ -35,8 +36,8 @@ fn main(io: Io) {
                 }
             }
         }
-        os.ReadError(msg) => {
-            os.eprint(io, "keiparse: " + argv[0] + ": " + msg + "\n")
+        Err(e) => {
+            os.eprint(io, "keiparse: " + argv[0] + ": " + e.message + "\n")
             os.exit(io, 2)
         }
     }

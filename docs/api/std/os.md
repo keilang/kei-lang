@@ -36,6 +36,7 @@ part of the trusted base listed by `kei cert`.
 - [`start`](#start)
 - [`exchange`](#exchange)
 - [`stop`](#stop)
+- [`environ`](#environ)
 - [`env`](#env)
 
 ## Types
@@ -312,6 +313,15 @@ pub fn stop(proc: Proc, c: Child) -> Status
 ```
 
 Closes the child's standard input and waits for it to end.
+
+### `environ`
+
+```kei
+pub extern fn environ(vars: Env) -> [Str]
+```
+
+Every environment variable, each as `NAME=value`, in the order the system
+gives them.
 
 ### `env`
 

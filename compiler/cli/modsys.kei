@@ -503,8 +503,8 @@ pub struct DirEntry {
 
 pub fn dir_entries(io: Fs, d: Str) -> [DirEntry] {
     var out: [DirEntry] = []
-    match os.list_dir(io, d) {
-        os.Entries(names) => {
+    match fs.list(io, d) {
+        Ok(names) => {
             var i = 0
             while i < len(names)
                 invariant 0 <= i
@@ -519,7 +519,7 @@ pub fn dir_entries(io: Fs, d: Str) -> [DirEntry] {
                 i = i + 1
             }
         }
-        os.DirError(e) => {}
+        Err(e) => {}
     }
     return out
 }

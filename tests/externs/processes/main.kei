@@ -86,6 +86,10 @@ fn copy(io: Io, args: [Str]) {
         }
     } else if what == "env" {
         os.print(io, os.env(io, args[1]))
+    } else if what == "environ" {
+        for v in os.environ(io) {
+            os.print(io, to_str(len(v)) + ":" + v)
+        }
     } else if what == "self" {
         os.print(io, os.self_path(io))
     } else if what == "wait" {
@@ -235,7 +239,10 @@ fn once(io: Io, me: Str, inout d: Dice) -> Step {
         let v = bytes(&d, 30, 1)
         let o = os.run_io(io, ["env", "KEI_V=" + v, me, "env", "KEI_V"], "")
         let none = os.run_io(io, ["env", "KEI_V=" + v, me, "env", "KEI_W"], "")
-        return Step { did: "env", ok: gave(o, 0, v) && gave(none, 0, "") && os.env(io, "KEI_V\0") == "" }
+        let all = os.run_io(io, ["env", "-i", "KEI_V=" + v, "KEI_W=", me, "environ"], "")
+        let listed = to_str(len(v) + 6) + ":KEI_V=" + v + "6:KEI_W="
+        let one = gave(o, 0, v) && gave(none, 0, "") && os.env(io, "KEI_V\0") == ""
+        return Step { did: "env and environ", ok: one && gave(all, 0, listed) }
     }
     if what == 8 {
         return Step { did: "self_path", ok: gave(os.run_io(io, [me, "self"], ""), 0, me) && os.real_path(io, me) == me }

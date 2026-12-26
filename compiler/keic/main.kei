@@ -8,6 +8,7 @@
 // programs proved by `kei verify`. The C file is kept next to OUT as OUT.c.
 // The C compiler is $KEI_CC (split at spaces), else `cc -static`, else `cc`.
 import "std/os"
+import "std/fs"
 import "github.com/keilang/kei-lang/compiler/load"
 import "github.com/keilang/kei-lang/compiler/check"
 import "github.com/keilang/kei-lang/compiler/mono"
@@ -141,7 +142,7 @@ fn main(io: Io) {
                 return
             }
             let c_path = out + ".c"
-            if !os.write_file(io, c_path, gen.generate(m.units, checked)) {
+            if fs.write(io, c_path, gen.generate(m.units, checked)) is Err {
                 os.eprint(io, "keic: cannot write " + c_path + "\n")
                 os.exit(io, 1)
                 return

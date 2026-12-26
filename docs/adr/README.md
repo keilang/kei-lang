@@ -176,6 +176,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0181](0181-opaque-struct.md) | `opaque struct`: フィールドを、型を作ったパッケージだけのものにする | 採用 |
 | [0182](0182-scopes-that-cancel.md) | タスクを取り消す `scope` は `cancels` と書く | 採用 |
 | [0183](0183-the-same-call-in-code-and-contracts.md) | コードと契約の同じ呼び出しは、同じ値を返す | 採用 |
+| [0184](0184-names-of-std-before-v1.md) | v1.0 の前に、std の紛らわしい名前と重複をなくす | 採用 |
 
 ## 書き方
 

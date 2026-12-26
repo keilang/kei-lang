@@ -98,8 +98,8 @@ fn entry_sum(key: Str, kind: Str, obligations: Int) -> Str {
 
 // The obligations of a cached proof of `key` of this kind, or -1.
 fn cached(io: Io, dir: Str, key: Str, kind: Str) -> Int {
-    match os.read_file(io, entry_file(dir, key)) {
-        os.Content(text) => {
+    match fs.read(io, entry_file(dir, key)) {
+        Ok(text) => {
             let ls = text_lines(text)
             if len(ls) != 5 || ls[0] != cache_schema() || ls[1] != key || ls[2] != kind {
                 return -1
@@ -110,7 +110,7 @@ fn cached(io: Io, dir: Str, key: Str, kind: Str) -> Int {
             }
             return n
         }
-        os.ReadError(e) => {
+        Err(e) => {
             return -1
         }
     }
@@ -133,7 +133,7 @@ fn remember(io: Io, dir: Str, key: Str, kind: Str, obligations: Int, salt: Str) 
     let file = entry_file(dir, key)
     let tmp = file + "." + salt + ".tmp"
     let text = cache_schema() + "\n" + key + "\n" + kind + "\n" + to_str(obligations) + "\n" + entry_sum(key, kind, obligations) + "\n"
-    if os.write_file(io, tmp, text) {
+    if fs.write(io, tmp, text) is Ok {
         match fs.rename(io, tmp, file) {
             Ok(u) => {}
             Err(e) => {

@@ -1,6 +1,7 @@
 // The commands of `kei` that the Kei front end runs itself (roadmap R6d):
 // `kei check` and `kei explain`.
 import "std/os"
+import "std/fs"
 import "std/encoding"
 import "std/json"
 import "github.com/keilang/kei-lang/compiler/load"
@@ -101,12 +102,12 @@ pub fn with_sources(io: Io, ns: [Note]) -> [Note] {
             if d.file != file {
                 file = d.file
                 readable = false
-                match os.read_file(io, d.file) {
-                    os.Content(t) => {
+                match fs.read(io, d.file) {
+                    Ok(t) => {
                         src = t
                         readable = encoding.is_utf8(t)
                     }
-                    os.ReadError(e) => {}
+                    Err(e) => {}
                 }
             }
             if readable {

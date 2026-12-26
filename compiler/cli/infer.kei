@@ -20,6 +20,7 @@
 // in that form, printed as `kei` prints contracts (pretty.kei).
 
 import "std/os"
+import "std/fs"
 import "std/json"
 import "std/time"
 import "github.com/keilang/kei-lang/compiler/load"
@@ -2869,15 +2870,15 @@ fn suggest_invariants(io: Io, d: Decls, ns: [Note], targets: [Str], traces: [Sta
             n.proof.suggestion_text = suggestion_text(s, name)
             if s.proves {
                 // the loops are in the function's file
-                match os.read_file(io, file) {
-                    os.Content(src) => {
+                match fs.read(io, file) {
+                    Ok(src) => {
                         let fx = suggestion_fix(s, src)
                         if fx.ok {
                             n.has_fix = true
                             n.fix = fx.fix
                         }
                     }
-                    os.ReadError(e) => {}
+                    Err(e) => {}
                 }
             }
             out[first] = n

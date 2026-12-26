@@ -1538,8 +1538,8 @@ fn save_regressions(io: Io, path: Str, confirmed: [json.Json]) -> Saved {
     var none = array(0, json.Null)
     none = []
     ms = push(ms, member("cases", json.Arr(none)))
-    match os.read_file(io, file) {
-        os.Content(t) => {
+    match fs.read(io, file) {
+        Ok(t) => {
             match json.parse(t) {
                 Ok(v) => {
                     match v {
@@ -1552,7 +1552,7 @@ fn save_regressions(io: Io, path: Str, confirmed: [json.Json]) -> Saved {
                 Err(e) => {}
             }
         }
-        os.ReadError(e) => {}
+        Err(e) => {}
     }
     var cases = array(0, json.Null)
     cases = []
