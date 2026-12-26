@@ -7,6 +7,7 @@
 // line names the current sources (0) or not (1).
 
 import "std/os"
+import "std/fs"
 import "std/crypto"
 import "std/encoding"
 import "github.com/keilang/kei-lang/compiler/gen"
@@ -79,11 +80,11 @@ fn sources_key(io: Io, rels: [Str]) -> Str {
         invariant 0 <= i
         decreases len(rels) - i
     {
-        match os.read_file(io, "compiler/" + rels[i]) {
-            os.Content(t) => {
+        match fs.read(io, "compiler/" + rels[i]) {
+            Ok(t) => {
                 parts = push(parts, rels[i] + from_byte(0) + t + from_byte(0))
             }
-            os.ReadError(e) => {
+            Err(e) => {
                 return ""
             }
         }
@@ -132,14 +133,14 @@ pub fn seed_cmd(io: Io, args: [Str]) -> Int {
     }
     let header = seed_header(key)
     if check {
-        match os.read_file(io, "compiler/seed/keifront.c") {
-            os.Content(t) => {
+        match fs.read(io, "compiler/seed/keifront.c") {
+            Ok(t) => {
                 if len(t) >= len(header) && substr(t, 0, len(header)) == header {
                     return 0
                 }
                 return 1
             }
-            os.ReadError(e) => {
+            Err(e) => {
                 return 1
             }
         }

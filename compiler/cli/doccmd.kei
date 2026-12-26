@@ -185,13 +185,13 @@ fn doc_pages(io: Io, pkgs: [DocPkg], html: Bool, private: Bool, ext: Str) -> Doc
                 invariant 0 <= f
                 decreases len(pk.files) - f
             {
-                match os.read_file(io, pk.files[f]) {
-                    os.Content(src) => {
+                match fs.read(io, pk.files[f]) {
+                    Ok(src) => {
                         srcs = push(srcs, src)
                         shown = push(shown, pk.files[f])
                     }
-                    os.ReadError(msg) => {
-                        os.eprint(io, pk.files[f] + ":1:1: error[K0110]: cannot read the file: " + msg + "\n")
+                    Err(e) => {
+                        os.eprint(io, pk.files[f] + ":1:1: error[K0110]: cannot read the file: " + e.message + "\n")
                         return DocPages { ok: false, files: [], count: 0 }
                     }
                 }
@@ -375,8 +375,8 @@ fn doc_has(pkgs: [DocPkg], name: Str) -> Bool {
 // The `.kei` files directly in a directory, sorted.
 fn package_kei_files(io: Io, dir: Str) -> [Str] {
     var out = array(0, "")
-    match os.list_dir(io, dir) {
-        os.Entries(names) => {
+    match fs.list(io, dir) {
+        Ok(names) => {
             var bare = array(0, "")
             var i = 0
             while i < len(names)
@@ -402,7 +402,7 @@ fn package_kei_files(io: Io, dir: Str) -> [Str] {
                 j = j + 1
             }
         }
-        os.DirError(e) => {}
+        Err(e) => {}
     }
     return out
 }

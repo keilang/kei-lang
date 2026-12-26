@@ -133,6 +133,22 @@ static kei_arr *kei_getenv(kei_arr *name) {
     if (!e) return kei_str_lit("", 0);
     return kei_str_lit(e, (int64_t)strlen(e));
 }
+/* Every variable of the environment, as `NAME=value`. */
+#ifndef _WIN32
+extern char **environ;
+#endif
+static kei_arr *kei_x_environ(void) {
+#ifdef _WIN32
+    char **e = _environ;
+#else
+    char **e = environ;
+#endif
+    int64_t n = 0;
+    while (e && e[n]) n++;
+    kei_arr *a = kei_arr_alloc(n, sizeof(kei_arr *), 0);
+    for (int64_t i = 0; i < n; i++) ((kei_arr **)a->data)[i] = kei_str_lit(e[i], (int64_t)strlen(e[i]));
+    return a;
+}
 /* A pipe whose ends are not inherited by programs started later: a child
    started by another thread must not keep this child's input open. */
 #ifndef _WIN32

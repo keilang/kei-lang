@@ -128,8 +128,8 @@ fn fmt_failed(code: Str, file: Str, line: Int, col: Int, msg: Str) -> Formatted 
 // "stdout" returns the text.
 fn format_file(io: Io, path: Str, mode: Str) -> Formatted {
     let none = FmtDiag { code: "", file: "", line: 0, col: 0, msg: "" }
-    match os.read_file(io, path) {
-        os.Content(src) => {
+    match fs.read(io, path) {
+        Ok(src) => {
             if len(src) > 4611686018427387904 {
                 return Formatted { ok: false, changed: false, out: "", diag: FmtDiag { code: "K0120", file: path, line: 1, col: 1, msg: "file too large" } }
             }
@@ -139,7 +139,7 @@ fn format_file(io: Io, path: Str, mode: Str) -> Formatted {
                         return Formatted { ok: true, changed: false, out: out, diag: none }
                     }
                     if out != src {
-                        if mode == "write" && !os.write_file(io, path, out) {
+                        if mode == "write" && fs.write(io, path, out) is Err {
                             return fmt_failed("K0120", path, 1, 1, "cannot write the file")
                         }
                         return Formatted { ok: true, changed: true, out: "", diag: none }
@@ -151,8 +151,8 @@ fn format_file(io: Io, path: Str, mode: Str) -> Formatted {
                 }
             }
         }
-        os.ReadError(msg) => {
-            return fmt_failed("K0120", path, 1, 1, "cannot read the file: " + msg)
+        Err(e) => {
+            return fmt_failed("K0120", path, 1, 1, "cannot read the file: " + e.message)
         }
     }
 }
