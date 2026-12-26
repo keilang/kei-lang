@@ -141,8 +141,8 @@ struct Ck {
     lam_base: [Int],
     lam_caps: [Str],
     // `scope` blocks being checked, innermost last, and whether each can
-    // cancel its tasks (1: it calls `s.cancel()` or spawns a function that
-    // returns a Result), which makes `t.await` an Option (roadmap C1)
+    // cancel its tasks (1: it says `cancels`), which makes `t.await` an Option
+    // (roadmap C5)
     scopes: [Str],
     scope_cancel: [Int],
     // the call being checked is the value of a `let`, where `s.spawn` is allowed
@@ -2556,7 +2556,11 @@ fn stmt(inout c: Ck, k: Int, ret: Str, h: Int)
     } else if s.kind == "scope" {
         stmt_scope(&c, k, s, ret, h)
     } else if s.kind == "cancel" {
-        scope_of_expr(&c, kid(s, 0), "cancel")
+        let of = scope_of_expr(&c, kid(s, 0), "cancel")
+        if of != "" && !scope_can_cancel(c, of) {
+            errr(&c, "K0229", "cannot_cancel", k, "the scope " + q(of) + " does not say that it cancels tasks",
+                "write `scope " + of + " cancels { ... }`: `t.await` is an `Option` there, `None` for a task that was cancelled before it started")
+        }
     } else if s.kind == "smatch" {
         stmt_match(&c, k, s, ret, h)
     } else if s.kind == "select" {
@@ -2992,12 +2996,8 @@ fn stmt_scope(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
     }
     push_frame(&c)
     declare(&c, s.text, "Scope", false, k)
-    var cancels = 0
-    if scope_cancels(c, cur_p(c), kid(s, 0), s.text) {
-        cancels = 1
-    }
     c.scopes = push(c.scopes, s.text)
-    c.scope_cancel = push(c.scope_cancel, cancels)
+    c.scope_cancel = push(c.scope_cancel, if s.aux == "cancels" { 1 } else { 0 })
     c.scope_depths = push(c.scope_depths, len(c.vars))
     block(&c, kid(s, 0), ret, h - 1)
     c.scope_depths = take_ints(c.scope_depths, len(c.scope_depths) - 1)
@@ -3012,40 +3012,7 @@ pub fn is_task(t: Str) -> Bool {
     return len(t) > 6 && (starts_with(t, "Task<") || starts_with(t, "Task?<")) && t[len(t) - 1] == '>'
 }
 
-fn is_result(c: Ck, t: Str) -> Bool {
-    return mono.head(base(c.prog, t)) == "std/core.Result"
-}
-
-// Can the scope `name` (whose block is at k) cancel its tasks? It can when
-// it calls `name.cancel()` or spawns a function that returns a Result (an
-// Err cancels the tasks that have not started).
-fn scope_cancels(c: Ck, p: parse.P, k: Int, name: Str) -> Bool {
-    let inside = mono.subtrees(p, [k])
-    for i in 0..len(inside) {
-        let n = parse.node(p, i)
-        let recv = parse.node(p, kid(n, 0))
-        if inside[i] && recv.kind == "var" && recv.text == name {
-            if n.kind == "cancel" {
-                return true
-            }
-            if n.kind == "spawn" && len(n.kids) > 1 {
-                let f = parse.node(p, n.kids[1])
-                let v = lookup(c, f.text)
-                if v.found && is_fn_type(v.ty) && is_result(c, fn_result(v.ty)) {
-                    return true
-                }
-                if !v.found {
-                    let fi = fn_value(c, f.text)
-                    if fi >= 0 && is_result(c, c.prog.fns[fi].ret) {
-                        return true
-                    }
-                }
-            }
-        }
-    }
-    return false
-}
-
+// Whether the scope `name` says `cancels`.
 fn scope_can_cancel(c: Ck, name: Str) -> Bool {
     var i = len(c.scopes)
     while i > 0
@@ -4161,7 +4128,7 @@ fn check_pure_uses(inout c: Ck, adj: [Adj]) {
                     "call it in code and state the fact about the result: its `ensures` holds whichever tasks ran")
             } else {
                 errh(&c, "K0227", u.node, why + ": it cannot be used in a function value",
-                    "a function value returns the same for the same arguments: await the tasks in a scope that cannot cancel them")
+                    "a function value returns the same for the same arguments: await the tasks in a scope without `cancels`")
             }
         }
     }

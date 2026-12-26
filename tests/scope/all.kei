@@ -1,0 +1,47 @@
+// A scope that does not say `cancels` runs every task, also after one that
+// returned an Err, and `t.await` is what the function returned (roadmap C5).
+fn check(x: Int) -> Result<Int, Int>
+    requires 0 <= x && x <= 1000000
+    ensures match result { Ok(v) => x % 4 != 0 && v == x + 1, Err(e) => x % 4 == 0 && e == x }
+{
+    if x % 4 == 0 {
+        return Err(x)
+    }
+    return Ok(x + 1)
+}
+
+// The first task fails; the others are as if it had not.
+fn three(n: Int) -> Int
+    requires 0 <= n && n <= 1000 && n % 4 == 0
+    ensures result == 2 * n + 5
+{
+    scope s {
+        let a = s.spawn(check, n)
+        let b = s.spawn(check, n + 1)
+        let c = s.spawn(check, n + 2)
+        let failed = a.await is Err
+        assert failed
+        return match b.await { Ok(v) => v, Err(_) => 0 } + match c.await { Ok(v) => v, Err(_) => 0 }
+    }
+}
+
+// Nothing depends on timing, so a specification may use it.
+fn fails(n: Int) -> Bool
+    requires 0 <= n && n <= 1000
+{
+    scope s { let t = s.spawn(check, n) return t.await is Err }
+}
+
+fn main(io: Io) {
+    var wrong = 0
+    for i in 0..2000
+        invariant 0 <= wrong && wrong <= i
+    {
+        let n = i % 100 * 4
+        if three(n) != 2 * n + 5 {
+            wrong = wrong + 1
+        }
+    }
+    println(io, "wrong " + to_str(wrong))
+    println(io, fails(8))
+}

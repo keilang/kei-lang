@@ -77,7 +77,7 @@ fn round(t: Tally, seed: Int) -> Tally
     ensures 0 <= result.ran && result.ran <= t.ran + 4 && 0 <= result.cancelled && result.cancelled <= t.cancelled + 4
     ensures 0 <= result.errors && result.errors <= t.errors + 4 && 0 <= result.wrong && result.wrong <= t.wrong + 4
 {
-    scope s {
+    scope s cancels {
         let a = s.spawn(work, seed, 0)
         let b = s.spawn(work, seed, 1)
         let c = s.spawn(work, seed, 2)

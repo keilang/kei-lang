@@ -19,7 +19,7 @@ Never weaken a contract to make a proof pass (say the contract is wrong and stop
 
 - Source files are UTF-8 text with the extension `.kei`. Comments run from `//` to the end of the line.
 - Names are ASCII letters, digits and `_`, starting with a letter or `_`. Names never shadow: a function declares each one once, parameters included. `_` marks a local that is not needed, any number of times: `let _ = f(x)`, `Node(_, v, _)`.
-- Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma example protocol action actor implements refines capability`. The names `for`, `scope`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `select`, `after_millis`, `result`, `self` and `old` have meaning only in their positions.
+- Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma example protocol action actor implements refines capability`. The names `for`, `scope`, `cancels`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `select`, `after_millis`, `result`, `self` and `old` have meaning only in their positions.
 - Integer literals are decimal (`42`, `1_000_000`), never hex, octal or binary. A literal outside the 64-bit range is `K0102`.
 - `F64` literals have digits on both sides of the point and an optional exponent: `0.5`, `1.0e-9`; `1e5`, `.5` and `2.` are not literals. A literal that rounds to infinity is `K0102`.
 - String literals use double quotes; character literals use single quotes and denote the byte value as an `Int` (`'a'` is 97). The only escapes are `\n \t \r \0 \\ \' \"` (`K0101`).
@@ -63,7 +63,7 @@ stmt      = ("let" | "var") name [":" type] "=" expr | place "=" expr
           | "for" name "in" expr ".." expr { "invariant" expr } block
           | "for" [name ","] name "in" expr { "invariant" expr } block
           | "match" expr "{" { pattern "=>" block [","] } "}"
-          | "select" "{" { arm "=>" block [","] } "}" | "scope" name block
+          | "select" "{" { arm "=>" block [","] } "}" | "scope" name ["cancels"] block
           | "return" [expr] | "break" | "continue" | "assert" expr | "reveal" qname | expr
 if        = "if" expr block ["else" (block | if)]
 place     = name { "." name | "[" expr "]" }
@@ -638,7 +638,7 @@ fn main(io: Io) {
 
 ## Structured concurrency
 
-Inside `scope s { ... }`, `let t = s.spawn(f, x, ...)` runs `f(x, ...)` as a task and `t.await` gives its result; `f` must return a value. The statement `s.spawn(f, x)` starts a task without a handle; `f` must not return a value. Every task has finished when the block ends. A task function has no `inout` parameters; it may take capabilities (the spawner must hold them), and such tasks are light, while pure tasks run on a thread pool. Arguments are moved into the task (or deeply copied if shared), so tasks never share state. The prover treats `s.spawn(f, x)` as the call `f(x)`; for a task without a handle it proves the `requires` at the spawn and assumes nothing after it. A channel given to a task without a handle must be made directly in the scope's body or outside it. Tasks and scopes cannot be stored, returned, passed, captured or used in specifications (`K0229`). `s.cancel()` stops tasks that have not started, and a task returning `Err` cancels the scope's unstarted tasks; there `t.await` is an `Option<R>` (`None` for a task that never ran). What a function that awaits such a task returns depends on timing, so it and its callers cannot be used in a specification (`K0208`) or as a function value (`K0227`). `std/arrays.par_map(xs, f, grain)` is a parallel `map`.
+Inside `scope s { ... }`, `let t = s.spawn(f, x, ...)` runs `f(x, ...)` as a task and `t.await` gives its result; `f` must return a value. The statement `s.spawn(f, x)` starts a task without a handle; `f` must not return a value. All tasks end with the block. A task function has no `inout` parameters; it may take capabilities (the spawner must hold them), and such tasks are light, while pure tasks run on a thread pool. Arguments are moved into the task (copied if shared), so tasks share nothing. The prover treats `s.spawn(f, x)` as the call `f(x)`; for a task without a handle it proves the `requires` at the spawn and assumes nothing after it. A channel given to a task without a handle must be made directly in the scope's body or outside it. Tasks and scopes cannot be stored, returned, passed, captured or used in specifications (`K0229`). In `scope s cancels { ... }`, `s.cancel()` or a task returning `Err` stops the tasks that have not started; there `t.await` is an `Option<R>` (`None` if it never ran). A function that awaits such a task depends on timing, so it and its callers cannot be used in a specification (`K0208`) or as a function value (`K0227`). `std/arrays.par_map(xs, f, grain)` is a parallel `map`.
 
 ```kei
 fn sum(xs: [Int], lo: Int, hi: Int) -> Int

@@ -2709,7 +2709,7 @@ fn stmt(inout g: Cg, fi: Int, k: Int, ind: Int, fuel: Int)
     }
     if s.kind == "scope" {
         line(&g, ind, "{")
-        line(&g, deeper(ind, 1), "kei_scope ksc_" + s.text + " = {0};")
+        line(&g, deeper(ind, 1), "kei_scope ksc_" + s.text + (if s.aux == "cancels" { " = {.cancels = 1};" } else { " = {0};" }))
         let sf = len(cur_p(g).nodes)
         if starts_in(g, kid(s, 0), s.text, sf) {
             g.scope_body = s.text
@@ -6173,7 +6173,7 @@ fn unshare_decls(inout g: Cg) {
 
 // The record of a task running `name` (its arguments and result) and the
 // function the pool runs it with. When it returns a Result, an Err cancels
-// the tasks of the scope that have not started.
+// the tasks that have not started of a scope that says `cancels`.
 fn task_decl(inout g: Cg, name: Str) {
     let fi = find_fn(g.prog, name)
     if fi < 0 || fi >= len(g.prog.fns) {
@@ -6235,7 +6235,7 @@ fn task_decl(inout g: Cg, name: Str) {
             vi = vi + 1
         }
         if found >= 0 {
-            s = s + "if (" + tag_test(g.prog, g.prog.enums[ei], "x->r", found) + ") kei_scope_cancel(tp->scope); "
+            s = s + "if (" + tag_test(g.prog, g.prog.enums[ei], "x->r", found) + ") kei_scope_failed(tp->scope); "
         }
     }
     g.out = g.out + s + "}\n"

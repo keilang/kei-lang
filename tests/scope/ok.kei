@@ -65,12 +65,13 @@ fn check(x: Int) -> Result<Int, Str>
     return Ok(x * 2)
 }
 
-// A task that returns Err cancels the tasks that have not started, so
-// `t.await` is an Option: None for a task that never ran.
+// In a scope that says `cancels`, a task that returns Err cancels the tasks
+// that have not started, so `t.await` is an Option: None for a task that
+// never ran.
 fn first_error(a: Int, b: Int) -> Str
     requires 0 <= a && a <= 1000 && 0 <= b && b <= 1000
 {
-    scope s {
+    scope s cancels {
         let x = s.spawn(check, a)
         let y = s.spawn(check, b)
         match x.await {
@@ -109,7 +110,7 @@ fn first_error(a: Int, b: Int) -> Str
 fn cancelled(x: Int) -> Bool
     requires 0 <= x && x <= 1000
 {
-    scope s {
+    scope s cancels {
         s.cancel()
         let t = s.spawn(sq, x)
         return t.await is None
@@ -153,7 +154,7 @@ fn half_if(n: Int, all: Bool) -> Int
     requires 0 <= n && n <= 100
     ensures -1 <= result && result <= 100
 {
-    scope s {
+    scope s cancels {
         var m = n
         if all {
             let p: Percent = 100

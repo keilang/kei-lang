@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用
+採用。`t.await` の型の決め方は [ADR 0182](0182-scopes-that-cancel.md) で変えた
 
 ## 背景
 

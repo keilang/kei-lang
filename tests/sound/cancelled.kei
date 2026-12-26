@@ -26,7 +26,7 @@ fn never(n: Int) -> Nothing {
 fn wrong_value() -> Int
     ensures result == 5
 {
-    scope s {
+    scope s cancels {
         let t = s.spawn(full, 1)
         s.cancel()
         return match t.await { Some(_) => 5, None => 7 }
@@ -37,7 +37,7 @@ fn wrong_after() -> Int
     ensures result == 5
 {
     var r = 7
-    scope s {
+    scope s cancels {
         let t = s.spawn(full, 1)
         s.cancel()
         let v = t.await
@@ -49,7 +49,7 @@ fn wrong_after() -> Int
 fn wrong_once() -> Int
     ensures result == 5
 {
-    scope s {
+    scope s cancels {
         let t = s.spawn(full_once, 1)
         s.cancel()
         return match t.await { Some(_) => 5, None => 7 }
@@ -59,7 +59,7 @@ fn wrong_once() -> Int
 fn wrong_type() -> Int
     ensures result == 5
 {
-    scope s {
+    scope s cancels {
         let t = s.spawn(never, 1)
         s.cancel()
         return match t.await { Some(_) => 5, None => 7 }

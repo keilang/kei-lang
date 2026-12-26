@@ -15,7 +15,7 @@ fn race(n: Int) -> Int
     requires 0 <= n && n < 1000
     ensures result == 1 || result == 2
 {
-    scope s {
+    scope s cancels {
         let t = s.spawn(double, n)
         s.cancel()
         return match t.await { Some(_) => 1, None => 2 }

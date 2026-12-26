@@ -11,7 +11,7 @@ fn root(n: Int) -> Result<Int, Failed> {
 
 // an `Err` cancels the task that has not started
 fn both(a: Int, b: Int) -> Int {
-    scope s {
+    scope s cancels {
         let x = s.spawn(root, a)
         let y = s.spawn(root, b)
         return match x.await { Some(_) => 1, None => 0 } + match y.await { Some(_) => 1, None => 0 }
