@@ -1,0 +1,12 @@
+enum Op { Add, Sub, Num(Int), Neg(Int) }
+
+fn a(n: Int) -> Int { return match n { 1 => 1, 2 => 2 } }
+fn b(n: Int) -> Int { return match n { 43 => 1, '+' => 2, _ => 0 } }
+fn c(n: Int) -> Int { return match n { "a" => 1, _ => 0 } }
+fn d(s: Str) -> Int { return match s { x => 1, _ => 0 } }
+fn e(op: Op) -> Int { return match op { 1 => 1, _ => 0 } }
+fn f(op: Op) -> Int { return match op { Num(x) | Neg(x) => 1, _ => 0 } }
+fn g(x: F64) -> Int { return match x { 1 => 1, _ => 0 } }
+fn h(s: Secret<Int>) -> Int { return match s { 1 => 1, _ => 0 } }
+fn i(op: Op) -> Int { return match op { Add | Sub => 1, Num(_) | Add => 0 } }
+fn main(io: Io) {}
