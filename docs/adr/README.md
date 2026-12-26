@@ -169,6 +169,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0165](0165-entry-values-inside-a-body.md) | 関数の本体の中で入ったときの値を使う | 採用 |
 | [0166](0166-length-of-arrays-and-strings.md) | 配列と文字列の長さは 2^48 以下 | 採用 |
 | [0167](0167-functions-that-never-return.md) | 戻らない関数の型 `Never` | 採用 |
+| [0168](0168-taking-from-the-end-of-an-array.md) | 配列の最後から取り除く関数は std に置く | 採用 |
 | [0170](0170-compile-only-what-changed.md) | 大きなプログラムは、変わった部分の C だけをコンパイルし直す | 採用 |
 
 ## 書き方

@@ -352,7 +352,7 @@ fn two(s: Str) -> Result<Int, Str>
 
 A function that touches the outside world receives a capability parameter: `Fs` (files), `Net` (sockets), `Clock` (time), `Rand` (OS randomness), `Env` (arguments and environment), `Proc` (exit, external programs, worker processes) or `Console` (standard input, output and error, `println`). `main(io: Io)` receives the root capability `Io`, which can be passed for any of them. A narrow capability cannot be widened or passed for another one, and capabilities cannot be created, stored, returned or captured (`K0209`).
 
-`capability Transport = Net + Clock` names a set of capabilities; members are narrow capabilities or other sets (`pub` exports the name). A capability can be passed for any parameter whose members it holds: `Io` for anything, a set for one of its members or a smaller set. `Io` cannot be a member, and unknown members and cycles are rejected (`K0209`). `kei cert` lists a set by its members.
+`capability Transport = Net + Clock` names a set of capabilities; members are narrow capabilities or other sets (`pub` exports the name). A capability can be passed for any parameter whose members it holds: `Io` for anything, a set for one of its members or a smaller set. `Io` cannot be a member, and unknown members and cycles are rejected (`K0209`).
 
 ```kei
 capability Clocked = Clock + Console
@@ -852,7 +852,7 @@ Bundled with the compiler; everything is proved except the calls of the OS and t
 |---|---|
 | `std/core` | `Option`, `Result` (prelude), `unwrap_or`, `ok_or`, `ok`, `some_or`; `Byte`, `U16`, `U32`, `I32`, `U64` (prelude) |
 | `std/math` | `Nat`, `abs`, `min`, `max`, `clamp`, `checked_add` (`Option<Int>`), `saturating_add`, `gcd` |
-| `std/arrays` | `sorted`, `sorted_by`, `is_permutation`, `occurrences` (spec), `sort`, `sort_by_key`, `contains_spec` (spec), `contains`, `index_of` (`Option<Int>`), `fill`, `slice`, `concat`, `map`, `filter`, `fold`, `any`, `all`, `par_map`, `count_where`, `folded` (spec) |
+| `std/arrays` | `sorted`, `sorted_by`, `is_permutation`, `occurrences` (spec), `sort`, `sort_by_key`, `contains_spec` (spec), `contains`, `index_of` (`Option<Int>`), `fill`, `slice`, `concat`, `pop(&xs)` (takes the last element), `truncate(&xs, n)`, `map`, `filter`, `fold`, `any`, `all`, `par_map`, `count_where`, `folded` (spec) |
 | `std/strings` | `has_prefix`, `index` (`Option<Int>`), `contains`, `count`, `split`, `cut`, `join`, `trim_space`, `trim_prefix`, `fields`, `replace_all`, `to_lower`, `to_upper`, `equal_fold`, `repeat` |
 | `std/strconv` | `parse_int`, `parse_float` (strict, `Result`), `format_int`, `parse_bool`, `quote`, `unquote` |
 | `std/fmt` | `pad_left`, `pad_right`, `zero_pad`, `columns` |

@@ -644,6 +644,25 @@ static inline void kei_push(kei_arr **pa, const void *elem, void (*share_elem)(v
     }
     kei_push_slow(pa, elem, share_elem, line);
 }
+/* Keep the first n elements of the array in *pa: in place when the buffer is
+   unique, a copy of them when it is shared. */
+static KEI_NOINLINE void kei_keep_slow(kei_arr **pa, int64_t n, void (*share_elem)(void *), int line) {
+    kei_arr *a = *pa;
+    KEI_RCS_COPY(a);
+    kei_arr *b = kei_arr_alloc(n, kei_esz(a), line);
+    memcpy(b->data, a->data, (size_t)(n * kei_esz(a)));
+    KEI_RC_DEC(a);
+    kei_each(b, share_elem);
+    *pa = b;
+}
+static inline void kei_keep(kei_arr **pa, int64_t n, void (*share_elem)(void *), void (*release_elem)(void *), int line) {
+    kei_arr *a = *pa;
+    if (n < 0 || n > a->len) kei_fail("array index out of bounds", line);
+    if (KEI_UNLIKELY(a->rc != 1)) { kei_keep_slow(pa, n, share_elem, line); return; }
+    int64_t had = a->len, esz = kei_esz(a);
+    a->len = n;
+    if (release_elem) for (int64_t i = n; i < had; i++) release_elem(a->data + i * esz);
+}
 /* push(xs, v) as a value: a new array, xs unchanged. */
 static kei_arr *kei_pushed(kei_arr *a, const void *elem, void (*share_elem)(void *), int line) {
     kei_arr *b = kei_share(a);

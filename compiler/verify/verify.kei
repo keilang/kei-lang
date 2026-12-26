@@ -6817,6 +6817,15 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         }
         return t2("(mk_Str (store ((as const (Array Int Int)) 0) 0 " + b + ") 1)", "Str")
     }
+    if name == "__keep" && len(targs) == 2 && is_arr(tbase(g.prog, targs[0].ty)) && ported(g.prog, targs[0].ty) {
+        // the first n elements of an array (std/arrays)
+        let xs = targs[0].t
+        let an = arr_name(g.prog, arr_elem(top_array(g.prog, targs[0].ty, 1000000)))
+        if !inspec {
+            vc(&g, "array bounds", n.line, n.col, assume, "(and (<= 0 " + targs[1].t + ") (<= " + targs[1].t + " (ln_" + an + " " + xs + ")))")
+        }
+        return t2("(mk_" + an + " (dat_" + an + " " + xs + ") " + targs[1].t + ")", targs[0].ty)
+    }
     if name == "substr" && len(targs) == 3 {
         let st = targs[0].t
         let lo = targs[1].t
@@ -7532,7 +7541,7 @@ fn proper(g: G, u: Int, k: Int, env: [Bind], top: Bool, astray: Bool, inout fns:
     } else if n.kind == "call" && find_fn(g.prog, n.text) >= 0 {
         let ok = proper_call(g, u, n, env, top, astray, &fns, fuel - 1)
         return ok
-    } else if n.kind == "call" && (n.text == "push" || n.text == "declassify" || variant_of(g.prog, n.text).e >= 0) {
+    } else if n.kind == "call" && (n.text == "push" || n.text == "declassify" || n.text == "__keep" || variant_of(g.prog, n.text).e >= 0) {
         parts = n.kids
     }
     // else it is a variable, a literal, a number, a truth value or the text

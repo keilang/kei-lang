@@ -1,0 +1,77 @@
+// Taking elements from the end of an array, in place.
+import "std/arrays"
+
+struct Item {
+    name: Str,
+    parts: [Int],
+}
+
+struct Heap {
+    xs: [Int],
+}
+
+// a stack of strings
+fn reversed(xs: [Str]) -> [Str]
+    ensures len(result) == len(xs)
+    ensures forall i in 0..len(xs): result[i] == xs[len(xs) - 1 - i]
+{
+    var from = xs
+    var out: [Str] = []
+    while len(from) > 0
+        invariant len(from) + len(out) == len(xs)
+        invariant forall i in 0..len(from): from[i] == xs[i]
+        invariant forall i in 0..len(out): out[i] == xs[len(xs) - 1 - i]
+        decreases len(from)
+    {
+        out = push(out, arrays.pop(&from))
+    }
+    return out
+}
+
+// a copy that shares the elements keeps them all
+fn both(xs: [Item], n: Int) -> Int
+    requires 0 <= n && n <= len(xs)
+    ensures result == len(xs)
+{
+    var a = xs
+    arrays.truncate(&a, n)
+    assert forall i in 0..n: a[i] == xs[i]
+    return len(xs)
+}
+
+// in a field, and an array taken from an array
+fn fields(inout h: Heap, inout rows: [[Int]]) -> Int
+    requires len(h.xs) > 0 && len(rows) > 0
+    ensures len(h.xs) == len(old(h).xs) - 1 && len(rows) == len(old(rows)) - 1
+{
+    let top = arrays.pop(&h.xs)
+    var row = arrays.pop(&rows)
+    row = push(row, top)
+    return row[len(row) - 1]
+}
+
+fn show(io: Io, xs: [Str]) {
+    var s = ""
+    for x in xs {
+        s = s + "[" + x + "]"
+    }
+    println(io, s)
+}
+
+fn main(io: Io) {
+    var names = ["a", "b" + to_str(1), "c", "d" + to_str(2)]
+    let kept = names
+    show(io, reversed(names))
+    arrays.truncate(&names, 2)
+    names = push(names, "z")
+    show(io, names)
+    show(io, kept)
+    println(io, both([Item { name: "x", parts: [1] }, Item { name: "y" + to_str(3), parts: [2, 3] }], 1))
+    var h = Heap { xs: [5, 6, 7] }
+    var rows = [[1], [2, 3]]
+    println(io, fields(&h, &rows))
+    println(io, len(h.xs) * 10 + len(rows))
+    var none = array(3, "x")
+    arrays.truncate(&none, 0)
+    println(io, len(none))
+}

@@ -63,6 +63,16 @@ pub fn routes(rs: [Route]) -> [Route] {
     return arrays.sort_by_key(rs, fn(r: Route) -> Str { return r.name })
 }
 
+pub fn first_of(rs: [Route]) -> Int {
+    var left = rs
+    if len(left) < 3 {
+        return 0
+    }
+    let last = arrays.pop(&left)
+    arrays.truncate(&left, 1)
+    return len(last.stops) + len(left)
+}
+
 pub fn either(o: Option<Place>, r: Result<Place, Str>, d: Place) -> Result<Place, Str> {
     let a = core.unwrap_or(o, d)
     let b = core.unwrap_or(core.ok(r), core.ok_or(r, a))

@@ -2102,6 +2102,14 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
         }
         return ce("({ " + cty(g.prog, v.t) + " " + tv + " = " + v.c + "; kei_pushed(" + a.c + ", &" + tv + ", " + se + ", " + ln + "); })", a.t)
     }
+    if name == "__keep" {
+        // the first elements of an array (std/arrays), as a new one
+        let a = borrow(&g, a0, inspec, f)
+        let to = borrow(&g, a1, inspec, f)
+        let e = elem_of(g.prog, a.t)
+        let b = fresh(&g, "kl_k")
+        return ce("({ kei_arr *" + b + " = kei_share(" + a.c + "); kei_keep(&" + b + ", " + to.c + ", " + elem_fns(g.prog, e) + ", " + ln + "); " + b + "; })", a.t)
+    }
     if name == "to_str" {
         let a = borrow(&g, a0, inspec, f)
         return ce("kei_str_of_int(" + a.c + ")", "Str")
@@ -2560,11 +2568,14 @@ fn reads_target(g: Cg, k: Int, p: Place, fuel: Int) -> Bool
 
 // How `p = value` can add to the end of what p (of type t) holds instead of
 // making a new value: 1 for `p = push(p, v)`, 2 for `p = p + s` (strings),
-// 0 for neither.
+// 0 for neither; 3 for `p = __keep(p, n)`, which takes from its end.
 fn append_kind(g: Cg, p: Place, t: Str, value: Int) -> Int {
     let v = nd(g, value)
     if v.kind == "call" && v.text == "push" && len(v.kids) == 2 && is_target(g, kid(v, 0), p) {
         return 1
+    }
+    if v.kind == "call" && v.text == "__keep" && len(v.kids) == 2 && is_target(g, kid(v, 0), p) {
+        return 3
     }
     if base(g.prog, t) == "Str" && len(append_ops(g, value, p)) > 0 {
         return 2
@@ -2631,6 +2642,10 @@ fn append_to(inout g: Cg, ind: Int, p: Place, at: Str, t: Str, value: Int, what:
         let arg = kid(nd(g, value), 1)
         let code = push_code(&g, at, e, arg, ln, f)
         emit(&g, ind, code)
+    } else if kind == 3 {
+        let e = elem_of(g.prog, t)
+        let to = borrow(&g, kid(nd(g, value), 1), false, f)
+        line(&g, ind, "kei_keep(&" + at + ", " + to.c + ", " + elem_fns(g.prog, e) + ", " + to_str(ln) + ");")
     } else {
         // `s = s + a + b` appends a, then b: no copy of s
         for o in append_ops(g, value, p) {
@@ -2639,6 +2654,11 @@ fn append_to(inout g: Cg, ind: Int, p: Place, at: Str, t: Str, value: Int, what:
     }
     type_checks(&g, ind, t, at, what, ln)
     return true
+}
+
+// What shares and what releases an element of type e, as arguments.
+fn elem_fns(prog: Prog, e: Str) -> Str {
+    return if has_rc(prog, e) { elem_fn(prog, "kse", e) + ", " + elem_fn(prog, "kre", e) } else { "0, 0" }
 }
 
 fn push_code(inout g: Cg, place: Str, e: Str, arg: Int, ln: Int, fuel: Int) -> Str

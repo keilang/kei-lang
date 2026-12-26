@@ -870,7 +870,7 @@ fn main(io: Io) {
 |---|---|
 | `std/core` | `Option<T>`・`Result<T, E>` とそのバリアント（import なしで使える）、`unwrap_or`、`ok_or`、`ok`、`some_or` |
 | `std/math` | `Nat`、`abs`、`min`、`max`、`clamp`、`checked_add`（外から来た値の足し算）、`saturating_add`（`Int` の上限で止まる。上限を決められないカウンターに使う）、`gcd` |
-| `std/arrays` | `sorted`、`contains_spec`（`spec fn`）、`contains`、`index_of`（最初の場所を `Option<Int>` で返す）、`fill`、関数を受け取る `map`・`filter`・`fold`・`any`・`all`（仕様用の `count_where`・`folded`） |
+| `std/arrays` | `sorted`、`contains_spec`（`spec fn`）、`contains`、`index_of`（最初の場所を `Option<Int>` で返す）、`fill`、`slice`、`concat`、最後の要素を取り除いて返す `pop(&xs)` と、先頭の n 個だけを残す `truncate(&xs, n)`（どちらもその場で変えるので、要素の数によらず速い。[ADR 0168](adr/0168-taking-from-the-end-of-an-array.md)）、関数を受け取る `map`・`filter`・`fold`・`any`・`all`（仕様用の `count_where`・`folded`） |
 | `std/net` | ノンブロッキング TCP（`listen`、`accept`、`recv`、`send`、`close`）、ポーラー（`watch`、`wait`）、`workers`、`stopping`。ソケット・ポーラー・`stopping` は `Net`、`workers` は `Proc` が必要（時刻は `std/time`）。[05-net.md](05-net.md) |
 | `std/http` | HTTP/1.1 のパーサ（`parse_head`、`chunked_body`）、レスポンス（`text`、`html`、`json`、`with_header`、`serialize`）、サーバー（`serve`、`next`、`reply`。`with_tls` で HTTPS に対応）、パスと静的ファイル（`path_clean`、`SafePath`、`serve_file`、`static_file`）、クエリとルーティング（`query_get`、`route_match`）、クライアント（`get`、`fetch`、`parse_url`。`https://` は `std/tls` で証明書を検証して接続）。[05-net.md](05-net.md) |
 | `std/strings` | `has_prefix`、`index`（`Option<Int>`）、`contains`、`count`、`split`、`cut`（`Option<Cut>`）、`join`、`trim_space`、`trim_prefix`、`fields`、`replace_all`、`to_lower`/`to_upper`、`equal_fold`、`repeat`（上限付き、`Option<Str>`）。`Str` はバイト列なので、バイト列操作もこのパッケージで行う |

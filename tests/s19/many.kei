@@ -1,0 +1,18 @@
+// A copy at each step would take minutes.
+import "std/arrays"
+import "std/math"
+
+fn main(io: Io) {
+    var xs: [Int] = []
+    var sum = 0
+    for i in 0..2000000 {
+        xs = push(xs, i % 7)
+        if i % 3 == 2 && len(xs) > 0 {
+            sum = math.saturating_add(sum, arrays.pop(&xs))
+        }
+    }
+    while len(xs) > 0 {
+        sum = math.saturating_add(sum, arrays.pop(&xs))
+    }
+    println(io, sum)
+}
