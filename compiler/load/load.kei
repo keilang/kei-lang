@@ -1289,8 +1289,28 @@ fn cap_errors(units: [Unit], ds: [CapDecl], main_from: Int, reach: [Bool]) -> [D
     return out
 }
 
-// A unit with every use of a set's name replaced by its spelling.
-fn cap_rewrite(ds: [CapDecl], main_from: Int, u: Int, p: parse.P, spell: [Str]) -> parse.P {
+// Whether a type names each declaration somewhere. Nothing does once the uses
+// are replaced, and an unused declaration is a warning (K0242).
+fn cap_used(units: [Unit], ds: [CapDecl], main_from: Int) -> [Bool] {
+    var used = array(len(ds), false)
+    for u in 0..len(units)
+        invariant len(used) == len(ds)
+    {
+        for n in units[u].p.nodes
+            invariant len(used) == len(ds)
+        {
+            let e = if n.kind == "ty" && len(n.kids) == 0 { cap_ref(ds, main_from, u, n.text) } else { -1 }
+            if e >= 0 {
+                used[e] = true
+            }
+        }
+    }
+    return used
+}
+
+// A unit with every use of a set's name replaced by its spelling, and the
+// declarations of the used ones marked (`aux`).
+fn cap_rewrite(ds: [CapDecl], main_from: Int, u: Int, p: parse.P, spell: [Str], used: [Bool]) -> parse.P {
     var q = p
     var nodes = p.nodes
     var k = 0
@@ -1305,6 +1325,11 @@ fn cap_rewrite(ds: [CapDecl], main_from: Int, u: Int, p: parse.P, spell: [Str]) 
                 var m = n
                 m.text = spell[e]
                 nodes[k] = m
+            }
+        } else if n.kind == "capability" {
+            let e = cap_ref(ds, main_from, u, n.text)
+            if e >= 0 && e < len(used) && used[e] {
+                nodes[k] = n with { aux = "used" }
             }
         }
         k = k + 1
@@ -1339,13 +1364,14 @@ fn expand_capabilities(inout l: L) {
         spell = push(spell, cap_spelling(cap_set(units, ds, reach, i)))
         i = i + 1
     }
+    let used = cap_used(units, ds, l.main_from)
     var out = array(0, Unit { file: "", p: empty_p() })
     var u = 0
     while u < len(units)
         invariant 0 <= u && u <= len(units)
         decreases len(units) - u
     {
-        out = push(out, Unit { file: units[u].file, p: cap_rewrite(ds, l.main_from, u, units[u].p, spell) })
+        out = push(out, Unit { file: units[u].file, p: cap_rewrite(ds, l.main_from, u, units[u].p, spell, used) })
         u = u + 1
     }
     l.units = out

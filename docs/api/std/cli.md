@@ -28,6 +28,7 @@ be left out and, in the comments, what `--help` shows.
   is empty when nothing is given.
 - An enum whose variants hold values is a command, `todo add --due 3 milk`:
   each variant is one, with the arguments that the struct it holds says.
+  `Add "add"(Add)` names the command of the variant `Add`.
   It may be the whole type or the last field given by position.
 - Another kind of value is given as JSON.
 

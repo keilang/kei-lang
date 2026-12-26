@@ -100,6 +100,9 @@ fn candidate(n: parse.Node) -> Str {
     if parse.is_public(n) || n.text == "" || n.text == "main" || has_char(n.text, '.') || has_char(n.text, '@') || has_char(n.text, '$') {
         return ""
     }
+    if n.kind == "capability" && n.aux == "used" {
+        return ""
+    }
     if n.kind == "fn" && (n.aux == "function" || n.aux == "spec" || n.aux == "opaque") {
         return "function"
     }
