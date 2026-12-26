@@ -1,0 +1,15 @@
+struct Item: Ord { dist: Int, node: Str }
+
+fn up(xs0: [Item]) -> [Item]
+    requires len(xs0) > 0
+{
+    var xs = xs0
+    var i = len(xs) - 1
+    while i > 0 && xs[i] < xs[(i - 1) / 2] {
+        let x = xs[i]
+        xs[i] = xs[(i - 1) / 2]
+        xs[(i - 1) / 2] = x
+        i = (i - 1) / 2
+    }
+    return xs
+}

@@ -507,6 +507,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **L22** `Never`, the result type of a function that ends the program: nothing has to follow `os.exit(io, 1)`, and the prover knows that nothing does
 - [x] **S19** `arrays.pop(&xs)` and `arrays.truncate(&xs, n)` take elements from the end of an array without copying the rest, so a plain array serves as a stack or a heap
 - [x] **S20** `core.map_err` changes the error of a `Result` before `?`; `math.checked_mul_f64` and the like compute with floats of any size and return `None` when the result is too large
+- [x] **V32** in a function that cannot be proved, only one obligation is searched for long: verifying a loop without its invariant went from 55 to 6 seconds in our example, and the missing `i < len(xs)` is now suggested
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D18** a forgotten `import` is named in the error and `kei fix` adds it; a call written as a method, `xs.len()`, becomes `len(xs)`

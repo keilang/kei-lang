@@ -16,6 +16,7 @@
 - 戻らない関数を表す戻り値の型 `Never` を加え、`os.exit` と `cli.stop` をその型にした（ロードマップ L22、ADR 0167）。そのあとの `return` は要らず（書いてあってもよい）、`Err(e) => fail(io, e)` のように式の分岐にも書ける。`Never` という名前の型は、自分では宣言できなくなった
 - `std/arrays` に `pop(&xs)` と `truncate(&xs, n)` を加えた（ロードマップ S19、ADR 0168）。配列の最後の要素を、残りをコピーせずに取り除く
 - `std/core` に、`Result` のエラーを変える `map_err` を、`std/math` に、結果が大きすぎると `None` を返す小数の計算 `checked_add_f64`・`checked_sub_f64`・`checked_mul_f64`・`checked_div_f64` を加えた（ロードマップ S20、ADR 0169）
+- 証明できない関数の `kei verify` が早く終わるようになった。長く探す義務を、関数ごとに 1 つだけにした。ループの不変条件の候補に `i < len(xs)` の形を加え、候補を試す時間も短くした（ロードマップ V32、ADR 0180）
 
 ### 変更
 - `import` を忘れたパッケージの名前を使うと、「no import is named `strmap`」と言い、`kei fix` が std の `import` を足すようにした（ロードマップ D18、ADR 0159）。`x.f(..)` の形の呼び出しも 1 つのエラーになり、`kei fix` が `f(x, ..)` に直す
