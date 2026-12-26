@@ -19,12 +19,31 @@ its messages shows here.
 | v0.4.0 | [2026-12-25](2026-12-25-v0.4.0.tsv) | claude-opus-5-6 | medium | `tasks/` | 50/50 (100%) | 50/50 (100%) | 762 |
 | v0.4.0 | [2026-12-25](2026-12-25-v0.4.0.tsv) | claude-opus-5-6 | medium | `hard/` | 32/32 (100%) | 26/32 (81%) | 3,805 |
 | v0.4.0 | [2026-12-25](2026-12-25-v0.4.0.tsv) | claude-opus-5-6 | medium | `upkeep/` | 13/13 (100%) | 10/13 (77%) | 2,208 |
+| v0.5.0 | [2026-12-26](2026-12-26-v0.5.0.tsv) | claude-opus-5-6 | medium | `tasks/` | 50/50 (100%) | 50/50 (100%) | 739 |
+| v0.5.0 | [2026-12-26](2026-12-26-v0.5.0.tsv) | claude-opus-5-6 | medium | `hard/` | 31/32 (97%) | 26/32 (81%) | 3,960 |
+| v0.5.0 | [2026-12-26](2026-12-26-v0.5.0.tsv) | claude-opus-5-6 | medium | `upkeep/` | 13/13 (100%) | 10/13 (77%) | 2,160 |
 <!-- /history -->
 
 A task counts once, however often it was run: three passes in four runs count
 as 0.75. The set of tasks may grow between two lines, and one run of a task is
 one throw of a die. Look at the runs, not at the table alone, before you call
 a small change a change.
+
+## Kei 0.5.0
+
+26 December 2026, with the archive of the release for Apple silicon, on the
+machine and with the settings of the measurement below. Every task ran once
+([`2026-12-26-v0.5.0.tsv`](2026-12-26-v0.5.0.tsv)).
+
+- **94 of 95 passed**, 86 of them on the first check, as with Kei 0.4.0.
+- **The one that failed was proved but not tested**: `hard/67-heap-push` asks
+  for both. An invariant of the answer held for every `Int`, so testing it
+  never came to an end, and `check` still said that the tests pass, so the
+  model stopped with nine checks left. `check` now says when a test did not
+  end, which gives a model a little more help in later measurements.
+- **What the first check found**: in 7 tasks the solver could not decide a
+  proof (`K0302`), in one the answer had a syntax error (`K0110`). Three of the
+  eight are the same tasks in `upkeep/` as before: 05, 12 and 13.
 
 ## Kei 0.4.0
 
