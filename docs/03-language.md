@@ -302,7 +302,7 @@ type Port = Int where 0 < self && self < 65536
 
 struct Config: Json { name: Str, port: Port, note: Option<Str>, kind "type": Str }
 
-fn load(text: Str) -> Result<Config, json.JsonError> {
+fn load(text: Str) -> Result<Config, json.Error> {
     let c: Config = json.decode(text)?
     return Ok(c)
 }
@@ -476,7 +476,7 @@ fn two(s: Str) -> Result<Int, Str>
 - `e?` は `Ok(v)`/`Some(v)` なら `v` になり、`Err(x)`/`None` なら関数からそれを返します。関数の戻り値は対応する `Result<_, E>`（エラー型 `E` も同じ）または `Option<_>` でなければなりません（K0225）。
 - `?` は、文がいつも計算する所なら、式の途中にも書けます（`return Ok(digit(s[0])? * 10 + digit(s[1])?)`、[ADR 0161](adr/0161-question-marks-inside-expressions.md)）。書けないのは、`&&`・`||` の右側、`if`・`match` 式の分岐の中、関数の値の中、`while` の条件です。計算されないことがある、または何度も計算されるからです。
 - コンパイラは `?` を `match` に展開し、後続の文を `Ok`/`Some` の分岐に入れます（[ADR 0008](adr/0008-option-result-and-question-mark.md)）。
-- `unwrap_or`・`ok_or`・`ok`・`some_or`・`map_err` は `import "std/core"` を書いて `core.unwrap_or(o, 0)` のように呼びます。
+- `unwrap_or`・`ok`・`ok_or`・`map_err` は `import "std/core"` を書いて `core.unwrap_or(o, 0)` のように呼びます。
 - `?` は、エラーの型が同じ関数でだけ使えます。違うときは `map_err` で変えます。同じ型のエラーに、起きた場所を書き足すときにも使えます（[ADR 0169](adr/0169-changing-errors-and-large-floats.md)）。
 
 ```kei fragment
@@ -911,7 +911,7 @@ fn main(io: Io) {
 
 | パッケージ | 内容 |
 |---|---|
-| `std/core` | `Option<T>`・`Result<T, E>` とそのバリアント（import なしで使える）、`unwrap_or`、`ok_or`、`ok`、`some_or`、`map_err`（エラーを変える） |
+| `std/core` | `Option<T>`・`Result<T, E>` とそのバリアント（import なしで使える）、`unwrap_or`、`ok`（`Result` を `Option` に変える）、`ok_or`（`Option` を `Result` に変える）、`map_err`（エラーを変える） |
 | `std/math` | `Nat`、`abs`、`min`、`max`、`clamp`、`checked_add`（外から来た値の足し算）、`checked_add_f64`・`checked_sub_f64`・`checked_mul_f64`・`checked_div_f64`（`F64` の計算。結果が大きすぎるときと 0.0 で割るときは `None`）、`saturating_add`（`Int` の上限で止まる。上限を決められないカウンターに使う）、`gcd` |
 | `std/arrays` | `sorted`、`contains_spec`（`spec fn`）、`contains`、`index_of`（最初の場所を `Option<Int>` で返す）、`fill`、`slice`、`concat`、最後の要素を取り除いて返す `pop(&xs)` と、先頭の n 個だけを残す `truncate(&xs, n)`（どちらもその場で変えるので、要素の数によらず速い。[ADR 0168](adr/0168-taking-from-the-end-of-an-array.md)）、関数を受け取る `map`・`filter`・`fold`・`any`・`all`（仕様用の `count_where`・`folded`） |
 | `std/net` | ノンブロッキング TCP（`listen`、`accept`、`recv`、`send`、`close`）、ポーラー（`watch`、`wait`）、`workers`、`stopping`。ソケット・ポーラー・`stopping` は `Net`、`workers` は `Proc` が必要（時刻は `std/time`）。[05-net.md](05-net.md) |
@@ -921,14 +921,14 @@ fn main(io: Io) {
 | `std/fmt` | `pad_left`、`pad_right`、`zero_pad`、`columns`。書式文字列は持たない（書式と引数の食い違いを型で防げないため） |
 | `std/strmap` | `Str` キーのハッシュマップ `Map<V>`（`new`、`put`、`get`（`Option<V>`）、`get_or(m, k, d)`、`contains`、`remove`、`size`、`key_at`、`value_at`、`keys`、`entries`（`for e in strmap.entries(m)` で `e.key` と `e.value`））と集合 `Set`（`new_set`、`set_add`、`set_has`、`set_remove`、`set_size`、`set_at`、`set_items`）。エントリは挿入順に並び、`remove` は最後のエントリを空いた位置に移す。マップの内部の条件は型の `where` にあるので、使う側が契約や不変条件に書くことはない（[ADR 0014](adr/0014-hash-maps-strmap-intmap.md)） |
 | `std/intmap` | `Int` キー版（API は `std/strmap` と同じ） |
-| `std/json` | JSON の値 `Json`（`Null`・`Bool`・`Num`（数値のテキスト）・`Text`・`Arr`・`Obj`）、`parse`/`parse_with`（`Result<Json, JsonError>`。不正な UTF-8・重複キー・単独サロゲート・深すぎる入れ子を拒否）、`encode`（`Result<Str, JsonError>`。出力は必ず同じ値に解析し直せる）、`Json` を宣言した型の `encode`・`decode`・`decode_with`・`to_json`・`from_json`、型の JSON Schema を作る `schema`、`describe`（エラーを 1 行にする）、`get`・`at`・`size`・`as_str`・`as_bool`・`as_int`・`int`・`number`・`equal`（[ADR 0016](adr/0016-json-values-and-strict-parsing.md)、[ADR 0133](adr/0133-json-of-your-own-types.md)） |
+| `std/json` | JSON の値 `Json`（`Null`・`Bool`・`Num`（数値のテキスト）・`Text`・`Arr`・`Obj`）、`parse`/`parse_with`（`Result<Json, Error>`。不正な UTF-8・重複キー・単独サロゲート・深すぎる入れ子を拒否）、`encode`（`Result<Str, Error>`。出力は必ず同じ値に解析し直せる）、`Json` を宣言した型の `encode`・`decode`・`decode_with`・`to_json`・`from_json`、型の JSON Schema を作る `schema`、`describe`（エラーを 1 行にする）、`get`・`at`・`size`・`as_str`・`as_bool`・`as_int`・`int`・`number`・`equal`（[ADR 0016](adr/0016-json-values-and-strict-parsing.md)、[ADR 0133](adr/0133-json-of-your-own-types.md)） |
 | `std/cli` | コマンドの引数を構造体に読む `parse`（位置で渡す引数、`--name 値`、`--name`、コマンド。`Result<T, Stop>`）、使い方の文 `help`、理由を表示して終える `stop`（[ADR 0135](adr/0135-arguments-as-a-struct.md)） |
 | `std/log` | 名前つきの値を持つログを、1 つの出来事につき 1 行で標準エラーに書く（logfmt か JSON。`debug`・`info`・`warn`・`error`、`with_fields`。ケイパビリティは `log.Output`。[ADR 0136](adr/0136-one-line-for-each-event.md)） |
 | `std/crypto` | `sha256`・`sha384`・`sha512`・`hash`（`Hash` は `Sha256`・`Sha384`・`Sha512`）、`hmac`、`hkdf_extract`/`hkdf_expand`、ChaCha20-Poly1305 の `seal`/`open`（`open` は改ざんを検出すると `None`）、`x25519_public`/`x25519`（全ゼロの共有鍵は `None`）、`ed25519_public`/`ed25519_sign`/`ed25519_verify`、証明書チェーンの署名検証用の `p256_verify`・`rsa_pss_verify`・`rsa_pkcs1_verify`・`rsa_key_ok`（RSA は 2048〜8192 ビット、[ADR 0019](adr/0019-certificate-chain-signatures.md)）、TLS サーバーの署名用の `rsa_pss_sign`、耐量子の鍵カプセル化 ML-KEM-768（`mlkem768_keygen`/`mlkem768_generate`/`mlkem768_encaps`/`mlkem768_decaps`）と `sha3_256`、定数時間の `equal`、`random(rng, n)`（`Rand` が必要）。鍵・共有秘密・平文・乱数は `Secret<Str>`。鍵と nonce の長さは `requires` の証明義務。プリミティブは同梱の HACL\*（検証済み C）、ML-KEM と SHA-3 は同梱の libcrux（検証済み C）、HMAC・HKDF は Kei 製（[ADR 0018](adr/0018-bundled-hacl-crypto.md)、[ADR 0026](adr/0026-hybrid-key-exchange.md)） |
 | `std/tls` | TLS 1.3（RFC 8446）の鍵スケジュール（`expand_label`、`derive_secret`、`early_secret`/`handshake_secret`/`master_secret`、`traffic_keys`、`finished`、`next_traffic_secret`）、レコード保護（`seal_record`/`open_record`（ChaCha20-Poly1305）、`record_length`、`nonce`、`alert_for`）、クライアントとサーバー（純粋な状態機械 `Session`（`client_roots`/`client`/`server`/`input`/`seal`/`close`）と、ブロッキングの `dial`/`dial_pinned`/`accept`/`write`/`read`/`shutdown`）、サーバーの身元 `identity`、ルートストア `system_roots`/`roots_of`、使われた鍵交換 `key_exchange`。暗号スイートは現在 `TLS_CHACHA20_POLY1305_SHA256` のみ。鍵交換は X25519MLKEM768 を優先し、相手が対応しなければ X25519 にフォールバック（[ADR 0026](adr/0026-hybrid-key-exchange.md)）。`dial` はサーバーの証明書チェーンを `std/x509` で検証し、ハンドシェイクの署名は Ed25519 と 3072 ビット以上の RSA-PSS だけを受け入れる（[ADR 0019](adr/0019-certificate-chain-signatures.md)）。`dial_pinned` は固定した Ed25519 公開鍵（ピン）でサーバーを信頼する。サーバーも Ed25519 と 3072 ビット以上の RSA-PSS だけで署名する（[ADR 0025](adr/0025-tls-server.md)）。セッション再開・クライアント証明書は今後（[ADR 0021](adr/0021-tls-protocol-in-kei.md)） |
 | `std/x509` | X.509 証明書（RFC 5280）: 厳格な DER 解析 `parse`（`Cert`: 署名対象部分・署名アルゴリズム `SigAlg`・発行者と主体の DER・有効期間・公開鍵 `PublicKey`・拡張 `Ext`）、`pem_certs`/`pem_blocks`、秘密鍵の `private_key`（`PrivateKey`）/`key_matches`、`check_signature`（[ADR 0019](adr/0019-certificate-chain-signatures.md) の一覧）、SAN の DNS 名による `matches_host`、チェーン検証 `verify(chain, roots, host, now)`、`time_of_unix`、`der_read`。I/O を持たず全関数を証明済み（[ADR 0023](adr/0023-x509-validation.md)） |
 | `std/encoding` | `hex_encode`/`hex_decode`、`base64_encode`/`base64_decode`（`=` パディング必須）、`base64url_encode`/`base64url_decode`（パディングなし、`=` は拒否）、`utf8_error`/`is_utf8`（UTF-8 検証）、`percent_encode`/`percent_decode`。復号関数は `Result<Str, DecodeError>`（成功時は `Ok(バイト列)`、失敗時は最初の不正バイト位置を `at` フィールドに持つ `Err(DecodeError)`）を返し、非正規形は拒否 |
-| `std/os` | `read_file`（`ReadResult`）、`write_file`、`read_stdin`、`print`、`eprint`、`args`、`exit`、`list_dir`（`DirResult`、名前順、ディレクトリは末尾 `/`）、`real_path`、`run`（外部プログラムを実行し終了コードを返す）、`run_io`（外部プログラムに入力を渡し、標準出力と終了コードを `Output` で返す。[ADR 0067](adr/0067-run-io.md)）、`start`・`exchange`・`stop`（起動したままの子プロセスと、指定した行が来るまで入出力をやり取りする。`Child`・`Reply`。[ADR 0069](adr/0069-child-processes.md)）、`read_line`（標準入力を 1 行読む。`LineResult`）、`read_bytes`（標準入力から指定したバイト数を読む。`BytesResult`）、`flush`（標準出力を書き出す）、`env`（環境変数）、`environ`（すべての環境変数。`名前=値` の配列）、`self_path`（実行中のプログラムの絶対パス）。ファイルは `Fs`、標準入出力は `Console`、引数・環境変数・`self_path` は `Env`、終了と外部プログラムは `Proc` が必要 |
+| `std/os` | `read_stdin`、`print`、`eprint`、`args`、`exit`、`real_path`、`run`（外部プログラムを実行し終了コードを返す）、`run_io`（外部プログラムに入力を渡し、標準出力と終了コードを `Output` で返す。[ADR 0067](adr/0067-run-io.md)）、`start`・`exchange`・`stop`（起動したままの子プロセスと、指定した行が来るまで入出力をやり取りする。`Child`・`Reply`。[ADR 0069](adr/0069-child-processes.md)）、`read_line`（標準入力を 1 行読む。`LineResult`）、`read_bytes`（標準入力から指定したバイト数を読む。`BytesResult`）、`flush`（標準出力を書き出す）、`env`（環境変数。なければ `None`）、`environ`（すべての環境変数。`名前=値` の配列）、`self_path`（実行中のプログラムの絶対パス）。`real_path` は `Fs`、標準入出力は `Console`、引数・環境変数・`self_path` は `Env`、終了と外部プログラムは `Proc` が必要 |
 | `std/fs` | ファイルとディレクトリ。`read`・`write`・`append`・`stat`・`list`・`mkdir_all`・`remove`・`rename` など。大きなファイルは `lines` と `next_line` で 1 行ずつ、`read_at` で少しずつ読む（閉じる操作はない。[ADR 0137](adr/0137-reading-a-file-by-lines.md)）。失敗は `Result<_, fs.Error>` |
 
 `std/math` と `std/arrays` は契約付きで、コンパイラのテストで証明および PBT 検証されています。`std/os` はランタイム提供の `extern fn` であり、証明対象外（信頼基盤 `trusted_externs`）です。

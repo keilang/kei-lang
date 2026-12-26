@@ -4,13 +4,15 @@
 // replacement, and `kei fix` rewrites the call from the same row: removing
 // something from Kei is one row here.
 
-// A removed call. `package` is the import path of its package ("" for a
+// A removed call or type. `package` is the import path of its package ("" for a
 // built-in function). `to` is the replacement written with the names in
 // `params` for the call's arguments; when it calls into another package,
 // `needs` is that package's path and `to` names it by its default alias.
 pub struct Removed {
     package: Str,
     name: Str,
+    // false for a type, which is replaced where it stands
+    call: Bool,
     since: Str,
     params: [Str],
     to: Str,
@@ -20,10 +22,15 @@ pub struct Removed {
 
 pub fn table() -> [Removed] {
     return [
-        Removed { package: "", name: "u64_lt", since: "0.4", params: ["a", "b"], to: "a < b", needs: "", why: "`<` compares `U64` values, as unsigned" },
-        Removed { package: "", name: "u64_le", since: "0.4", params: ["a", "b"], to: "a <= b", needs: "", why: "`<=` compares `U64` values, as unsigned" },
-        Removed { package: "std/net", name: "now_ms", since: "0.4", params: ["c"], to: "time.monotonic_millis(c)", needs: "std/time", why: "the clock is in `std/time`" },
-        Removed { package: "std/net", name: "unix_time", since: "0.4", params: ["c"], to: "time.unix_seconds(c)", needs: "std/time", why: "the clock is in `std/time`" }
+        Removed { package: "", name: "u64_lt", call: true, since: "0.4", params: ["a", "b"], to: "a < b", needs: "", why: "`<` compares `U64` values, as unsigned" },
+        Removed { package: "", name: "u64_le", call: true, since: "0.4", params: ["a", "b"], to: "a <= b", needs: "", why: "`<=` compares `U64` values, as unsigned" },
+        Removed { package: "std/net", name: "now_ms", call: true, since: "0.4", params: ["c"], to: "time.monotonic_millis(c)", needs: "std/time", why: "the clock is in `std/time`" },
+        Removed { package: "std/net", name: "unix_time", call: true, since: "0.4", params: ["c"], to: "time.unix_seconds(c)", needs: "std/time", why: "the clock is in `std/time`" },
+        Removed { package: "std/core", name: "some_or", call: true, since: "1.0", params: ["o", "e"], to: "core.ok_or(o, e)", needs: "std/core", why: "`ok_or` makes an `Option` a `Result`" },
+        Removed { package: "std/os", name: "read_file", call: true, since: "1.0", params: ["io", "p"], to: "fs.read(io, p)", needs: "std/fs", why: "files are in `std/fs`, whose functions give a `Result`" },
+        Removed { package: "std/os", name: "write_file", call: true, since: "1.0", params: ["io", "p", "s"], to: "fs.write(io, p, s) is Ok", needs: "std/fs", why: "files are in `std/fs`, whose functions give a `Result`" },
+        Removed { package: "std/os", name: "list_dir", call: true, since: "1.0", params: ["io", "p"], to: "fs.list(io, p)", needs: "std/fs", why: "files are in `std/fs`, whose functions give a `Result`" },
+        Removed { package: "std/json", name: "JsonError", call: false, since: "1.0", params: [], to: "json.Error", needs: "std/json", why: "an error is named by its package, as `fs.Error` is" }
     ]
 }
 
@@ -66,8 +73,11 @@ pub fn message(r: Removed, shown: Str) -> Str {
 }
 
 pub fn hint(r: Removed, shown: Str) -> Str {
+    if !r.call {
+        return "write `" + r.to + "`; `kei fix` does"
+    }
     var h = "write `" + r.to + "` for `" + old_call(r, shown) + "`"
-    if r.needs != "" {
+    if r.needs != "" && r.needs != r.package {
         h = h + " (with `import \"" + r.needs + "\"`)"
     }
     return h + "; `kei fix` rewrites the call"

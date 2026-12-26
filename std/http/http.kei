@@ -9,7 +9,7 @@
 
 import "std/encoding"
 import "std/net"
-import "std/os"
+import "std/fs"
 import "std/time"
 import "std/tls"
 import "std/x509"
@@ -3198,12 +3198,12 @@ pub fn serve_file(io: Fs, root: Str, path: SafePath) -> Response {
     if p[len(p) - 1] == '/' {
         p = p + "index.html"
     }
-    let r = os.read_file(io, root + p)
+    let r = fs.read(io, root + p)
     match r {
-        os.Content(body) => {
+        Ok(body) => {
             return with_header(respond(200, content_type(p), body), "x-content-type-options", "nosniff")
         },
-        os.ReadError(_) => {
+        Err(_) => {
             return text(404, "not found\n")
         },
     }

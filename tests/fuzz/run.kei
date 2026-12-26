@@ -2,6 +2,7 @@
 // does with each batch (see main.kei).
 
 import "std/os"
+import "std/fs"
 import "std/json"
 import "std/strings"
 
@@ -54,8 +55,8 @@ fn sh(io: Io, script: Str, args: [Str]) -> os.Output {
 }
 
 fn read(io: Io, path: Str) -> Str {
-    match os.read_file(io, path) {
-        os.Content(s) => {
+    match fs.read(io, path) {
+        Ok(s) => {
             return s
         }
         _ => {
@@ -332,9 +333,9 @@ fn write_batch(io: Io, dir: Str, seed: Int, count: Int) -> Bool
         let s = seed + i
         let p = program(s)
         let pre = "p" + to_str(s)
-        ok = os.write_file(io, dir + "/ok/" + pre + ".kei", prog_text(p, pre, -1, "", true)) && ok
+        ok = fs.write(io, dir + "/ok/" + pre + ".kei", prog_text(p, pre, -1, "", true)) is Ok && ok
         let m = mutant(p)
-        ok = os.write_file(io, dir + "/bad/" + pre + ".kei", prog_text(p, pre, m.f, m.extra, false)) && ok
+        ok = fs.write(io, dir + "/bad/" + pre + ".kei", prog_text(p, pre, m.f, m.extra, false)) is Ok && ok
         if m.f >= 0 {
             bad = bad + fun_name(pre, m.f) + "\n"
         }
@@ -342,9 +343,9 @@ fn write_batch(io: Io, dir: Str, seed: Int, count: Int) -> Bool
         want = want + expected(p)
         i = i + 1
     }
-    ok = os.write_file(io, dir + "/ok/main.kei", "fn main(io: Io) {\n" + calls + "}\n") && ok
-    ok = os.write_file(io, dir + "/expected", want) && ok
-    ok = os.write_file(io, dir + "/bad.list", bad) && ok
+    ok = fs.write(io, dir + "/ok/main.kei", "fn main(io: Io) {\n" + calls + "}\n") is Ok && ok
+    ok = fs.write(io, dir + "/expected", want) is Ok && ok
+    ok = fs.write(io, dir + "/bad.list", bad) is Ok && ok
     return ok
 }
 

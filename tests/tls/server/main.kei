@@ -10,13 +10,14 @@
 import "std/core"
 import "std/net"
 import "std/os"
+import "std/fs"
 import "std/strconv"
 import "std/tls"
 
 fn file(io: Io, path: Str) -> Str {
-    match os.read_file(io, path) {
-        os.Content(s) => { return s }
-        os.ReadError(e) => { return "" }
+    match fs.read(io, path) {
+        Ok(s) => { return s }
+        Err(e) => { return "" }
     }
 }
 
@@ -68,8 +69,8 @@ fn main(io: Io) {
         os.exit(io, 2)
         return
     }
-    let port = core.ok_or(strconv.parse_int(a[2]), -1)
-    let n = core.ok_or(strconv.parse_int(a[3]), -1)
+    let port = core.unwrap_or(core.ok(strconv.parse_int(a[2])), -1)
+    let n = core.unwrap_or(core.ok(strconv.parse_int(a[3])), -1)
     if port < 1 || port > 65535 || n < 0 {
         os.eprint(io, "bad port or count\n")
         os.exit(io, 2)

@@ -20,20 +20,20 @@ struct All<T>: Json {
     more: T,
 }
 
-fn floats(x: F64) -> Result<F64, json.JsonError>
+fn floats(x: F64) -> Result<F64, json.Error>
     ensures result == Ok(x)
 {
     return json.from_json(json.to_json(x), json.defaults())
 }
 
-fn values(x: All<Option<Shape>>) -> Result<All<Option<Shape>>, json.JsonError>
+fn values(x: All<Option<Shape>>) -> Result<All<Option<Shape>>, json.Error>
     ensures result == Ok(x)
 {
     return json.from_json(json.to_json(x), json.defaults())
 }
 
 // also through text, which is always valid Unicode
-fn texts(x: All<[Span]>) -> Result<All<[Span]>, json.JsonError>
+fn texts(x: All<[Span]>) -> Result<All<[Span]>, json.Error>
     ensures match result { Ok(y) => y == x, Err(e) => e.reason == "string is not valid UTF-8" }
 {
     let t = json.encode(x)?

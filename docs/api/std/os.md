@@ -1,6 +1,7 @@
 # Package `std/os`
 
-std/os: files, standard streams, command-line arguments and exit codes.
+std/os: standard streams, command-line arguments, the environment, other
+programs and exit codes. Files are in std/fs.
 Every function needs a capability (`Fs`, `Console`, `Env` or `Proc`, all of
 which `Io` can be passed for), so effects show in signatures (ADR 0029).
 These functions are implemented by the Kei runtime; their contracts are
@@ -8,16 +9,12 @@ part of the trusted base listed by `kei cert`.
 
 ## Contents
 
-- [`ReadResult`](#readresult)
-- [`DirResult`](#dirresult)
 - [`Status`](#status)
 - [`Output`](#output)
 - [`LineResult`](#lineresult)
 - [`BytesResult`](#bytesresult)
 - [`Child`](#child)
 - [`Reply`](#reply)
-- [`read_file`](#read_file)
-- [`write_file`](#write_file)
 - [`read_stdin`](#read_stdin)
 - [`print`](#print)
 - [`eprint`](#eprint)
@@ -25,7 +22,6 @@ part of the trusted base listed by `kei cert`.
 - [`self_path`](#self_path)
 - [`args`](#args)
 - [`exit`](#exit)
-- [`list_dir`](#list_dir)
 - [`real_path`](#real_path)
 - [`run`](#run)
 - [`run_io`](#run_io)
@@ -40,28 +36,6 @@ part of the trusted base listed by `kei cert`.
 - [`env`](#env)
 
 ## Types
-
-### `ReadResult`
-
-```kei
-pub enum ReadResult {
-    Content(Str),
-    ReadError(Str),
-}
-```
-
-The outcome of reading a file.
-
-### `DirResult`
-
-```kei
-pub enum DirResult {
-    Entries([Str]),
-    DirError(Str),
-}
-```
-
-The entries of a directory.
 
 ### `Status`
 
@@ -130,22 +104,6 @@ all it wrote (`Ended`).
 
 ## Functions
 
-### `read_file`
-
-```kei
-pub extern fn read_file(fs: Fs, path: Str) -> ReadResult
-```
-
-Reads a whole file. Errors carry the operating system's message.
-
-### `write_file`
-
-```kei
-pub extern fn write_file(fs: Fs, path: Str, data: Str) -> Bool
-```
-
-Writes (creates or truncates) a file. Returns false on failure.
-
 ### `read_stdin`
 
 ```kei
@@ -207,15 +165,6 @@ pub extern fn exit(proc: Proc, code: Int) -> Never
 ```
 
 Ends the program with an exit status.
-
-### `list_dir`
-
-```kei
-pub extern fn list_dir(fs: Fs, path: Str) -> DirResult
-```
-
-Lists a directory, sorted by name, without `.` and `..`; names of
-subdirectories end with `/`.
 
 ### `real_path`
 
@@ -326,7 +275,7 @@ gives them.
 ### `env`
 
 ```kei
-pub extern fn env(vars: Env, name: Str) -> Str
+pub fn env(vars: Env, name: Str) -> Option<Str>
 ```
 
-The value of an environment variable, or "" if it is not set.
+The value of an environment variable, or `None` if it is not set.

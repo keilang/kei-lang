@@ -311,7 +311,7 @@ fn with_level(io: Io, root: Str, files: [Str], vouched: [Str], r0: RvReport) -> 
             if cfg.err != "" {
                 return rv_failed("kei.review: " + cfg.err)
             }
-            let lv = review_level(cfg, r, files, vouched, os.env(io, "KEI_REVIEW_LEVEL"))
+            let lv = review_level(cfg, r, files, vouched, env_text(io, "KEI_REVIEW_LEVEL"))
             r.level = lv.level
             r.reasons = lv.reasons
             r.blockers = lv.blockers

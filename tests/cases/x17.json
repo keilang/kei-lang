@@ -155,7 +155,7 @@
    "read": {
     "$some": {
      "kind": "extern_added",
-     "name": "std/os.read_file"
+     "name": "std/os.args"
     }
    }
   }

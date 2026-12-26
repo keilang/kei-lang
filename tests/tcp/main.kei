@@ -34,6 +34,7 @@
 
 import "std/net"
 import "std/os"
+import "std/fs"
 import "std/strings"
 import "std/time"
 
@@ -351,7 +352,7 @@ fn trickle(io: Io, c: net.Conn, limit: Int, msg: Str) -> Str {
 
 // waits up to 20 s until DIR has n entries
 fn barrier(io: Io, dir: Str, n: Int, id: Str) -> Bool {
-    if !os.write_file(io, dir + "/" + id, "") {
+    if fs.write(io, dir + "/" + id, "") is Err {
         return false
     }
     var tries = 0
@@ -359,8 +360,8 @@ fn barrier(io: Io, dir: Str, n: Int, id: Str) -> Bool {
         invariant 0 <= tries
         decreases 2000 - tries
     {
-        match os.list_dir(io, dir) {
-            os.Entries(es) => {
+        match fs.list(io, dir) {
+            Ok(es) => {
                 if len(es) >= n {
                     return true
                 }
@@ -564,7 +565,7 @@ fn serve(io: Io, argv: [Str])
     }
     match net.listen(io, "127.0.0.1", port, 16, false) {
         Ok(l) => {
-            if !os.write_file(io, argv[2], "") {
+            if fs.write(io, argv[2], "") is Err {
                 fail(io, "cannot write " + argv[2])
             }
             var k = 3
@@ -573,12 +574,12 @@ fn serve(io: Io, argv: [Str])
                 decreases len(argv) - k
             {
                 var answer = ""
-                match os.read_file(io, argv[k]) {
-                    os.Content(t) => {
+                match fs.read(io, argv[k]) {
+                    Ok(t) => {
                         answer = t
                     }
-                    os.ReadError(e) => {
-                        fail(io, "cannot read " + argv[k] + ": " + e)
+                    Err(e) => {
+                        fail(io, "cannot read " + argv[k] + ": " + e.message)
                     }
                 }
                 if net.accept_ready(io, l, 20000) <= 0 {

@@ -8,6 +8,14 @@
 - つまずきやすい書き方のエラーに、直し方を書くようにした（ロードマップ D20）: 値を返す `match` の腕の間の `,` を忘れたとき、腕に `return` やブロックを書いたとき、`x with { a: v }` と書いたとき、`main` に `Fs` などを足したとき、`io.fs` と書いたとき。`?` のエラーの型が合わないときは `core.map_err` を案内する。`with` の `:` と、パッケージ名を付けていないヴァリアントは、`kei fix` が直す
 - `os.environ(io)` は、すべての環境変数を `名前=値` の配列で返す（ロードマップ S21、ADR 0184）
 
+### 変更
+v1.0 からは名前と型を変えられないので、紛らわしい名前と重複を直した（ロードマップ S21、ADR 0184）。古い名前はエラーになり、書き方を示す。
+
+- `core.ok_or(o, e)` は、Rust と同じく `Option` を `Result` に変える。今までの `core.some_or` で、`some_or` はなくなった。`Result` の値か代わりの値は、`core.unwrap_or(core.ok(r), d)` と書く
+- `json.JsonError` は `json.Error` になった
+- `os.read_file`・`os.write_file`・`os.list_dir` をなくした。`fs.read`・`fs.write`・`fs.list` を使う。どれも `Result` を返し、失敗した理由が分かる
+- `os.env(io, name)` は `Option<Str>` を返す。変数がなければ `None` で、空の変数と区別できる
+
 ### 修正
 - 関数の引数の型や別の `capability` の中で使っている `capability` の宣言に、「使われていない」（K0242）と警告していた（ロードマップ D20）
 

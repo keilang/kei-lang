@@ -66,7 +66,7 @@ pub fn stop(io: Io, s: Stop) -> Never {
 pub fn parse<T: Json>(name: Str, args: [Str]) -> Result<T, Stop> {
     let s: json.Schema<T> = json.schema()
     let v = read(s.value, name, args, 0)?
-    let r: Result<T, json.JsonError> = json.from_json(v, json.defaults())
+    let r: Result<T, json.Error> = json.from_json(v, json.defaults())
     return match r {
         Ok(x) => Ok(x),
         Err(e) => Err(wrong(name, labelled(s.value, e))),
@@ -523,7 +523,7 @@ fn limits(v: json.Json) -> Str {
 }
 
 // What is wrong with a value, with the name of its argument in front.
-fn labelled(v: json.Json, e: json.JsonError) -> Str {
+fn labelled(v: json.Json, e: json.Error) -> Str {
     var at = v
     var name = ""
     var from = 0

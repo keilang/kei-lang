@@ -22,7 +22,7 @@ A type of your own that declares `Json` is read and written as it stands:
 
 - [`Json`](#json)
 - [`Member`](#member)
-- [`JsonError`](#jsonerror)
+- [`Error`](#error)
 - [`Options`](#options)
 - [`Schema`](#schema)
 - [`defaults`](#defaults)
@@ -75,10 +75,10 @@ pub struct Member {
 }
 ```
 
-### `JsonError`
+### `Error`
 
 ```kei
-pub struct JsonError {
+pub struct Error {
     at: Int,
     reason: Str,
     path: Str,
@@ -146,7 +146,7 @@ Whether t is exactly one JSON number.
 ### `parse`
 
 ```kei
-pub fn parse(s: Str) -> Result<Json, JsonError> {
+pub fn parse(s: Str) -> Result<Json, Error> {
     return parse_with(s, defaults())
 }
 ```
@@ -156,7 +156,7 @@ Parses one JSON value with the default options.
 ### `parse_with`
 
 ```kei
-pub fn parse_with(s: Str, o: Options) -> Result<Json, JsonError>
+pub fn parse_with(s: Str, o: Options) -> Result<Json, Error>
     ensures match result { Ok(v) => true, Err(e) => 0 <= e.at && e.at <= len(s) }
 ```
 
@@ -165,7 +165,7 @@ Parses one JSON value, optionally surrounded by whitespace.
 ### `encode`
 
 ```kei
-pub fn encode<T: Json>(x: T) -> Result<Str, JsonError>
+pub fn encode<T: Json>(x: T) -> Result<Str, Error>
 ```
 
 The value as compact JSON text. Fails for a number whose text is not a
@@ -268,7 +268,7 @@ x as a JSON value.
 ### `from_json`
 
 ```kei
-pub fn from_json<T: Json>(v: Json, o: Options) -> Result<T, JsonError> {
+pub fn from_json<T: Json>(v: Json, o: Options) -> Result<T, Error> {
     return __json_into(v, o)
 }
 ```
@@ -288,7 +288,7 @@ pub fn schema<T: Json>() -> Schema<T> {
 ### `decode`
 
 ```kei
-pub fn decode<T: Json>(s: Str) -> Result<T, JsonError> {
+pub fn decode<T: Json>(s: Str) -> Result<T, Error> {
     return decode_with(s, defaults())
 }
 ```
@@ -298,13 +298,13 @@ Reads a value of type T from JSON text with the default options.
 ### `decode_with`
 
 ```kei
-pub fn decode_with<T: Json>(s: Str, o: Options) -> Result<T, JsonError>
+pub fn decode_with<T: Json>(s: Str, o: Options) -> Result<T, Error>
 ```
 
 ### `describe`
 
 ```kei
-pub fn describe(e: JsonError) -> Str
+pub fn describe(e: Error) -> Str
 ```
 
 What went wrong, in one line for a person.

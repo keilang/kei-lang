@@ -24,7 +24,7 @@ struct Config: Json {
     note: Option<Str>,
 }
 
-fn load(text: Str) -> Result<Config, json.JsonError> {
+fn load(text: Str) -> Result<Config, json.Error> {
     let c: Config = json.decode(text)?
     return Ok(c)
 }

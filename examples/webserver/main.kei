@@ -14,6 +14,7 @@
 
 import "std/http"
 import "std/os"
+import "std/fs"
 import "std/tls"
 
 // Escapes text for HTML.
@@ -116,9 +117,9 @@ fn port_arg(io: Io, i: Int, default: Int) -> Int
 }
 
 fn read_text(io: Io, path: Str) -> Str {
-    match os.read_file(io, path) {
-        os.Content(s) => { return s }
-        os.ReadError(e) => { return "" }
+    match fs.read(io, path) {
+        Ok(s) => { return s }
+        Err(e) => { return "" }
     }
 }
 

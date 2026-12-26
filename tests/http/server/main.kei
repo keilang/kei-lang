@@ -1,6 +1,7 @@
 // A server with short limits and timeouts, driven by tests/cases/net.json.
 import "std/http"
 import "std/os"
+import "std/fs"
 import "std/tls"
 
 fn route(io: Io, req: http.Request) -> http.Response {
@@ -66,9 +67,9 @@ fn route(io: Io, req: http.Request) -> http.Response {
 }
 
 fn read_text(io: Io, path: Str) -> Str {
-    match os.read_file(io, path) {
-        os.Content(s) => { return s }
-        os.ReadError(e) => { return "" }
+    match fs.read(io, path) {
+        Ok(s) => { return s }
+        Err(e) => { return "" }
     }
 }
 

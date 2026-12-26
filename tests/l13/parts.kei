@@ -21,16 +21,16 @@ struct Spec: Json { x: Int } where small(self.x)
 
 enum Tree: Json { Leaf, Node(Tree, Tree) }
 
-fn write(p: Plain) -> Result<Str, json.JsonError> {
+fn write(p: Plain) -> Result<Str, json.Error> {
     return json.encode([p])
 }
 
-fn read(s: Str) -> Result<Plain, json.JsonError> {
+fn read(s: Str) -> Result<Plain, json.Error> {
     let p: Plain = json.decode(s)?
     return Ok(p)
 }
 
-fn unknown(s: Str) -> Result<Int, json.JsonError> {
+fn unknown(s: Str) -> Result<Int, json.Error> {
     let p = json.decode(s)?
     return Ok(1)
 }

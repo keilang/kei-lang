@@ -8,6 +8,7 @@
 // It exits with status 1 and a message when there is nothing to do.
 
 import "std/os"
+import "std/fs"
 import "std/json"
 import "std/strings"
 
@@ -210,7 +211,7 @@ fn apply(io: Io, path: Str, src: Str, name: Str) {
             if len(edits) == 0 {
                 fail(io, name + ": no fix")
             }
-            if !os.write_file(io, path, insert_all(src, edits)) {
+            if fs.write(io, path, insert_all(src, edits)) is Err {
                 fail(io, "cannot write " + path)
             }
             let invs = items(s, "invariants")
@@ -236,8 +237,8 @@ fn main(io: Io) {
         return
     }
     var src = ""
-    match os.read_file(io, argv[1]) {
-        os.Content(text) => {
+    match fs.read(io, argv[1]) {
+        Ok(text) => {
             src = text
         }
         _ => {
@@ -245,7 +246,7 @@ fn main(io: Io) {
         }
     }
     if argv[0] == "strip" {
-        if !os.write_file(io, argv[1], strip(src, argv[2])) {
+        if fs.write(io, argv[1], strip(src, argv[2])) is Err {
             fail(io, "cannot write " + argv[1])
         }
         return

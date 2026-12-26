@@ -23,10 +23,12 @@
 // (verified HACL* and libcrux code); this package implements the protocol layer, and its
 // contracts (lengths, the nonce construction, record size limits) are proved.
 
+import "std/core"
 import "std/crypto"
 import "std/encoding"
 import "std/net"
 import "std/os"
+import "std/fs"
 import "std/time"
 import "std/x509"
 
@@ -1956,7 +1958,7 @@ fn core_or(o: Option<Secret<Str>>) -> Secret<Str> {
 // BSDs; openSUSE). Certificates that do not parse are skipped.
 pub fn system_roots(io: TrustStore) -> Result<[x509.Cert], Str> {
     var paths = ["/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem", "/etc/ssl/ca-bundle.pem"]
-    let env = os.env(io, "SSL_CERT_FILE")
+    let env = core.unwrap_or(os.env(io, "SSL_CERT_FILE"), "")
     if env != "" {
         paths = [env]
     }
@@ -1965,9 +1967,9 @@ pub fn system_roots(io: TrustStore) -> Result<[x509.Cert], Str> {
         invariant 0 <= i && i <= len(paths)
         decreases len(paths) - i
     {
-        match os.read_file(io, paths[i]) {
-            os.Content(pem) => { return roots_of(pem) }
-            os.ReadError(e) => {}
+        match fs.read(io, paths[i]) {
+            Ok(pem) => { return roots_of(pem) }
+            Err(e) => {}
         }
         i = i + 1
     }

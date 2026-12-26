@@ -1,8 +1,8 @@
-import "std/os"
+import "std/fs"
 
 // A narrow capability cannot stand in for another one.
 fn save(con: Console) {
-    let ok = os.write_file(con, "x.txt", "data")
+    let ok = fs.write(con, "x.txt", "data") is Ok
 }
 
 fn main(io: Io) {

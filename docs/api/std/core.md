@@ -21,10 +21,9 @@ returns `Result<U, E>`, `e?` takes the value out of `Ok` and returns the
 - [`Option`](#option)
 - [`Result`](#result)
 - [`unwrap_or`](#unwrap_or)
-- [`ok_or`](#ok_or)
 - [`map_err`](#map_err)
 - [`ok`](#ok)
-- [`some_or`](#some_or)
+- [`ok_or`](#ok_or)
 
 ## Types
 
@@ -102,19 +101,6 @@ pub fn unwrap_or<T>(o: Option<T>, d: T) -> T {
 
 The value inside `Some`, or d.
 
-### `ok_or`
-
-```kei
-pub fn ok_or<T, E>(r: Result<T, E>, d: T) -> T {
-    return match r {
-        Ok(x) => x,
-        Err(e) => d,
-    }
-}
-```
-
-The value inside `Ok`, or d.
-
 ### `map_err`
 
 ```kei
@@ -150,10 +136,10 @@ pub fn ok<T, E>(r: Result<T, E>) -> Option<T>
 
 `Some` with the value of `Ok`; `None` for `Err`.
 
-### `some_or`
+### `ok_or`
 
 ```kei
-pub fn some_or<T, E>(o: Option<T>, e: E) -> Result<T, E>
+pub fn ok_or<T, E>(o: Option<T>, e: E) -> Result<T, E>
     ensures (o is Some) == (result is Ok)
 {
     return match o {
