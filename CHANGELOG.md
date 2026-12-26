@@ -10,6 +10,7 @@
 - `?` を式の途中に書けるようにした（ロードマップ L19、ADR 0161）: `return Ok(Point { x: read(a)?, y: read(b)? })`。`x.a[i] = f()?` と `x.a = f(&y)` も書ける
 - `&x` を渡す呼び出しのほかの引数で `x` を読めるようにした（ロードマップ L19、ADR 0161）: `strmap.put(&m, k, strmap.size(m))`
 - `match` に数・文字・文字列の値を書けるようにした（ロードマップ L20、ADR 0162）: `match op { '+' | '-' => 1, _ => 0 }`。`|` は列挙型のヴァリアントにも使える
+- `&x` を渡す呼び出しを式の途中に書けるようにした（ロードマップ L21、ADR 0163）: `return Ok(Neg(expr(&p)?))`、`args = push(args, expr(&p)?)`。書ける所は `?` と同じで、左から右に計算する
 
 ### 変更
 - `import` を忘れたパッケージの名前を使うと、「no import is named `strmap`」と言い、`kei fix` が std の `import` を足すようにした（ロードマップ D18、ADR 0159）。`x.f(..)` の形の呼び出しも 1 つのエラーになり、`kei fix` が `f(x, ..)` に直す

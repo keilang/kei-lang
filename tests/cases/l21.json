@@ -1,0 +1,61 @@
+[
+  {
+    "name": "a call that changes a variable stands inside expressions, computed from left to right",
+    "args": [
+      "run",
+      "tests/l21/ok.kei",
+      "--strict"
+    ],
+    "exit": 0,
+    "stdout": "(1+-(2))\nbad\n70808\n4 4\n183 1\n[2, 3, 3, 4]\n"
+  },
+  {
+    "name": "its functions are tested, and the unchecked code gives the same results",
+    "args": [
+      "test",
+      "tests/l21/ok.kei",
+      "--erased",
+      "-n",
+      "200"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "the order holds whichever C compiler builds it, and nothing is left allocated",
+    "sh": "KEI_CC='cc -DKEI_TRACK_ALLOC -fsanitize=address,undefined' $KEI run --no-verify tests/l21/ok.kei > $T/out 2> $T/err || exit 1\ncat $T/out\ngrep -o 'live=.*' $T/err\n",
+    "exit": 0,
+    "stdout": "(1+-(2))\nbad\n70808\n4 4\n183 1\n[2, 3, 3, 4]\nlive=0\n"
+  },
+  {
+    "name": "the proof knows which value of the variable is read",
+    "args": [
+      "verify",
+      "tests/l21/wrong.kei"
+    ],
+    "exit": 1,
+    "stderr_has": [
+      "wrong.kei:12:20: error[K0301]: in `left`: cannot prove postcondition",
+      "confirmed by running it: `left(k = 0)`",
+      "wrong.kei:21:20: error[K0301]: in `right`: cannot prove postcondition",
+      "wrong.kei:32:23: error[K0301]: in `limit`: cannot prove precondition of `bump`"
+    ]
+  },
+  {
+    "name": "where a call that changes a variable cannot stand",
+    "args": [
+      "check",
+      "tests/l21/bad.kei"
+    ],
+    "exit": 1,
+    "stderr_has": [
+      "bad.kei:17:22: error[K0217]: a call that passes `&x` can only stand where a statement always computes it",
+      "bad.kei:22:24: error[K0217]: a call that passes `&x` can only stand where a statement always computes it",
+      "bad.kei:27:60: error[K0217]: a call that passes `&x` can only stand where a statement always computes it",
+      "bad.kei:32:16: error[K0217]: a call that passes `&x` can only stand where a statement always computes it",
+      "bad.kei:39:17: error[K0217]: a call that passes `&x` can only stand where a statement always computes it",
+      "bad.kei:44:18: error[K0217]: `x` is both passed as `&x` and assigned the result",
+      "bad.kei:49:18: error[K0217]: this function value uses `x`, which `&x` in an argument after it changes",
+      "bad.kei:54:21: error[K0203]: cannot pass immutable `x` as `&x`"
+    ]
+  }
+]

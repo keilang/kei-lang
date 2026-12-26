@@ -68,7 +68,7 @@ pub fn explanation(code: Str) -> Str {
         return "`extern fn` outside the standard library. Extern functions are implemented by the runtime and only std packages may declare them."
     }
     if code == "K0217" {
-        return "Invalid `inout` use. Pass a mutable variable as `&x` to an `inout` parameter, in a call that is a statement of its own (`f(&x)`) or the whole value of a `let`, an assignment, a `return`, an `if` or a `match` (`let r = f(&x)`, `match f(&x)? { .. }`), or a place in one as `&x.items[i]`. The other arguments are computed before the call and may read `x`, but a second `&` of `x`, or a function value that uses `x`, is refused. `old(p)` names the entry value of an `inout` parameter and is only allowed in `ensures`."
+        return "Invalid `inout` use. Pass a mutable variable as `&x` to an `inout` parameter, or a place in one as `&x.items[i]`, in a call that stands where a statement always computes it, also in the middle of an expression (`return Ok(Neg(expr(&p)?))`), but not to the right of `&&` or `||`, in a branch of an expression, in a function value or in the condition of a loop. An expression is computed from left to right. The other arguments are computed before the call and may read `x`, but a second `&` of `x`, or a function value that uses `x`, is refused. `old(p)` names the entry value of an `inout` parameter and is only allowed in `ensures`."
     }
     if code == "K0218" {
         return "`decreases *` outside a function that takes a capability (`Io`, `Net`, `Proc`, ...; ADR 0029). A loop that may run forever (a server's accept loop) is only allowed where effects are visible; pure functions and specifications must terminate."
