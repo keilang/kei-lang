@@ -1,0 +1,87 @@
+import "std/arrays"
+import "std/core"
+
+// Functions of several statements: no formula says what they return.
+fn label(x: Int) -> Str {
+    if x == 0 {
+        return "zero"
+    }
+    return to_str(x) + "!"
+}
+
+fn half(n: Int) -> Result<Option<Int>, Str> {
+    if n > 5 {
+        return Err("big")
+    }
+    return Ok(if n % 2 == 0 { Some(n / 2) } else { None })
+}
+
+fn or_odd(o: Option<Int>) -> Result<Int, Str> {
+    return match o { Some(v) => Ok(v), None => Err("odd") }
+}
+
+fn use(f: fn(Int) -> Str, n: Int) -> Str
+    requires pre(f, n)
+    ensures result == f(n)
+{
+    return f(n)
+}
+
+fn labels(xs: [Int]) -> [Str]
+    ensures len(result) == len(xs)
+{
+    return arrays.map(xs, label)
+}
+
+fn told(r: Result<Int, Int>) -> Result<Int, Str>
+    ensures match r { Ok(_) => true, Err(_) => result is Err }
+{
+    return core.map_err(r, label)
+}
+
+// The same call in the code and in the contract, of a recursive function.
+fn steps(n: Int) -> Int
+    requires 0 <= n
+    decreases n
+{
+    return if n == 0 { 0 } else { steps(n - 1) }
+}
+
+fn as_said(n: Int) -> Int
+    requires 0 <= n
+    ensures result == steps(n)
+{
+    return steps(n)
+}
+
+fn nested(n: Int) -> Option<Result<Option<Int>, Str>> {
+    return if n < 0 { None } else { Some(half(n)) }
+}
+
+fn both(n: Int) -> Option<Int> {
+    let r = nested(n)?
+    return match r { Ok(o) => o, Err(_) => None }
+}
+
+fn whole(n: Int) -> Result<Result<Int, Str>, Str> {
+    let o = half(n)?
+    return Ok(or_odd(o))
+}
+
+// Two steps, one after the other.
+fn twofold(n: Int) -> Result<Int, Str> {
+    whole(n)??
+    let v = whole(n)??
+    return Ok(v)
+}
+
+fn main(io: Io) {
+    println(io, use(label, 3))
+    for s in labels([0, 1]) {
+        println(io, s)
+    }
+    println(io, to_str(told(Err(0))))
+    println(io, to_str(as_said(3)))
+    println(io, to_str(both(4)) + " " + to_str(both(5)) + " " + to_str(both(-1)))
+    println(io, to_str(twofold(4)) + " " + to_str(twofold(3)) + " " + to_str(twofold(8)))
+}

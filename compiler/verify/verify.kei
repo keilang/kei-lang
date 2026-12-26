@@ -1711,6 +1711,10 @@ struct G {
     pending: [Bind],
     // pure functions applied as SMT functions: name -> declaration
     fa_keys: [Str],
+    // the functions that the code calls whose results nothing ties to what a
+    // specification says of the same call, and those that `alike` ties to it
+    coded: [Str],
+    alike: [Str],
     fa_vals: [Str],
     // while writing the definition of `wf_T`: the facts of a T value are
     // unfolded one level (`unfold`), and elements carry none (`wf_body`)
@@ -1761,7 +1765,7 @@ struct SlitF { cid: Int, lenf: Int, full: Int }
 fn new_gen(prog: Prog) -> G {
     return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), facts: array(0, Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
         cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, paths: 1, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, goal: false, side: Holds, mgrp: -1, mterm: "", defining: false, below: [], ghost: false, math: false, whole: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
-        pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, in_def: false, def_lits: [], rec_defs: "", rec_defs_proof: "", fits_sels: [], asks_all: [],
+        pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), coded: [], alike: [], fa_vals: array(0, ""), unfold: false, wf_body: false, in_def: false, def_lits: [], rec_defs: "", rec_defs_proof: "", fits_sels: [], asks_all: [],
         told_all: array(0, ""), revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }), open: false }), part_facts: array(0, 0), reveal_facts: array(0, 0),
         spawn_facts: array(0, 0), tasks: array(0, TaskF { t: "", facts: array(0, 0) }), skip: "", vunit: 0 }
 }
@@ -7146,7 +7150,7 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         j = j + 1
     }
     // a deterministic function applied in a specification is one SMT function
-    var pure_app = (inspec || (f.closed && !runs_of(g.prog, name).timed)) && f.kind == "function" && f.ret != "()" && len(f.params) > 0
+    var pure_app = (inspec || !runs_of(g.prog, name).timed) && f.kind == "function" && f.ret != "()" && len(f.params) > 0
     j = 0
     while j < len(f.params)
         invariant 0 <= j && j <= len(f.params)
@@ -7157,6 +7161,14 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             pure_app = false
         }
         j = j + 1
+    }
+    // the code's call has the same value, which is told where a specification
+    // speaks of the function and its definition is not told
+    if pure_app && !inspec && !f.closed && !has(g.alike, name) {
+        if (body < 0 || recursive) && !has(g.coded, name) {
+            g.coded = push(g.coded, name)
+        }
+        pure_app = false
     }
     var app = ""
     if pure_app {
@@ -10002,12 +10014,30 @@ fn gen_fn(prog: Prog, fi: Int) -> G {
 // calls pass: see G.forget_args).
 fn gen_probe(prog: Prog, fi: Int, probe: Str, k: Int) -> G {
     let fuel = 1000000
-    var g = new_gen(seen_by(prog, fi))
+    let seen = seen_by(prog, fi)
+    var g = new_gen(seen)
     obligations(&g, fi, probe, k, fuel)
+    let both = run_and_said(g)
+    if len(both) > 0 {
+        g = new_gen(seen)
+        g.alike = both
+        obligations(&g, fi, probe, k, fuel)
+    }
     let own = if g.defining && 0 <= fi && fi < len(prog.grp) { prog.grp[fi] } else { -1 }
     let texts = said(g)
     prepare_rec(&g, own, texts, fuel)
     return g
+}
+
+// The functions that both the code of g calls and its specifications speak of.
+fn run_and_said(g: G) -> [Str] {
+    var out: [Str] = []
+    for n in g.coded {
+        if has(g.fa_keys, "|fa_" + n + "|") {
+            out = push(out, n)
+        }
+    }
+    return out
 }
 
 // What the solver is told and asked in the obligations of g.

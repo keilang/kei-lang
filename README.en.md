@@ -510,6 +510,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **V32** in a function that cannot be proved, only one obligation is searched for long: verifying a loop without its invariant went from 55 to 6 seconds in our example, and the missing `i < len(xs)` is now suggested
 - [x] **L23** `opaque struct` keeps the fields of a struct to its package, in code and in proofs, so a package can change them without breaking the code or the proofs of others; the maps and connections of std are opaque
 - [x] **C5** a `scope` that cancels tasks says so (`scope s cancels { ... }`), so adding a task that returns a `Result` no longer changes the types of the other `t.await`
+- [x] **V33** functions with several statements can be passed to `arrays.map(xs, f)` or `core.map_err(r, f)` and proved: a call in the code has the value that a contract means by the same call
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D18** a forgotten `import` is named in the error and `kei fix` adds it; a call written as a method, `xs.len()`, becomes `len(xs)`
