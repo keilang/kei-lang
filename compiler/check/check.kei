@@ -2249,7 +2249,8 @@ fn check_signature(inout c: Ck, f: FDecl) {
         let io_only = len(f.params) == 1 && f.params[0].ty == "Io"
         let ok = f.kind == "function" && f.ret == "()" && (len(f.params) == 0 || io_only) && len(f.pres) == 0
         if !ok {
-            err(&c, "K0211", f.node, "`main` must be `fn main()` or `fn main(io: Io)` without contracts")
+            errh(&c, "K0211", f.node, "`main` must be `fn main()` or `fn main(io: Io)` without contracts",
+                if len(f.params) > 0 && !io_only { "`io` can be passed where `Fs`, `Net` or another capability is wanted; the arguments are `os.args(io)`" } else { "" })
         }
     }
     if f.kind == "lemma" && (f.ret != "()" || !is_pure(f) || has_inout(f)) {
@@ -3665,7 +3666,8 @@ fn scrut_enum(inout c: Ck, k: Int, md: Int, g: Int) -> Str
 fn field_type(inout c: Ck, t: Str, field: Str, k: Int) -> Str {
     let b = base(c.prog, t)
     if !is_named(b) {
-        err(&c, "K0202", k, "cannot access field " + q(field) + " of " + b)
+        errh(&c, "K0202", k, "cannot access field " + q(field) + " of " + b,
+            if is_cap(b) { "a capability has no fields: `Io` itself can be passed where `Fs`, `Net` or another one is wanted" } else { "" })
         return ""
     }
     let s = struct_inst(c.prog, b)
@@ -3940,7 +3942,7 @@ fn expr_try(inout c: Ck, k: Int, n: parse.Node, want0: Str, md: Int, g: Int) -> 
     }
     if !opt && len(xs) == 2 && len(rs) == 2 && !compatible(c, rs[1], xs[1]) {
         errh(&c, "K0225", k, "`?` passes on the error " + xs[1] + ", but the function returns errors of type " + rs[1],
-            "handle the error with `match` and return an error of the function's type")
+            "change the error on the way, `core.map_err(r, f)?`, or handle it with `match`")
         return ""
     }
     record(&c, k, b + "|" + r)

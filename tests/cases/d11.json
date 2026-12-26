@@ -3,5 +3,6 @@
   {"name": "a type used only through its variants, a struct literal and a pub function are not reported", "args": ["check", "tests/d11/unused.kei"], "exit": 0, "stderr_lacks": ["`Shape`", "`Acc`", "`area`"]},
   {"name": "kei verify reports the warnings too, and they do not fail it", "args": ["verify", "tests/d11/unused.kei", "--json"], "exit": 0, "json": {"ok": true, "diagnostics": {"$some": {"code": "K0242", "severity": "warning", "line": 10}}}},
   {"name": "a single file without main is a library: nothing in it is reported", "args": ["check", "tests/d11/lib.kei"], "exit": 0, "stderr_lacks": ["K0242"]},
-  {"name": "kei explain describes K0242", "args": ["explain", "K0242"], "exit": 0, "stdout_has": ["unused private declaration"]}
+  {"name": "kei explain describes K0242", "args": ["explain", "K0242"], "exit": 0, "stdout_has": ["unused private declaration"]},
+  {"name": "a capability set that a function takes, or that another set holds, is used", "sh": "printf 'capability Files = Fs\\ncapability Room = Net + Files\\ncapability Lost = Clock\\n\\nfn f(io: Room) {\\n}\\n\\nfn main(io: Io) {\\n    f(io)\\n}\\n' > $T/caps.kei\nexec $KEI check $T/caps.kei\n", "exit": 0, "stderr_has": ["caps.kei:3:1: warning[K0242]: type `Lost` is never used"], "stderr_lacks": ["`Room`", "`Files`"]}
 ]

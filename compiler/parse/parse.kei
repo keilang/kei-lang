@@ -1112,6 +1112,10 @@ fn with_set(toks: [lex.Token], inout p: P) -> Int
         }
         first = false
     }
+    if is_sym(toks, p.pos, ":") {
+        fail(toks, &p, "`with` sets a place with `=`, not `:`")
+        return -1
+    }
     expect(toks, &p, "=", "`=`")
     if p.failed {
         return -1
@@ -1614,6 +1618,10 @@ fn match_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
         if p.failed {
             return -1
         }
+        if is_sym(toks, p.pos, "{") || is_sym(toks, p.pos, "return") {
+            fail(toks, &p, "an arm of a `match` that gives a value is an expression: pass an error on with `?`, or write the `match` as a statement to `return` from it")
+            return -1
+        }
         let body = expr(toks, &p)
         if p.failed {
             return -1
@@ -1621,6 +1629,10 @@ fn match_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
         let arm = add(&p, mk("arm", "", t.line, t.col, [pat, body]))
         kids = push(kids, arm)
         more = eat(toks, &p, ",")
+    }
+    if !more && ident_at(toks, p.pos) != "" {
+        fail(toks, &p, "the arms of a `match` that gives a value have a `,` between them")
+        return -1
     }
     expect(toks, &p, "}", "`}`")
     if p.failed {

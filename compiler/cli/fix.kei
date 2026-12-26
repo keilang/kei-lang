@@ -1248,6 +1248,10 @@ fn syntax(d: load.Diag, ls: [Str], l: Int, col: Int) -> Option<Fix>
             return fixed("write `" + target + "--` as `" + target + " = " + target + " - 1`", one(edit(n, 1, whole, ind + target + " = " + target + " - 1")))
         }
     }
+    // `x with { a: v }`
+    if starts(d.msg, "`with` sets a place with `=`") && col >= 1 && col - 1 < len(lc) && is_byte(lc[col - 1], ':') {
+        return fixed("write `=`", one(edit(n, col, col + 1, " =")))
+    }
     // `r.rows.len()`: a method call of a part of a variable
     if starts(d.msg, "values have no methods") {
         return method_call(line, n, col)
@@ -1325,6 +1329,18 @@ fn replace_all(line: Str, n: Int, col: Int, w: Str, to: Str) -> [Edit]
     return out
 }
 
+// The edits of words of the line that no `.` stands before.
+fn bare(line: Str, es: [Edit]) -> [Edit] {
+    let cs = chars(line)
+    var out: [Edit] = []
+    for e in es {
+        if e.col < 2 || e.col - 2 >= len(cs) || !is_byte(cs[e.col - 2], '.') {
+            out = push(out, e)
+        }
+    }
+    return out
+}
+
 fn some_edits(description: Str, es: [Edit]) -> Option<Fix> {
     if len(es) == 0 {
         return None
@@ -1341,6 +1357,16 @@ fn unknown_name(d: load.Diag, src: Str, ls: [Str], l: Int, col: Int) -> Option<F
         Some(w) => {
             if len(w) > big() {
                 return None
+            }
+            if contains(d.msg, "is not a variant of") && starts(d.hint, "write `") {
+                match quoted(d.hint) {
+                    Some(to) => {
+                        return some_edits("write `" + to + "`", bare(line, replace_all(line, n, col, w, to)))
+                    }
+                    None => {
+                        return None
+                    }
+                }
             }
             if starts(d.msg, "unknown type") {
                 let k = foreign_type(w)
