@@ -28,11 +28,12 @@
   - `tls.write` は `Result<Int, Str>` を返す（前は、成功なら `""`）
   - `http.serialize` の 4 番目の引数 `extra` をなくした。ヘッダーは `http.with_header` で足す
   - `fs.read_at` は、パイプや端末をエラーにする。全部を読むなら `fs.read`、1 行ずつなら `fs.next_line` を使う
-- **互換性のない変更**: std の次の型の中身を見えなくした（ロードマップ L23、ADR 0181）: `strmap`・`intmap`・`hashmap` の `Map` と `Set`、`fs.Lines`、`log.Logger`、`net.Listener`・`net.Conn`、`http.Server`・`http.Conn`、`tls.Session`・`tls.Conn`・`tls.Identity`、`x509.Cert`
+- **互換性のない変更**: std の次の型の中身を見えなくした（ロードマップ L23、ADR 0181）: `strmap`・`intmap`・`hashmap` の `Map` と `Set`、`fs.Lines`、`log.Logger`、`os.Child`、`net.Listener`・`net.Conn`、`http.Server`・`http.Conn`、`tls.Session`・`tls.Conn`・`tls.Identity`、`x509.Cert`
   - マップの `m.n`・`m.keys[i]`・`m.vals[i]` は `size(m)`・`key_at(m, i)`・`value_at(m, i)` に変える。集合は `set_size(s)`・`set_at(s, i)`
   - 同じキーが 2 度入らないことを証明に使うときは、`keys_differ(m)` を呼ぶ
   - いつも成り立つ `ok(m)`・`set_ok(s)` はなくした。書いてある所を消せばよい
   - まだつないでいない接続は `net.no_conn()`・`net.no_listener()` で作る
+  - 動かしたプログラムの `c.id >= 0` は `os.started(c)` に変える。まだ動かしていない物は `os.no_child()` で作る
   - TLS の状態は `tls.session(c)`、証明書の中身は `x509.not_after(c)`・`x509.is_ca(c)`・`x509.cert_key(c)` などで読む
 - **互換性のない変更**: タスクを取り消す `scope` は、`scope s cancels { .. }` と書くようにした（ロードマップ C5、ADR 0182）
   - `s.cancel()` を呼ぶスコープと、`Err` を返したタスクで残りを取り消したいスコープに `cancels` を書く。`t.await` は、そこでだけ `Option` になる

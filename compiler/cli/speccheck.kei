@@ -34,7 +34,7 @@ struct Heard {
 // the command of the package (`cmds`), and again when it ends. A process
 // holds its whole package, so the one of the package before is stopped.
 fn asker(io: Io, cmds: [Strs], asks: Recv<Ask>, done: Send<Heard>) {
-    var child = os.Child { id: -1 }
+    var child = os.no_child()
     var running = false
     var pkg = -1
     var setup = ""
@@ -51,7 +51,7 @@ fn asker(io: Io, cmds: [Strs], asks: Recv<Ask>, done: Send<Heard>) {
                 }
                 if !running && 0 <= a.pkg && a.pkg < len(cmds) {
                     child = os.start(io, cmds[a.pkg].v)
-                    running = child.id >= 0
+                    running = os.started(child)
                     pkg = a.pkg
                     setup = ""
                 }
