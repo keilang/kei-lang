@@ -5,7 +5,7 @@
 
 type Nat = Int where self >= 0
 
-type Never = Int where self < self
+type Nothing = Int where self < self
 
 enum Tree { Leaf, Node(Tree, Int, Tree) }
 
@@ -37,13 +37,13 @@ opaque spec fn wrong_hidden(n: Int) -> Nat {
 
 // no function of a group relies on a promise for the arguments it has itself
 
-spec fn wrong_here(n: Nat) -> Never
+spec fn wrong_here(n: Nat) -> Nothing
     decreases n
 {
     return if n == 0 { 0 } else { wrong_there(n - 1) }
 }
 
-spec fn wrong_there(n: Nat) -> Never
+spec fn wrong_there(n: Nat) -> Nothing
     decreases n
 {
     return if n == 0 { 0 } else { wrong_here(n - 1) }
@@ -51,7 +51,7 @@ spec fn wrong_there(n: Nat) -> Never
 
 // a promise does not help to show that the function ends
 
-spec fn wrong_endless(n: Int) -> Never
+spec fn wrong_endless(n: Int) -> Nothing
     decreases n
 {
     return wrong_endless(n - 1)

@@ -101,7 +101,6 @@ fn main(io: Io) {
             if !fs.is_dir(io, a.dir) {
                 os.eprint(io, "du: " + a.dir + ": not a directory\n")
                 os.exit(io, 1)
-                return
             }
             let t = walk(io, a.dir, core.unwrap_or(a.depth, 64))
         }

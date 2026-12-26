@@ -61,7 +61,7 @@ wrong. The text is what to show.
 ### `stop`
 
 ```kei
-pub fn stop(io: Io, s: Stop)
+pub fn stop(io: Io, s: Stop) -> Never
 ```
 
 Shows s and ends the program: help on standard output with status 0, a

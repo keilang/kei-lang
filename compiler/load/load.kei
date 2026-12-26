@@ -622,7 +622,7 @@ fn uses_prelude(parsed: [parse.P], info: PkgInfo) -> Bool {
 
 fn is_builtin_type(n: Str) -> Bool {
     return n == "Int" || n == "F64" || n == "Bool" || n == "Io" || n == "Str" || n == "()" || n == "Fs" || n == "Net" || n == "Clock" || n == "Rand" || n == "Env"
-        || n == "Proc" || n == "Console"
+        || n == "Proc" || n == "Console" || n == "Never"
 }
 
 // The resolver kind of a node's name, or "" if its name is not global.

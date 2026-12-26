@@ -6,7 +6,7 @@
 
 type Nat = Int where self >= 0
 
-type Never = Int where self > 0 && self < 0
+type Nothing = Int where self > 0 && self < 0
 
 fn same(n: Int) -> Int
     ensures result == n && n <= 9223372036854775807
@@ -49,7 +49,7 @@ fn byte(s: Str) -> Int
     return b
 }
 
-fn never() -> Never
+fn never() -> Nothing
     requires 1 > 2
 {
     return 0

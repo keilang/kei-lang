@@ -48,7 +48,7 @@ pub enum Stop {
 
 // Shows s and ends the program: help on standard output with status 0, a
 // mistake on standard error with status 2.
-pub fn stop(io: Io, s: Stop) {
+pub fn stop(io: Io, s: Stop) -> Never {
     match s {
         Help(text) => {
             os.print(io, text)

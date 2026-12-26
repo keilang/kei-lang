@@ -201,7 +201,7 @@ Command-line arguments after the program name.
 ### `exit`
 
 ```kei
-pub extern fn exit(proc: Proc, code: Int)
+pub extern fn exit(proc: Proc, code: Int) -> Never
     requires 0 <= code && code <= 255
 ```
 

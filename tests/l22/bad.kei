@@ -1,0 +1,58 @@
+// Where `Never` cannot stand, and functions that would return after all.
+import "std/os"
+
+enum Never {
+    A,
+}
+
+struct Box {
+    x: Never,
+}
+
+fn takes(x: Never) {
+}
+
+fn returns_after_all(io: Io, n: Int) -> Never {
+    if n > 0 {
+        os.exit(io, 1)
+    }
+}
+
+fn returns(io: Io) -> Never {
+    return
+}
+
+fn promises(io: Io) -> Never
+    ensures 1 == 1
+{
+    os.exit(io, 1)
+}
+
+fn uses(io: Io, n: Int) -> Int {
+    let x = os.exit(io, 1)
+    let y = n + os.exit(io, 1)
+    let z = if n > 0 { os.exit(io, 1) } else { os.exit(io, 2) }
+    return os.exit(io, 3)
+}
+
+fn missing(io: Io, n: Int) -> Int {
+    if n > 0 {
+        return n
+    }
+}
+
+fn ends(io: Io) -> Never {
+    os.exit(io, 1)
+}
+
+fn starts(io: Io) {
+    scope s {
+        s.spawn(ends, io)
+    }
+}
+
+lemma fn never(n: Int) -> Never {
+}
+
+fn main(io: Io) {
+}

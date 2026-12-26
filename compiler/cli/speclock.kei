@@ -442,17 +442,29 @@ fn contract(g: Prog, d: Decl) -> [Str] {
         sig = "example " + short(d.name)
     }
     let ret = sx_word(c, k, 5)
-    if ret != "()" {
+    let ends = never_returns(c, k)
+    if ends {
+        sig = sig + " -> Never"
+    } else if ret != "()" {
         sig = sig + " -> " + short(ret)
     }
     var out = [sig]
     out = with_clauses(out, c, sx_kid(c, k, 6), "    requires ")
-    out = with_clauses(out, c, sx_kid(c, k, 7), "    ensures ")
+    if !ends {
+        out = with_clauses(out, c, sx_kid(c, k, 7), "    ensures ")
+    }
     let b = expr_body(c, k)
     if b >= 0 {
         out = push(out, "    = " + expr(c, b))
     }
     return out
+}
+
+// Whether the function at k is `-> Never`: compiler/mono writes that as the
+// only `ensures`.
+fn never_returns(c: Core, k: Int) -> Bool {
+    let posts = sx_at(c, sx_kid(c, k, 7))
+    return len(posts.kids) == 2 && sx_head(c, posts.kids[1]) == "bool" && sx_word(c, posts.kids[1], 1) == "never"
 }
 
 fn with_clauses(out: [Str], c: Core, k: Int, lead: Str) -> [Str] {

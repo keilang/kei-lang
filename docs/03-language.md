@@ -813,6 +813,31 @@ for i in lo..hi
 - `for i in lo..hi` は、`i` を `lo` から `hi - 1` まで 1 ずつ増やしながら本体を実行します。`lo` と `hi` は最初に一度だけ評価します。`while` に展開され、範囲の不変条件（範囲が空でなければ `lo <= i <= hi`）と `decreases` が自動で付くので、それ以外の不変条件だけを書きます。本体で `i` に代入することはできません（`K0203`）。`decreases` は書けません（構文エラー）。`i` のスコープはループの中だけです。`for` は文の先頭でだけ特別な意味を持つ語で、予約語ではありません（[ADR 0087](adr/0087-for-loops.md)）。
 - `for x in xs` は、配列の要素を順に `x` として本体を実行します。`for i, x in xs` と書くと番号にも名前が付き、不変条件に使えます（`x == xs[i]`）。`xs` は最初に一度だけ評価するので、本体で配列を変えても、回るのは始めにあった要素です。`Str` を渡すと、バイトを順に見ます。`x` にも `i` にも代入できません（[ADR 0138](adr/0138-loops-over-arrays.md)）。
 - `break` のない `while true` のあとには、`return` を書く必要がありません。
+- 呼ぶとプログラムが終わる関数は、戻り値の型を `Never` にします（`os.exit` もそうです）。そのあとには `return` が要らず、検証器も「ここから先は動かない」と扱います。`if` 式や `match` 式の分岐にも書けます。
+
+```kei
+import "std/os"
+import "std/strconv"
+
+fn fail(io: Io, why: Str) -> Never {
+    os.eprint(io, "error: " + why + "\n")
+    os.exit(io, 1)
+}
+
+fn main(io: Io) {
+    let a = os.args(io)
+    if len(a) == 0 {
+        fail(io, "no argument")
+    }
+    let n = match strconv.parse_int(a[0]) {
+        Ok(v) => v,
+        Err(_) => fail(io, "not a number: " + a[0]),
+    }
+    println(io, n)
+}
+```
+
+  `Never` の関数には `return` も `ensures` も書けません。どの道筋も、`Never` の関数の呼び出しか、`break` のない `while true` で終わる必要があります（[ADR 0167](adr/0167-functions-that-never-return.md)）。
 - `break` はいちばん内側のループを終わらせ、`continue` は次の回に進みます（`for` では `i` を 1 増やしてから）。どちらも、ブロックの最後の文にだけ書けます。`break` の場所で不変条件が成り立つ必要はありません。ループの後では、「条件が偽になった」か「不変条件が成り立つ状態から `break` までのコードが動いた」のどちらかとして証明します。`continue` の場所では、不変条件が成り立ち、`decreases` の値が減っている必要があります。ループの外に書くと `K0243` です。`match` や `select` の腕の中に書いても、効くのは外側のループです（[ADR 0130](adr/0130-break-and-continue.md)）。
 - `decreases *` は停止性を主張しないループです（サーバーのメインループなど）。ケイパビリティ（`Io`・`Net` など）を受け取る関数の中だけで使えます（`K0218`）。詳しくは [05-net.md](05-net.md)。
 - 変数のシャドーイングは禁止です。`let`・`for` の変数とパターンの変数に書いた `_` は、名前ではなく、使わない値の印です。何度でも書けますが、値を読むことはできません（`K0201`、[ADR 0127](adr/0127-underscore-is-no-name.md)）。戻り値のある関数は全経路で `return` が必要です。

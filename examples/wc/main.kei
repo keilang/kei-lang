@@ -43,7 +43,6 @@ fn main(io: Io) {
     if len(argv) != 1 {
         os.eprint(io, "usage: wc FILE\n")
         os.exit(io, 2)
-        return
     }
     match os.read_file(io, argv[0]) {
         os.Content(text) => {

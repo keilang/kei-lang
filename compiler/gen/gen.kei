@@ -30,6 +30,8 @@ struct FDecl {
     unit: Int,
     params: [Param],
     ret: Str,
+    // a call does not return (`-> Never`)
+    never: Bool,
     pres: [Int],
     posts: [Int],
     body: Int,
@@ -226,8 +228,10 @@ pub fn program_of(units0: [load.Unit]) -> Prog {
                     kind = "spec"
                 }
                 index.add(&ats, n.text, len(g.fns))
-                g.fns = push(g.fns, FDecl { name: n.text, kind: kind, unit: ui, params: ps, ret: tstr(p, kid(n, 1)),
-                    pres: parse.node(p, kid(n, 2)).kids, posts: parse.node(p, kid(n, 3)).kids, body: kid(n, 5) })
+                let posts = parse.node(p, kid(n, 3)).kids
+                let never = len(posts) == 1 && parse.node(p, posts[0]).text == "never" && parse.node(p, posts[0]).kind == "bool"
+                g.fns = push(g.fns, FDecl { name: n.text, kind: kind, unit: ui, params: ps, ret: tstr(p, kid(n, 1)), never: never,
+                    pres: parse.node(p, kid(n, 2)).kids, posts: posts, body: kid(n, 5) })
             }
             i = i + 1
         }
@@ -238,7 +242,7 @@ pub fn program_of(units0: [load.Unit]) -> Prog {
 }
 
 fn empty_fn() -> FDecl {
-    return FDecl { name: "", kind: "", unit: 0, params: array(0, Param { name: "", ty: "", byref: false }), ret: "()",
+    return FDecl { name: "", kind: "", unit: 0, params: array(0, Param { name: "", ty: "", byref: false }), ret: "()", never: false,
         pres: array(0, 0), posts: array(0, 0), body: -1 }
 }
 
@@ -1399,7 +1403,7 @@ fn expr_of(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         return ce("(" + verify.float_text(n.text) + ")", "F64")
     }
     if n.kind == "bool" {
-        return ce(n.text, "Bool")
+        return ce(if n.text == "true" { "true" } else { "false" }, "Bool")
     }
     if n.kind == "str" {
         return ce(str_c(n.text), "Str")
@@ -1648,7 +1652,11 @@ fn expr_of(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
                 temps = close_temps(&g, before)
             }
             pop_scope(&g)
-            out_t = b.t
+            // a call that never returns gives no value
+            let ends = b.t == "()"
+            if !ends {
+                out_t = b.t
+            }
             var decls = ""
             var j = 0
             while j < len(pat.binds.names) && j < len(pat.binds.tys) && j < len(pat.srcs)
@@ -1659,7 +1667,7 @@ fn expr_of(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
                 j = j + 1
             }
             conds = push(conds, pat.cond)
-            bodies = push(bodies, "{ " + decls + temps.decls + r + " = " + b.c + "; " + temps.drops + "}")
+            bodies = push(bodies, "{ " + decls + temps.decls + (if ends { b.c + "; __builtin_unreachable(); " } else { r + " = " + b.c + "; " }) + temps.drops + "}")
             i = i + 1
         }
         var o = "({ " + cty(g.prog, s.t) + " " + m + " = " + s.c + "; " + cty(g.prog, out_t) + " " + r + "; "

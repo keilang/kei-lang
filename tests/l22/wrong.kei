@@ -1,0 +1,40 @@
+// The prover relies on `-> Never` only where the call is reached.
+import "std/os"
+
+fn fail(io: Io, n: Int) -> Never
+    requires 0 < n && n < 256
+{
+    os.exit(io, n)
+}
+
+// the call is not reached for n == 0
+fn one_side(io: Io, n: Int) -> Int
+    ensures result > 0
+{
+    if n < 0 {
+        fail(io, 1)
+    }
+    return n
+}
+
+// nor in an arm that is not taken
+fn one_arm(io: Io, o: Option<Int>) -> Int
+    ensures result == 7
+{
+    return match o {
+        Some(v) => v,
+        None => fail(io, 2),
+    }
+}
+
+// what the call asks for is still proved
+fn asked(io: Io, n: Int) -> Int {
+    if n < 3 {
+        fail(io, n)
+    }
+    return n
+}
+
+fn main(io: Io) {
+    println(io, [one_side(io, 1), one_arm(io, Some(7)), asked(io, 3)][0])
+}

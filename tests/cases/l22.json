@@ -1,0 +1,68 @@
+[
+  {
+    "name": "a call that never returns ends a path, and can be an arm of an expression",
+    "sh": "$KEI build --strict tests/l22/ok.kei -o $T/ok || exit 9\nfor a in '' 1 2 3 0 11 22 14 13 xx 100 -5; do\n    $T/ok $a 2>&1\n    echo \"= $?\"\ndone\n",
+    "exit": 0,
+    "stdout": "ok: missing N\nTry `ok --help`.\n= 2\none\nerror: the end\n= 3\ntwo\nerror: the end\n= 3\nthree\nerror: the end\n= 3\nerror: zero\n= 3\nerror: one\n= 3\nerror: two\n= 3\nerror: one\n= 3\nerror: unlucky\n= 3\nerror: no number: xx\n= 3\nerror: not small: 100\n= 3\nerror: not small: -5\n= 3\n"
+  },
+  {
+    "name": "the unchecked code does the same",
+    "sh": "$KEI build --no-verify tests/l22/ok.kei -o $T/ok || exit 9\nfor a in 2 14 xx 100; do\n    $T/ok $a 2>&1\n    echo \"= $?\"\ndone\n",
+    "exit": 0,
+    "stdout": "two\nerror: the end\n= 3\nerror: one\n= 3\nerror: no number: xx\n= 3\nerror: not small: 100\n= 3\n"
+  },
+  {
+    "name": "a contract is relied on only where the call is reached",
+    "args": [
+      "verify",
+      "tests/l22/wrong.kei"
+    ],
+    "exit": 1,
+    "stderr_has": [
+      "wrong.kei:12:20: error[K0301]: in `one_side`: cannot prove postcondition for the `return` on line 17",
+      "wrong.kei:22:20: error[K0301]: in `one_arm`: cannot prove postcondition for the `return` on line 24",
+      "wrong.kei:33:9: error[K0301]: in `asked`: cannot prove precondition of `fail`"
+    ],
+    "stderr_lacks": [
+      "in `main`",
+      "in `fail`:"
+    ]
+  },
+  {
+    "name": "`Never` has no values, and a function that is `-> Never` does not return",
+    "args": [
+      "check",
+      "tests/l22/bad.kei"
+    ],
+    "exit": 1,
+    "stderr_has": [
+      "bad.kei:4:1: error[K0205]: `Never` is a built-in type and cannot be declared",
+      "bad.kei:8:1: error[K0202]: `Never` can only be the result type of a function",
+      "bad.kei:12:10: error[K0202]: `Never` can only be the result type of a function",
+      "bad.kei:15:1: error[K0206]: function `returns_after_all` may reach its end, but `-> Never` says that it does not return",
+      "bad.kei:22:5: error[K0202]: a function that is `-> Never` cannot `return`",
+      "bad.kei:25:1: error[K0202]: `promises` is `-> Never`, so an `ensures` says nothing",
+      "bad.kei:32:13: error[K0202]: `std/os.exit` never returns, so there is no value to use here",
+      "bad.kei:33:17: error[K0202]: `std/os.exit` never returns, so there is no value to use here",
+      "bad.kei:34:13: error[K0202]: this expression never returns, so there is no value to use here",
+      "bad.kei:35:12: error[K0202]: `std/os.exit` never returns, so there is no value to use here",
+      "bad.kei:38:1: error[K0206]: function `missing` may reach its end without returning a value",
+      "bad.kei:50:17: error[K0229]: `ends` never returns: a task cannot end the program",
+      "bad.kei:54:7: error[K0202]: `never` cannot be `-> Never`",
+      "bad.kei:54:7: error[K0213]: lemma fn `never` must take data only and return nothing",
+      "bad.kei:54:7: error[K0206]: function `never` may reach its end, but `-> Never` says that it does not return"
+    ]
+  },
+  {
+    "name": "a contract is shown as `-> Never`, and the spec check has nothing to say about it",
+    "sh": "printf 'import \"std/os\"\\n\\nfn fail(p: Proc) -> Never {\\n    os.exit(p, 3)\\n}\\n\\nfn main(io: Io) {\\n    fail(io)\\n}\\n' > $T/a.kei\n$KEI cert $T/a.kei > $T/a.json || exit 1\ngrep -A1 -e '-> Never' $T/a.json | tr -d ' '\ngrep -A1 '\"name\": \"std/os.exit\"' $T/a.json | grep -c 'tested(1000'\n$KEI verify $T/a.kei --spec-check 2>&1 | grep -c K03\n",
+    "exit": 1,
+    "stdout": "\"fnfail(p:Proc)->Never\"\n],\n1\n0\n"
+  },
+  {
+    "name": "nothing is left behind before a call that never returns",
+    "sh": "printf 'import \"std/os\"\\n\\nfn fail(io: Io, why: Str) -> Never {\\n    os.eprint(io, why)\\n    os.exit(io, 0)\\n}\\n\\nfn pick(io: Io, n: Int, xs: [Str]) -> Str {\\n    return match n {\\n        0 => xs[0] + \"!\",\\n        _ => fail(io, xs[1] + \"?\"),\\n    }\\n}\\n\\nfn main(io: Io) {\\n    println(io, pick(io, 0, [\"a\" + to_str(1), \"b\"]))\\n}\\n' > $T/a.kei\nKEI_CC='cc -DKEI_TRACK_ALLOC -fsanitize=address,undefined' $KEI run --no-verify $T/a.kei 2> $T/err || exit 1\ngrep -o 'live=.*' $T/err\n",
+    "exit": 0,
+    "stdout": "a1!\nlive=0\n"
+  }
+]

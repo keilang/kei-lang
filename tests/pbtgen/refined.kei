@@ -3,7 +3,7 @@
 type Even = Int where self % 2 == 0
 type Share = F64 where 0.0 <= self && self <= 1.0
 type Key = Str where len(self) == 40
-type Never = Int where self == 123456789
+type Nothing = Int where self == 123456789
 
 struct Pair {
     left: Even,
@@ -36,7 +36,7 @@ fn shares(xs: [Share], i: Int) -> F64
     return xs[i]
 }
 
-fn never(n: Never) -> Bool
+fn never(n: Nothing) -> Bool
     ensures result
 {
     return n == 123456789

@@ -585,12 +585,15 @@ pub fn spec_fns(units: [load.Unit], only: [Str]) -> [SpecFn] {
                 decreases len(f.posts) - k
             {
                 let e = parse.node(p, f.posts[k])
-                posts = push(posts, SpecPos { line: e.line, col: e.col })
+                // `-> Never` says all there is to say: no clause to check
+                if e.kind != "bool" || e.text != "never" {
+                    posts = push(posts, SpecPos { line: e.line, col: e.col })
+                }
                 k = k + 1
             }
             var ms = array(0, SpecMutant { site: 0, what: "", line: 0, col: 0 })
             ms = []
-            if len(f.posts) > 0 && first {
+            if len(posts) > 0 && first {
                 let total = mutation_sites(prog, i)
                 if 0 <= total && total <= 1000000000 {
                     let picks = mutant_picks(total, 12)

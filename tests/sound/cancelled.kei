@@ -4,7 +4,7 @@
 // after every `await` (ADR 0105). The contracts of the `wrong_` functions are
 // false.
 
-type Never = Int where self != self
+type Nothing = Int where self != self
 
 // no memory holds so many elements
 fn full(n: Int) -> Int
@@ -18,7 +18,7 @@ fn full_once(n: Int) -> Int {
     return full(n)
 }
 
-fn never(n: Int) -> Never {
+fn never(n: Int) -> Nothing {
     let m = full(n)
     return m
 }

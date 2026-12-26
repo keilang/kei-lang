@@ -1598,7 +1598,7 @@ fn spec_notes(reps: [SpecRep], units: [load.Unit]) -> [Note] {
             ns = push(ns, note(load.Diag { code: "K0304", file: file, line: f.line, col: f.col, msg: "the `requires` of `" + f.name + "` admit no input: every proof about it is vacuous", hint: "the preconditions contradict each other or the parameter types; remove or fix the contradiction", reason: "" }))
         }
         if x.unsatisfiable {
-            var n = note(load.Diag { code: "K0308", file: file, line: f.line, col: f.col, msg: "the `ensures` of `" + f.name + "` can never be met: a call to it never returns, so the code after each call is proved vacuously", hint: "a function that may return must promise something it can deliver; if it truly never returns, keep the code after its calls trivial, since nothing there is checked", reason: "" })
+            var n = note(load.Diag { code: "K0308", file: file, line: f.line, col: f.col, msg: "the `ensures` of `" + f.name + "` can never be met: a call to it never returns, so the code after each call is proved vacuously", hint: "a function that may return must promise something it can deliver; if it truly never returns, make its result `-> Never` and drop the `ensures`", reason: "" })
             n.severity = "warning"
             ns = push(ns, n)
         }

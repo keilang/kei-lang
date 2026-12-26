@@ -1544,6 +1544,31 @@ fn unused_fns(units: [load.Unit], gs: [Gen], seen: [Str]) -> [Str] {
     return out
 }
 
+// `fn f(..) -> Never` returns nothing and promises `false`, written `never`
+// so that it is told from an `ensures` of the source: what follows a call is
+// never reached, and the prover may take it so. That each path of f ends the
+// program is checked by compiler/check.
+fn lower_nevers(inout p: parse.P) {
+    for d in p.decls {
+        let f = parse.node(p, d)
+        if f.kind == "fn" && len(f.kids) > 3 {
+            let ret = parse.node(p, f.kids[1])
+            let posts = parse.node(p, f.kids[3])
+            if ret.kind == "ty" && ret.text == "Never" && len(p.nodes) < 1000000000 {
+                var no = ret
+                no.kind = "bool"
+                no.text = "never"
+                let k = len(p.nodes)
+                p.nodes = push(p.nodes, no)
+                if 0 <= f.kids[1] && f.kids[1] < k && 0 <= f.kids[3] && f.kids[3] < k {
+                    p.nodes[f.kids[1]].text = "()"
+                    p.nodes[f.kids[3]].kids = push(posts.kids, k)
+                }
+            }
+        }
+    }
+}
+
 // Monomorphize a checked program. `ann_u`, `ann_k` and `ann_t` are the
 // instance names the checker chose for nodes (unit, node, name).
 pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mono {
@@ -1572,6 +1597,7 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
         var p = take(&units, u)
         erase_secrets(&p)
         flatten(&p, ks[u], ts[u])
+        lower_nevers(&p)
         lower_spawns(&p)
         lift_tries(&p)
         lower_inouts(&p)

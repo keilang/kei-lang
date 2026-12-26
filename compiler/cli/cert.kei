@@ -681,7 +681,7 @@ fn contract_json(io: Io, g: Prog, tab: index.Index, i: Int) -> json.Json
         ctext = contract_only(g, d)
     }
     var cs = [member("requires", json.int(clause_count(g.c, sx_kid(g.c, d.node, 6))))]
-    cs = push(cs, member("ensures", json.int(clause_count(g.c, sx_kid(g.c, d.node, 7)))))
+    cs = push(cs, member("ensures", json.int(if never_returns(g.c, d.node) { 0 } else { clause_count(g.c, sx_kid(g.c, d.node, 7)) })))
     cs = push(cs, member("hash", text(contract_hash(g.c, d))))
     cs = push(cs, member("text", texts_json(ctext)))
     cs = push(cs, member("uses", texts_json(contract_uses(g, tab, i))))
@@ -1776,6 +1776,9 @@ fn untestable(c: Core, k: Int) -> Str {
     if outside {
         return "takes a capability that acts outside the process (files, network, console, processes)"
     }
+    if never_returns(c, k) {
+        return "ends the program"
+    }
     if caps && sx_word(c, k, 5) == "()" {
         return "only waits and returns nothing to check"
     }
@@ -1913,7 +1916,7 @@ fn unmeetable_asked(g: Prog) -> UnmeetableAsked {
         decreases len(g.decls) - i
     {
         let d = g.decls[i]
-        if d.what == "fn" && d.kind == "extern" && clause_count(g.c, sx_kid(g.c, d.node, 7)) > 0 {
+        if d.what == "fn" && d.kind == "extern" && clause_count(g.c, sx_kid(g.c, d.node, 7)) > 0 && !never_returns(g.c, d.node) {
             names = push(names, d.name)
             probes = push(probes, Probe { fi: i, kind: 3, k: 0, item: "unsatisfiable:0:" + d.name })
         }

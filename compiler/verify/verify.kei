@@ -4193,7 +4193,8 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         return t2(int_lit(n.num), "Int")
     }
     if n.kind == "bool" {
-        return t2(n.text, "Bool")
+        // `never` is what a function that does not return promises
+        return t2(if n.text == "true" { "true" } else { "false" }, "Bool")
     }
     if n.kind == "str" {
         let t = str_lit_term(&g, n.text)
@@ -4286,6 +4287,7 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         let sx = eval(&g, u, kid(n, 0), env, &assume, inspec, fuel - 1)
         let e = enum_of(g.prog, tbase(g.prog, sx.ty))
         var conds = array(0, "")
+        var taken = array(0, "")
         var vals = array(0, "")
         var out_ty = "Int"
         var j = 1
@@ -4304,9 +4306,14 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             let from = len(inner)
             let v = eval(&g, u, kid(arm, 1), pt.env, &inner, inspec, fuel - 1)
             lift_guarded(&g, &assume, pt.cond, inner, from)
-            out_ty = v.ty
+            // a call that never returns gives no value, and what it promises,
+            // `false`, says that its arm is not taken
+            if v.ty != "()" {
+                out_ty = v.ty
+                taken = push(taken, pt.cond)
+                vals = push(vals, v.t)
+            }
             conds = push(conds, pt.cond)
-            vals = push(vals, v.t)
             j = j + 1
         }
         if len(vals) == 0 {
@@ -4318,8 +4325,8 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             invariant m < len(vals)
             decreases m + 1
         {
-            if m < len(conds) {
-                t = "(ite " + conds[m] + " " + vals[m] + " " + t + ")"
+            if m < len(taken) {
+                t = "(ite " + taken[m] + " " + vals[m] + " " + t + ")"
             }
             m = m - 1
         }

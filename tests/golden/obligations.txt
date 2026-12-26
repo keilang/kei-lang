@@ -152,11 +152,11 @@ fn main
   `args` satisfies its type 98:5
   `args` satisfies its type 98:5
   precondition of `std/os.exit` 103:17
-  argument `o` of `std/core.unwrap_or<Depth>` satisfies its type 106:37
-  argument `o` of `std/core.unwrap_or<Depth>` satisfies its type 106:37
-  argument `d` of `std/core.unwrap_or<Depth>` satisfies its type 106:37
-  argument `d` of `std/core.unwrap_or<Depth>` satisfies its type 106:37
-  precondition of `walk` 106:21
+  argument `o` of `std/core.unwrap_or<Depth>` satisfies its type 105:37
+  argument `o` of `std/core.unwrap_or<Depth>` satisfies its type 105:37
+  argument `d` of `std/core.unwrap_or<Depth>` satisfies its type 105:37
+  argument `d` of `std/core.unwrap_or<Depth>` satisfies its type 105:37
+  precondition of `walk` 105:21
 fn Args$json
   array length is non-negative 19:1
   argument `x` of `std/json.with_option<Depth>` satisfies its type 19:1
@@ -1361,10 +1361,10 @@ fn count
   postcondition 14:26
 fn main
   precondition of `std/os.exit` 45:9
-  array index in bounds 48:32
-  array index in bounds 51:102
-  array index in bounds 54:40
-  precondition of `std/os.exit` 55:13
+  array index in bounds 47:32
+  array index in bounds 50:102
+  array index in bounds 53:40
+  precondition of `std/os.exit` 54:13
 == examples/webserver
 fn escape
   loop invariant on entry 24:26
@@ -1517,5 +1517,5 @@ fn main
   array index in bounds 134:43
   array index in bounds 134:64
   precondition of `std/os.exit` 138:17
-  precondition of `std/http.listen` 143:15
-  precondition of `std/os.exit` 162:9
+  precondition of `std/http.listen` 142:15
+  precondition of `std/os.exit` 161:9
