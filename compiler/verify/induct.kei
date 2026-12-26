@@ -186,7 +186,7 @@ fn induction_verdicts(proc: Proc, inout solver: Solver, prog: Prog, pi: Int, tim
         var status = "open"
         let x = with_step_ensures(prog, at.unit, fi, invs, fields, s == 0, n.line, n.col)
         if x.ok {
-            let vs = verdict(proc, &solver, x.prog, [x.fi], timeout)
+            let vs = verdict(proc, &solver, x.prog, [x.fi], timeout, false)
             if proved_verdict(vs) {
                 status = "proved"
             }

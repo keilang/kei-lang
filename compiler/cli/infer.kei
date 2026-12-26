@@ -1352,6 +1352,10 @@ fn candidates(d: Decls, f: Int, site: Site, traced: Bool) -> [Ex] {
             if i != j && (terms[i].changes || terms[j].changes) && (i < nvars || j < nvars) {
                 out = push(out, t_bin("<=", terms[i].text, terms[j].text))
             }
+            // an index of a sequence
+            if i < len(ints) && len(ints) <= j && j < nvars && (terms[i].changes || terms[j].changes) {
+                out = push(out, t_bin("<", terms[i].text, terms[j].text))
+            }
             j = j + 1
         }
         i = i + 1
@@ -2171,11 +2175,13 @@ fn no_attempt() -> Attempt {
     return Attempt { ok: false, bad: array(0, 0), other: 0 }
 }
 
-fn attempt(io: Io, p: Prover, cands: [Cand], chosen: [Int]) -> Attempt {
+// The proof with the chosen candidates. `quick`: what the solver does not
+// prove at once counts as refuted or failing.
+fn attempt(io: Io, p: Prover, cands: [Cand], chosen: [Int], quick: Bool) -> Attempt {
     if !p.ok {
         return no_attempt()
     }
-    var req = "?inv\t" + p.name
+    var req = (if quick { "?quick\t" } else { "?inv\t" }) + p.name
     var i = 0
     while i < len(chosen)
         invariant 0 <= i
@@ -2232,7 +2238,7 @@ fn attempt(io: Io, p: Prover, cands: [Cand], chosen: [Int]) -> Attempt {
 }
 
 // Drop refuted candidates until the rest hold together: the survivors, and
-// the number of other failing obligations with them.
+// the number of other obligations not proved at once with them.
 struct Held {
     ok: Bool,
     alive: [Int],
@@ -2249,7 +2255,7 @@ fn houdini(io: Io, p: Prover, cands: [Cand], start: [Int], deadline: Int) -> Hel
         if time.monotonic_millis(io) > deadline {
             return Held { ok: false, alive: alive, other: 0 }
         }
-        let a = attempt(io, p, cands, alive)
+        let a = attempt(io, p, cands, alive, true)
         if !a.ok {
             return Held { ok: false, alive: alive, other: 0 }
         }
@@ -2428,10 +2434,6 @@ fn suggest_with(io: Io, p: Prover, cands: [Cand], failures: Int, deadline: Int) 
     if len(alive) == 0 {
         return no_suggestion()
     }
-    let proves = other == 0
-    if !proves && other >= failures {
-        return no_suggestion()
-    }
     // keep a small set that reads well: try dropping each candidate, the
     // most complex first, so that simple bounds stay when they suffice. A
     // candidate goes only if the rest still hold together and leave no
@@ -2457,12 +2459,23 @@ fn suggest_with(io: Io, p: Prover, cands: [Cand], failures: Int, deadline: Int) 
                 }
                 r = r + 1
             }
-            let a = attempt(io, p, cands, rest)
+            let a = attempt(io, p, cands, rest, true)
             if a.ok && len(a.bad) == 0 && a.other <= other {
                 alive = rest
             }
             o = o + 1
         }
+    }
+    // what is left may only need a longer search
+    if other > 0 && time.monotonic_millis(io) <= deadline {
+        let a = attempt(io, p, cands, alive, false)
+        if a.ok && len(a.bad) == 0 && a.other < other {
+            other = a.other
+        }
+    }
+    let proves = other == 0
+    if !proves && other >= failures {
+        return no_suggestion()
     }
     let sorted = by_site(cands, alive)
     var sites_out = array(0, Pos { line: 0, col: 0 })

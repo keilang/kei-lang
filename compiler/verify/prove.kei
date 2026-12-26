@@ -251,12 +251,14 @@ fn tried_all(out: Str) -> Bool {
 
 // How far a query has come: what the solver wrote for it, whether it is
 // likely to have a counterexample that the solver cannot confirm, the values
-// that this one would have, and whether the query was asked only briefly
-// because another one of its function failed.
-struct Answer { out: Str, doubtful: Bool, suspect: Str, brief: Bool }
+// that this one would have, whether every way was tried without an answer, and
+// whether the query was asked only briefly because another one of its function
+// failed.
+struct Answer { out: Str, doubtful: Bool, suspect: Str, spent: Bool, brief: Bool }
 
 // Which of the jobs cannot be proved any more: one of the queries for it has
-// an answer other than a proof, or none and likely a counterexample.
+// an answer other than a proof, or none after every way or with a likely
+// counterexample.
 fn failing(jobs: [Job], qs: [Query], answers: [Answer]) -> [Bool]
     ensures len(result) == len(jobs)
 {
@@ -267,7 +269,7 @@ fn failing(jobs: [Job], qs: [Query], answers: [Answer]) -> [Bool]
         let j = qs[k].j
         if k < len(answers) && 0 <= j && j < len(failed) {
             let a = answers[k]
-            if (a.doubtful || settled(a.out)) && first_answer(a.out) != "unsat" {
+            if (a.doubtful || a.spent || settled(a.out)) && first_answer(a.out) != "unsat" {
                 failed[j] = true
             }
         }
@@ -275,49 +277,106 @@ fn failing(jobs: [Job], qs: [Query], answers: [Answer]) -> [Bool]
     return failed
 }
 
-// The answers to the queries qs, each asked in one way after another until it
-// is settled. A search for models that tried all it could has found one in
-// which the goal is false, as far as it can tell: no longer search is worth
-// its time after that. The function has to change then, as it does after a
-// counterexample, so its other queries are not searched for long either.
-fn exact_answers(proc: Proc, inout solver: Solver, jobs: [Job], qs: [Query], timeout: Int) -> [Answer] {
+// Asks for the queries of qs that `asked` names and that are not settled, in the
+// w-th way, and notes in the answers what the solver says.
+fn ask_way(proc: Proc, inout solver: Solver, jobs: [Job], qs: [Query], asked: [Bool], w: Int, timeout: Int, inout answers: [Answer]) {
     let ws = ways()
-    var answers = array(len(qs), Answer { out: "", doubtful: false, suspect: "", brief: false })
-    for w in 0..len(ws) {
-        let way = ws[w]
-        let failed = failing(jobs, qs, answers)
-        var script = ""
-        for k in 0..len(qs) {
-            let q = qs[k]
-            if k < len(answers) && !settled(answers[k].out) && 0 <= q.j && q.j < len(jobs) && 1 <= way.share && way.share <= 100 {
-                if way.share > 1 && failed[q.j] {
-                    answers[k].brief = !answers[k].doubtful
-                } else {
-                    let asked = question(jobs[q.j], q, way, w, timeout)
-                    if asked != "" {
-                        script = script + marker("@@Q", k) + asked
-                    }
-                }
+    if w < 0 || w >= len(ws) {
+        return
+    }
+    let way = ws[w]
+    var script = ""
+    for k in 0..len(qs) {
+        let q = qs[k]
+        if k < len(asked) && asked[k] && k < len(answers) && !settled(answers[k].out) && 0 <= q.j && q.j < len(jobs)
+            && 1 <= way.share && way.share <= 100
+        {
+            let text = question(jobs[q.j], q, way, w, timeout)
+            if text != "" {
+                script = script + marker("@@Q", k) + text
             }
         }
-        if script != "" {
-            let out = ask_solver(proc, &solver, script)
-            let segs = segments(out, "@@Q", len(qs))
-            for k in 0..len(segs) {
-                if k < len(answers) && segs[k] != "" {
-                    if way.by == Models && tried_all(segs[k]) {
-                        if !answers[k].doubtful {
-                            answers[k].suspect = values_text(segs[k])
-                        }
-                        answers[k].doubtful = true
-                    }
-                    // without some of the facts, only a proof says anything
-                    if way.by != First || first_answer(segs[k]) == "unsat" {
-                        answers[k].out = segs[k]
-                    }
+    }
+    if script == "" {
+        return
+    }
+    let out = ask_solver(proc, &solver, script)
+    let segs = segments(out, "@@Q", len(qs))
+    for k in 0..len(segs) {
+        if k < len(answers) && segs[k] != "" {
+            if way.by == Models && tried_all(segs[k]) {
+                if !answers[k].doubtful {
+                    answers[k].suspect = values_text(segs[k])
                 }
+                answers[k].doubtful = true
+            }
+            // without some of the facts, only a proof says anything
+            if way.by != First || first_answer(segs[k]) == "unsat" {
+                answers[k].out = segs[k]
             }
         }
+    }
+}
+
+// The answers to the queries qs, each asked in one way after another until it
+// is settled: first all of them in the ways that take little, then, unless
+// `quick`, one query of each function at a time in the others. A function
+// with a query that no way settles is not proved, whatever the solver would
+// say of its other queries, so these are not searched for long: the function
+// has to change first. Nor is one with a counterexample, or one for which a
+// search for models tried all it could: that has found a model in which the
+// goal is false, as far as it can tell.
+fn exact_answers(proc: Proc, inout solver: Solver, jobs: [Job], qs: [Query], timeout: Int, quick: Bool) -> [Answer] {
+    let ws = ways()
+    var answers = array(len(qs), Answer { out: "", doubtful: false, suspect: "", spent: false, brief: false })
+    var long = 0
+    while long < len(ws) && ws[long].share <= 1
+        invariant 0 <= long && long <= len(ws)
+        decreases len(ws) - long
+    {
+        ask_way(proc, &solver, jobs, qs, array(len(qs), true), long, timeout, &answers)
+        long = long + 1
+    }
+    for round in 0..len(qs) {
+        // the next query of each function that may still be proved
+        var next = array(len(qs), false)
+        var busy = failing(jobs, qs, answers)
+        var any = false
+        for k in 0..len(qs)
+            invariant len(next) == len(qs)
+        {
+            let j = qs[k].j
+            if !quick && k < len(answers) && !settled(answers[k].out) && 0 <= j && j < len(busy) && !busy[j] {
+                next[k] = true
+                busy[j] = true
+                any = true
+            }
+        }
+        if !any {
+            break
+        }
+        for w in long..len(ws)
+            invariant len(next) == len(qs)
+        {
+            ask_way(proc, &solver, jobs, qs, next, w, timeout, &answers)
+            let failed = failing(jobs, qs, answers)
+            for k in 0..len(qs)
+                invariant len(next) == len(qs)
+            {
+                let j = qs[k].j
+                next[k] = next[k] && 0 <= j && j < len(failed) && !failed[j]
+            }
+        }
+        for k in 0..len(qs)
+            invariant len(next) == len(qs)
+        {
+            if next[k] && k < len(answers) && !settled(answers[k].out) {
+                answers[k].spent = true
+            }
+        }
+    }
+    for k in 0..len(answers) {
+        answers[k].brief = !settled(answers[k].out) && !answers[k].doubtful && !answers[k].spent
     }
     return answers
 }
@@ -369,8 +428,9 @@ fn fast_script(jobs: [Job], timeout: Int) -> Str {
 
 // The verdicts on the functions fis, in order: each function's fast pass, then
 // exact queries for the obligations it leaves open. The scripts of all the
-// functions go to the solver together.
-fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: Int) -> [Str] {
+// functions go to the solver together. `quick`: only in the ways that take
+// little, as the search for loop invariants asks.
+fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: Int, quick: Bool) -> [Str] {
     var jobs = array(0, Job { name: "", kind: "", g: new_gen(prog), p: no_pruning(), st: array(0, ""), context: "", fp: false })
     var sizes = ""
     var k = 0
@@ -471,7 +531,7 @@ fn verdict(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], timeout: In
         jobs[j].fp = context != "" && uses_fp(g)
         j = j + 1
     }
-    let answers = exact_answers(proc, &solver, jobs, qs, timeout)
+    let answers = exact_answers(proc, &solver, jobs, qs, timeout, quick)
     // an example's assertion the contracts leave open: do they allow it at all?
     var ex = ""
     var k2 = 0
@@ -1198,11 +1258,13 @@ pub fn serve(io: Io, z3: Str, units: [load.Unit], timeout: Int) {
                         prog.seed = seed
                     }
                     os.print(io, "@@end\n")
-                } else if starts(l, "?inv\t") {
+                } else if starts(l, "?inv\t") || starts(l, "?quick\t") {
                     // a function with candidate loop invariants added
-                    let x = with_invariants(prog, split_tabs(substr(l, 5, len(l))))
+                    let quick = starts(l, "?quick\t")
+                    let items = split_tabs(substr(l, if quick { 7 } else { 5 }, len(l)))
+                    let x = with_invariants(prog, items)
                     if x.ok {
-                        let vs = verdict(io, &solver, x.prog, [x.fi], timeout)
+                        let vs = verdict(io, &solver, x.prog, [x.fi], timeout, quick)
                         os.print(io, join_all(vs) + "@@end\n")
                     } else {
                         os.print(io, "@@end\n")
@@ -1218,7 +1280,7 @@ pub fn serve(io: Io, z3: Str, units: [load.Unit], timeout: Int) {
                     os.print(io, pv + "@@end\n")
                 } else {
                     let fis = requested(prog, l)
-                    let vs = verdict(io, &solver, prog, fis, timeout)
+                    let vs = verdict(io, &solver, prog, fis, timeout, false)
                     os.print(io, join_all(vs) + "@@end\n")
                 }
             }
@@ -1642,7 +1704,7 @@ fn prove_part(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], t: Int, 
     {
         batch = push(batch, fis[i])
         if len(batch) == 16 {
-            let vs = verdict(proc, &solver, prog, batch, timeout)
+            let vs = verdict(proc, &solver, prog, batch, timeout, false)
             out = append_strs_to(out, vs)
             batch = array(0, 0)
         }
@@ -1653,7 +1715,7 @@ fn prove_part(proc: Proc, inout solver: Solver, prog: Prog, fis: [Int], t: Int, 
         }
     }
     if len(batch) > 0 {
-        let vs = verdict(proc, &solver, prog, batch, timeout)
+        let vs = verdict(proc, &solver, prog, batch, timeout, false)
         out = append_strs_to(out, vs)
     }
     return out
