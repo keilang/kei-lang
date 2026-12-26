@@ -1393,10 +1393,7 @@ fn expr_of(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
     let ln = n.line
     let x = kid(n, 0)
     if n.kind == "int" {
-        if n.num == -9223372036854775808 {
-            return ce("INT64_MIN", "Int")
-        }
-        return ce("INT64_C(" + to_str(n.num) + ")", "Int")
+        return ce(int_c(n.num), "Int")
     }
     if n.kind == "float" {
         return ce("(" + verify.float_text(n.text) + ")", "F64")
@@ -1405,7 +1402,7 @@ fn expr_of(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         return ce(n.text, "Bool")
     }
     if n.kind == "str" {
-        return ce("KEI_LIT(" + c_str(n.text) + ", " + to_str(len(n.text)) + ")", "Str")
+        return ce(str_c(n.text), "Str")
     }
     if n.kind == "var" {
         if !in_scope(g, n.text) && variant_enum(g.prog, n.text) >= 0 {
@@ -1701,12 +1698,41 @@ fn expr_of(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
     return ce("0", "Int")
 }
 
+// A number and a string of the program in C.
+fn int_c(v: Int) -> Str {
+    return if v == -9223372036854775808 { "INT64_MIN" } else { "INT64_C(" + to_str(v) + ")" }
+}
+
+fn str_c(s: Str) -> Str {
+    return "KEI_LIT(" + c_str(s) + ", " + to_str(len(s)) + ")"
+}
+
 // Condition and bindings (name, type, C source) of a pattern over `m`.
 struct Pat { cond: Str, binds: Frame, srcs: [Str] }
 
 fn pattern(g: Cg, ei: Int, pk: Int, m: Str) -> Pat {
     let p = nd(g, pk)
+    if p.kind != "alt" {
+        return one_pattern(g, ei, pk, m)
+    }
+    var cond = ""
+    for i in 0..len(p.kids) {
+        cond = cond + (if i > 0 { " || " } else { "" }) + one_pattern(g, ei, p.kids[i], m).cond
+    }
+    return Pat { cond: cond, binds: frame(), srcs: [] }
+}
+
+fn one_pattern(g: Cg, ei: Int, pk: Int, m: Str) -> Pat {
+    let p = nd(g, pk)
     var out = Pat { cond: "1", binds: frame(), srcs: array(0, "") }
+    if p.kind == "int" {
+        out.cond = m + " == " + int_c(p.num)
+        return out
+    }
+    if p.kind == "str" {
+        out.cond = "kei_str_eq(" + m + ", " + str_c(p.text) + ")"
+        return out
+    }
     // a match on Bool
     if p.kind == "pat" && ei < 0 && p.text == "true" {
         out.cond = m
@@ -2513,7 +2539,7 @@ fn reads_target(g: Cg, k: Int, p: Place, fuel: Int) -> Bool
     if (n.kind == "var" || n.kind == "inout") && n.text == p.root {
         return true
     }
-    if n.kind == "pat" || n.kind == "bind" || n.kind == "wild" {
+    if n.kind == "pat" || n.kind == "bind" || n.kind == "wild" || n.kind == "alt" {
         return false
     }
     for c in n.kids {

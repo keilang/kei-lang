@@ -1,0 +1,26 @@
+// Each function breaks its contract for one value of its patterns.
+fn number(n: Int) -> Int
+    ensures result >= 0
+{
+    return match n { -5 | 7 => -1, _ => 1 }
+}
+
+fn text(s: Str) -> Int
+    ensures result == 1
+{
+    match s {
+        "ab" => { return 0 }
+        _ => { return 1 }
+    }
+}
+
+// the arm of `_` is not reached with a value that has its own arm
+fn rest(s: Str) -> Bool
+    ensures s == "get" ==> result
+{
+    return match s { "get" | "put" => true, _ => false }
+}
+
+fn main(io: Io) {
+    println(io, to_str(number(1) + text("")) + to_str(rest("x")))
+}

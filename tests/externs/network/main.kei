@@ -266,6 +266,10 @@ fn poll(io: Io, es: [End], inout d: Dice) -> Step {
         if found == due {
             return Step { es: out, did: "wait", ok: true }
         }
+        if found > 0 {
+            // `wait` returns at once with what has come: give the rest time
+            time.sleep_millis(io, 10)
+        }
         tries = tries + 1
     }
     return Step { es: out, did: "wait: no event for bytes that came", ok: false }

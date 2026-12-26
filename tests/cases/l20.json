@@ -1,0 +1,60 @@
+[
+  {
+    "name": "a match on numbers, characters and strings, and `|` between patterns",
+    "args": ["run", "tests/l20/ok.kei", "--strict"],
+    "exit": 0,
+    "stdout": "1230\n120\nneg zero pos min ?\nfalse true\npage 1, none: /\n"
+  },
+  {
+    "name": "its functions are tested, and the unchecked code gives the same results",
+    "args": ["test", "tests/l20/ok.kei", "--erased", "-n", "200"],
+    "exit": 0
+  },
+  {
+    "name": "a string that is matched is released once",
+    "sh": "KEI_CC='cc -DKEI_TRACK_ALLOC -fsanitize=address,undefined' $KEI run --no-verify tests/l20/ok.kei > $T/out 2> $T/err || exit 1\ntail -1 $T/out\ngrep -o 'live=.*' $T/err\n",
+    "exit": 0,
+    "stdout": "page 1, none: /\nlive=0\n"
+  },
+  {
+    "name": "a contract that fails for a value of a pattern is refuted",
+    "args": ["verify", "tests/l20/wrong.kei"],
+    "exit": 1,
+    "stderr_has": [
+      "wrong.kei:3:20: error[K0301]: in `number`: cannot prove postcondition for the `return` on line 5",
+      "wrong.kei:9:20: error[K0301]: in `text`: cannot prove postcondition for the `return` on line 12"
+    ],
+    "stderr_lacks": ["in `rest`"]
+  },
+  {
+    "name": "the misuses of a value in a pattern are told apart",
+    "args": ["check", "tests/l20/bad.kei"],
+    "exit": 1,
+    "stderr_has": [
+      "bad.kei:3:30: error[K0214]: non-exhaustive match on Int: needs `_`",
+      "bad.kei:4:49: error[K0214]: the value 43 is matched more than once",
+      "bad.kei:5:40: error[K0202]: this pattern is a Str, but the match is on Int",
+      "bad.kei:6:40: error[K0201]: a match on Str takes values and `_`, found `x`",
+      "bad.kei:7:41: error[K0202]: this pattern is an Int, but the match is on Op",
+      "bad.kei:8:41: error[K0204]: a pattern with `|` cannot name a field, found `x`",
+      "bad.kei:9:36: error[K0202]: can only match on an enum, Bool, Int or Str, found F64",
+      "bad.kei:10:44: error[K0241]: a secret value decides a branch of a `match`",
+      "bad.kei:11:30: error[K0214]: variant `Add` is matched more than once"
+    ]
+  },
+  {
+    "name": "a pattern that is no literal is a syntax error",
+    "sh": "printf 'fn f(x: F64) -> Int { return match x { 1.5 => 1, _ => 0 } }\\n' > $T/a.kei\nprintf 'fn f(x: Str) -> Int { return match x { -\"a\" => 1, _ => 0 } }\\n' > $T/b.kei\n$KEI check $T/a.kei\n$KEI check $T/b.kei\n",
+    "exit": 1,
+    "stderr_has": [
+      "error[K0110]: a decimal number cannot be a pattern; compare it with `if`",
+      "error[K0110]: expected a number after `-` in a pattern"
+    ]
+  },
+  {
+    "name": "a review shows the values as written",
+    "sh": "printf 'fn f(x: Int) -> Int\\n    ensures match x { 97 | 98 => result == 1, -3 => result == 2, _ => true }\\n{\\n    return match x { 97 | 98 => 1, -3 => 2, _ => 0 }\\n}\\n' > $T/a.kei\n$KEI cert $T/a.kei\n",
+    "exit": 0,
+    "stdout_has": ["ensures match x { 97 | 98 => result == 1, -3 => result == 2, _ => true }"]
+  }
+]

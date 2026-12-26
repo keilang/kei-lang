@@ -499,6 +499,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **L17** Arrays of arrays: `[[Int]]` needs no struct around the rows. `g[y][x] = v` changes one cell in place, and a refinement as in `[[Nat]]` holds at every level
 - [x] **L18** a place inside a variable can be passed to an `inout` parameter, as in `count(&r.paths, p)`; it is changed where it is, and nothing is copied unless it is shared
 - [x] **L19** `?` can stand inside an expression, as in `Ok(Point { x: read(a)?, y: read(b)? })`, and the other arguments can read the variable that a call changes, as in `put(&m, k, size(m))`
+- [x] **L20** `match op { '+' | '-' => 1, _ => 0 }`: a `match` can name numbers, characters and strings, and naming a value twice is an error
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D18** a forgotten `import` is named in the error and `kei fix` adds it; a call written as a method, `xs.len()`, becomes `len(xs)`

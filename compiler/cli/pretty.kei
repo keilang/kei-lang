@@ -393,8 +393,23 @@ fn pat_name(c: Core, k: Int) -> Str {
 
 fn pat(c: Core, k: Int) -> Str {
     let n = sx_at(c, k)
+    if n.atom || sx_head(c, k) != "|" {
+        return one_pat(c, k)
+    }
+    var o = ""
+    for i in 1..len(n.kids) {
+        o = o + (if i > 1 { " | " } else { "" }) + one_pat(c, n.kids[i])
+    }
+    return o
+}
+
+fn one_pat(c: Core, k: Int) -> Str {
+    let n = sx_at(c, k)
     if n.atom {
         return "_"
+    }
+    if sx_head(c, k) == "=" {
+        return sx_text(c, sx_kid(c, k, 1))
     }
     if len(n.kids) <= 1 {
         return short(sx_head(c, k))

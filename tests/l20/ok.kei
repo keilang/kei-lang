@@ -1,0 +1,59 @@
+enum Op { Add, Sub, Num(Int), Neg(Int) }
+
+fn prec(op: Int) -> Int
+    ensures 0 <= result && result <= 3
+    ensures op == '*' ==> result == 2
+{
+    return match op {
+        '+' | '-' => 1,
+        '*' | '/' => 2,
+        '^' => 3,
+        _ => 0,
+    }
+}
+
+spec fn code(s: Str) -> Int {
+    return match s { "get" => 1, "put" | "post" => 2, _ => 0 }
+}
+
+fn verb(s: Str) -> Int
+    ensures result == code(s)
+{
+    match s + "" {
+        "get" => { return 1 }
+        "put" => { return 2 }
+        "post" => { return 2 }
+        _ => {}
+    }
+    return 0
+}
+
+fn small(op: Op) -> Bool
+    ensures result == (op is Add || op is Sub)
+{
+    match op {
+        Add | Sub => { return true }
+        Num(_) | Neg(_) => { return false }
+    }
+}
+
+fn sign(n: Int) -> Str {
+    return match n { -1 => "neg", 0 => "zero", 1 => "pos", -9223372036854775808 => "min", _ => "?" }
+}
+
+// A string that nothing else holds is released after the arm.
+fn kind(path: Str, n: Int) -> Str {
+    match path + to_str(n) {
+        "/1" | "/2" => { return "page " + to_str(n) }
+        "/" => { return "root" }
+        _ => { return "none: " + path }
+    }
+}
+
+fn main(io: Io) {
+    println(io, to_str(prec('+')) + to_str(prec('/')) + to_str(prec('^')) + to_str(prec('x')))
+    println(io, to_str(verb("get")) + to_str(verb("post")) + to_str(verb("")))
+    println(io, sign(-1) + " " + sign(0) + " " + sign(1) + " " + sign(-9223372036854775808) + " " + sign(5))
+    println(io, to_str(small(Num(1))) + " " + to_str(small(Sub)))
+    println(io, kind("/", 1) + ", " + kind("/", 3))
+}

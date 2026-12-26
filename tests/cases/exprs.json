@@ -5,6 +5,6 @@
   {"name": "a review shows an if expression as written", "args": ["cert", "tests/exprs/ok.kei"], "stdout_has": ["ensures result == if b { 1 } else { 0 }"]},
   {"name": "an if expression needs both branches", "sh": "printf 'fn f(x: Int) -> Int {\\n    return if x > 0 { 1 }\\n}\\n\\nfn main() {}\\n' > $T/noelse.kei\nexec $KEI check $T/noelse.kei", "exit": 1, "stderr_has": ["error[K0110]", "an `if` expression needs both branches"]},
   {"name": "expression mistake: err2.kei", "args": ["check", "tests/exprs/err2.kei"], "exit": 1, "stderr_has": ["error[K0214]", "non-exhaustive match on Bool"]},
-  {"name": "expression mistake: err3.kei", "args": ["check", "tests/exprs/err3.kei"], "exit": 1, "stderr_has": ["error[K0202]", "can only match on an enum or Bool, found Int"]},
+  {"name": "expression mistake: err3.kei", "args": ["check", "tests/exprs/err3.kei"], "exit": 1, "stderr_has": ["error[K0201]", "a match on Int takes values and `_`, found `true`"]},
   {"name": "expression mistake: err4.kei", "args": ["check", "tests/exprs/err4.kei"], "exit": 1, "stderr_has": ["error[K0202]", "empty array literal has no element type"]}
 ]

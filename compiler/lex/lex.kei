@@ -328,7 +328,7 @@ pub fn symbol_len(s: Str, i: Int) -> Int
     if (c == '<' && d == '=') || (c == '>' && d == '=') || (c == '&' && d == '&') || (c == '|' && d == '|') || (c == '.' && d == '.') {
         return 2
     }
-    let singles = ".[](){},:=<>+-*/%!&?"
+    let singles = ".[](){},:=<>+-*/%!&?|"
     var k = 0
     while k < len(singles)
         invariant 0 <= k && k <= len(singles)
