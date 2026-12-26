@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
+v0.4.0 で実際のプログラムを書いて、つまずいた所を直した版です。v1.0 からは互換性を約束するので、その前に変えておきたい所も変えました。**互換性のない変更が 3 つあります。**（下の「変更」に、書き換え方があります）
+
+- std のマップや接続などの中身（`m.n`・`m.keys[i]` など）は、外から読めなくなった。`strmap.size(m)`・`strmap.key_at(m, i)` などを使う。
+- タスクを取り消す `scope` は、`scope s cancels { .. }` と書く。
+- std の関数 4 つの、引数・戻り値・エラーが変わった（`arrays.index_of`・`tls.write`・`http.serialize`・`fs.read_at`）。
+
+v0.4.0 の例・ベンチ・AI ベンチのプログラムのうち、もともと `kei verify --strict` に通る 122 本で確かめると、120 本がそのまま通ります。残りの 2 本は、上の変更に合わせて数行を直せば通ります。
+
+主に加わったもの:
+
+- `?` や、`&x` を渡す呼び出しを、式の途中に書ける。`match` に数・文字・文字列の値を書ける。
+- 戻らない関数の型 `Never` と、構造体の中身をパッケージの外から隠す `opaque struct` を使える。
+- `len(xs) + 1` があふれないことを、条件を足さずに証明できる。証明できない関数の `kei verify` も、早く終わる。
+- `arrays.sort` が速くなった（100 万件で 0.1 秒ほど）。
+
 ### 追加
 - `inout` の引数に、変数の中の場所を渡せるようにした（ロードマップ L18、ADR 0158）: `count(&r.paths, p)`、`raise(&t.people[i].pay, 5)`。ほかと共有していなければ、何もコピーせずにその場で書き換える
 - `std/strmap`・`std/intmap`・`std/hashmap` に `entries`・`keys`・`get_or`・`set_items` を、`std/math` に `saturating_add` を加えた（ロードマップ S17、ADR 0160）
@@ -419,6 +436,7 @@
 - 標準ライブラリ `std/math`、`std/arrays`
 - `zig cc` による静的単一バイナリとクロスコンパイル
 
+[0.5.0]: https://github.com/keilang/kei-lang/releases/tag/v0.5.0
 [0.4.0]: https://github.com/keilang/kei-lang/releases/tag/v0.4.0
 [0.3.0]: https://github.com/keilang/kei-lang/releases/tag/v0.3.0
 [0.2.0]: https://github.com/keilang/kei-lang/releases/tag/v0.2.0
