@@ -22,6 +22,7 @@ returns `Result<U, E>`, `e?` takes the value out of `Ok` and returns the
 - [`Result`](#result)
 - [`unwrap_or`](#unwrap_or)
 - [`ok_or`](#ok_or)
+- [`map_err`](#map_err)
 - [`ok`](#ok)
 - [`some_or`](#some_or)
 
@@ -113,6 +114,26 @@ pub fn ok_or<T, E>(r: Result<T, E>, d: T) -> T {
 ```
 
 The value inside `Ok`, or d.
+
+### `map_err`
+
+```kei
+pub fn map_err<T, E, F>(r: Result<T, E>, f: fn(E) -> F) -> Result<T, F>
+    requires match r { Ok(_) => true, Err(e) => pre(f, e) }
+    ensures match result {
+        Ok(x) => match r { Ok(y) => x == y, Err(_) => false },
+        Err(x) => match r { Ok(_) => false, Err(e) => x == f(e) },
+    }
+{
+    return match r {
+        Ok(x) => Ok(x),
+        Err(e) => Err(f(e)),
+    }
+}
+```
+
+The same `Ok`, or `Err` with what f makes of the error: for `?` in a function
+whose errors have another type, and to say more in one.
 
 ### `ok`
 

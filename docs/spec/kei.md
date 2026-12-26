@@ -326,7 +326,7 @@ fn lerp(a: F64, b: F64, t: Unit) -> F64
 
 ### Option, Result and `?`
 
-`e?` gives the value inside `Ok`/`Some`, and otherwise returns the `Err`/`None` from the current function, which must return a `Result` with the same error type or an `Option` (`K0225`). `?` can stand wherever a statement always computes it (`return Ok(f(a()?, b()? + 1))`): not right of `&&` or `||`, in a branch of an expression, in a function value or in the condition of a `while`. `std/core` also has `unwrap_or`, `ok_or`, `ok` and `some_or` (these need `import "std/core"`).
+`e?` gives the value inside `Ok`/`Some`, and otherwise returns the `Err`/`None` from the current function, which must return a `Result` with the same error type or an `Option` (`K0225`). `?` can stand wherever a statement always computes it (`return Ok(f(a()?, b()? + 1))`): not right of `&&` or `||`, in a branch of an expression, in a function value or in the condition of a `while`. `core.map_err(r, f)?` turns an error `e` into `f(e)` (`std/core` has it and more).
 
 ```kei
 fn digit(c: Int) -> Result<Int, Str>
@@ -385,7 +385,7 @@ fn main(io: Io) {
 
 ### Secrets
 
-A key or anything else whose value must not show in what the program does has the type `Secret<T>`, where `T` is `Int`, `Bool`, `Str` or a refinement of one (`Secret<Byte>`). Keep the secret parts of a struct or an array in `Secret` fields or elements. In code, `+`, `-`, `*`, bit operations and wrapping arithmetic (not with a secret shift amount), and `substr` and indexing at public positions give a secret result. `len` is public. A secret cannot decide `if`, `while`, `match`, `&&` or `||`, be an index or a `substr` bound, be compared or divided, or go where a public value is expected (`K0241`). A `Secret` has no `Show`, so a struct that holds one cannot declare `Show`. A public value goes where a secret is expected without a conversion.
+A key or anything else whose value must not show in what the program does has the type `Secret<T>`, where `T` is `Int`, `Bool`, `Str` or a refinement of one (`Secret<Byte>`). In code, `+`, `-`, `*`, bit operations and wrapping arithmetic (not with a secret shift amount), and `substr` and indexing at public positions give a secret result. `len` is public. A secret cannot decide `if`, `while`, `match`, `&&` or `||`, be an index or a `substr` bound, be compared or divided, or go where a public value is expected (`K0241`). A `Secret` has no `Show`, so a struct that holds one cannot declare `Show`. A public value goes where a secret is expected without a conversion.
 
 `declassify(x)` returns the value of a secret on purpose, such as a tag check's outcome. `kei cert` lists the lines of each function that does (`declassifies`), and `kei review` asks a person to read them. Specifications see the values themselves. Compare secret strings with `declassify(crypto.equal(a, b))`, which takes the same time for every input.
 
@@ -736,7 +736,7 @@ fn merge(a: Recv<Int>, b: Recv<Int>, out: Send<Int>) -> Int {
 
 ### Simulation
 
-`kei test PATH --simulate [-n N] [--seed S]` runs the package's `main` once per seed (default 1000) on a deterministic scheduler: at every channel operation, `select`, spawn, await, socket call and clock read a seeded generator picks the task that runs next. Time is virtual: it jumps to the next deadline when no task can do more than poll, so a loop that only reads the clock never ends. `std/net` is an in-memory network, and `std/rand` and `std/crypto.random` are seeded. A run fails when its exit status is not 0: 101 for a failed runtime check, 105 for a deadlock, 106 for more than 1,000,000 scheduling steps (`KEI_SIM_STEPS`), or that of `os.exit`. The smallest failing seed is `K0402` with `reproduce: kei test PATH --simulate --seed S -n 1`. Files, environment variables and `os.run` are not simulated.
+`kei test PATH --simulate [-n N] [--seed S]` runs the package's `main` once per seed (default 1000) on a deterministic scheduler: at every channel operation, `select`, spawn, await, socket call and clock read a seeded generator picks the task that runs next. Time is virtual: it jumps to the next deadline when no task can do more than poll, so a loop that only reads the clock never ends. `std/net` is an in-memory network, and `std/rand` and `std/crypto.random` are seeded. A run fails when its exit status is not 0: 101 for a failed runtime check, 105 for a deadlock, 106 for more than 1,000,000 scheduling steps (`KEI_SIM_STEPS`), or that of `os.exit`. The smallest failing seed is `K0402`, with the command that reproduces it. Files, environment variables and `os.run` are not simulated.
 
 ## Protocols
 
@@ -850,8 +850,8 @@ Bundled with the compiler; everything is proved except the calls of the OS and t
 
 | Package | Contents |
 |---|---|
-| `std/core` | `Option`, `Result` (prelude), `unwrap_or`, `ok_or`, `ok`, `some_or`; `Byte`, `U16`, `U32`, `I32`, `U64` (prelude) |
-| `std/math` | `Nat`, `abs`, `min`, `max`, `clamp`, `checked_add` (`Option<Int>`), `saturating_add`, `gcd` |
+| `std/core` | `Option`, `Result` (prelude), `unwrap_or`, `ok_or`, `ok`, `some_or`, `map_err`; `Byte`, `U16`, `U32`, `I32`, `U64` (prelude) |
+| `std/math` | `Nat`, `abs`, `min`, `max`, `clamp`, `checked_add` (`Option<Int>`), `checked_add_f64` (also `sub`, `mul`, `div`; `None`: too large), `saturating_add`, `gcd` |
 | `std/arrays` | `sorted`, `sorted_by`, `is_permutation`, `occurrences` (spec), `sort`, `sort_by_key`, `contains_spec` (spec), `contains`, `index_of` (`Option<Int>`), `fill`, `slice`, `concat`, `pop(&xs)` (takes the last element), `truncate(&xs, n)`, `map`, `filter`, `fold`, `any`, `all`, `par_map`, `count_where`, `folded` (spec) |
 | `std/strings` | `has_prefix`, `index` (`Option<Int>`), `contains`, `count`, `split`, `cut`, `join`, `trim_space`, `trim_prefix`, `fields`, `replace_all`, `to_lower`, `to_upper`, `equal_fold`, `repeat` |
 | `std/strconv` | `parse_int`, `parse_float` (strict, `Result`), `format_int`, `parse_bool`, `quote`, `unquote` |

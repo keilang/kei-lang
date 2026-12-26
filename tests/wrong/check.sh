@@ -16,7 +16,9 @@ for w in "$@"; do
     rest=${base#*.}
     fn=${rest%%.*}
     d=$(mktemp -d)
-    cp -r "std/$pkg" "$d/"
+    # under std/, where a package may use what only std can
+    mkdir "$d/std"
+    cp -r "std/$pkg" "$d/std/"
     awk -v fn="$fn" -v body="$w" '
         function put(   l) {
             while ((getline l < body) > 0) {
@@ -39,13 +41,13 @@ for w in "$@"; do
         }
         { print }
         END { if (state != 3) exit 1 }
-    ' "std/$pkg/$pkg.kei" > "$d/$pkg/$pkg.kei.new" || {
+    ' "std/$pkg/$pkg.kei" > "$d/std/$pkg/$pkg.kei.new" || {
         echo "$w: no function \`$fn\` in std/$pkg"
         status=1
         continue
     }
-    mv "$d/$pkg/$pkg.kei.new" "$d/$pkg/$pkg.kei"
-    out=$("$kei" verify "$d/$pkg" --no-replay --no-suggest 2>&1)
+    mv "$d/std/$pkg/$pkg.kei.new" "$d/std/$pkg/$pkg.kei"
+    out=$("$kei" verify "$d/std/$pkg" --no-replay --no-suggest 2>&1)
     if printf '%s\n' "$out" | grep -q "^  proved   function \`$fn\`"; then
         echo "$w: PROVED, but it is wrong: the contract of \`$fn\` does not rule it out"
         status=1

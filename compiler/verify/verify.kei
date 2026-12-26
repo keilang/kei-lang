@@ -6702,7 +6702,7 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         invariant 0 <= i && i <= len(n.kids)
         decreases len(n.kids) - i
     {
-        let x = eval(&g, u, n.kids[i], env, &assume, inspec || (empty && i == 1), fuel - 1)
+        let x = eval(&g, u, n.kids[i], env, &assume, inspec || (empty && i == 1) || name == "__finite", fuel - 1)
         targs = push(targs, x)
         i = i + 1
     }
@@ -6816,6 +6816,10 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             vc(&g, "byte in range 0..256", n.line, n.col, assume, "(and (<= 0 " + b + ") (<= " + b + " 255))")
         }
         return t2("(mk_Str (store ((as const (Array Int Int)) 0) 0 " + b + ") 1)", "Str")
+    }
+    if name == "__finite" && len(targs) == 1 {
+        // std/math asks it before it computes
+        return t2(finite(targs[0].t), "Bool")
     }
     if name == "__keep" && len(targs) == 2 && is_arr(tbase(g.prog, targs[0].ty)) && ported(g.prog, targs[0].ty) {
         // the first n elements of an array (std/arrays)

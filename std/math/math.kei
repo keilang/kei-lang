@@ -77,6 +77,36 @@ pub fn saturating_add(a: Int, b: Int) -> Int
     return match checked_add(a, b) { Some(r) => r, None => if b > 0 { 9223372036854775807 } else { -9223372036854775807 - 1 } }
 }
 
+// The four operations on floats, or None when the result is too large for an
+// F64 (or b is 0.0 in a division): for values that come from outside, where a
+// `requires` cannot bound them.
+pub fn checked_add_f64(a: F64, b: F64) -> Option<F64>
+    ensures match result { Some(r) => r == a + b, None => !(f64_abs(a + b) <= 1.7976931348623157e308) }
+{
+    return if __finite(a + b) { Some(a + b) } else { None }
+}
+
+pub fn checked_sub_f64(a: F64, b: F64) -> Option<F64>
+    ensures match result { Some(r) => r == a - b, None => !(f64_abs(a - b) <= 1.7976931348623157e308) }
+{
+    return if __finite(a - b) { Some(a - b) } else { None }
+}
+
+pub fn checked_mul_f64(a: F64, b: F64) -> Option<F64>
+    ensures match result { Some(r) => r == a * b, None => !(f64_abs(a * b) <= 1.7976931348623157e308) }
+{
+    return if __finite(a * b) { Some(a * b) } else { None }
+}
+
+pub fn checked_div_f64(a: F64, b: F64) -> Option<F64>
+    ensures match result { Some(r) => b != 0.0 && r == a / b, None => b == 0.0 || !(f64_abs(a / b) <= 1.7976931348623157e308) }
+{
+    if b == 0.0 {
+        return None
+    }
+    return if __finite(a / b) { Some(a / b) } else { None }
+}
+
 // Euclid's algorithm, as `gcd` computes it.
 pub spec fn euclid(a: Int, b: Int) -> Int decreases if b > 0 { b } else { 0 } {
     return if b <= 0 { a } else { euclid(b, a % b) }

@@ -49,6 +49,21 @@ pub fn ok_or<T, E>(r: Result<T, E>, d: T) -> T {
     }
 }
 
+// The same `Ok`, or `Err` with what f makes of the error: for `?` in a function
+// whose errors have another type, and to say more in one.
+pub fn map_err<T, E, F>(r: Result<T, E>, f: fn(E) -> F) -> Result<T, F>
+    requires match r { Ok(_) => true, Err(e) => pre(f, e) }
+    ensures match result {
+        Ok(x) => match r { Ok(y) => x == y, Err(_) => false },
+        Err(x) => match r { Ok(_) => false, Err(e) => x == f(e) },
+    }
+{
+    return match r {
+        Ok(x) => Ok(x),
+        Err(e) => Err(f(e)),
+    }
+}
+
 // `Some` with the value of `Ok`; `None` for `Err`.
 pub fn ok<T, E>(r: Result<T, E>) -> Option<T>
     ensures (r is Ok) == (result is Some)

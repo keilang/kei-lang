@@ -12,6 +12,10 @@ std/math: small, fully verified integer helpers.
 - [`clamp`](#clamp)
 - [`checked_add`](#checked_add)
 - [`saturating_add`](#saturating_add)
+- [`checked_add_f64`](#checked_add_f64)
+- [`checked_sub_f64`](#checked_sub_f64)
+- [`checked_mul_f64`](#checked_mul_f64)
+- [`checked_div_f64`](#checked_div_f64)
 - [`gcd`](#gcd)
 
 ## Types
@@ -100,6 +104,47 @@ pub fn saturating_add(a: Int, b: Int) -> Int
 
 a + b, or the nearest Int when the sum does not fit in one: for counters
 that nothing bounds, such as the requests a server has answered.
+
+### `checked_add_f64`
+
+```kei
+pub fn checked_add_f64(a: F64, b: F64) -> Option<F64>
+    ensures match result { Some(r) => r == a + b, None => !(f64_abs(a + b) <= 1.7976931348623157e308) }
+{
+    return if __finite(a + b) { Some(a + b) } else { None }
+}
+```
+
+The four operations on floats, or None when the result is too large for an
+F64 (or b is 0.0 in a division): for values that come from outside, where a
+`requires` cannot bound them.
+
+### `checked_sub_f64`
+
+```kei
+pub fn checked_sub_f64(a: F64, b: F64) -> Option<F64>
+    ensures match result { Some(r) => r == a - b, None => !(f64_abs(a - b) <= 1.7976931348623157e308) }
+{
+    return if __finite(a - b) { Some(a - b) } else { None }
+}
+```
+
+### `checked_mul_f64`
+
+```kei
+pub fn checked_mul_f64(a: F64, b: F64) -> Option<F64>
+    ensures match result { Some(r) => r == a * b, None => !(f64_abs(a * b) <= 1.7976931348623157e308) }
+{
+    return if __finite(a * b) { Some(a * b) } else { None }
+}
+```
+
+### `checked_div_f64`
+
+```kei
+pub fn checked_div_f64(a: F64, b: F64) -> Option<F64>
+    ensures match result { Some(r) => b != 0.0 && r == a / b, None => b == 0.0 || !(f64_abs(a / b) <= 1.7976931348623157e308) }
+```
 
 ### `gcd`
 

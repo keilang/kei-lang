@@ -15,6 +15,7 @@
 - 配列と文字列の長さを 2^48 以下と定め、検証器がそう仮定するようにした（ロードマップ V31、ADR 0166）。`len(xs) + 1` や `2 * i + 1` があふれないことを、条件を足さずに証明できる。ランタイムはもともと 2^43 個以上の配列を作らずに止まる
 - 戻らない関数を表す戻り値の型 `Never` を加え、`os.exit` と `cli.stop` をその型にした（ロードマップ L22、ADR 0167）。そのあとの `return` は要らず（書いてあってもよい）、`Err(e) => fail(io, e)` のように式の分岐にも書ける。`Never` という名前の型は、自分では宣言できなくなった
 - `std/arrays` に `pop(&xs)` と `truncate(&xs, n)` を加えた（ロードマップ S19、ADR 0168）。配列の最後の要素を、残りをコピーせずに取り除く
+- `std/core` に、`Result` のエラーを変える `map_err` を、`std/math` に、結果が大きすぎると `None` を返す小数の計算 `checked_add_f64`・`checked_sub_f64`・`checked_mul_f64`・`checked_div_f64` を加えた（ロードマップ S20、ADR 0169）
 
 ### 変更
 - `import` を忘れたパッケージの名前を使うと、「no import is named `strmap`」と言い、`kei fix` が std の `import` を足すようにした（ロードマップ D18、ADR 0159）。`x.f(..)` の形の呼び出しも 1 つのエラーになり、`kei fix` が `f(x, ..)` に直す

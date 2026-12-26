@@ -506,6 +506,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **V31** no array or string is longer than 2^48, so `len(xs) + 1` and `2 * i + 1` are proved not to overflow without a condition
 - [x] **L22** `Never`, the result type of a function that ends the program: nothing has to follow `os.exit(io, 1)`, and the prover knows that nothing does
 - [x] **S19** `arrays.pop(&xs)` and `arrays.truncate(&xs, n)` take elements from the end of an array without copying the rest, so a plain array serves as a stack or a heap
+- [x] **S20** `core.map_err` changes the error of a `Result` before `?`; `math.checked_mul_f64` and the like compute with floats of any size and return `None` when the result is too large
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D18** a forgotten `import` is named in the error and `kei fix` adds it; a call written as a method, `xs.len()`, becomes `len(xs)`

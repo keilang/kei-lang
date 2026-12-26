@@ -2042,6 +2042,10 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
             + "; int64_t kl_n = kl_x->len < kl_y->len ? kl_x->len : kl_y->len; int kl_c = kl_n ? memcmp(kl_x->data, kl_y->data, (size_t)kl_n) : 0; kl_c < 0 || (kl_c == 0 && kl_x->len "
             + last + " kl_y->len); })", "Bool")
     }
+    if name == "__finite" {
+        let x = borrow(&g, a0, true, f)
+        return ce("(!!__builtin_isfinite(" + x.c + "))", "Bool")
+    }
     if is_f64_builtin(name) {
         let checked = !inspec && g.checked
         let x = borrow(&g, a0, inspec, f)

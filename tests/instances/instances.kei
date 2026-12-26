@@ -76,6 +76,10 @@ pub fn first_of(rs: [Route]) -> Int {
 pub fn either(o: Option<Place>, r: Result<Place, Str>, d: Place) -> Result<Place, Str> {
     let a = core.unwrap_or(o, d)
     let b = core.unwrap_or(core.ok(r), core.ok_or(r, a))
+    let named = core.map_err(r, fn(e: Str) -> Place { return Place { line: 0, file: e } })
+    if named is Err && core.ok(named) is Some {
+        return Ok(d)
+    }
     return core.some_or(if b.line == d.line { Some(b) } else { None }, "elsewhere")
 }
 
