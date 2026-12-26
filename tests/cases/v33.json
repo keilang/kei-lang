@@ -1,0 +1,4 @@
+[
+  {"name": "functions of several statements are given to others, and the same call has one value", "args": ["run", "tests/v33/main.kei"], "exit": 0, "stdout": "3!\nzero\n1!\nErr(\"zero\")\n0\nSome(2) None None\nOk(2) Err(\"odd\") Err(\"big\")\n"},
+  {"name": "nothing false is proved of a call in the code and one in a contract", "args": ["verify", "tests/v33/wrong.kei"], "exit": 1, "stderr_has": ["proved   function `right` (3/3 obligations)", "wrong.kei:26:20: error[K0301]: in `wrong_argument`: cannot prove postcondition", "wrong.kei:33:20: error[K0301]: in `wrong_function`: cannot prove postcondition", "wrong.kei:41:13: error[K0301]: in `wrong_false`: cannot prove postcondition", "wrong.kei:56:20: error[K0301]: in `wrong_zero`: cannot prove postcondition"]}
+]

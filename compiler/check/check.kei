@@ -2585,7 +2585,7 @@ fn stmt(inout c: Ck, k: Int, ret: Str, h: Int)
     } else if s.kind == "expr" {
         let e = kid(s, 0)
         let en = nd(c, e)
-        if en.kind != "call" && en.kind != "send" && en.kind != "spawn" && !(en.kind == "try" && nd(c, kid(en, 0)).kind == "call") {
+        if under_tries(c, e, fuel_of(c)).kind != "call" && en.kind != "send" && en.kind != "spawn" {
             err(&c, "K0202", e, "only calls can be used as statements")
         }
         c.spawn_ok = en.kind == "spawn"
@@ -2596,6 +2596,15 @@ fn stmt(inout c: Ck, k: Int, ret: Str, h: Int)
         c.spawn_ok = false
         c.spawn_stmt = false
     }
+}
+
+// What the `?` of expression k are applied to: `f()` in `f()??`.
+fn under_tries(c: Ck, k: Int, fuel: Int) -> parse.Node
+    requires 0 <= fuel
+    decreases fuel
+{
+    let n = nd(c, k)
+    return if n.kind == "try" && fuel > 0 { under_tries(c, kid(n, 0), fuel - 1) } else { n }
 }
 
 // Adds the `?`, and the calls that pass `&x`, in the expression k that are

@@ -894,8 +894,8 @@ fn lift_out(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int
         invariant temps >= 0 && len(nodes) >= n0
     {
         if i <= last && 0 <= c && c < len(nodes) {
-            // `f(&x)?` is one step
-            let step = is_step(nodes, c) && n.kind != "try"
+            // `f(&x)?` is one step, `f()??` is two
+            let step = is_step(nodes, c) && (n.kind != "try" || nodes[c].kind == "try")
             var changed: [Str] = []
             for j in i + 1..len(n.kids) {
                 if j <= last {

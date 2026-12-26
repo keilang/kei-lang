@@ -1,0 +1,62 @@
+// What the code calls has the value that a contract means by the same call,
+// and no other.
+fn count(n: Int) -> Int
+    requires 0 <= n
+    decreases n
+{
+    return if n == 0 { 0 } else { count(n - 1) }
+}
+
+fn other(n: Int) -> Int
+    requires 0 <= n
+    decreases n
+{
+    return if n == 0 { 1 } else { other(n - 1) }
+}
+
+fn right(n: Int) -> Int
+    requires 0 <= n
+    ensures result == count(n)
+{
+    return count(n)
+}
+
+fn wrong_argument(n: Int, m: Int) -> Int
+    requires 0 <= n && 0 <= m
+    ensures result == count(m)
+{
+    return count(n)
+}
+
+fn wrong_function(n: Int) -> Int
+    requires 0 <= n
+    ensures result == count(n)
+{
+    return other(n)
+}
+
+fn wrong_false(n: Int) -> Int
+    requires 0 <= n
+    ensures result == count(n)
+    ensures false
+{
+    return count(n)
+}
+
+// 0.0 == -0.0, but a function may tell them apart.
+fn text(x: F64, n: Int) -> Str
+    requires 0 <= n
+    decreases n
+{
+    return if n == 0 { to_str(x) } else { text(x, n - 1) }
+}
+
+fn wrong_zero(x: F64, y: F64) -> Str
+    requires x == y
+    ensures result == text(y, 1)
+{
+    return text(x, 1)
+}
+
+fn main(io: Io) {
+}
