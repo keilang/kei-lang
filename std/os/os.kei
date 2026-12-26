@@ -40,7 +40,7 @@ pub extern fn self_path(vars: Env) -> Str
 pub extern fn args(vars: Env) -> [Str]
 
 // Ends the program with an exit status.
-pub extern fn exit(proc: Proc, code: Int)
+pub extern fn exit(proc: Proc, code: Int) -> Never
     requires 0 <= code && code <= 255
 
 // The entries of a directory.

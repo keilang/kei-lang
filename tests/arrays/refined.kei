@@ -1,14 +1,14 @@
 // The type of `[T]` speaks of its elements only: an empty array of a
 // refinement type needs no element that satisfies it.
 type Pos = Int where self >= 1
-type Never = Int where self > 0 && self < 0
+type Nothing = Int where self > 0 && self < 0
 
 fn empty() -> [Pos] {
     var a: [Pos] = []
     return a
 }
 
-fn none() -> [Never] {
+fn none() -> [Nothing] {
     return []
 }
 
@@ -21,8 +21,8 @@ fn first_or_one(a: [Pos]) -> Int
     return a[0]
 }
 
-// unsound if proved: no element of an empty `[Never]` says anything
-fn bad(a: [Never]) -> Int
+// unsound if proved: no element of an empty `[Nothing]` says anything
+fn bad(a: [Nothing]) -> Int
     ensures false
 {
     return 0

@@ -136,7 +136,6 @@ fn main(io: Io) {
             Err(why) => {
                 os.eprint(io, why + "\n")
                 os.exit(io, 1)
-                return
             }
         }
     }

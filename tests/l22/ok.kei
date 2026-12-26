@@ -1,0 +1,78 @@
+// Functions that end the program instead of returning.
+import "std/cli"
+import "std/json"
+import "std/os"
+import "std/strconv"
+
+struct Args: Json {
+    n: Int,
+}
+
+fn fail(io: Io, why: Str) -> Never {
+    os.eprint(io, "error: " + why + "\n")
+    os.exit(io, 3)
+}
+
+// every path ends the program
+fn refuse(io: Io, n: Int) -> Never {
+    if n == 1 {
+        fail(io, "one")
+    } else {
+        match n {
+            2 => { fail(io, "two") }
+            _ => {
+                while true
+                    decreases *
+                {
+                    os.exit(io, 4)
+                }
+            }
+        }
+    }
+}
+
+// no `return` after the call, and the prover knows that n is small below it
+fn small(io: Io, n: Int) -> Int
+    ensures 0 <= result && result < 100
+{
+    if n < 0 || n >= 100 {
+        fail(io, "not small: " + to_str(n))
+    }
+    return n
+}
+
+// an arm without a value
+fn number(io: Io, s: Str) -> Int {
+    let n = match strconv.parse_int(s) {
+        Ok(v) => v,
+        Err(_) => fail(io, "no number: " + s),
+    }
+    return if n == 13 { fail(io, "unlucky") } else { n }
+}
+
+fn word(io: Io, n: Int) -> Str {
+    return match n {
+        0 => fail(io, "zero"),
+        1 => "one",
+        2 | 3 => if n == 2 { "two" } else { "three" },
+        _ => refuse(io, n / 11),
+    }
+}
+
+fn last(io: Io) -> Str {
+    fail(io, "the end")
+}
+
+fn main(io: Io) {
+    let a = os.args(io)
+    if len(a) == 0 {
+        let r: Result<Args, cli.Stop> = cli.parse("ok", a)
+        match r {
+            Ok(_) => { refuse(io, 1) }
+            Err(s) => { cli.stop(io, s) }
+        }
+    }
+    let n = small(io, number(io, a[0]))
+    println(io, word(io, n))
+    println(io, last(io))
+}

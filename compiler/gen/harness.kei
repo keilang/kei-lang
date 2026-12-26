@@ -30,10 +30,10 @@ fn has_suffix(s: Str, x: Str) -> Bool {
 }
 
 // Whether property-based testing can call this `extern fn`: no channel or
-// `inout` parameter, and no capability beyond `Rand` and `Clock`, so a call
-// has no effect outside the process.
+// `inout` parameter, no capability beyond `Rand` and `Clock`, so a call has
+// no effect outside the process, and a call returns.
 fn extern_testable(f: FDecl) -> Bool {
-    if f.kind != "extern" {
+    if f.kind != "extern" || f.never {
         return false
     }
     var caps = 0
@@ -188,8 +188,8 @@ fn is_imported(name: Str) -> Bool {
 }
 
 // Functions eligible for property-based testing: no capabilities or channels
-// (except the wrappers of externs), not imported, and not the initial state
-// of a protocol or actor (the explorer checks those).
+// (except the wrappers of externs), not imported, not `-> Never`, and not the
+// initial state of a protocol or actor (the explorer checks those).
 fn testable(g: Prog) -> [Int] {
     var out = array(0, 0)
     let init = c_ident("@init")
@@ -202,7 +202,7 @@ fn testable(g: Prog) -> [Int] {
         let ext = is_extern_test(g, f)
         var ok = f.name != "main" && f.kind != "spec" && f.kind != "extern" && f.kind != "lemma"
         ok = ok && (ext || !is_imported(f.name))
-        ok = ok && !has_suffix(f.name, init)
+        ok = ok && !f.never && !has_suffix(f.name, init)
         if ok && !ext {
             var j = 0
             while j < len(f.params)

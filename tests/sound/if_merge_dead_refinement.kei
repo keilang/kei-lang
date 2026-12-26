@@ -1,8 +1,8 @@
 // Soundness: an empty refinement type declared inside an `if` branch must not
 // leak unguarded into the merged continuation state and prove the other branch.
-type Never = Int where self > 0 && self < 0
+type Nothing = Int where self > 0 && self < 0
 
-fn never() -> Never
+fn never() -> Nothing
     requires false
 {
     let z = 0

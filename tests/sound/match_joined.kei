@@ -5,11 +5,11 @@
 
 enum Shape { Dot, Line(Int), Box(Int, Int) }
 
-type Never = Int where self > 0 && self < 0
+type Nothing = Int where self > 0 && self < 0
 
 type Digit = Int where 0 <= self && self <= 9
 
-fn never() -> Never
+fn never() -> Nothing
     requires false
 {
     return 0
@@ -28,7 +28,7 @@ fn twice(k: Int) -> [Int]
     return [k, k]
 }
 
-fn spin(c: Clock) -> Never {
+fn spin(c: Clock) -> Nothing {
     while true
         decreases *
     {

@@ -86,6 +86,9 @@ struct Ck {
     // `example` needs both)
     ex_assert: Bool,
     ex_call: Bool,
+    // the expression is where a call that never returns may stand: a
+    // statement, or an arm of a `match` or an `if`
+    never_ok: Bool,
     // checking `ensures` or a body, whose contracts may use `old(p)`
     old_ok: Bool,
     // the unit whose nodes are being checked
@@ -563,7 +566,7 @@ fn elem(t: Str) -> Str
 // A name a program cannot declare: the built-in types and `Secret`, whose
 // generic form `Secret<T>` the checker reads as the secret type (ADR 0064).
 fn reserved_type(t: Str) -> Bool {
-    return builtin_type(t) || t == "Secret"
+    return builtin_type(t) || t == "Secret" || t == "Never"
 }
 
 fn type_name_msg(dup: Bool, n: Str) -> Str {
@@ -1606,6 +1609,8 @@ fn value_type(inout c: Ck, t0: Str, k: Int, fuel: Int)
     } else if is_chan(t) || is_chan_end(t) {
         errr(&c, "K0229", "used_as_value", k, "a channel cannot be stored or passed as " + q(show_type(t0)),
             "declare it with `let ch: Chan<T> = s.channel(n)` inside `scope s { ... }` and give tasks its ends as `Send<T>` / `Recv<T>` parameters")
+    } else if t == "Never" {
+        errh(&c, "K0202", k, "`Never` can only be the result type of a function", "it has no values: `fn fail(io: Io, why: Str) -> Never` ends the program instead of returning")
     } else if is_cap(t) || t == "()" {
         err(&c, "K0202", k, q(t) + " cannot be stored in data")
     } else if is_secret(t) {
@@ -2215,7 +2220,13 @@ fn fn_param(inout c: Ck, f: FDecl, p: Param) {
 }
 
 fn check_signature(inout c: Ck, f: FDecl) {
-    if f.ret != "()" {
+    if f.ret == "Never" {
+        if f.kind != "function" && f.kind != "extern" {
+            errh(&c, "K0202", f.node, q(f.name) + " cannot be `-> Never`", "only an ordinary function can end the program instead of returning")
+        } else if len(f.posts) > 0 {
+            errh(&c, "K0202", f.node, q(f.name) + " is `-> Never`, so an `ensures` says nothing", "remove the `ensures`: nothing follows a call that never returns")
+        }
+    } else if f.ret != "()" {
         check_value_type(&c, f.ret, f.node)
     }
     if f.name == "main" {
@@ -2366,8 +2377,10 @@ fn check_fn(inout c: Ck, f: FDecl, recursive: Bool) {
             errh(&c, "K0230", f.node, "example " + q(f.name) + " must call a function and `assert` its outcome",
                 "an example is a concrete case of a contract: set up the inputs, call the function, then `assert` the result the contract must lead to")
         }
-        let p = cur_p(c)
-        if f.ret != "()" && !returns(p, f.body, fuel) {
+        if f.ret == "Never" && !returns(c, f.body, fuel) {
+            errh(&c, "K0206", f.node, "function " + q(f.name) + " may reach its end, but `-> Never` says that it does not return",
+                "end every path with a call that never returns, such as `os.exit(io, 1)`, or with a `while true` without a `break`")
+        } else if f.ret != "()" && !returns(c, f.body, fuel) {
             err(&c, "K0206", f.node, "function " + q(f.name) + " may reach its end without returning a value")
         }
     }
@@ -2410,10 +2423,11 @@ fn breaks(p: parse.P, k: Int, fuel: Int) -> Bool
 }
 
 // Does every path through the block end in `return`?
-fn returns(p: parse.P, b: Int, fuel: Int) -> Bool
+fn returns(c: Ck, b: Int, fuel: Int) -> Bool
     requires fuel >= 0
     decreases fuel
 {
+    let p = cur_p(c)
     let bn = parse.node(p, b)
     if len(bn.kids) == 0 || fuel == 0 {
         return false
@@ -2422,16 +2436,21 @@ fn returns(p: parse.P, b: Int, fuel: Int) -> Bool
     if s.kind == "return" {
         return true
     }
+    if s.kind == "expr" {
+        let e = parse.node(p, kid(s, 0))
+        let fi = if e.kind == "call" { find_fn(c.prog, e.text) } else { -1 }
+        return fi >= 0 && c.prog.fns[fi].ret == "Never"
+    }
     if s.kind == "while" {
         // `while true` ends only with a `break` of its own
         let cond = parse.node(p, kid(s, 0))
         return cond.kind == "bool" && cond.text == "true" && !breaks(p, kid(s, 3), fuel - 1)
     }
     if s.kind == "if" {
-        return returns(p, kid(s, 1), fuel - 1) && returns(p, kid(s, 2), fuel - 1)
+        return returns(c, kid(s, 1), fuel - 1) && returns(c, kid(s, 2), fuel - 1)
     }
     if s.kind == "scope" {
-        return returns(p, kid(s, 0), fuel - 1)
+        return returns(c, kid(s, 0), fuel - 1)
     }
     if s.kind == "select" {
         var j = 0
@@ -2440,7 +2459,7 @@ fn returns(p: parse.P, b: Int, fuel: Int) -> Bool
             decreases len(s.kids) - j
         {
             let sa = parse.node(p, s.kids[j])
-            if !returns(p, kid(sa, 1), fuel - 1) {
+            if !returns(c, kid(sa, 1), fuel - 1) {
                 return false
             }
             j = j + 1
@@ -2457,7 +2476,7 @@ fn returns(p: parse.P, b: Int, fuel: Int) -> Bool
             decreases len(s.kids) - i
         {
             let arm = parse.node(p, s.kids[i])
-            if !returns(p, kid(arm, 1), fuel - 1) {
+            if !returns(c, kid(arm, 1), fuel - 1) {
                 return false
             }
             i = i + 1
@@ -2541,7 +2560,9 @@ fn stmt(inout c: Ck, k: Int, ret: Str, h: Int)
         }
         c.spawn_ok = en.kind == "spawn"
         c.spawn_stmt = en.kind == "spawn"
+        c.never_ok = en.kind == "call"
         let t = stmt_call(&c, e, h)
+        c.never_ok = false
         c.spawn_ok = false
         c.spawn_stmt = false
     }
@@ -3099,6 +3120,10 @@ fn expr_spawn(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
     if r == "" {
         return ""
     }
+    if r == "Never" {
+        errr(&c, "K0229", "task_function", fk, q(f0.text) + " never returns: a task cannot end the program", "return a value that says why, and end the program after the scope")
+        return ""
+    }
     if as_stmt {
         if r != "()" {
             errr(&c, "K0229", "task_function", fk, q(f0.text) + " returns a value: a task started without a handle returns nothing",
@@ -3382,7 +3407,9 @@ fn stmt_return(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
     decreases h * 8 + 9
 {
     let v = kid(s, 0)
-    if v < 0 {
+    if ret == "Never" {
+        errh(&c, "K0202", k, "a function that is `-> Never` cannot `return`", "end the path with a call that never returns, such as `os.exit(io, 1)`")
+    } else if v < 0 {
         if ret != "()" {
             err(&c, "K0202", k, "expected a return value of type " + ret)
         }
@@ -3663,6 +3690,8 @@ fn expr0(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
     c.want = ""
     let fn_ok = c.fn_ok
     c.fn_ok = false
+    let never_ok = c.never_ok
+    c.never_ok = false
     if n.kind == "lambda" {
         let t = expr_lambda(&c, k, n, fn_ok, md, f)
         return t
@@ -3789,12 +3818,15 @@ fn expr0(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
         return "Bool"
     }
     if n.kind == "match" {
-        let t = expr_match(&c, k, n, want, md, f)
+        let t = expr_match(&c, k, n, want, md, never_ok, f)
         return t
     }
     if n.kind == "call" {
         c.want = want
         let t = call(&c, k, n.text, n.kids, md, f)
+        if t == "Never" {
+            return no_value(&c, k, q(n.text), never_ok)
+        }
         return t
     }
     if n.kind == "try" {
@@ -5361,7 +5393,7 @@ fn param_types(f: FDecl) -> [Str] {
     return out
 }
 
-fn expr_match(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, g: Int) -> Str
+fn expr_match(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, never_ok: Bool, g: Int) -> Str
     requires g >= 0
     decreases g * 8 + 9
 {
@@ -5372,9 +5404,10 @@ fn expr_match(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, g: Int) ->
     let arms = arms_of(n)
     check_exhaustive(&c, en, arms, k)
     var out = ""
+    var nevers = 0
     var i = 0
     while i < len(arms)
-        invariant 0 <= i && i <= len(arms)
+        invariant 0 <= i && i <= len(arms) && 0 <= nevers && nevers <= i
         decreases len(arms) - i
     {
         let arm = nd(c, arms[i])
@@ -5389,9 +5422,13 @@ fn expr_match(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, g: Int) ->
         } else {
             c.want = out
         }
+        c.never_ok = md == 0
         let t = expr(&c, body, md, g)
+        c.never_ok = false
         pop_frame(&c)
-        if t != "" {
+        if t == "Never" {
+            nevers = nevers + 1
+        } else if t != "" {
             if out == "" {
                 out = t
             } else if !compatible(c, out, t) {
@@ -5400,7 +5437,20 @@ fn expr_match(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, g: Int) ->
         }
         i = i + 1
     }
+    if nevers > 0 && nevers == len(arms) {
+        return no_value(&c, k, "this expression", never_ok)
+    }
     return out
+}
+
+// The type of an expression that never has a value: `what` always ends the
+// program. That is an error where its value would be used.
+fn no_value(inout c: Ck, k: Int, what: Str, never_ok: Bool) -> Str {
+    if never_ok {
+        return "Never"
+    }
+    errh(&c, "K0202", k, what + " never returns, so there is no value to use here", "write it as a statement of its own, or as an arm of a `match` or an `if`")
+    return ""
 }
 
 // ---- calls
@@ -6524,7 +6574,7 @@ fn finite_type(g: Prog, t: Str) -> Bool {
 pub fn check_all(units: [load.Unit]) -> Checked {
     let g = program_of(units)
     var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }), vars: array(0, frame()),
-        result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, ghost: false, ex_assert: false, ex_call: false, old_ok: false, cur: 0, io_fn: false, loops: 0,
+        result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, ghost: false, ex_assert: false, ex_call: false, never_ok: false, old_ok: false, cur: 0, io_fn: false, loops: 0,
         tvars: array(0, ""), tbounds: array(0, ""), needs: array(0, Need { name: "", param: 0, con: "" }), want: "", args_first: false, no_json: array(0, ""), ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "", pkg: "",
         fn_ret: "", tries: array(0, 0), fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
         scopes: array(0, ""), scope_cancel: array(0, 0), spawn_ok: false, spawn_stmt: false,
