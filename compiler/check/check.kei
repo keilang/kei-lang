@@ -2544,7 +2544,8 @@ fn stmt(inout c: Ck, k: Int, ret: Str, h: Int)
     }
 }
 
-// Adds the `?` in the expression k that are reached whenever k is.
+// Adds the `?`, and the calls that pass `&x`, in the expression k that are
+// reached whenever k is.
 fn note_tries(inout c: Ck, k: Int, fuel: Int)
     requires 0 <= fuel
     decreases fuel
@@ -2553,8 +2554,22 @@ fn note_tries(inout c: Ck, k: Int, fuel: Int)
         return
     }
     let n = nd(c, k)
-    if n.kind == "try" {
+    let nodes = cur_p(c).nodes
+    if n.kind == "try" || parse.passes_inout(nodes, k) {
         c.tries = push(c.tries, k)
+    }
+    // `g(fn.. x .., f(&x))`: the function value is made first, but it reads
+    // the variable when g calls it
+    for i, a in n.kids {
+        if n.kind == "call" && nd(c, a).kind == "lambda" {
+            for j in i + 1..len(n.kids) {
+                for v in parse.changes(nodes, n.kids[j], fuel) {
+                    if nd(c, n.kids[j]).kind != "inout" && mentions(cur_p(c), a, v, small(len(nodes)) + 1) {
+                        err(&c, "K0217", a, "this function value uses " + q(v) + ", which " + q("&" + v) + " in an argument after it changes")
+                    }
+                }
+            }
+        }
     }
     for i in 0..parse.always(n) {
         note_tries(&c, n.kids[i], fuel - 1)
@@ -2831,22 +2846,6 @@ fn expr_recv(inout c: Ck, k: Int, n: parse.Node, md: Int) -> Str {
     return opt
 }
 
-// Is `&name` one of the arguments of the call node?
-fn passes(c: Ck, call: parse.Node, name: Str) -> Bool {
-    var i = 0
-    while i < len(call.kids)
-        invariant 0 <= i && i <= len(call.kids)
-        decreases len(call.kids) - i
-    {
-        let a = nd(c, call.kids[i])
-        if a.kind == "inout" && a.text == name {
-            return true
-        }
-        i = i + 1
-    }
-    return false
-}
-
 // The type of an assignable variable, or "" (an error is reported).
 fn assignable(inout c: Ck, name: Str, k: Int) -> Str {
     let v = lookup(c, name)
@@ -2865,9 +2864,8 @@ fn stmt_assign(inout c: Ck, k: Int, s: parse.Node, h: Int)
     decreases h * 8 + 9
 {
     let v = kid(s, 0)
-    let vn = nd(c, v)
-    let call = if vn.kind == "try" { nd(c, kid(vn, 0)) } else { vn }
-    if call.kind == "call" && passes(c, call, s.text) {
+    let nodes = cur_p(c).nodes
+    if contains(parse.changes(nodes, v, small(len(nodes))), s.text) {
         err(&c, "K0217", v, q(s.text) + " is both passed as " + q("&" + s.text) + " and assigned the result")
     }
     let lv = lookup(c, s.text)
@@ -5415,8 +5413,10 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
     requires g >= 0
     decreases g * 8 + 11
 {
-    // `&x` is only valid as a direct argument of a call in statement position
+    // `&x` is only valid as a direct argument of a call that a statement
+    // always computes; a lemma is a statement of its own
     let ok_inout = c.inout_ok
+    let ok_step = has_int(c.tries, k)
     c.inout_ok = false
     let want = c.want
     c.want = ""
@@ -5529,7 +5529,7 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
         record(&c, k, inst)
         f = subst_fn(f, binds)
     }
-    call_fn(&c, k, f, args, md, ok_inout, g)
+    call_fn(&c, k, f, args, md, ok_inout, ok_step, g)
     return f.ret
 }
 
@@ -6120,7 +6120,7 @@ fn call_rules(inout c: Ck, k: Int, f: FDecl, nargs: Int, md: Int) {
     }
 }
 
-fn call_fn(inout c: Ck, k: Int, f: FDecl, args: [Int], md: Int, ok_inout: Bool, g: Int)
+fn call_fn(inout c: Ck, k: Int, f: FDecl, args: [Int], md: Int, ok_inout: Bool, ok_step: Bool, g: Int)
     requires g >= 0
     decreases g * 8 + 10
 {
@@ -6140,7 +6140,7 @@ fn call_fn(inout c: Ck, k: Int, f: FDecl, args: [Int], md: Int, ok_inout: Bool, 
         invariant 0 <= i
         decreases len(args) - i
     {
-        call_arg(&c, f, i, args, amd, ok_inout, g)
+        call_arg(&c, f, i, args, amd, ok_step, g)
         i = i + 1
     }
 }
@@ -6158,7 +6158,7 @@ fn place_text(c: Ck, k: Int, fuel: Int) -> Str
 }
 
 // An `&n` argument for parameter p of f.
-fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_inout: Bool, md: Int, g: Int)
+fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_step: Bool, md: Int, g: Int)
     requires g >= 0
     decreases g * 8 + 8
 {
@@ -6172,9 +6172,9 @@ fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_inout: Boo
         err(&c, "K0217", a, "parameter " + q(p.name) + " of " + q(name) + " is not `inout`; pass " + q(n) + " without `&`")
         return
     }
-    if !ok_inout {
-        errh(&c, "K0217", a, "a call that passes " + q("&" + n) + " must be a statement of its own, or the whole value of a `let`, an assignment, a `return`, an `if` or a `match`",
-            "write " + q(name + "(&" + n + ", ...)") + " or " + q("let r = " + name + "(&" + n + ", ...)") + " on its own line")
+    if !ok_step {
+        errh(&c, "K0217", a, "a call that passes " + q("&" + n) + " can only stand where a statement always computes it: not to the right of `&&` or `||`, in a branch of an expression, in a function value, in the condition of a loop or in a contract",
+            "write " + q("let r = " + name + "(&" + n + ", ...)") + " on its own line, where it is known that the call is needed")
     }
     let v = lookup(c, root)
     if !v.found {
@@ -6210,7 +6210,7 @@ fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_inout: Boo
     }
 }
 
-fn call_arg(inout c: Ck, f: FDecl, i: Int, args: [Int], md: Int, ok_inout: Bool, g: Int)
+fn call_arg(inout c: Ck, f: FDecl, i: Int, args: [Int], md: Int, ok_step: Bool, g: Int)
     requires g >= 0
     decreases g * 8 + 9
 {
@@ -6220,7 +6220,7 @@ fn call_arg(inout c: Ck, f: FDecl, i: Int, args: [Int], md: Int, ok_inout: Bool,
     let p = f.params[i]
     let a = arg(args, i)
     if nd(c, a).kind == "inout" {
-        inout_arg(&c, f, p, i, args, ok_inout, md, g)
+        inout_arg(&c, f, p, i, args, ok_step, md, g)
         return
     }
     if p.byref {

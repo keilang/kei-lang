@@ -164,6 +164,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0160](0160-maps-give-their-entries-as-an-array.md) | マップは中身を配列で渡し、`for` は配列だけを回す | 採用 |
 | [0161](0161-question-marks-inside-expressions.md) | `?` を式の途中に、変える変数をほかの引数に書く | 採用 |
 | [0162](0162-values-in-patterns.md) | `match` に値を書く | 採用 |
+| [0163](0163-calls-that-change-a-variable-inside-expressions.md) | 変数を変える呼び出しを式の途中に書く | 採用 |
 | [0170](0170-compile-only-what-changed.md) | 大きなプログラムは、変わった部分の C だけをコンパイルし直す | 採用 |
 
 ## 書き方

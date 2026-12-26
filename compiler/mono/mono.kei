@@ -575,20 +575,6 @@ fn find_bar(s: Str) -> Int
     return -1
 }
 
-// Whether node k is a call that passes `&x`.
-fn passes_inout(nodes: [parse.Node], k: Int) -> Bool {
-    if k < 0 || k >= len(nodes) || nodes[k].kind != "call" {
-        return false
-    }
-    let args = nodes[k].kids
-    for i in 0..len(args) {
-        if 0 <= args[i] && args[i] < len(nodes) && nodes[args[i]].kind == "inout" {
-            return true
-        }
-    }
-    return false
-}
-
 // Give a call that passes `&x` a `let` of its own where it is the operand of
 // `?` or the value of a `return`, an `if` or a `match`:
 //   match f(&x)? { .. }   becomes   let $call1 = f(&x)   match $call1? { .. }
@@ -625,7 +611,7 @@ fn lower_inouts(inout p: parse.P) {
                     // written after the call
                     tried = tried || (0 <= s && s < len(nodes) && (nodes[s].kind == "let" || nodes[s].kind == "var"))
                 }
-                if (own || tried) && passes_inout(nodes, at) && 0 <= at && at < len(nodes) {
+                if (own || tried) && parse.passes_inout(nodes, at) && 0 <= at && at < len(nodes) {
                     let call = nodes[at]
                     let id = next(&temps)
                     let v = "$call" + to_str(id)
@@ -672,7 +658,7 @@ fn is_place_arg(nodes: [parse.Node], a: Int) -> Bool {
 // place, or an argument that uses a variable which the call changes. -1 for
 // none.
 fn last_moved(nodes: [parse.Node], k: Int) -> Int {
-    if !passes_inout(nodes, k) || k < 0 || k >= len(nodes) {
+    if !parse.passes_inout(nodes, k) || k < 0 || k >= len(nodes) {
         return -1
     }
     var last = -1
@@ -756,7 +742,7 @@ fn lend_args(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [In
                 move_out(&nodes, a, &temps, &out)
             } else if i <= last {
                 let fuel = small(len(nodes))
-                settle(&nodes, a, &temps, &out, fuel)
+                settle(&nodes, a, &temps, &out, [], false, fuel)
             }
             args = push(args, a)
         }
@@ -791,9 +777,11 @@ fn move_out(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int
 
 // Computes what expression k needs before the statement, where something
 // after it is computed before the statement as well: the order in which an
-// expression is computed stays from left to right. Names, literals and
-// fields of variables can stay, as nothing changes a variable meanwhile.
-fn settle(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int], fuel: Int)
+// expression is computed stays from left to right. Literals can stay, and so
+// can names and what is read of a variable, unless what comes after it
+// changes the variable (`changed`). At `place` k is the x.a of an `&x.a`: it
+// says which place, and nothing is read of it here.
+fn settle(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int], changed: [Str], place: Bool, fuel: Int)
     requires temps >= 0 && 0 <= fuel
     ensures temps >= 0 && len(nodes) >= len(old(nodes))
     decreases fuel
@@ -803,6 +791,10 @@ fn settle(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int],
         return
     }
     let n = nodes[k]
+    if !place && is_path(nodes, k, fuel) && index_of(changed, root_of(nodes, k, fuel)) >= 0 {
+        move_out(&nodes, k, &temps, &out)
+        return
+    }
     if n.kind == "var" || n.kind == "int" || n.kind == "bool" || n.kind == "str" || n.kind == "float" || n.kind == "lambda" || n.kind == "ty" {
         return
     }
@@ -812,14 +804,14 @@ fn settle(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int],
         for c in n.kids
             invariant temps >= 0 && len(nodes) >= n0
         {
-            settle(&nodes, c, &temps, &out, fuel - 1)
+            settle(&nodes, c, &temps, &out, changed, n.kind == "inout" || n.kind == "field" && place, fuel - 1)
         }
         return
     }
     if n.kind == "index" && len(n.kids) == 2 && is_path(nodes, n.kids[0], fuel - 1) {
         // in `&x.a[i]`, the index is computed and the place stays
-        settle(&nodes, n.kids[0], &temps, &out, fuel - 1)
-        settle(&nodes, n.kids[1], &temps, &out, fuel - 1)
+        settle(&nodes, n.kids[0], &temps, &out, changed, true, fuel - 1)
+        settle(&nodes, n.kids[1], &temps, &out, changed, false, fuel - 1)
         return
     }
     move_out(&nodes, k, &temps, &out)
@@ -837,8 +829,27 @@ fn is_path(nodes: [parse.Node], k: Int, fuel: Int) -> Bool
     return n.kind == "var" || (n.kind == "field" || n.kind == "index") && len(n.kids) > 0 && is_path(nodes, n.kids[0], fuel - 1)
 }
 
-// Whether a `?` is always reached in expression k, k itself included.
-fn has_try(nodes: [parse.Node], k: Int, fuel: Int) -> Bool
+// The variable of the path at node k.
+fn root_of(nodes: [parse.Node], k: Int, fuel: Int) -> Str
+    requires 0 <= fuel
+    decreases fuel
+{
+    if k < 0 || k >= len(nodes) || fuel == 0 {
+        return ""
+    }
+    let n = nodes[k]
+    return if n.kind == "var" || len(n.kids) == 0 { n.text } else { root_of(nodes, n.kids[0], fuel - 1) }
+}
+
+// Whether node k ends the function or changes a variable: a `?`, or a call
+// that passes `&x`.
+fn is_step(nodes: [parse.Node], k: Int) -> Bool {
+    return 0 <= k && k < len(nodes) && nodes[k].kind == "try" || parse.passes_inout(nodes, k)
+}
+
+// Whether a step (see is_step) is always reached in expression k, k itself
+// included.
+fn has_step(nodes: [parse.Node], k: Int, fuel: Int) -> Bool
     requires 0 <= fuel
     decreases fuel
 {
@@ -846,22 +857,24 @@ fn has_try(nodes: [parse.Node], k: Int, fuel: Int) -> Bool
         return false
     }
     let n = nodes[k]
-    if n.kind == "try" {
+    if is_step(nodes, k) {
         return true
     }
     for i in 0..parse.always(n) {
-        if has_try(nodes, n.kids[i], fuel - 1) {
+        if has_step(nodes, n.kids[i], fuel - 1) {
             return true
         }
     }
     return false
 }
 
-// Computes the `?` below expression k before the statement, and with them
+// Computes the steps below expression k before the statement, and with them
 // what is computed before them:
 //   return g(a(), b()? + 1)   becomes   let $arg1 = a()   let $arg2 = b()?
 //                                       return g($arg1, $arg2 + 1)
-fn lift_out(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int], fuel: Int)
+//   return x + f(&x)          becomes   let $arg1 = x   let $arg2 = f(&x)
+//                                       return $arg1 + $arg2
+fn lift_out(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int], place: Bool, fuel: Int)
     requires temps >= 0 && 0 <= fuel
     ensures temps >= 0 && len(nodes) >= len(old(nodes))
     decreases fuel
@@ -873,7 +886,7 @@ fn lift_out(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int
     let n = nodes[k]
     var last = -1
     for i in 0..parse.always(n) {
-        if has_try(nodes, n.kids[i], fuel) {
+        if has_step(nodes, n.kids[i], fuel) {
             last = i
         }
     }
@@ -881,12 +894,22 @@ fn lift_out(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int
         invariant temps >= 0 && len(nodes) >= n0
     {
         if i <= last && 0 <= c && c < len(nodes) {
-            let tries = nodes[c].kind == "try"
-            lift_out(&nodes, c, &temps, &out, fuel - 1)
-            if tries {
+            // `f(&x)?` is one step
+            let step = is_step(nodes, c) && n.kind != "try"
+            var changed: [Str] = []
+            for j in i + 1..len(n.kids) {
+                if j <= last {
+                    for v in parse.changes(nodes, n.kids[j], fuel) {
+                        changed = push(changed, v)
+                    }
+                }
+            }
+            let at_place = n.kind == "inout" || place && (n.kind == "field" || n.kind == "index" && i == 0)
+            lift_out(&nodes, c, &temps, &out, at_place, fuel - 1)
+            if step {
                 move_out(&nodes, c, &temps, &out)
             } else if i < last {
-                settle(&nodes, c, &temps, &out, fuel - 1)
+                settle(&nodes, c, &temps, &out, changed, at_place, fuel - 1)
             }
         }
     }
@@ -935,7 +958,7 @@ fn lift_tries(inout p: parse.P) {
                         lift_assign(&nodes, held, n, &temps, &out)
                     } else {
                         let fuel = small(len(nodes))
-                        lift_out(&nodes, value_kid(n), &temps, &out, fuel)
+                        lift_out(&nodes, value_kid(n), &temps, &out, false, fuel)
                     }
                 }
                 out = push(cat(out, held), s)
@@ -967,10 +990,10 @@ fn lift_assign(inout nodes: [parse.Node], held: [Int], n: parse.Node, inout temp
         idxs = push(idxs, n.kids[0])
     }
     let value = if len(n.kids) > 0 { n.kids[len(n.kids) - 1] } else { -1 }
-    let whole = passes_inout(nodes, value) || 0 <= value && value < len(nodes) && nodes[value].kind == "try"
-    var any = whole || has_try(nodes, value, fuel)
+    let whole = parse.passes_inout(nodes, value) || 0 <= value && value < len(nodes) && nodes[value].kind == "try"
+    var any = whole || has_step(nodes, value, fuel)
     for x in idxs {
-        any = any || has_try(nodes, x, fuel)
+        any = any || has_step(nodes, x, fuel)
     }
     if !any {
         return
@@ -978,12 +1001,12 @@ fn lift_assign(inout nodes: [parse.Node], held: [Int], n: parse.Node, inout temp
     for x in idxs
         invariant temps >= 0 && len(nodes) >= n0
     {
-        lift_out(&nodes, x, &temps, &out, fuel)
+        lift_out(&nodes, x, &temps, &out, false, fuel)
         if 0 <= x && x < len(nodes) && nodes[x].kind != "int" {
             move_out(&nodes, x, &temps, &out)
         }
     }
-    lift_out(&nodes, value, &temps, &out, fuel)
+    lift_out(&nodes, value, &temps, &out, false, fuel)
     if whole {
         move_out(&nodes, value, &temps, &out)
     }

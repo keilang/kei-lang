@@ -1352,6 +1352,44 @@ pub fn always(n: Node) -> Int
     return if all { len(n.kids) } else { 0 }
 }
 
+// Whether node k is a call that passes `&x`.
+pub fn passes_inout(nodes: [Node], k: Int) -> Bool {
+    if k < 0 || k >= len(nodes) || nodes[k].kind != "call" {
+        return false
+    }
+    for a in nodes[k].kids {
+        if 0 <= a && a < len(nodes) && nodes[a].kind == "inout" {
+            return true
+        }
+    }
+    return false
+}
+
+// The variables that computing expression k changes: those that the calls in
+// it, k included, are passed as `&x` where they are always computed.
+pub fn changes(nodes: [Node], k: Int, fuel: Int) -> [Str]
+    requires 0 <= fuel
+    decreases fuel
+{
+    if k < 0 || k >= len(nodes) || fuel == 0 {
+        return []
+    }
+    var out: [Str] = []
+    if passes_inout(nodes, k) {
+        for a in nodes[k].kids {
+            if 0 <= a && a < len(nodes) && nodes[a].kind == "inout" {
+                out = push(out, nodes[a].text)
+            }
+        }
+    }
+    for i in 0..always(nodes[k]) {
+        for v in changes(nodes, nodes[k].kids[i], fuel - 1) {
+            out = push(out, v)
+        }
+    }
+    return out
+}
+
 // What is wrong with `x.f(..)`.
 pub fn no_methods(x: Str, f: Str) -> Str {
     return "values have no methods: `" + f + "` is a function that takes " + x + " as an argument"
