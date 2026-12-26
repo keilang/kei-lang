@@ -802,7 +802,12 @@ fn cmp(toks: [lex.Token], inout p: P) -> Int
         return -1
     }
     if cmp_op(toks, p.pos) != "" {
-        fail(toks, &p, "comparison operators cannot be chained; use `&&`")
+        let typed = op == "<" && cmp_op(toks, p.pos) == ">" && toks[p.pos + 1].tok == lex.Sym("(")
+        fail(toks, &p, if typed {
+            "a call does not say its type arguments: write the type at the `let` (`let x: Result<Args, Str> = f(..)`)"
+        } else {
+            "comparison operators cannot be chained; use `&&`"
+        })
         return -1
     }
     let k = binary(&p, op, t, lhs, rhs)

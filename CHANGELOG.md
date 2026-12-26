@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
+v0.4.0 で実際のプログラムを書いて、つまずいた所を直した版です。v1.0 からは互換性を約束するので、その前に変えておきたい所も変えました。**互換性のない変更が 3 つあります。**（下の「変更」に、書き換え方があります）
+
+- std のマップや接続などの中身（`m.n`・`m.keys[i]` など）は、外から読めなくなった。`strmap.size(m)`・`strmap.key_at(m, i)` などを使う。
+- タスクを取り消す `scope` は、`scope s cancels { .. }` と書く。
+- std の関数 4 つの、引数・戻り値・エラーが変わった（`arrays.index_of`・`tls.write`・`http.serialize`・`fs.read_at`）。
+
+v0.4.0 の例・ベンチ・AI ベンチのプログラムのうち、もともと `kei verify --strict` に通る 122 本で確かめると、120 本がそのまま通ります。残りの 2 本は、上の変更に合わせて数行を直せば通ります。
+
+主に加わったもの:
+
+- `?` や、`&x` を渡す呼び出しを、式の途中に書ける。`match` に数・文字・文字列の値を書ける。
+- 戻らない関数の型 `Never` と、構造体の中身をパッケージの外から隠す `opaque struct` を使える。
+- `len(xs) + 1` があふれないことを、条件を足さずに証明できる。証明できない関数の `kei verify` も、早く終わる。
+- `arrays.sort` が速くなった（100 万件で 0.1 秒ほど）。
+
 ### 追加
 - `inout` の引数に、変数の中の場所を渡せるようにした（ロードマップ L18、ADR 0158）: `count(&r.paths, p)`、`raise(&t.people[i].pay, 5)`。ほかと共有していなければ、何もコピーせずにその場で書き換える
 - `std/strmap`・`std/intmap`・`std/hashmap` に `entries`・`keys`・`get_or`・`set_items` を、`std/math` に `saturating_add` を加えた（ロードマップ S17、ADR 0160）
@@ -23,16 +40,18 @@
 - `import` を忘れたパッケージの名前を使うと、「no import is named `strmap`」と言い、`kei fix` が std の `import` を足すようにした（ロードマップ D18、ADR 0159）。`x.f(..)` の形の呼び出しも 1 つのエラーになり、`kei fix` が `f(x, ..)` に直す
 - `arrays.sort` と `arrays.sort_by_key` を、挿入ソートから併合ソートに変えた（ロードマップ S16、ADR 0157）。30 万件に 100 秒以上かかっていたのが、100 万件でも 0.1 秒ほどになった。契約は変わらない。
 - C が 400 KB 以上になる大きなプログラムは、直した所が届く部分の C だけをコンパイルし直すようにした（ロードマップ P10、ADR 0170）。関数を 1 つ直したあとの `kei build examples/todo` は、1.4 秒から 0.5 秒になった。zig を使うときに効く。
+- 間違えやすい書き方のエラーに、直し方を書くようにした（ロードマップ D19）。`to_f64(n)`・`str(n)` などは `kei fix` が `f64_from(n)`・`to_str(n)` に直す。`import` した列挙型の値を `Dir` と書くと `fs.Dir` を、`cli.parse<Args>(..)` と書くと `let` に型を書くことを案内する。反例を実行しなかった理由も、正しく言うようにした
 - **互換性のない変更**: std の公開関数を見直した（ロードマップ S18、ADR 0164）
   - `arrays.index_of` は `Option<Int>` を返す（前は、なければ `-1`）。最初の場所だと約束し、`contains`・`fill` とともに `Int` 以外の配列にも使える
   - `tls.write` は `Result<Int, Str>` を返す（前は、成功なら `""`）
   - `http.serialize` の 4 番目の引数 `extra` をなくした。ヘッダーは `http.with_header` で足す
   - `fs.read_at` は、パイプや端末をエラーにする。全部を読むなら `fs.read`、1 行ずつなら `fs.next_line` を使う
-- **互換性のない変更**: std の次の型の中身を見えなくした（ロードマップ L23、ADR 0181）: `strmap`・`intmap`・`hashmap` の `Map` と `Set`、`fs.Lines`、`log.Logger`、`net.Listener`・`net.Conn`、`http.Server`・`http.Conn`、`tls.Session`・`tls.Conn`・`tls.Identity`、`x509.Cert`
+- **互換性のない変更**: std の次の型の中身を見えなくした（ロードマップ L23、ADR 0181）: `strmap`・`intmap`・`hashmap` の `Map` と `Set`、`fs.Lines`、`log.Logger`、`os.Child`、`net.Listener`・`net.Conn`、`http.Server`・`http.Conn`、`tls.Session`・`tls.Conn`・`tls.Identity`、`x509.Cert`
   - マップの `m.n`・`m.keys[i]`・`m.vals[i]` は `size(m)`・`key_at(m, i)`・`value_at(m, i)` に変える。集合は `set_size(s)`・`set_at(s, i)`
   - 同じキーが 2 度入らないことを証明に使うときは、`keys_differ(m)` を呼ぶ
   - いつも成り立つ `ok(m)`・`set_ok(s)` はなくした。書いてある所を消せばよい
   - まだつないでいない接続は `net.no_conn()`・`net.no_listener()` で作る
+  - 動かしたプログラムの `c.id >= 0` は `os.started(c)` に変える。まだ動かしていない物は `os.no_child()` で作る
   - TLS の状態は `tls.session(c)`、証明書の中身は `x509.not_after(c)`・`x509.is_ca(c)`・`x509.cert_key(c)` などで読む
 - **互換性のない変更**: タスクを取り消す `scope` は、`scope s cancels { .. }` と書くようにした（ロードマップ C5、ADR 0182）
   - `s.cancel()` を呼ぶスコープと、`Err` を返したタスクで残りを取り消したいスコープに `cancels` を書く。`t.await` は、そこでだけ `Option` になる
@@ -44,6 +63,9 @@
 - `where` を持つ構造体を受け取る関数を値として渡すと（`arrays.map(spans, moved)` など）、その関数の中で `where` の条件を使えず、正しいのに証明できないことがあったのを直した
 - `where` の中で関数を呼ぶ構造体が、`where` を持つ別の構造体を中に持つと、`kei test` が異常終了することがあった。直した
 - 1 つの式に入出力をする呼び出しが 2 つ以上あると、gcc でビルドしたときに右から動くことがあった（`f(read(io), read(io))`）。どの C コンパイラでも左から動くようにした（ロードマップ L19、ADR 0161）
+- 途中で `return` する関数を `arrays.map(xs, f)` や `core.map_err(r, f)` に渡すと、正しいのに証明できなかった。証明できるようにした（ロードマップ V33、ADR 0183）
+- `f()??` のように `?` を続けた式を証明できず、文としても書けなかった。どちらもできるようにした
+- 取り消しのある `scope` の中で `let r = t.await` と書き、`Option` や `Some` をファイルのどこにも書かないと、K0302 になった。動くようにした
 
 ## [0.4.0] - 2026-12-25
 
@@ -414,6 +436,7 @@
 - 標準ライブラリ `std/math`、`std/arrays`
 - `zig cc` による静的単一バイナリとクロスコンパイル
 
+[0.5.0]: https://github.com/keilang/kei-lang/releases/tag/v0.5.0
 [0.4.0]: https://github.com/keilang/kei-lang/releases/tag/v0.4.0
 [0.3.0]: https://github.com/keilang/kei-lang/releases/tag/v0.3.0
 [0.2.0]: https://github.com/keilang/kei-lang/releases/tag/v0.2.0

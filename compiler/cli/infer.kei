@@ -2381,9 +2381,9 @@ fn suggest_for(io: Io, d: Decls, name: Str, kind: Str, files: [Str], traces: [St
         return no_suggestion()
     }
     let child = os.start(io, argv)
-    let p = Prover { ok: child.id >= 0, child: child, name: name, kind: kind, files: files }
+    let p = Prover { ok: os.started(child), child: child, name: name, kind: kind, files: files }
     let s = suggest_with(io, p, cands, failures, deadline)
-    if child.id >= 0 {
+    if os.started(child) {
         let st = os.stop(io, child)
     }
     if !s.ok {

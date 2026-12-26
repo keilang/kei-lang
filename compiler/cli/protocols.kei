@@ -140,7 +140,7 @@ pub fn explore_all(io: Io, path: Str, units: [load.Unit], b: Bounds) -> Explored
 fn explore_with(io: Io, path: Str, units: [load.Unit], b: Bounds, infos: [gen.ProtocolInfo], exe: Str, errf: Str) -> Explored {
     var res = explored_err("")
     res.ok = true
-    var serve = os.Child { id: -1 }
+    var serve = os.no_child()
     var pi = 0
     while pi < len(infos)
         invariant 0 <= pi
@@ -170,7 +170,7 @@ fn explore_with(io: Io, path: Str, units: [load.Unit], b: Bounds, infos: [gen.Pr
                 }
                 ai = ai + 1
             }
-            if serve.id < 0 {
+            if !os.started(serve) {
                 serve = os.start(io, serving_argv(io, path))
             }
             ind = induction(io, serve, pi)
@@ -205,7 +205,7 @@ fn explore_with(io: Io, path: Str, units: [load.Unit], b: Bounds, infos: [gen.Pr
 }
 
 fn stop_serving(io: Io, c: os.Child) {
-    if c.id >= 0 {
+    if os.started(c) {
         let st = os.stop(io, c)
     }
 }
@@ -275,7 +275,7 @@ fn serving_argv(io: Io, path: Str) -> [Str] {
 // proved to establish or keep every invariant.
 fn induction(io: Io, serve: os.Child, pi: Int) -> [Flag] {
     var out = no_flags()
-    if serve.id < 0 {
+    if !os.started(serve) {
         return out
     }
     var answer = ""

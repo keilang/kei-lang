@@ -289,6 +289,18 @@ fn builtin_fns() -> [Str] {
     return ["len", "println", "print", "to_str", "push", "array", "substr", "char_at", "assert"]
 }
 
+// The function that converts a number or makes a string, by the names that it
+// has in other languages.
+fn conversion(w: Str) -> Str {
+    if has(["f64", "float", "float64", "to_f64", "to_float", "int_to_f64", "int_to_float", "f64_of", "f64_from_int"], w) {
+        return "f64_from"
+    }
+    if has(["f64_to_i64", "float_to_int", "f64_trunc", "f64_as_int"], w) {
+        return "f64_to_int"
+    }
+    return if has(["str", "string", "to_string", "itoa", "format"], w) { "to_str" } else { "" }
+}
+
 fn builtin_types() -> [Str] {
     return ["Int", "Bool", "Str", "Byte", "U16", "U32", "I32", "U64", "Io", "Option", "Result"]
 }
@@ -1379,6 +1391,10 @@ fn unknown_name(d: load.Diag, src: Str, ls: [Str], l: Int, col: Int) -> Option<F
                     None => {
                         if len(std_with(w)) > 0 {
                             return None
+                        }
+                        let known = conversion(w)
+                        if known != "" {
+                            return some_edits("write `" + known + "`", replace_all(line, n, col, w, known))
                         }
                         return did_you_mean(line, n, col, w, append(builtin_fns(), declared_after(src, "fn")))
                     }

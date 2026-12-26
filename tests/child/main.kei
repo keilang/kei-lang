@@ -87,7 +87,7 @@ fn main(io: Io) {
     os.print(io, "stop " + to_str(os.stop(io, m)) + "\n")
     // no program at all
     let n = os.start(io, array(0, ""))
-    os.print(io, "none " + to_str(n.id) + "\n")
+    os.print(io, "none " + to_str(os.started(n)) + "\n")
     show(io, "none", os.exchange(io, n, "x\n", "END"))
     os.print(io, "stop " + to_str(os.stop(io, n)) + "\n")
     echo_lines(io, 100)

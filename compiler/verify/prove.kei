@@ -45,7 +45,7 @@ fn to_symbols(s: Str) -> Str {
 struct Solver { z3: Str, child: os.Child, live: Bool }
 
 fn new_solver(z3: Str) -> Solver {
-    return Solver { z3: z3, child: os.Child { id: -1 }, live: false }
+    return Solver { z3: z3, child: os.no_child(), live: false }
 }
 
 // What the solver answers to a script: its output up to the script's end.

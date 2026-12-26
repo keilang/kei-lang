@@ -1,0 +1,62 @@
+import "std/strmap"
+
+// Whether a key is in a map says whether `get` finds it, both ways, also of
+// maps whose values are structs.
+struct Slot { value: Int, at: Int }
+
+type Amount = Int where 0 <= self && self <= 1000
+
+fn value(m: strmap.Map<Slot>, k: Str) -> Option<Int>
+    ensures match result { Some(_) => strmap.has(m, k), None => !strmap.has(m, k) }
+{
+    let s = strmap.get(m, k)?
+    return Some(s.value)
+}
+
+fn found(m: strmap.Map<Slot>, k: Str) -> Bool
+    ensures result == strmap.has(m, k)
+{
+    return strmap.get(m, k) is Some
+}
+
+fn missing(m: strmap.Map<Slot>, k: Str) -> Bool
+    ensures strmap.has(m, k) ==> !result
+    ensures !strmap.has(m, k) ==> result
+{
+    return match strmap.get(m, k) { Some(_) => false, None => true }
+}
+
+// The sum of the first n values. A recursive definition reads a map whose
+// fields it does not see.
+spec fn total(m: strmap.Map<Amount>, n: Int) -> Int
+    decreases n
+{
+    return if n <= 0 || n > strmap.size(m) { 0 } else { total(m, n - 1) + strmap.value_at(m, n - 1) }
+}
+
+fn sum(m: strmap.Map<Amount>) -> Int
+    requires strmap.size(m) <= 1000000
+    ensures result == total(m, strmap.size(m))
+{
+    var s = 0
+    for i in 0..strmap.size(m)
+        invariant s == total(m, i)
+        invariant 0 <= s && s <= i * 1000
+    {
+        s = s + strmap.value_at(m, i)
+    }
+    return s
+}
+
+fn main(io: Io) {
+    var m: strmap.Map<Slot> = strmap.new()
+    strmap.put(&m, "a", Slot { value: 7, at: 0 })
+    println(io, to_str(value(m, "a")) + " " + to_str(value(m, "b")))
+    println(io, to_str(found(m, "a")) + " " + to_str(missing(m, "a")))
+    var c: strmap.Map<Amount> = strmap.new()
+    strmap.put(&c, "x", 30)
+    strmap.put(&c, "y", 12)
+    if strmap.size(c) <= 1000000 {
+        println(io, to_str(sum(c)))
+    }
+}
