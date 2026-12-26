@@ -126,13 +126,6 @@ static int64_t kei_run(kei_arr *argv) {
     kei_argv_free(a);
     return r;
 }
-static kei_arr *kei_getenv(kei_arr *name) {
-    char *p = kei_name(name);
-    const char *e = getenv(p);
-    free(p);
-    if (!e) return kei_str_lit("", 0);
-    return kei_str_lit(e, (int64_t)strlen(e));
-}
 /* Every variable of the environment, as `NAME=value`. */
 #ifndef _WIN32
 extern char **environ;

@@ -141,7 +141,7 @@ fn tests_passed(t: Tested) -> Bool {
 fn build_program(io: Io, b: Build, units: [load.Unit], checked: Bool, began: Began) -> Int {
     var cpu = b.cpu
     if cpu == "" {
-        cpu = os.env(io, "KEI_CPU")
+        cpu = env_text(io, "KEI_CPU")
     }
     let call = cc_command(io, ["-O2"], b.target, cpu)
     let t3 = time.monotonic_millis(io)
@@ -154,7 +154,7 @@ fn build_program(io: Io, b: Build, units: [load.Unit], checked: Bool, began: Beg
         }
         Ok(at) => {
             let t5 = time.monotonic_millis(io)
-            if os.env(io, "KEI_TRACE") != "" {
+            if env_text(io, "KEI_TRACE") != "" {
                 os.eprint(io,
                     "trace build " + b.path + ": front " + to_str(began.proofs - began.front) + "ms, verify " + to_str(began.program - began.proofs) + "ms, codegen " + to_str(t4 - t3) + "ms ("
                     + to_str(len(p.c) / 1024) + " KB), cc " + to_str(t3 - began.program + (t5 - t4)) + "ms, total " + to_str(t5 - began.front) + "ms\n")
@@ -741,7 +741,7 @@ fn wrote(io: Io, path: Str, text: Str) -> Bool {
 
 // The system's directory for temporary files, as Rust's temp_dir.
 fn temp_dir(io: Io) -> Str {
-    let t = os.env(io, "TMPDIR")
+    let t = env_text(io, "TMPDIR")
     if t == "" {
         return "/tmp"
     }

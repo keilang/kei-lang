@@ -274,7 +274,7 @@ fn testee_named(ts: [gen.Testee], n: Str) -> Bool {
 // too long ends the harness (status 124) on its `timeout` row; it is run
 // again for the functions that have no rows yet.
 fn run_outputs(io: Io, p: gen.CProgram, ts: [gen.Testee]) -> Int {
-    var tmp = os.env(io, "TMPDIR")
+    var tmp = env_text(io, "TMPDIR")
     if tmp == "" {
         tmp = "/tmp"
     }

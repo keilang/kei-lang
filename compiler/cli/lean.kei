@@ -406,7 +406,7 @@ fn axioms_ok(t: Str, name: Str) -> Bool {
 
 // A tool of the Lean toolchain: `$KEI_LEAN/bin/NAME` or NAME on the PATH.
 fn lean_tool(io: Io, name: Str) -> Str {
-    let d = os.env(io, "KEI_LEAN")
+    let d = env_text(io, "KEI_LEAN")
     if d == "" {
         return name
     }
@@ -564,7 +564,7 @@ fn lean_check(io: Io, dir: Str, obs: [Obligation]) -> Checked {
         return checked_err("Proofs.lean uses " + w + ", which a proof does not need and which could change what a statement means")
     }
     // a fresh directory only this process reads and writes
-    var tmp = os.env(io, "TMPDIR")
+    var tmp = env_text(io, "TMPDIR")
     if tmp == "" {
         tmp = "/tmp"
     }

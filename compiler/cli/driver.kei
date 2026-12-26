@@ -18,10 +18,21 @@ pub fn kei_version() -> Str {
     return specdoc.version()
 }
 
+// The value of an environment variable, or "" if it is not set.
+fn env_text(io: Io, name: Str) -> Str {
+    let start = name + "="
+    for v in os.environ(io) {
+        if len(start) <= len(v) && substr(v, 0, len(start)) == start {
+            return substr(v, len(start), len(v))
+        }
+    }
+    return ""
+}
+
 // The `kei` executable that commands run again (proof workers, `kei lsp`'s
 // analyses, `kei review`'s worktrees): $KEI_BIN, else this program.
 pub fn self_bin(io: Io) -> Str {
-    let b = os.env(io, "KEI_BIN")
+    let b = env_text(io, "KEI_BIN")
     if b != "" {
         return b
     }
@@ -30,7 +41,7 @@ pub fn self_bin(io: Io) -> Str {
 
 // The keifront executable that serves proofs: $KEI_FRONT, else this program.
 pub fn front_bin(io: Io) -> Str {
-    let b = os.env(io, "KEI_FRONT")
+    let b = env_text(io, "KEI_FRONT")
     if b != "" {
         return b
     }
@@ -40,7 +51,7 @@ pub fn front_bin(io: Io) -> Str {
 // The solver: $KEI_Z3, else the z3 shipped with this kei, else `z3` on the
 // PATH.
 pub fn z3_path(io: Io) -> Str {
-    let z = os.env(io, "KEI_Z3")
+    let z = env_text(io, "KEI_Z3")
     if z != "" {
         return z
     }
@@ -251,7 +262,7 @@ struct Opts {
 // The defaults: a raised timeout or bounds below these are escapes
 // (ADR 0054), refused by --strict.
 fn default_opts(io: Io) -> Opts {
-    let s = os.env(io, "KEI_STRICT")
+    let s = env_text(io, "KEI_STRICT")
     return Opts { json: false, timeout: "10000", out: "", no_verify: false, allow_tested: false, target: "", emit_c: false, cpu: "", n: "1000", seed: "42", strict: s != "" && s != "0", stability: 0, shard: "", spec_check: false, no_replay: false, no_suggest: false, save_regressions: false, dry_run: false, depth: "10", max_states: "1000000", sequences: "10000", steps: "20", simulate: false, erased: false }
 }
 
@@ -734,7 +745,7 @@ fn test_one(io: Io, path: Str, o: Opts) -> Int {
 
 fn cert_paths(io: Io, paths: [Str], o: Opts) -> Int {
     var solver = z3_path(io)
-    if os.env(io, "KEI_Z3") == "" && bundled(io, "z3") != "" {
+    if env_text(io, "KEI_Z3") == "" && bundled(io, "z3") != "" {
         solver = "z3 (bundled)"
     }
     var a = ["--timeout", o.timeout, "--jobs", to_str(cpu_count(io)), "-n", o.n, "--seed", o.seed, "--depth", o.depth, "--max-states", o.max_states, "--sequences", o.sequences, "--steps", o.steps, "--kei-version", kei_version(), "--solver", solver]

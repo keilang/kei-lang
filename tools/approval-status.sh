@@ -17,7 +17,14 @@ if [ $# -ge 4 ]; then
     review=$(cat "$4")
 else
     review=$(gh api "repos/$repo/issues/$pr/comments?per_page=100" \
-        --jq '[.[] | select(.body | startswith("<!-- kei-review -->"))][0].body // ""')
+        --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- kei-review -->")))][0].body // ""')
+    # no review is not a review that found nothing
+    if [ -z "$review" ]; then
+        gh api "repos/$repo/statuses/$sha" -f state=failure -f context=human-approval \
+            -f description="no kei review comment on this pull request" > /dev/null
+        echo "human-approval: failure (no kei review comment)"
+        exit 0
+    fi
 fi
 kinds=$(printf '%s\n' "$review" | sed -n 's/^<!-- needs-approval: \(.*\) -->$/\1/p' | head -1)
 # Roadmap X16: with a kei.review, the line <!-- review-level: L --> decides.

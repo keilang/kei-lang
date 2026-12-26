@@ -41,14 +41,6 @@ pub fn unwrap_or<T>(o: Option<T>, d: T) -> T {
     }
 }
 
-// The value inside `Ok`, or d.
-pub fn ok_or<T, E>(r: Result<T, E>, d: T) -> T {
-    return match r {
-        Ok(x) => x,
-        Err(e) => d,
-    }
-}
-
 // The same `Ok`, or `Err` with what f makes of the error: for `?` in a function
 // whose errors have another type, and to say more in one.
 pub fn map_err<T, E, F>(r: Result<T, E>, f: fn(E) -> F) -> Result<T, F>
@@ -75,7 +67,7 @@ pub fn ok<T, E>(r: Result<T, E>) -> Option<T>
 }
 
 // `Ok` with the value of `Some`; `Err(e)` for `None`.
-pub fn some_or<T, E>(o: Option<T>, e: E) -> Result<T, E>
+pub fn ok_or<T, E>(o: Option<T>, e: E) -> Result<T, E>
     ensures (o is Some) == (result is Ok)
 {
     return match o {

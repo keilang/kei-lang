@@ -1,0 +1,20 @@
+// std functions and a type that Kei 1.0 named anew (compiler/migrate)
+import "std/core"
+import "std/json"
+import "std/os"
+
+fn numbers(s: Str) -> Result<[Int], json.JsonError> {
+    return json.decode(s)
+}
+
+fn first(xs: [Int]) -> Result<Int, Str> {
+    return core.some_or(if len(xs) > 0 { Some(xs[0]) } else { None }, "empty")
+}
+
+fn main(io: Io) {
+    if !os.write_file(io, "/no/such/dir/x", "x") {
+        println(io, "not written")
+    }
+    println(io, first([1]) is Ok)
+    println(io, numbers("[1]") is Ok)
+}

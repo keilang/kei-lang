@@ -16,11 +16,11 @@ fn connect(io: Io, host: Str, port: Int, trust: Str) -> Result<tls.Conn, Str>
     ensures match result { Ok(c) => tls.session_ok(tls.session(c)), _ => true }
 {
     if strings.has_prefix(trust, "root=") {
-        let der = core.ok_or(encoding.hex_decode(substr(trust, 5, len(trust))), "")
+        let der = core.unwrap_or(core.ok(encoding.hex_decode(substr(trust, 5, len(trust)))), "")
         let root = x509.parse(der)?
         return tls.dial(io, host, port, [root], 5000)
     }
-    return tls.dial_pinned(io, host, port, core.ok_or(encoding.hex_decode(trust), ""), 5000)
+    return tls.dial_pinned(io, host, port, core.unwrap_or(core.ok(encoding.hex_decode(trust)), ""), 5000)
 }
 
 fn main(io: Io) {
@@ -30,7 +30,7 @@ fn main(io: Io) {
         os.exit(io, 2)
         return
     }
-    let port = core.ok_or(strconv.parse_int(a[1]), -1)
+    let port = core.unwrap_or(core.ok(strconv.parse_int(a[1])), -1)
     if port < 0 || port > 65535 {
         os.eprint(io, "bad port\n")
         os.exit(io, 2)
