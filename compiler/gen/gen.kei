@@ -3765,6 +3765,19 @@ fn args_c(f: FDecl, deref: Bool) -> Str {
     return o
 }
 
+// `, vo_p` for each `inout` parameter p: the entry values, which the checked
+// wrapper of f keeps and passes to its body for `old(p)`. With their types
+// where f is defined.
+fn olds_c(g: Prog, f: FDecl, typed: Bool) -> Str {
+    var o = ""
+    for p in f.params {
+        if p.byref {
+            o = o + ", " + (if typed { cty(g, p.ty) + " " } else { "" }) + "vo_" + p.name
+        }
+    }
+    return o
+}
+
 fn pre_params_c(g: Prog, f: FDecl) -> Str {
     if len(f.params) == 0 {
         return "void"
@@ -3886,7 +3899,7 @@ fn function(inout g: Cg, fi: Int) {
     }
     if g.checked && f.name != "main" {
         precondition(&g, f, sc, fuel)
-        g.out = g.out + "static " + ret + " kbody_" + f.name + "(" + params + ") {\n"
+        g.out = g.out + "static " + ret + " kbody_" + f.name + "(" + params + olds_c(g.prog, f, true) + ") {\n"
         inout_entry(&g, f)
         push_scope(&g, sc)
         stmts(&g, fi, f.body, 1, fuel)
@@ -3977,7 +3990,7 @@ fn checked_wrapper(inout g: Cg, fi: Int, f: FDecl, sc: Frame, ret: Str, params: 
         }
         m = m + 1
     }
-    let call_s = "kbody_" + f.name + "(" + args_c(f, false) + ")"
+    let call_s = "kbody_" + f.name + "(" + args_c(f, false) + olds_c(g.prog, f, false) + ")"
     // without a return value, `result` can be a parameter's name
     push_scope(&g, if f.ret == "()" { sc } else { add(sc, "result", f.ret) })
     if f.ret == "()" {

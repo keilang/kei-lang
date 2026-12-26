@@ -577,7 +577,7 @@ fn main() {
 }
 ```
 
-- `ensures` の中では `c` は終了時の値、`old(c)` は呼び出し時の値です。`requires` の `c` は呼び出し時の値です。
+- `ensures` の中では `c` は終了時の値、`old(c)` は呼び出し時の値です。`requires` の `c` は呼び出し時の値です。`old(c)` は、本体のループの `invariant`・`decreases`、`assert`、lemma の引数でも使えます（[ADR 0165](adr/0165-entry-values-inside-a-body.md)）。証明のための写しは要りません。計算には使えないので、要るときは `let before = c` と書きます。
 - 呼び出し側の検証では、呼び出し後の `x` について分かるのは引数の型と `ensures` だけです。変わらない部分も書く必要がありますが、`old(c) with { ... }` を使えば変わる部分と合わせて 1 本で書けます。
 - `&x` を含む呼び出しは、文がいつも計算する所なら、式の途中にも書けます（`return Ok(Neg(expr(&p)?))`、[ADR 0163](adr/0163-calls-that-change-a-variable-inside-expressions.md)）。`?` を書ける所と同じです。式は左から右に計算するので、`x * 10 + bump(&x)` の左の `x` は、変わる前の値です。`x = f(&x)` は、`f` が `x` に書いた値が消えるのでエラーです。ほかの引数は呼び出しの前に計算するので、`x` を読めます（`push_all(&xs, len(xs))`）。`&x` を 2 つ渡すことと、`x` を使う関数の値を渡すことはできません（K0217）。
 - `inout` 引数を持つ関数は仕様の中では呼べません。`kei test` は、引数の写しを渡して動かします（[ADR 0154](adr/0154-functions-with-inout-parameters-are-tested.md)）。
@@ -836,7 +836,7 @@ for i in lo..hi
 | `len(xs)` | 配列の要素数または文字列（`Str`）のバイト数 |
 | `array(n, v)` | 長さ `n`、全要素 `v` の配列（`n >= 0` が証明義務） |
 | `push(xs, v)` | 末尾に `v` を足した配列。`xs = push(xs, v)` と書くとその場で追記（償却 O(1)） |
-| `old(p)` | `inout` 引数 `p` の呼び出し時の値（`ensures` 専用） |
+| `old(p)` | `inout` 引数 `p` の呼び出し時の値（契約の中だけ。`ensures`・`invariant`・`assert` など） |
 | `declassify(x)` | `Secret<T>` の値を意図して公開する（`kei cert` が行を記録） |
 
 ## 標準ライブラリ（コンパイラに同梱）

@@ -1,0 +1,25 @@
+// Contracts with `old(p)` that do not hold.
+pub fn grows(inout xs: [Int], x: Int)
+    ensures len(xs) == len(old(xs)) + 1
+{
+    xs = push(xs, x)
+    assert len(xs) == len(old(xs))
+}
+
+pub fn clear(inout xs: [Int])
+    ensures len(xs) == len(old(xs))
+{
+    for i in 0..len(xs)
+        invariant len(xs) == len(old(xs))
+        invariant forall j in 0..len(xs): xs[j] == old(xs)[j]
+    {
+        xs[i] = 0
+    }
+}
+
+fn main(io: Io) {
+    var xs = [1, 2, 3]
+    clear(&xs)
+    grows(&xs, 4)
+    println(io, xs)
+}

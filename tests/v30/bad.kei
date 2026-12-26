@@ -1,0 +1,24 @@
+// Where `old(p)` cannot stand.
+fn code(inout n: Int) -> Int {
+    n = 1
+    if old(n) == 0 {
+        return 0
+    }
+    return old(n)
+}
+
+fn before(inout n: Int)
+    requires old(n) == 0
+{
+    n = 1
+}
+
+fn local(xs: [Int]) {
+    var ys = xs
+    ys = push(ys, 1)
+    assert len(ys) == len(old(ys)) + 1
+    assert len(xs) == len(old(xs))
+}
+
+fn main(io: Io) {
+}

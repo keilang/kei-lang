@@ -902,6 +902,8 @@ fn one(g: Prog, pi: Int, pr: Proto) -> Out {
         let args_all = arg_exprs(g, own, len(own))
         let pre_s = join(concat_strs(tvals, args_all), ", ")
         let call_s = join(concat_strs(tptrs, args_all), ", ")
+        // the body also takes the entry values, for `old(p)`
+        let body_s = join(concat_strs(concat_strs(tptrs, args_all), each_field(fields, "cur.")), ", ")
         let d = domains(g, pr, a, own)
         var loops = ""
         var close = ""
@@ -939,7 +941,7 @@ fn one(g: Prog, pi: Int, pr: Proto) -> Out {
         o = o + "            if (!KTEST_HOLDS(kpre_" + a.func + "(" + pre_s + "))) { " + release_t + " continue; }\n"
         o = o + "            kei_testing = 1; k_" + a.func + "(" + call_s + "); kei_testing = 0;\n"
         o = o + "        } else {\n"
-        o = o + "            kei_testing = 1; kbody_" + a.func + "(" + call_s + "); kei_testing = 0;\n"
+        o = o + "            kei_testing = 1; kbody_" + a.func + "(" + body_s + "); kei_testing = 0;\n"
         o = o + "        }\n"
         o = o + "        " + p + "_counts[" + ais + "]++;\n"
         o = o + "        " + p + "_node x; memset(&x, 0, sizeof x); x.s = t; x.parent = from; x.act = " + ais + "; memcpy(x.args, a, sizeof a); x.depth = depth;\n"

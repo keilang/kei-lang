@@ -1,0 +1,100 @@
+// `old(p)` in invariants, asserts, measures and the arguments of lemmas.
+struct Acc {
+    n: Int,
+    log: [Str],
+}
+
+pub fn double(inout xs: [Int])
+    requires forall i in 0..len(xs): 0 <= xs[i] && xs[i] <= 1000
+    ensures len(xs) == len(old(xs))
+    ensures forall i in 0..len(xs): xs[i] == 2 * old(xs)[i]
+{
+    for i in 0..len(xs)
+        invariant len(xs) == len(old(xs))
+        invariant forall j in 0..i: xs[j] == 2 * old(xs)[j]
+        invariant forall j in i..len(xs): xs[j] == old(xs)[j]
+    {
+        xs[i] = xs[i] * 2
+    }
+}
+
+pub fn record(inout a: Acc, words: [Str])
+    requires 0 <= a.n && a.n <= 1000000 && len(words) <= 1000
+    ensures a.n == old(a).n + len(words)
+    ensures len(a.log) == len(old(a).log) + len(words)
+{
+    for i, w in words
+        invariant a.n == old(a).n + i && len(a.log) == len(old(a).log) + i
+    {
+        a.n = a.n + 1
+        a.log = push(a.log, w)
+        assert a.n > old(a).n
+    }
+}
+
+lemma fn same_ends(a: [Int], b: [Int])
+    requires len(a) == len(b) && len(a) > 0 && a[0] == b[0]
+    ensures a[0] - b[0] == 0
+{
+}
+
+pub fn keep_first(inout xs: [Int], x: Int)
+    requires len(xs) > 1
+    ensures xs[0] == old(xs)[0]
+{
+    xs[1] = x
+    same_ends(xs, old(xs))
+    assert xs[0] - old(xs)[0] == 0
+}
+
+// early returns, and a second `inout` parameter
+pub fn take(inout from: [Int], inout to: [Int], n: Int) -> Bool
+    requires 0 <= n
+    ensures len(from) + len(to) == len(old(from)) + len(old(to))
+{
+    var i = 0
+    while i < n
+        invariant 0 <= i && len(from) + len(to) == len(old(from)) + len(old(to))
+        decreases len(old(from)) + n - i
+    {
+        if len(from) == 0 {
+            return false
+        }
+        to = push(to, from[len(from) - 1])
+        from = first(from, len(from) - 1)
+        i = i + 1
+    }
+    return true
+}
+
+fn first(xs: [Int], n: Int) -> [Int]
+    requires 0 <= n && n <= len(xs)
+    ensures len(result) == n && (forall i in 0..n: result[i] == xs[i])
+{
+    var out: [Int] = []
+    for i in 0..n
+        invariant len(out) == i && (forall j in 0..i: out[j] == xs[j])
+    {
+        out = push(out, xs[i])
+    }
+    return out
+}
+
+fn main(io: Io) {
+    var xs = [1, 2, 3]
+    let kept = xs
+    double(&xs)
+    println(io, xs)
+    println(io, kept)
+    var a = Acc { n: 1, log: ["start"] }
+    record(&a, ["b", "c"])
+    println(io, a.n)
+    println(io, len(a.log))
+    keep_first(&xs, 9)
+    println(io, xs)
+    var ys: [Int] = []
+    println(io, take(&xs, &ys, 2))
+    println(io, take(&xs, &ys, 2))
+    println(io, xs)
+    println(io, ys)
+}
