@@ -4653,8 +4653,9 @@ pub fn generate_simulation(units: [load.Unit], apart: Bool) -> CProgram {
 }
 
 // A program in C: its own file, and the C libraries it calls that are
-// compiled apart from it, each a file of its own.
-pub struct CProgram { c: Str, libs: [Str] }
+// compiled apart from it, each a file of its own. The file begins with the
+// runtime; what the program itself adds begins at `own`.
+pub struct CProgram { c: Str, own: Int, libs: [Str] }
 
 // The C program of the property-based test harness (roadmap R6b): the
 // functions it tests, the extern test wrappers included, and what these
@@ -4719,7 +4720,7 @@ pub fn generate_outputs(units: [load.Unit], iterations: Int, seeds: Seeds, ts: [
         let fi = find_fn(prog, ts[i].name)
         if fi < 0 {
             // A testee must never drop out of the comparison silently.
-            return CProgram { c: "#error \"kei outputs: no function " + ts[i].name + "\"\n", libs: array(0, "") }
+            return CProgram { c: "#error \"kei outputs: no function " + ts[i].name + "\"\n", own: 0, libs: array(0, "") }
         }
         roots = push(roots, fi)
         i = i + 1
@@ -5024,7 +5025,7 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
     let own = before + fs.protos + after + g.chan_out + ex.bodies + fs.bodies
     let program = runtime + element_arrays(own) + own
     if !prune {
-        return CProgram { c: program + outside_fns(g, how.outside), libs: libs }
+        return CProgram { c: program + outside_fns(g, how.outside), own: len(runtime), libs: libs }
     }
     // C main
     let mi = find_fn(g.prog, "main")
@@ -5038,7 +5039,7 @@ fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
         call_s = "kei_sim_run(kei_sim_main);"
     }
     let start = "#if KEI_CHUNK(0)\n" + first + "int main(int argc, char **argv) { kei_argc = argc; kei_argv = argv; " + call_s + " return 0; }\n#endif\n"
-    return CProgram { c: program + start, libs: libs }
+    return CProgram { c: program + start, own: len(runtime), libs: libs }
 }
 
 // Functions in C: their prototypes and their definitions.
@@ -5118,12 +5119,15 @@ fn externs(g: Cg, reach: [Bool], apart: Bool) -> Functions {
 // the parts that a large program is compiled in; a short one is in all, so
 // that it can be inlined wherever it is called. The parts take the chunks in
 // turn: with 40,000 bytes of code in each, they are about as long as each
-// other, and functions that stand together mostly stay together.
+// other, and functions that stand together mostly stay together. A source
+// file begins a new chunk unless the last one is still short, so that a
+// change in one file leaves the chunks of the others as they were.
 fn functions(inout g: Cg, reach: [Bool]) -> Functions {
     let fns = g.prog.fns
     var fs = Functions { protos: "", bodies: "\n" }
     var chunk = 0
     var room = 40000
+    var unit = -1
     var k = 0
     while k < len(fns) && k < len(reach)
         invariant 0 <= k && 0 <= chunk && chunk <= k && room <= 40000
@@ -5136,11 +5140,12 @@ fn functions(inout g: Cg, reach: [Bool]) -> Functions {
             if n < 1000 {
                 add_function(&fs, g, fns[k], g.out, -1)
             } else {
-                if room <= 0 {
+                if room <= 0 || (fns[k].unit != unit && room < 30000) {
                     chunk = chunk + 1
                     room = 40000
                 }
                 room = room - n
+                unit = fns[k].unit
                 add_function(&fs, g, fns[k], g.out, chunk)
             }
         }

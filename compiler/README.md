@@ -16,7 +16,7 @@ file in the repository.
 | `check` | name resolution and type checking over the arena AST |
 | `mono` | monomorphization: each used instance of a generic declaration becomes its own declaration named after the instance ([ADR 0007](../docs/adr/0007-generics-by-monomorphization.md)) |
 | `verify` | the SMT verifier of `kei verify` (roadmap R2, [ADR 0068](../docs/adr/0068-kei-verifier-by-default.md)): obligations, solver scripts, counterexamples, the contract probes and mutants of `--spec-check`, and the Lean export |
-| `gen` | the C backend (checked and trusted modes), the property-based test harness and the protocol explorer |
+| `gen` | the C backend (checked and trusted modes), the property-based test harness and the protocol explorer; a large program becomes several C files, so that a change compiles only what it reaches ([ADR 0170](../docs/adr/0170-compile-only-what-changed.md)) |
 | `migrate` | the table of functions removed from Kei and what replaces each one: the type checker reports a call with `K0201` and `kei fix` rewrites it from the same row; also the language version from the `kei X.Y` line in `kei.mod` ([ADR 0075](../docs/adr/0075-language-freeze-and-compatibility.md)) |
 | `fmt` | `kei fmt`: lays out tokens (comments included), changing only white space ([ADR 0009](../docs/adr/0009-kei-fmt-token-layout.md)) |
 | `decls` | the declarations of a package as its text gives them, without parsing it: what differs between two versions (proved to miss nothing), which names each one uses, and what that reaches. `kei review` asks it what changed ([ADR 0098](../docs/adr/0098-review-reads-the-sources.md)) |

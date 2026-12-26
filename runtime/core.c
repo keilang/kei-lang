@@ -15,7 +15,8 @@
    and each chunk is in one part; everything else is in every part that needs
    it. Chunk 0 has what there must be only one of: `main`, the C libraries,
    and the variables of the runtime. KEI_SHARED is for what one part defines
-   and the others use.
+   and the others use. (With zig, each chunk is instead a file with only what
+   it uses: compiler/gen/parts.kei.)
    The C libraries (std/crypto's) are the same in every program that calls
    them. For a compiler that keeps what it made (zig), each is a file of its
    own with this runtime (KEI_LIBRARY), and the program only declares what it

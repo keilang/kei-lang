@@ -220,13 +220,18 @@ fn write_c(io: Io, b: Build, c: Str, stem: Str, at: Place) -> Result<Str, Str> {
 fn compile_program(io: Io, b: Build, call: CcCommand, p: gen.CProgram) -> Result<Place, Str> {
     let stem = stem_of(io, b.path)
     let at = place_of(io, b, stem)?
-    let c = write_c(io, b, p.c, stem, at)?
     // what the C compiler writes to standard error
     var errf = path_join(temp_dir(io), "kei-cc-" + encoding.hex_encode(rand.bytes(io, 8)) + ".err")
     if at.work != "" {
         errf = path_join(at.work, "cc.err")
     }
-    let built = cc_program(io, call, c, p, at.out, errf)
+    var built = Compiled { ok: true, status: 0, err: "" }
+    if !b.emit_c && in_files(call, p) {
+        built = cc_files(io, call, p, at.out, errf)
+    } else {
+        let c = write_c(io, b, p.c, stem, at)?
+        built = cc_program(io, call, c, parts_of(len(p.c)), at.out, errf)
+    }
     if at.work == "" {
         match fs.remove(io, errf) {
             Ok(_) => {}
@@ -506,14 +511,16 @@ fn parts_of(size: Int) -> Int
     return n
 }
 
-// Makes the program `out` from the C program `p`, whose own C is in the file
-// `c`. The C compiler uses one core for a file, so a large program is
-// compiled in parts, side by side with each other and with the C libraries
-// it calls, and linked (KEI_PARTS and KEI_LIBRARY in runtime/core.c).
-fn cc_program(io: Io, cc: CcCommand, c: Str, p: gen.CProgram, out: Str, errf: Str) -> Compiled {
-    let parts = parts_of(len(p.c))
-    let libs = len(p.libs)
-    if parts == 1 && libs == 0 {
+// Makes the program `out` from its C, the file `c`. The C compiler uses one
+// core for a file, so a large program is compiled in parts, side by side, and
+// linked (KEI_PARTS in runtime/core.c).
+fn cc_program(io: Io, cc: CcCommand, c: Str, parts: Int, out: Str, errf: Str) -> Compiled
+    requires parts <= 4
+{
+    if c == "" {
+        return Compiled { ok: false, status: -1, err: "cannot write the C program" }
+    }
+    if parts <= 1 {
         return cc_run(io, cc, array(0, ""), c, out, errf)
     }
     let dir = path_join(temp_dir(io), "kei-parts-" + encoding.hex_encode(rand.bytes(io, 8)))
@@ -526,36 +533,13 @@ fn cc_program(io: Io, cc: CcCommand, c: Str, p: gen.CProgram, out: Str, errf: St
     var objects = array(0, "")
     var made = Compiled { ok: true, status: 0, err: "" }
     scope s {
-        let done: Chan<Compiled> = s.channel(capacity(libs))
-        var k = 0
-        while k < parts
-            invariant 0 <= k && parts <= 4
-            decreases parts - k
-        {
+        let done: Chan<Compiled> = s.channel(4)
+        for k in 0..parts {
             let o = path_join(dir, to_str(k) + ".o")
             objects = push(objects, o)
-            var part = array(0, "")
-            if parts > 1 {
-                part = ["-DKEI_PARTS=" + to_str(parts), "-DKEI_PART=" + to_str(k)]
-            }
-            s.spawn(compile_part, io, done, cc, c, part, o)
-            k = k + 1
+            s.spawn(compile_part, io, done, cc, c, ["-DKEI_PARTS=" + to_str(parts), "-DKEI_PART=" + to_str(k)], o)
         }
-        k = 0
-        while k < libs
-            invariant 0 <= k && libs == len(p.libs)
-            decreases libs - k
-        {
-            let name = "library" + to_str(k)
-            objects = push(objects, path_join(dir, name + ".o"))
-            s.spawn(compile_library, io, done, cc, p.libs[k], dir, name)
-            k = k + 1
-        }
-        k = 0
-        while k < len(objects)
-            invariant 0 <= k
-            decreases len(objects) - k
-        {
+        for _ in 0..parts {
             match done.recv() {
                 Some(r) => {
                     if made.ok {
@@ -564,7 +548,6 @@ fn cc_program(io: Io, cc: CcCommand, c: Str, p: gen.CProgram, out: Str, errf: St
                 }
                 None => {}
             }
-            k = k + 1
         }
     }
     if made.ok {
@@ -577,6 +560,183 @@ fn cc_program(io: Io, cc: CcCommand, c: Str, p: gen.CProgram, out: Str, errf: St
 // Compiles one part of the program and sends how it went.
 fn compile_part(io: Io, tx: Send<Compiled>, cc: CcCommand, c: Str, part: [Str], out: Str) {
     let sent = tx.send(cc_object(io, cc, part, c, out, out + ".err"))
+}
+
+// A C file of a program: `text` after `head`. Its `name` is that of its files
+// in the directory of the build, and `key` is what its object file is made
+// from.
+struct CFile { name: Str, head: Str, text: Str, key: Str }
+
+// A file to compile, first to `made`, which becomes `object` when it is whole:
+// nobody links half of an object file that others can see.
+struct CJob { file: CFile, made: Str, object: Str }
+
+// Whether a program is compiled from several files, whose object files are
+// kept: zig's are, when it is large or calls C libraries.
+fn in_files(cc: CcCommand, p: gen.CProgram) -> Bool {
+    return cc.zig && (parts_of(len(p.c)) > 1 || len(p.libs) > 0)
+}
+
+// Makes the program `out` from the C program `p` with zig: a large program's
+// own C as the files of `gen.c_files`, and the C libraries it calls. An
+// object file is kept under the hash of all it is made from, and only the
+// files that have none are compiled: after a change, those that the change
+// reaches (ADR 0170).
+fn cc_files(io: Io, cc: CcCommand, p: gen.CProgram, out: Str, errf: Str) -> Compiled {
+    let dir = path_join(temp_dir(io), "kei-parts-" + encoding.hex_encode(rand.bytes(io, 8)))
+    match fs.mkdir_all(io, dir) {
+        Ok(_) => {}
+        Err(e) => {
+            return Compiled { ok: false, status: -1, err: "cannot create " + dir + ": " + fs.describe(e) }
+        }
+    }
+    let kept = object_dir(io, cc)
+    var files: [CFile] = []
+    if parts_of(len(p.c)) > 1 {
+        let cs = gen.c_files(p)
+        let base = cc.objects + hash_hex(cs.runtime)
+        for k, own in cs.own {
+            files = push(files, CFile { name: to_str(k), head: gen.head(k) + cs.runtime, text: own, key: base + gen.head(k) + own })
+        }
+    } else {
+        files = push(files, CFile { name: "0", head: "", text: p.c, key: cc.objects + p.c })
+    }
+    for k, l in p.libs {
+        files = push(files, CFile { name: "library" + to_str(k), head: "", text: l, key: cc.objects + l })
+    }
+    var objects: [Str] = []
+    var todo: [CJob] = []
+    for f in files {
+        if kept == "" {
+            let o = path_join(dir, f.name + ".o")
+            objects = push(objects, o)
+            todo = push(todo, CJob { file: f, made: o, object: o })
+        } else {
+            let o = path_join(kept, hash_hex(f.key))
+            objects = push(objects, o + ".o")
+            if !file_exists(io, o + ".o") {
+                todo = push(todo, CJob { file: f, made: o + "." + encoding.hex_encode(rand.bytes(io, 4)) + ".tmp", object: o + ".o" })
+            }
+        }
+    }
+    var made = compile_all(io, cc, todo, dir)
+    if made.ok {
+        made = cc_link(io, cc, objects, out, errf)
+    }
+    remove_all(io, dir, 1)
+    return made
+}
+
+// Where object files are kept (KEI_HOME/cache/cc), "" when they are not.
+fn object_dir(io: Io, cc: CcCommand) -> Str {
+    if cc.objects == "" || env_on(io, "KEI_NO_CACHE") {
+        return ""
+    }
+    let dir = kei_home(io) + "/cache/cc"
+    match fs.mkdir_all(io, dir) {
+        Ok(_) => {
+            return dir
+        }
+        Err(e) => {
+            return ""
+        }
+    }
+}
+
+fn hash_hex(s: Str) -> Str {
+    return encoding.hex_encode(crypto.sha256(s))
+}
+
+// Compiles C files to their object files, as many at once as there are cores.
+fn compile_all(io: Io, cc: CcCommand, jobs: [CJob], dir: Str) -> Compiled {
+    var made = Compiled { ok: true, status: 0, err: "" }
+    let n = len(jobs)
+    if n == 0 {
+        return made
+    }
+    let cores = cpu_count(io)
+    scope s {
+        let todo: Chan<Int> = s.channel(capacity(n))
+        let done: Chan<Compiled> = s.channel(capacity(n))
+        for k in 0..cores {
+            if k < n {
+                s.spawn(compiler, io, todo, done, cc, jobs, dir)
+            }
+        }
+        var ks: [Int] = []
+        for k in 0..n {
+            ks = push(ks, k)
+        }
+        s.spawn(send_ints, todo, ks)
+        for _ in 0..n {
+            match done.recv() {
+                Some(r) => {
+                    if made.ok {
+                        made = r
+                    }
+                }
+                None => {}
+            }
+        }
+    }
+    return made
+}
+
+// Compiles the files it is told to, until there are none.
+fn compiler(io: Io, todo: Recv<Int>, done: Send<Compiled>, cc: CcCommand, jobs: [CJob], dir: Str) {
+    for _ in 0..len(jobs) {
+        match todo.recv() {
+            Some(k) => {
+                var made = Compiled { ok: false, status: -1, err: "no such file" }
+                if 0 <= k && k < len(jobs) {
+                    made = compile_job(io, cc, jobs[k], dir)
+                }
+                let sent = done.send(made)
+            }
+            None => {
+                return
+            }
+        }
+    }
+}
+
+fn compile_job(io: Io, cc: CcCommand, j: CJob, dir: Str) -> Compiled {
+    let at = path_join(dir, j.file.name)
+    let text = j.file.head + j.file.text
+    if j.made == j.object {
+        // it is not kept here, but zig may keep it, by the name of the C file
+        let c = c_file(io, text, j.file.name, dir)
+        if c == "" {
+            return Compiled { ok: false, status: -1, err: "cannot write the C program" }
+        }
+        return cc_object(io, cc, array(0, ""), c, j.made, at + ".err")
+    }
+    if !wrote(io, at + ".c", text) {
+        return Compiled { ok: false, status: -1, err: "cannot write the C program" }
+    }
+    let made = cc_object(io, cc, array(0, ""), at + ".c", j.made, at + ".err")
+    if !made.ok {
+        return made
+    }
+    match fs.rename(io, j.made, j.object) {
+        Ok(_) => {
+            return made
+        }
+        Err(e) => {
+            return Compiled { ok: false, status: -1, err: "cannot write " + j.object + ": " + fs.describe(e) }
+        }
+    }
+}
+
+fn wrote(io: Io, path: Str, text: Str) -> Bool {
+    match fs.write(io, path, text) {
+        Ok(_) => {
+            return true
+        }
+        Err(e) => {
+            return false
+        }
+    }
 }
 
 // The system's directory for temporary files, as Rust's temp_dir.

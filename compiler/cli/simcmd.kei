@@ -95,14 +95,9 @@ pub fn simulate_cmd(io: Io, args: [Str]) -> Int {
             return 1
         }
     }
-    let cpath = c_file(io, p.c, stem, work)
-    if cpath == "" {
-        remove_all(io, work, 2)
-        emit_plain(io, notes_of(io, [k0501(path, "cannot write the C program")]), as_json)
-        return 1
-    }
     let bin = path_join(work, stem)
-    let built = cc_program(io, call, cpath, p, bin, path_join(work, "cc.err"))
+    let errf = path_join(work, "cc.err")
+    let built = if in_files(call, p) { cc_files(io, call, p, bin, errf) } else { cc_program(io, call, c_file(io, p.c, stem, work), parts_of(len(p.c)), bin, errf) }
     if !built.ok {
         remove_all(io, work, 2)
         emit_plain(io, notes_of(io, [k0501(path, "C compiler failed:\n" + built.err)]), as_json)
