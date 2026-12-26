@@ -1668,6 +1668,8 @@ struct G {
     in_assert: Bool,
     // whether the formula being read is to be proved (see `goal_of`)
     goal: Bool,
+    // what an assumption being read says of the part of it at hand
+    side: Side,
     // the recursion group and the measure of the function being verified
     mgrp: Int,
     mterm: Str,
@@ -1758,7 +1760,7 @@ struct SlitF { cid: Int, lenf: Int, full: Int }
 
 fn new_gen(prog: Prog) -> G {
     return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), facts: array(0, Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
-        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, paths: 1, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, goal: false, mgrp: -1, mterm: "", defining: false, below: [], ghost: false, math: false, whole: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
+        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, paths: 1, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, goal: false, side: Holds, mgrp: -1, mterm: "", defining: false, below: [], ghost: false, math: false, whole: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
         pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), fa_vals: array(0, ""), unfold: false, wf_body: false, in_def: false, def_lits: [], rec_defs: "", rec_defs_proof: "", fits_sels: [], asks_all: [],
         told_all: array(0, ""), revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }), open: false }), part_facts: array(0, 0), reveal_facts: array(0, 0),
         spawn_facts: array(0, 0), tasks: array(0, TaskF { t: "", facts: array(0, 0) }), skip: "", vunit: 0 }
@@ -4209,8 +4211,36 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         unported(&g, "nesting too deep")
         return t2("0", "Int")
     }
+    let side = g.side
+    let x = eval_node(&g, u, k, env, &assume, inspec, fuel - 1)
+    g.side = side
+    return x
+}
+
+// What a formula says of a part of it: that it holds, that it does not (under
+// a `!`, or to the left of `==>`), or one or the other.
+enum Side { Holds, Fails, Either }
+
+fn other_side(s: Side) -> Side {
+    return match s { Holds => Fails, Fails => Holds, Either => Either }
+}
+
+// The side of the first part of an operation that is on the side s.
+fn first_side(op: Str, s: Side) -> Side {
+    return if op == "&&" || op == "||" { s } else if op == "==>" { other_side(s) } else { Either }
+}
+
+fn eval_node(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bool, fuel: Int) -> T2
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return t2("0", "Int")
+    }
     let p = unit_p(g.prog, u)
     let n = parse.node(p, k)
+    let side = g.side
     if n.kind == "int" {
         return t2(int_lit(n.num), "Int")
     }
@@ -4287,10 +4317,12 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         let range = "(and (<= " + lo.t + " " + qv + ") (< " + qv + " " + hi.t + "))"
         // facts produced inside the body are scoped to it. They are true, so
         // they are not part of what is to be proved: a goal has them beside
-        // it. (One about a constant made in the body holds for one value of
-        // the variable only.)
+        // it. So has an assumption that says that the formula does not hold,
+        // which would else say only that it does not or one of them does not.
+        // (One about a constant made in the body holds for one value of the
+        // variable only.)
         var tb = b.t
-        if len(scratch) > 0 && g.goal && next_id(g) == made {
+        if len(scratch) > 0 && (g.goal || !(side is Holds)) && next_id(g) == made {
             let known = fact_texts(g, scratch)
             push_fact(&g, &assume, "(forall ((" + qv + " Int)) (=> " + range + " (and" + known + ")))")
         } else if len(scratch) > 0 {
@@ -4306,6 +4338,7 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         return t2("((_ is V_" + n.text + ") " + x.t + ")", "Bool")
     }
     if n.kind == "match" {
+        g.side = Either
         let sx = eval(&g, u, kid(n, 0), env, &assume, inspec, fuel - 1)
         let e = enum_of(g.prog, tbase(g.prog, sx.ty))
         var conds = array(0, "")
@@ -4326,6 +4359,7 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             var inner = assume
             push_fact(&g, &inner, pt.cond)
             let from = len(inner)
+            g.side = side
             let v = eval(&g, u, kid(arm, 1), pt.env, &inner, inspec, fuel - 1)
             lift_guarded(&g, &assume, pt.cond, inner, from)
             // a call that never returns gives no value, and what it promises,
@@ -4485,6 +4519,7 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         return t2("0", "Int")
     }
     if n.kind == "not" {
+        g.side = other_side(side)
         let x = eval(&g, u, kid(n, 0), env, &assume, inspec, fuel - 1)
         return t2("(not " + x.t + ")", "Bool")
     }
@@ -4506,6 +4541,7 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         return t2(t, "Int")
     }
     if n.kind == "bin" {
+        g.side = first_side(n.text, side)
         let a = eval(&g, u, kid(n, 0), env, &assume, inspec, fuel - 1)
         if !ported(g.prog, a.ty) {
             unported(&g, "values of type " + a.ty)
@@ -4548,6 +4584,7 @@ fn eval(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             var inner = assume
             push_fact(&g, &inner, guard)
             let base_len = len(inner)
+            g.side = side
             let b = eval(&g, u, kid(n, 1), env, &inner, inspec, fuel - 1)
             tb = b.t
             var j = base_len
@@ -6724,6 +6761,8 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         let k0 = parse.node(p, n.kids[0])
         empty = k0.kind == "int" && k0.num == 0
     }
+    let side = g.side
+    g.side = Either
     var i = 0
     while i < len(n.kids)
         invariant 0 <= i && i <= len(n.kids)
@@ -6733,6 +6772,7 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         targs = push(targs, x)
         i = i + 1
     }
+    g.side = Holds
     let fo = fixed_builtin(name)
     if fo.op != "" {
         let x = fixed_call(&g, u, k, fo, targs, &assume, inspec, fuel - 1)
@@ -6997,6 +7037,7 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
     if inspec && !recursive && (definition || (unrun && !g.in_assert)) && body >= 0 {
         // what the functions it applies return is not told
         var scratch = array(0, 0)
+        g.side = side
         let r = read_for(&g, f, body, cenv, fit, false, &scratch, fuel - 1)
         // its own type is, except of each value that a quantifier or a
         // definition speaks of: the solver has only the definition there
@@ -7184,6 +7225,7 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         decreases len(f.posts) - j
     {
         // it is told only where the arguments satisfy their types
+        g.side = Holds
         let x = read_for(&g, f, f.posts[j], post_env, arguments(f, targs), false, &facts, fuel - 1)
         push_fact(&g, &facts, x.t)
         j = j + 1
@@ -7203,6 +7245,7 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
     // mathematics and holds of every argument, unless its value depends on
     // more than its arguments
     if body >= 0 && !recursive && !runs_of(g.prog, name).timed {
+        g.side = Either
         let x = read_for(&g, f, body, cenv, fit, !unrun, &assume, fuel - 1)
         if rid >= 0 {
             push_def(&g, &assume, rid, "(= " + r + " " + x.t + ")")
