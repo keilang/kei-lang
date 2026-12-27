@@ -1,0 +1,124 @@
+// Arms that leave a `match` that gives a value (ADR 0189): the contracts of the
+// functions named `wrong_` are false.
+
+type Nat = Int where self >= 0
+type Empty = Int where false
+struct S { n: Nat, xs: [Nat] }
+
+fn wrong_arm(a: Option<Int>) -> Int
+    ensures result == 1
+{
+    let v = match a { Some(v) => v, None => return 1 }
+    return v
+}
+
+fn wrong_return(a: Option<Int>) -> Int
+    ensures result == 1
+{
+    let v = match a { Some(_) => 1, None => return 2 }
+    return v
+}
+
+fn wrong_nat(a: Option<Int>) -> Nat {
+    let v: Nat = match a { Some(v) => v, None => return 0 }
+    return v
+}
+
+fn wrong_empty(a: Option<Int>) -> Int
+    ensures 1 == 2
+{
+    let v: Empty = match a { Some(_) => { return 0 } None => 1 }
+    return v
+}
+
+fn wrong_inner(a: Option<Int>) -> Int
+    ensures 1 == 2
+{
+    let v: Empty = match a {
+        Some(w) => {
+            var k = 0
+            if w > 0 { k = 1 } else { k = 2 }
+            for i in 0..3 { k = i }
+            return k
+        }
+        None => 1,
+    }
+    return v
+}
+
+fn wrong_only_some(a: Option<Int>) -> Bool
+    ensures !result
+{
+    let v = match a { Some(v) => v, None => return false }
+    return a is Some
+}
+
+fn wrong_loop(a: [Option<Int>]) -> Int
+    ensures result == 0
+{
+    var n = 0
+    for x in a
+        invariant n == 0
+    {
+        n = match x { Some(v) => v, None => { continue } }
+    }
+    return n
+}
+
+fn wrong_break(a: [Option<Int>]) -> Int
+    ensures result == 0
+{
+    var n = 0
+    for x in a
+        invariant n == 0
+    {
+        let v = match x { Some(v) => { n = v break } None => 0 }
+        n = v
+    }
+    return n
+}
+
+fn wrong_struct(a: Option<Int>) -> S {
+    let v = match a { Some(v) => S { n: v, xs: [] }, None => return S { n: 0, xs: [] } }
+    return v
+}
+
+fn wrong_array(a: Option<Int>) -> [Nat] {
+    let v: [Nat] = match a { Some(v) => [v], None => return [] }
+    return v
+}
+
+fn wrong_two(a: Int) -> Int
+    ensures result == 1 || result == 2
+{
+    let v = if a == 1 { 1 } else if a == 2 { 2 } else if a == 3 { return 3 } else { 1 }
+    return v
+}
+
+fn grow(inout n: Int) -> Int
+    requires 0 <= n && n < 100
+    ensures n == old(n) + 1 && result == n
+{
+    n = n + 1
+    return n
+}
+
+fn wrong_inout(a: Bool) -> Int
+    ensures result == 1
+{
+    var t = 0
+    let v = if a { grow(&t) } else { 1 }
+    return t
+}
+
+fn wrong_try(a: Option<Int>, b: Option<Int>) -> Option<Int>
+    ensures result is None ==> a is None
+{
+    let v = match a { Some(v) => b?, None => 1 }
+    return Some(v)
+}
+lemma fn wrong_lemma(a: Option<Int>)
+    ensures 1 == 2
+{
+    let v: Empty = match a { Some(_) => return, None => 1 }
+}

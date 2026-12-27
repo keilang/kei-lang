@@ -49,7 +49,7 @@
     "exit": 1,
     "stderr_has": [
       "bad.kei:17:22: error[K0217]: a call that passes `&x` can only stand where a statement always computes it",
-      "bad.kei:22:24: error[K0217]: a call that passes `&x` can only stand where a statement always computes it",
+      "bad.kei:22:28: error[K0217]: a call that passes `&x` can only stand where a statement always computes it",
       "bad.kei:27:60: error[K0217]: a call that passes `&x` can only stand where a statement always computes it",
       "bad.kei:32:16: error[K0217]: a call that passes `&x` can only stand where a statement always computes it",
       "bad.kei:39:17: error[K0217]: a call that passes `&x` can only stand where a statement always computes it",

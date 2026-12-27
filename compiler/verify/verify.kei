@@ -8726,6 +8726,19 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
     let u = f.unit
     let p = unit_p(g.prog, u)
     let s = parse.node(p, k)
+    if s.kind == "var" && parse.node(p, kid(s, 1)).kind == "unset" {
+        // the value of a `match` that some arms leave (mono lower_arms):
+        // nothing is known of it, not even that it satisfies its type
+        let ty = tstr(p, kid(s, 0))
+        if !ported(g.prog, ty) {
+            unported(&g, "values of type " + ty)
+        }
+        let c = fresh_const(&g, "r", ty)
+        var env = st.env
+        env_set(&env, s.text, c, ty)
+        st.env = env
+        return one(st)
+    }
     if s.kind == "let" || s.kind == "var" {
         var a = st.assume
         let x = value(&g, u, kid(s, 1), st.env, &a, fuel - 1)
@@ -8740,7 +8753,10 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         if !ported(g.prog, ty) {
             unported(&g, "values of type " + ty)
         }
-        if !task {
+        let init = parse.node(p, kid(s, 1))
+        // each arm of its `match` was checked already
+        let by_arms = init.kind == "var" && starts(init.text, mono.arm_name())
+        if !task && !by_arms {
             check_place(&g, u, kid(s, 1), st.env, ty, x, "`" + written(p, k, s.text) + "` satisfies its type", s.line, s.col, st.assume, fuel - 1)
         }
         bind(&g, &st, s.text, ty, x.t, fuel - 1)
@@ -8849,7 +8865,8 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         if j >= 0 {
             ty = st.env[j].ty
         }
-        check_place(&g, u, kid(s, 0), st.env, ty, x, "`" + written(p, k, s.text) + "` satisfies its type", s.line, s.col, st.assume, fuel - 1)
+        let what = if starts(s.text, mono.arm_name()) { "the value of this arm" } else { "`" + written(p, k, s.text) + "`" }
+        check_place(&g, u, kid(s, 0), st.env, ty, x, what + " satisfies its type", s.line, s.col, st.assume, fuel - 1)
         bind(&g, &st, s.text, ty, x.t, fuel - 1)
         return one(st)
     }
