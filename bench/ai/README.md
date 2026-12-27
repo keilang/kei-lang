@@ -108,9 +108,11 @@ mistake in `wrong.json`, made in a reference, fails the tests it names. Run it
 after a change to a task and, with a quiet machine, before a measurement. It
 needs Go and Rust; CI runs only the Kei reference of `03-kv`.
 
-The answers of a model run as programs with the rights of whoever starts
-them. Run them on a machine or in a container that holds nothing else. The
-design is in [ADR 0188](../../docs/adr/0188-ai-benchmark-for-whole-programs.md)
+The answers of a model run as programs, and `check` lets a model run any
+program it likes, a shell too. On macOS they run in a sandbox: they read
+neither the references nor your files, write only in the directory of the
+test and reach only the machine itself. On Linux there is no sandbox yet, so
+use a machine or a container that holds nothing else. The design is in [ADR 0188](../../docs/adr/0188-ai-benchmark-for-whole-programs.md)
 (Japanese).
 
 ## Running models
@@ -118,7 +120,8 @@ design is in [ADR 0188](../../docs/adr/0188-ai-benchmark-for-whole-programs.md)
 `run.py` gives tasks to models through the Claude Code CLI, which must be
 signed in. A model gets the prompt, `kei spec` and one tool, `check`, which
 proves and tests a complete file a limited number of times. It has no shell
-and no files, so it cannot look at a reference.
+and no files, so it cannot look at a reference; what its programs in `apps/`
+can reach is [above](#writing-a-whole-program).
 
 ```bash
 bench/ai/run.py run OUT --models claude-opus-5-5,claude-opus-5-6

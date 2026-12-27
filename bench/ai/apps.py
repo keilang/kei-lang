@@ -22,8 +22,9 @@ server may run forever (`decreases *`).
                           mistake in wrong.json
 
 The program under test gets an empty directory, no environment to speak of
-and its own process group, which is killed at the end. That is no sandbox:
-run answers of a model in a machine or a container that holds nothing else.
+and its own process group, which is killed at the end. On macOS it runs in a
+sandbox as well (`confined`). On Linux it does not: run answers of a model in
+a machine or a container that holds nothing else.
 """
 
 import argparse
@@ -128,6 +129,28 @@ def certificate_problems(source):
 # --- running -----------------------------------------------------------------
 
 
+def confined(app):
+    """What to put before a program so that it reads neither the references nor
+    anything of the person who runs it, writes only in its directory and
+    reaches only this machine. Its child processes are held to the same."""
+    if sys.platform != "darwin":
+        return []
+
+    def within(*folders):
+        return " ".join(f"(subpath {json.dumps(os.path.realpath(f), ensure_ascii=False)})" for f in folders)
+
+    # the last rule that matches decides
+    return ["/usr/bin/sandbox-exec", "-p", f"""(version 1)
+(allow default)
+(deny file-write*)
+(allow file-write* (subpath "/dev") {within(app.dir)})
+(deny file-read-data {within(os.path.expanduser("~"), scorer.ROOT, tempfile.gettempdir(), "/tmp")})
+(allow file-read-data {within(app.dir, os.path.dirname(app.exe))})
+(deny network-outbound)
+(allow network-outbound (remote ip "localhost:*"))
+"""]
+
+
 class Process:
     """A running program. Its output is collected in the background, so that
     a test can wait for a line and the program never blocks on a full pipe."""
@@ -140,7 +163,7 @@ class Process:
         self.start = time.monotonic()
         self.ended = None
         self.p = subprocess.Popen(
-            [app.exe] + [str(a) for a in args], cwd=app.dir, env={"PATH": "/usr/bin:/bin", "HOME": app.dir}, start_new_session=True,
+            confined(app) + [app.exe] + [str(a) for a in args], cwd=app.dir, env={"PATH": "/usr/bin:/bin", "HOME": app.dir}, start_new_session=True,
             stdin=subprocess.PIPE if stdin else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.threads = [threading.Thread(target=self._read, args=(self.p.stdout, self.out), daemon=True), threading.Thread(target=self._read, args=(self.p.stderr, self.err), daemon=True)]
         self.watcher = threading.Thread(target=self._watch, daemon=True)
