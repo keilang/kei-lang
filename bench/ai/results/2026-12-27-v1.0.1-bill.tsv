@@ -1,0 +1,3 @@
+kei	effort	path	rep	model	pass	first	checks	late	output_tokens	thinking_tokens	api_seconds	seconds	kei_seconds	cost_usd	language
+v1.0.1+338436b	medium	apps/05-bill	1	claude-opus-5-6	True	True	+	False	5643	1386	43.2	44.4	0.5	0.1745	go
+v1.0.1+338436b	medium	apps/05-bill	1	claude-opus-5-6	True	True	+	False	22173	13126	181.3	188.4	6.3	1.0364	kei
