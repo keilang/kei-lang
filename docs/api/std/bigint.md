@@ -50,8 +50,7 @@ compares with `compare`.
 pub opaque struct BigInt { .. }
 ```
 
-A sign and the digits in groups of nine (limbs), the lowest group first.
-The highest group is not zero, and zero has no groups and no sign.
+A whole number of any size. One of at most 18 digits needs no array.
 
 ### `Division`
 

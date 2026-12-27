@@ -229,6 +229,10 @@ fn make(c: bigint.BigInt, p: Int) -> Decimal
     ensures scale(result) <= p && units(result, p) == bigint.value(c)
 {
     reveal units
+    match bigint.to_int(c) {
+        Some(m) => { return make_short(m, p) }
+        None => {}
+    }
     let ten_ = bigint.from_int(10)
     var coef = c
     var n = p
@@ -247,6 +251,27 @@ fn make(c: bigint.BigInt, p: Int) -> Decimal
         n = n - 1
     }
     return Decimal { coef: coef, places: n }
+}
+
+// The same for a number that fits in an `Int`.
+fn make_short(c: Int, p: Int) -> Decimal
+    requires 0 <= p && p <= 1000
+    ensures scale(result) <= p && units(result, p) == c
+{
+    reveal units
+    var m = c
+    var n = p
+    ten_next(0)
+    while n > 0 && m % 10 == 0
+        invariant 0 <= n && n <= p && m * ten(p - n) == c
+        decreases n
+    {
+        ten_next(p - n)
+        tenth(m, m / 10, ten(p - n), ten(p - n + 1))
+        m = m / 10
+        n = n - 1
+    }
+    return Decimal { coef: bigint.from_int(m), places: n }
 }
 
 fn larger(a: Int, b: Int) -> Int
