@@ -1,0 +1,108 @@
+// The arms of a `match` are tried in order, so an arm after a `_` never runs.
+// What a call in such an arm ensures is known nowhere else. `full` never
+// returns, so it could be proved to ensure anything; each `wrong_` function
+// calls it in an arm that never runs, and has a contract that is false.
+
+fn full(n: Int) -> Int
+    ensures 1 == 2
+{
+    let xs = push(array(9223372036854775807, 0), n)
+    return len(xs)
+}
+
+fn wrong_statement(o: Option<Int>) -> Int
+    ensures o is None
+{
+    var n = 0
+    match o {
+        _ => { n = 1 }
+        Some(x) => { n = full(x) }
+        None => { n = 1 }
+    }
+    return n
+}
+
+fn wrong_return(o: Option<Int>) -> Int
+    ensures o is None
+{
+    match o {
+        _ => {}
+        Some(x) => { return full(x) }
+    }
+    return 1
+}
+
+fn wrong_value(o: Option<Int>) -> Int
+    ensures o is None
+{
+    return match o {
+        _ => 1,
+        Some(x) => full(x),
+    }
+}
+
+fn wrong_number(n: Int) -> Int
+    ensures n != 3
+{
+    return match n {
+        1 => 1,
+        _ => 2,
+        3 => full(n),
+    }
+}
+
+fn wrong_string(s: Str) -> Int
+    ensures s != "a"
+{
+    return match s {
+        _ => 1,
+        "a" => full(1),
+    }
+}
+
+fn wrong_truth_value(b: Bool) -> Int
+    ensures b
+{
+    return match b {
+        _ => 1,
+        false => full(1),
+    }
+}
+
+// `1 | _` takes every value too.
+fn wrong_after_a_bar(n: Int) -> Int
+    ensures n != 3
+{
+    var r = 1
+    match n {
+        1 | _ => { r = 2 }
+        3 => { r = full(n) }
+        _ => { r = full(n) }
+    }
+    return r
+}
+
+fn wrong_in_a_loop(n: Int) -> Int
+    ensures n <= 0
+{
+    for i in 0..n {
+        match i {
+            _ => {}
+            0 => { let k = full(i) }
+        }
+    }
+    return 1
+}
+
+// The arms before the `_` are told apart as ever, and those after it may say
+// anything of the result.
+fn right_before(o: Option<Int>) -> Int
+    ensures o is Some ==> result == 2
+    ensures o is None ==> result == 1
+{
+    return match o {
+        Some(_) => 2,
+        _ => 1,
+        None => 3,
+    }
+}
