@@ -1,0 +1,402 @@
+// The reference in Kei: `main` alone decides what to start and what to write,
+// and every attempt is a task that reports its outcome over a channel.
+import "std/fs"
+import "std/net"
+import "std/os"
+import "std/strconv"
+import "std/strings"
+import "std/time"
+
+type Port = Int where 1 <= self && self <= 65535
+
+type Millis = Int where 1 <= self && self <= 86400000
+
+type Instant = Int where 0 <= self && self <= 4700000000000000000
+
+type Count = Int where 0 <= self && self <= 1000000000000000
+
+struct Url { port: Port, path: Str }
+
+enum Outcome {
+    Page(Int, Count, U32),
+    Timeout,
+    Broken,
+}
+
+struct Report { url: Int, attempt: Int, outcome: Outcome }
+
+// ---- one attempt
+
+struct Head { status: Int, length: Option<Count> }
+
+fn digit(c: Int) -> Bool {
+    return '0' <= c && c <= '9'
+}
+
+fn number(s: Str) -> Option<Count> {
+    if len(s) == 0 {
+        return None
+    }
+    var n = 0
+    for c in s
+        invariant 0 <= n && n <= 1000000000000000
+    {
+        if !digit(c) || n > 99999999999999 {
+            return None
+        }
+        n = n * 10 + (c - '0')
+    }
+    return Some(n)
+}
+
+// Reads the status line and the headers, without the empty line after them.
+fn parse_head(text: Str) -> Option<Head> {
+    let lines = strings.split(text, "\r\n")
+    let first = lines[0]
+    if len(first) < 12 || !strings.has_prefix(first, "HTTP/1.") || first[8] != ' ' || len(first) > 12 && first[12] != ' ' {
+        return None
+    }
+    let status = number(substr(first, 9, 12))?
+    var length: Option<Count> = None
+    for i in 1..len(lines) {
+        let h = strings.cut(lines[i], ":")?
+        if strings.equal_fold(h.before, "content-length") {
+            length = Some(number(strings.trim_space(h.after))?)
+        }
+    }
+    return Some(Head { status: status, length: length })
+}
+
+fn add_bytes(sum: U32, s: Str, n: Int) -> U32
+    requires n <= len(s)
+{
+    var t = sum
+    for i in 0..n {
+        t = wrapping_add(t, wrap_u32(s[i]))
+    }
+    return t
+}
+
+enum Read { Some_(Str), End, Late, Lost }
+
+fn read(io: Io, c: net.Conn, deadline: Instant) -> Read {
+    while true
+        decreases *
+    {
+        let left = deadline - time.monotonic_millis(io)
+        if left < 1 {
+            return Late
+        }
+        match net.recv_wait(io, c, 65536, if left > 86400000 { 86400000 } else { left }) {
+            net.Data(s) => { return Some_(s) }
+            net.Pending => {}
+            net.Closed => { return End }
+            net.RecvFailed => { return Lost }
+        }
+    }
+}
+
+fn request(io: Io, c: net.Conn, url: Url, deadline: Instant) -> Bool {
+    let text = "GET " + url.path + " HTTP/1.1\r\nHost: 127.0.0.1:" + to_str(url.port) + "\r\nConnection: close\r\n\r\n"
+    var sent = 0
+    while sent < len(text)
+        invariant 0 <= sent && sent <= len(text)
+        decreases *
+    {
+        let n = net.send(io, c, text, sent)
+        let left = deadline - time.monotonic_millis(io)
+        if n < 0 || left < 0 {
+            return false
+        }
+        if n == 0 {
+            let _ = net.ready(io, c, true, left)
+        }
+        sent = sent + n
+    }
+    return true
+}
+
+fn response(io: Io, c: net.Conn, deadline: Instant) -> Outcome {
+    var text = ""
+    var head: Option<Head> = None
+    // the part of the body that came with the head
+    var chunk = ""
+    while head is None
+        decreases *
+    {
+        match read(io, c, deadline) {
+            Some_(s) => { text = text + s }
+            Late => { return Timeout }
+            _ => { return Broken }
+        }
+        match strings.index(text, "\r\n\r\n") {
+            Some(i) => {
+                head = parse_head(substr(text, 0, i))
+                if head is None {
+                    return Broken
+                }
+                chunk = substr(text, i + 4, len(text))
+            }
+            None => {
+                if len(text) > 100000 {
+                    return Broken
+                }
+            }
+        }
+    }
+    let h = match head { Some(h) => h, None => Head { status: 0, length: None } }
+    var got: Count = 0
+    var sum: U32 = 0
+    while true
+        decreases *
+    {
+        let left = match h.length { Some(n) => n - got, None => 999000000000000 - got }
+        let n = if len(chunk) < left { len(chunk) } else { left }
+        if n < 0 {
+            return Broken
+        }
+        sum = add_bytes(sum, chunk, n)
+        got = got + n
+        if n == left {
+            return if h.length is None { Broken } else { Page(h.status, got, sum) }
+        }
+        match read(io, c, deadline) {
+            Some_(s) => { chunk = s }
+            End => { return if h.length is None { Page(h.status, got, sum) } else { Broken } }
+            Late => { return Timeout }
+            Lost => { return Broken }
+        }
+    }
+}
+
+fn attempt(io: Io, reports: Send<Report>, i: Int, n: Int, url: Url, timeout: Millis) {
+    let deadline = time.monotonic_millis(io) + timeout
+    var outcome = Broken
+    match net.dial(io, "127.0.0.1", url.port, timeout) {
+        Ok(c) => {
+            if request(io, c, url, deadline) {
+                outcome = response(io, c, deadline)
+            }
+            net.close(io, c)
+        }
+        Err(_) => {}
+    }
+    if outcome is Broken && time.monotonic_millis(io) >= deadline {
+        outcome = Timeout
+    }
+    let _ = reports.send(Report { url: i, attempt: n, outcome: outcome })
+}
+
+// ---- arguments
+
+fn usage(io: Io) -> Never {
+    os.eprint(io, "usage: fetch LIMIT TIMEOUT_MS TOTAL_MS FILE\n")
+    os.exit(io, 2)
+}
+
+fn argument(io: Io, s: Str, hi: Int) -> Int
+    ensures 1 <= result && result <= hi
+{
+    match strconv.parse_int(s) {
+        Ok(n) => {
+            if 1 <= n && n <= hi {
+                return n
+            }
+            usage(io)
+        }
+        Err(_) => { usage(io) }
+    }
+}
+
+fn parse_url(s: Str) -> Option<Url> {
+    if !strings.has_prefix(s, "http://127.0.0.1:") {
+        return None
+    }
+    let h = strings.cut(substr(s, 17, len(s)), "/")?
+    let port = number(h.before)?
+    for c in h.after {
+        if c < '!' || c > '~' {
+            return None
+        }
+    }
+    if port < 1 || port > 65535 {
+        return None
+    }
+    return Some(Url { port: port, path: "/" + h.after })
+}
+
+fn read_urls(io: Io, name: Str) -> [Url] {
+    match fs.read(io, name) {
+        Ok(text) => {
+            var urls: [Url] = []
+            if len(text) == 0 {
+                return urls
+            }
+            for l in strings.split(strings.trim_suffix(text, "\n"), "\n") {
+                match parse_url(l) {
+                    Some(u) => { urls = push(urls, u) }
+                    None => { usage(io) }
+                }
+            }
+            return urls
+        }
+        Err(_) => { usage(io) }
+    }
+}
+
+// ---- the plan
+
+// An attempt that may start at a time. Those that wait equally long are in
+// the order of their times, so a queue for each wait is enough.
+struct Later { at: Int, url: Int }
+
+struct Queue { all: [Later], first: Int } where 0 <= self.first && self.first <= len(self.all)
+
+fn due(inout q: Queue, now: Int) -> Option<Int> {
+    if q.first < len(q.all) && q.all[q.first].at <= now {
+        let i = q.all[q.first].url
+        q.first = q.first + 1
+        return Some(i)
+    }
+    return None
+}
+
+fn wait_of(q: Queue, now: Instant, most: Int) -> Int
+    requires 0 <= most
+    ensures 0 <= result && result <= most
+{
+    if q.first < len(q.all) {
+        let at = q.all[q.first].at
+        if at <= now {
+            return 0
+        }
+        if at - now < most {
+            return at - now
+        }
+    }
+    return most
+}
+
+struct Out { lines: [Str], written: Int, status: Int }
+where 0 <= self.written && self.written <= len(self.lines) && 0 <= self.status && self.status <= 3
+
+// Writes the lines that are known, up to the first that is not.
+fn write(io: Io, inout o: Out)
+    ensures len(o.lines) == len(old(o).lines)
+{
+    while o.written < len(o.lines) && o.lines[o.written] != ""
+        invariant len(o.lines) == len(old(o).lines)
+    {
+        os.print(io, o.lines[o.written] + "\n")
+        o.written = o.written + 1
+    }
+    os.flush(io)
+}
+
+fn stop(io: Io, o: Out) -> Never {
+    for i in o.written..len(o.lines) {
+        os.print(io, (if o.lines[i] == "" { "canceled" } else { o.lines[i] }) + "\n")
+    }
+    os.exit(io, if o.written < len(o.lines) { 3 } else { o.status })
+}
+
+fn line_of(o: Outcome) -> Str {
+    return match o {
+        Page(status, n, sum) => to_str(status) + " " + to_str(n) + " " + to_str(sum),
+        Timeout => "timeout",
+        Broken => "failed",
+    }
+}
+
+fn again(o: Outcome) -> Bool {
+    return match o { Page(status, _, _) => status == 503, Timeout => false, Broken => true }
+}
+
+fn main(io: Io) {
+    let start = time.monotonic_millis(io)
+    let args = os.args(io)
+    if len(args) != 4 {
+        usage(io)
+    }
+    let limit = argument(io, args[0], 1000)
+    let timeout = argument(io, args[1], 86400000)
+    let end = start + argument(io, args[2], 86400000)
+    let urls = read_urls(io, args[3])
+    // makes `stopping` report SIGTERM
+    let _ = net.workers(io, 1)
+    var out = Out { lines: array(len(urls), ""), written: 0, status: 0 }
+    var next = 0
+    var second = Queue { all: [], first: 0 }
+    var third = Queue { all: [], first: 0 }
+    var running = 0
+    scope s {
+        let reports: Chan<Report> = s.channel(1000)
+        while out.written < len(out.lines)
+            invariant 0 <= next && next <= len(urls) && len(out.lines) == len(urls)
+            invariant 0 <= running && running <= limit
+            decreases *
+        {
+            let now = time.monotonic_millis(io)
+            if now >= end || net.stopping(io) {
+                stop(io, out)
+            }
+            while running < limit
+                invariant 0 <= next && next <= len(urls)
+                invariant 0 <= running && running <= limit
+                decreases *
+            {
+                var n = 3
+                var i = due(&third, now)
+                if i is None {
+                    n = 2
+                    i = due(&second, now)
+                }
+                if i is None && next < len(urls) {
+                    n = 1
+                    i = Some(next)
+                    next = next + 1
+                }
+                match i {
+                    Some(k) => {
+                        if 0 <= k && k < len(urls) {
+                            s.spawn(attempt, io, reports, k, n, urls[k], timeout)
+                            running = running + 1
+                        }
+                    }
+                    None => { break }
+                }
+            }
+            // a signal wakes no channel: look for one now and then
+            var pause = if end - now < 50 { end - now } else { 50 }
+            if running < limit {
+                pause = wait_of(second, now, wait_of(third, now, pause))
+            }
+            select {
+                let got = reports.recv() => {
+                    match got {
+                        Some(r) => {
+                            if running > 0 {
+                                running = running - 1
+                            }
+                            let ended = time.monotonic_millis(io)
+                            if again(r.outcome) && r.attempt == 1 {
+                                second.all = push(second.all, Later { at: ended + 100, url: r.url })
+                            } else if again(r.outcome) && r.attempt == 2 {
+                                third.all = push(third.all, Later { at: ended + 200, url: r.url })
+                            } else if 0 <= r.url && r.url < len(out.lines) {
+                                out.lines[r.url] = line_of(r.outcome)
+                                if !(r.outcome is Page) {
+                                    out.status = 1
+                                }
+                                write(io, &out)
+                            }
+                        }
+                        None => {}
+                    }
+                }
+                after_millis(io, pause) => {}
+            }
+        }
+    }
+    os.exit(io, out.status)
+}

@@ -1,0 +1,493 @@
+// The reference in Kei: one loop owns the bank and all connections, so no
+// two requests can mix, and each `stamp` is a task that sends its result back
+// to the loop.
+import "std/arrays"
+import "std/intmap"
+import "std/net"
+import "std/os"
+import "std/strings"
+import "std/strmap"
+
+// ---- the bank
+
+type Amount = Int where 0 <= self && self <= 1000000000000
+
+// `balance[i]` belongs to the i-th account that was opened. The type itself
+// says that no money is lost and that no balance is negative.
+struct Bank { place: strmap.Map<Int>, balance: [Int], total: Int }
+where len(self.balance) <= 100000 && self.total <= len(self.balance) * 1000000000000
+    && self.total == arrays.sum_to(self.balance, len(self.balance)) && forall i in 0..len(self.balance): 0 <= self.balance[i]
+
+lemma fn sum_of_more(xs: [Int], v: Int, n: Int)
+    requires 0 <= n && n <= len(xs)
+    ensures arrays.sum_to(push(xs, v), n) == arrays.sum_to(xs, n)
+    decreases n
+{
+    if n > 0 {
+        sum_of_more(xs, v, n - 1)
+    }
+}
+
+lemma fn part_of_sum(xs: [Int], i: Int, n: Int)
+    requires 0 <= n && n <= len(xs) && forall k in 0..len(xs): 0 <= xs[k]
+    ensures 0 <= arrays.sum_to(xs, n)
+    ensures 0 <= i && i < n ==> xs[i] <= arrays.sum_to(xs, n)
+    decreases n
+{
+    if n > 0 {
+        part_of_sum(xs, i, n - 1)
+    }
+}
+
+fn open(inout b: Bank, id: Str, amount: Amount) -> Str
+    ensures b.total == old(b).total + (if result == "ok" { amount } else { 0 })
+{
+    if strmap.contains(b.place, id) {
+        return "exists"
+    }
+    let n = len(b.balance)
+    if n >= 100000 {
+        return "full"
+    }
+    sum_of_more(b.balance, amount, n)
+    strmap.put(&b.place, id, n)
+    b.balance = push(b.balance, amount)
+    b.total = b.total + amount
+    return "ok"
+}
+
+// Where the balance of an account is.
+fn find(b: Bank, id: Str) -> Option<Int>
+    ensures match result { Some(i) => 0 <= i && i < len(b.balance), None => true }
+{
+    let i = strmap.get(b.place, id)?
+    return if 0 <= i && i < len(b.balance) { Some(i) } else { None }
+}
+
+fn move(inout b: Bank, i: Int, j: Int, amount: Amount) -> Bool
+    requires 0 <= i && i < len(b.balance) && 0 <= j && j < len(b.balance)
+    ensures b.total == old(b).total && len(b.balance) == len(old(b).balance)
+    ensures result == (old(b).balance[i] >= amount)
+    ensures !result ==> b == old(b)
+    ensures result && i != j ==> b.balance == old(b).balance with { [i] = old(b).balance[i] - amount, [j] = old(b).balance[j] + amount }
+{
+    if b.balance[i] < amount {
+        return false
+    }
+    if i == j {
+        return true
+    }
+    let n = len(b.balance)
+    let less = b.balance[i] - amount
+    part_of_sum(b.balance, j, n)
+    let more = b.balance[j] + amount
+    arrays.sum_to_with(b.balance, i, less, n)
+    arrays.sum_to_with(b.balance with { [i] = less }, j, more, n)
+    b.balance[i] = less
+    b.balance[j] = more
+    return true
+}
+
+fn transfer(inout b: Bank, from: Str, to: Str, amount: Amount) -> Str
+    ensures b.total == old(b).total
+{
+    match find(b, from) {
+        Some(i) => {
+            match find(b, to) {
+                Some(j) => { return if move(&b, i, j, amount) { "ok" } else { "short" } }
+                None => { return "unknown" }
+            }
+        }
+        None => { return "unknown" }
+    }
+}
+
+fn balance(b: Bank, id: Str) -> Str {
+    match find(b, id) {
+        Some(i) => { return to_str(b.balance[i]) }
+        None => { return "unknown" }
+    }
+}
+
+// ---- requests
+
+enum Request {
+    Open(Str, Amount),
+    Transfer(Str, Str, Amount),
+    Balance(Str),
+    Total,
+    Stamp(Steps, Seed),
+    Wrong,
+}
+
+type Steps = Int where 0 <= self && self <= 2000000000
+
+type Seed = Int where 0 <= self && self < 2147483648
+
+fn valid_id(s: Str) -> Bool {
+    for c in s {
+        if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9') {
+            return false
+        }
+    }
+    return 1 <= len(s) && len(s) <= 32
+}
+
+// A number of at most 13 digits from lo to hi; it may start with zeros.
+fn number(s: Str, lo: Int, hi: Int) -> Option<Int>
+    ensures match result { Some(n) => lo <= n && n <= hi, None => true }
+{
+    if len(s) < 1 || len(s) > 13 {
+        return None
+    }
+    var n = 0
+    for c in s
+        invariant 0 <= n
+    {
+        if c < '0' || c > '9' || n > 1000000000000 {
+            return None
+        }
+        n = n * 10 + (c - '0')
+    }
+    return if lo <= n && n <= hi { Some(n) } else { None }
+}
+
+fn parse(line: Str) -> Request {
+    let w = strings.split(line, " ")
+    if len(w) == 3 && w[0] == "open" && valid_id(w[1]) {
+        match number(w[2], 0, 1000000000000) {
+            Some(a) => { return Open(w[1], a) }
+            None => { return Wrong }
+        }
+    }
+    if len(w) == 4 && w[0] == "transfer" && valid_id(w[1]) && valid_id(w[2]) {
+        match number(w[3], 1, 1000000000000) {
+            Some(a) => { return Transfer(w[1], w[2], a) }
+            None => { return Wrong }
+        }
+    }
+    if len(w) == 2 && w[0] == "balance" && valid_id(w[1]) {
+        return Balance(w[1])
+    }
+    if line == "total" {
+        return Total
+    }
+    if len(w) == 3 && w[0] == "stamp" {
+        match number(w[1], 0, 2000000000) {
+            Some(n) => {
+                match number(w[2], 0, 2147483647) {
+                    Some(x) => { return Stamp(n, x) }
+                    None => { return Wrong }
+                }
+            }
+            None => { return Wrong }
+        }
+    }
+    return Wrong
+}
+
+struct Done { client: Int, value: Seed }
+
+fn stamp(done: Send<Done>, client: Int, n: Steps, seed: Seed) {
+    var x: Seed = seed
+    for i in 0..n {
+        x = (x * 1103515245 + 12345) % 2147483648
+    }
+    let _ = done.send(Done { client: client, value: x })
+}
+
+// ---- connections
+
+// `input` from `at` on is still to be read as requests, and `output` from
+// `sent` on is still to be sent.
+struct Client {
+    conn: net.Conn,
+    open: Bool,
+    input: Str,
+    at: Int,
+    output: Str,
+    sent: Int,
+    // waits for a stamp
+    busy: Bool,
+    // nothing more will be read
+    last: Bool,
+}
+where 0 <= self.at && self.at <= len(self.input) && 0 <= self.sent && self.sent <= len(self.output)
+
+fn next_line(s: Str, at: Int) -> Int
+    requires 0 <= at && at <= len(s)
+    ensures at <= result && result <= len(s)
+    ensures result < len(s) ==> s[result] == '\n'
+{
+    var i = at
+    while i < len(s) && s[i] != '\n'
+        invariant at <= i && i <= len(s)
+    {
+        i = i + 1
+    }
+    return i
+}
+
+enum Step { Reply(Str), Work(Steps, Seed) }
+
+fn answer(inout b: Bank, line: Str) -> Step {
+    match parse(line) {
+        Open(id, a) => { return Reply(open(&b, id, a)) }
+        Transfer(from, to, a) => { return Reply(transfer(&b, from, to, a)) }
+        Balance(id) => { return Reply(balance(b, id)) }
+        Total => { return Reply(to_str(b.total)) }
+        Stamp(n, x) => { return Work(n, x) }
+        Wrong => { return Reply("error") }
+    }
+}
+
+// Answers the requests that have arrived, as long as the client reads the
+// replies. The result is a stamp to start.
+fn answer_all(inout b: Bank, inout c: Client) -> Option<Step> {
+    while !c.busy && len(c.output) - c.sent < 65536
+        decreases len(c.input) - c.at
+    {
+        let end = next_line(c.input, c.at)
+        if end - c.at > 1000 {
+            c.output = c.output + "error\n"
+            c.last = true
+            c.at = len(c.input)
+            break
+        }
+        if end == len(c.input) {
+            break
+        }
+        let line = substr(c.input, c.at, end)
+        c.at = end + 1
+        match answer(&b, line) {
+            Reply(r) => { c.output = c.output + r + "\n" }
+            Work(n, x) => {
+                c.busy = true
+                return Some(Work(n, x))
+            }
+        }
+    }
+    if c.at > 0 {
+        let rest = substr(c.input, c.at, len(c.input))
+        c.at = 0
+        c.input = rest
+    }
+    return None
+}
+
+// Sends what the client takes.
+fn send(net: Net, inout c: Client) {
+    if c.sent < len(c.output) {
+        let n = net.send(net, c.conn, c.output, c.sent)
+        if n < 0 {
+            // the client is gone
+            c.last = true
+            c.busy = false
+            c.input = ""
+            c.at = 0
+            c.output = ""
+            c.sent = 0
+        } else {
+            c.sent = c.sent + n
+        }
+    }
+    if c.sent == len(c.output) {
+        c.sent = 0
+        c.output = ""
+    }
+}
+
+fn receive(net: Net, inout c: Client) {
+    match net.recv(net, c.conn, 65536) {
+        net.Data(s) => { c.input = c.input + s }
+        net.Pending => {}
+        net.Closed => { c.last = true }
+        net.RecvFailed => { c.last = true }
+    }
+}
+
+// Whether to read more from a client.
+fn hungry(c: Client) -> Bool {
+    return !c.last && !c.busy && len(c.output) == 0
+}
+
+type Slot = Int where 0 <= self
+
+struct Clients { all: [Client], slots: intmap.Map<Slot>, free: [Slot], stamps: Slot }
+
+fn add(net: Net, inout s: Clients, conn: net.Conn) {
+    let c = Client { conn: conn, open: true, input: "", at: 0, output: "", sent: 0, busy: false, last: false }
+    var i = len(s.all)
+    if len(s.free) > 0 {
+        let j = arrays.pop(&s.free)
+        if j < i {
+            i = j
+        }
+    }
+    if i < len(s.all) {
+        s.all[i] = c
+    } else {
+        s.all = push(s.all, c)
+    }
+    intmap.put(&s.slots, net.conn_id(conn), i)
+    let _ = net.watch(net, conn, true, false)
+}
+
+fn accept_all(net: Net, l: net.Listener, inout s: Clients) {
+    while true
+        decreases *
+    {
+        match net.accept(net, l) {
+            net.Accepted(c) => { add(net, &s, c) }
+            _ => { break }
+        }
+    }
+}
+
+// Does what can be done for a client now. The result is a stamp to start.
+fn attend(net: Net, inout b: Bank, inout s: Clients, i: Slot) -> Option<Step> {
+    if i >= len(s.all) || !s.all[i].open {
+        return None
+    }
+    var c = s.all[i]
+    // the loop has the only copy, so that its strings grow in place
+    s.all[i].at = 0
+    s.all[i].input = ""
+    var work: Option<Step> = None
+    while true
+        decreases *
+    {
+        if work is None {
+            work = answer_all(&b, &c)
+        }
+        let had = len(c.output)
+        send(net, &c)
+        // with all replies sent there is room for more
+        if had == 0 || len(c.output) > 0 || c.busy {
+            break
+        }
+    }
+    if c.last && !c.busy && len(c.output) == 0 {
+        let _ = intmap.remove(&s.slots, net.conn_id(c.conn))
+        let _ = net.unwatch(net, c.conn)
+        net.close(net, c.conn)
+        c.open = false
+        c.input = ""
+        c.at = 0
+        s.free = push(s.free, i)
+    } else {
+        let _ = net.watch(net, c.conn, hungry(c), len(c.output) > 0)
+    }
+    if i < len(s.all) {
+        s.all[i] = c
+    }
+    return work
+}
+
+fn main(io: Io) {
+    let args = os.args(io)
+    if len(args) != 1 {
+        os.exit(io, 2)
+    }
+    var port = 0
+    match number(args[0], 1, 65535) {
+        Some(n) => { port = n }
+        None => { os.exit(io, 2) }
+    }
+    // makes `stopping` report SIGTERM
+    let _ = net.workers(io, 1)
+    match net.listen(io, "127.0.0.1", port, 1024, false) {
+        Ok(l) => { serve(io, l) }
+        Err(why) => {
+            os.eprint(io, why + "\n")
+            os.exit(io, 1)
+        }
+    }
+}
+
+// The clients for which something has happened.
+fn wait(io: Io, l: net.Listener, inout s: Clients) -> [Slot] {
+    var todo: [Slot] = []
+    // a channel cannot wake `net.wait`, so look at it often enough
+    for e in net.wait(io, if s.stamps > 0 { 2 } else { 1000 }) {
+        if e.id == net.listener_id(l) {
+            accept_all(io, l, &s)
+        } else {
+            match intmap.get(s.slots, e.id) {
+                Some(i) => {
+                    if i < len(s.all) && e.readable && hungry(s.all[i]) {
+                        receive(io, &s.all[i])
+                    }
+                    todo = push(todo, i)
+                }
+                None => {}
+            }
+        }
+    }
+    return todo
+}
+
+fn finish(inout s: Clients, d: Done) -> Option<Slot> {
+    if s.stamps > 0 {
+        s.stamps = s.stamps - 1
+    }
+    // the client may be gone
+    let i = intmap.get(s.slots, d.client)?
+    if i < len(s.all) {
+        s.all[i].output = s.all[i].output + to_str(d.value) + "\n"
+        s.all[i].busy = false
+    }
+    return Some(i)
+}
+
+fn serve(io: Io, l: net.Listener) {
+    var bank = Bank { place: strmap.new(), balance: [], total: 0 }
+    var s = Clients { all: [], slots: intmap.new(), free: [], stamps: 0 }
+    let _ = net.watch_listener(io, l)
+    println(io, "ready")
+    os.flush(io)
+    scope tasks {
+        let done: Chan<Done> = tasks.channel(1024)
+        while !net.stopping(io)
+            decreases *
+        {
+            var todo = wait(io, l, &s)
+            while s.stamps > 0
+                decreases *
+            {
+                select {
+                    let d = done.recv() => {
+                        match d {
+                            Some(r) => {
+                                match finish(&s, r) {
+                                    Some(i) => { todo = push(todo, i) }
+                                    None => {}
+                                }
+                            }
+                            None => { break }
+                        }
+                    }
+                    after_millis(io, 0) => { break }
+                }
+            }
+            for i in todo {
+                match attend(io, &bank, &s, i) {
+                    Some(w) => {
+                        match w {
+                            Work(n, x) => {
+                                if i < len(s.all) && s.stamps < 1000000 {
+                                    s.stamps = s.stamps + 1
+                                    tasks.spawn(stamp, done, net.conn_id(s.all[i].conn), n, x)
+                                }
+                            }
+                            Reply(_) => {}
+                        }
+                    }
+                    None => {}
+                }
+            }
+        }
+        // stamps may run for seconds, and nobody waits for them any more
+        os.exit(io, 0)
+    }
+}

@@ -179,6 +179,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0184](0184-names-of-std-before-v1.md) | v1.0 の前に、std の紛らわしい名前と重複をなくす | 採用 |
 | [0185](0185-quantifiers-over-every-int.md) | テストは、広すぎる範囲の `forall` を一部だけ調べる | 採用 |
 | [0186](0186-a-field-is-not-named-like-a-variant.md) | パターンのフィールドに、その型のヴァリアントの名前を付けられない | 採用 |
+| [0188](0188-ai-benchmark-for-whole-programs.md) | プログラムを丸ごと作る AI ベンチは、動かして採点し、同じ問題をほかの言語でも出す | 採用 |
 
 ## 書き方
 

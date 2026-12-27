@@ -1,0 +1,92 @@
+[
+ {
+  "what": "LIMIT is not kept",
+  "from": "main.go",
+  "replace": [
+   [
+    "make(chan struct{}, limit)",
+    "make(chan struct{}, 2*limit)"
+   ]
+  ],
+  "fails": [
+   "limit"
+  ]
+ },
+ {
+  "what": "the body is kept in memory",
+  "from": "main.go",
+  "replace": [
+   [
+    "\tbuf := make([]byte, 32768)\n",
+    "\tvar all []byte\n\tbuf := make([]byte, 32768)\n"
+   ],
+   [
+    "\t\tn += int64(k)\n",
+    "\t\tn += int64(k)\n\t\tall = append(all, buf[:k]...)\n"
+   ]
+  ],
+  "fails": [
+   "large_body"
+  ]
+ },
+ {
+  "what": "the lines come at the end",
+  "from": "main.go",
+  "replace": [
+   [
+    "\t\tout.Flush()\n",
+    ""
+   ],
+   [
+    "\tos.Exit(status)\n",
+    "\tout.Flush()\n\tos.Exit(status)\n"
+   ]
+  ],
+  "fails": [
+   "lines_come_early"
+  ]
+ },
+ {
+  "what": "a URL keeps its place while it waits",
+  "from": "main.go",
+  "replace": [
+   [
+    "\t\t<-places\n\t\tif !again || i == 3 {\n\t\t\treturn line\n",
+    "\t\tif !again || i == 3 {\n\t\t\t<-places\n\t\t\treturn line\n"
+   ],
+   [
+    "\t\tselect {\n\t\tcase <-ctx.Done():\n\t\t\treturn \"canceled\"\n\t\tcase places <- struct{}{}:\n\t\t}\n\t}\n}",
+    "\t}\n}"
+   ]
+  ],
+  "fails": [
+   "waiting_takes_no_place"
+  ]
+ },
+ {
+  "what": "every attempt starts at once",
+  "from": "main.go",
+  "replace": [
+   [
+    "time.Duration(i) * 100 * time.Millisecond",
+    "time.Duration(i) * time.Millisecond"
+   ]
+  ],
+  "fails": [
+   "retries"
+  ]
+ },
+ {
+  "what": "SIGTERM is not heard",
+  "from": "main.go",
+  "replace": [
+   [
+    "signal.NotifyContext(context.Background(), syscall.SIGTERM)",
+    "signal.NotifyContext(context.Background(), syscall.SIGUSR1)"
+   ]
+  ],
+  "fails": [
+   "sigterm"
+  ]
+ }
+]

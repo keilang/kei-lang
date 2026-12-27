@@ -6,7 +6,8 @@ and enums, recursion over numbers and recursive data, the standard library
 with function values, structured concurrency and fixed-width integers. The
 thirty-two in `hard/` need longer proofs, such as stable matching, shortest
 paths, inserting into a balanced tree and the tower of Hanoi. In a third set,
-`upkeep/`, a model [changes a file that works](#changing-a-file-that-works).
+`upkeep/`, a model [changes a file that works](#changing-a-file-that-works),
+and in a fourth, `apps/`, it [writes a whole program](#writing-a-whole-program).
 
 Each file is a reference solution that `kei verify --strict` proves and
 `kei test --strict` passes. `score.py` turns it into a prompt and scores
@@ -75,6 +76,42 @@ and proves that. An answer passes if
 design is in [ADR 0146](../../docs/adr/0146-ai-benchmark-for-upkeep.md)
 (Japanese).
 
+## Writing a whole program
+
+The tasks in `apps/` describe a program and what it must withstand:
+
+| Task | Program |
+|---|---|
+| `01-bank` | a TCP server that moves money between accounts for 500 clients at once |
+| `02-fetch` | a bulk downloader with a limit, timeouts, retries and cancellation |
+| `03-kv` | a key-value store in one file that survives `kill -9` |
+| `04-ray` | a ray tracer that writes PNG files and uses all processors |
+
+The text (`task.md`) names no language, so the same task can be given in Kei,
+Go and Rust: a task that fails only in Kei shows what Kei lacks. An answer is
+one source file that uses only the standard library. It passes if it builds
+and passes every test in `tests.py`, which runs the program from outside. A
+model sees the results of the few tests marked `@shown` while it works. A Kei
+answer must also be accepted by `kei cert --strict` without escapes, except
+`decreases *`, which a server needs.
+
+```bash
+bench/ai/apps.py prompt 01-bank go              # the prompt in one language
+bench/ai/apps.py score 01-bank answer.kei       # PASS or FAIL with reasons
+bench/ai/apps.py test 01-bank answer.kei --only stop   # one test
+bench/ai/apps.py selftest                       # five minutes
+```
+
+`selftest` checks the tests as well: the references in `ref/` pass, and each
+mistake in `wrong.json`, made in a reference, fails the tests it names. Run it
+after a change to a task and, with a quiet machine, before a measurement. It
+needs Go and Rust; CI runs only the Kei reference of `03-kv`.
+
+The answers of a model run as programs with the rights of whoever starts
+them. Run them on a machine or in a container that holds nothing else. The
+design is in [ADR 0188](../../docs/adr/0188-ai-benchmark-for-whole-programs.md)
+(Japanese).
+
 ## Running models
 
 `run.py` gives tasks to models through the Claude Code CLI, which must be
@@ -93,7 +130,9 @@ bench/ai/run.py errors OUT                      # what the failed checks said
 Compare models only within one `run`: they then take turns on the same tasks
 under the same load. Repeat before you trust a small gap (`--reps`; `report`
 says how often two equally good models would differ as much). Some answers in
-`hard/` keep Z3 busy for minutes, so use few `--jobs` there. An interrupted
+`hard/` keep Z3 busy for minutes, so use few `--jobs` there. For
+`apps/`, name the languages, as in `--dir apps --languages kei,go,rust
+--checks 12`; the answers are built and tested one at a time. An interrupted
 `run` goes on where it stopped when you give the same command again.
 
 ## Measuring a release
