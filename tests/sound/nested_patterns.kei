@@ -1,0 +1,144 @@
+// An arm is taken where its pattern matches and none before it did, also
+// where the patterns have patterns inside. `full` never returns, so it could
+// be proved to ensure anything. Each `wrong_` function has a contract that is
+// false for some value.
+
+enum Tree { Leaf(Str), Node(Tree, Tree) }
+
+type Digit = Int where 0 <= self && self <= 9
+
+fn full(n: Int) -> Int
+    ensures 1 == 2
+{
+    let xs = push(array(9223372036854775807, 0), n)
+    return len(xs)
+}
+
+// `Some(Err(_))` is left for the `_`.
+fn wrong_inner_variant(o: Option<Result<Int, Str>>) -> Int
+    ensures o is Some ==> result == 1
+{
+    return match o {
+        Some(Ok(_)) => 1,
+        _ => 2,
+    }
+}
+
+fn wrong_first_arm(o: Option<Result<Int, Str>>) -> Int
+    ensures o == Some(Ok(3)) ==> result == 2
+{
+    var r = 0
+    match o {
+        Some(Ok(_)) => { r = 1 }
+        Some(_) => { r = 2 }
+        None => { r = 3 }
+    }
+    return r
+}
+
+// The second arm does not run for `Some(3)`.
+fn wrong_after_the_same(o: Option<Int>) -> Int
+    ensures o != Some(3)
+{
+    var r = 0
+    match o {
+        Some(3) => { r = 1 }
+        Some(3 | 4) => { r = full(r) }
+        Some(_) => { r = 2 }
+        None => { r = 3 }
+    }
+    return r
+}
+
+fn wrong_facts_of_a_later_arm(o: Option<Int>) -> Int
+    ensures o is None
+{
+    var r = 0
+    match o {
+        Some(3) => { r = 1 }
+        Some(_) => { r = full(r) }
+        None => { r = 3 }
+    }
+    return r
+}
+
+fn wrong_value(o: Option<Result<Int, Str>>) -> Int
+    ensures o is None
+{
+    return match o {
+        Some(Ok(1)) => 1,
+        Some(Ok(_) | Err("a")) => 2,
+        Some(Err(_)) => full(3),
+        None => 4,
+    }
+}
+
+// What a name stands for: the first or the second field.
+fn wrong_field(t: Tree) -> Str
+    ensures match t { Node(Leaf(a), Leaf(b)) => result == b, _ => true }
+{
+    return match t {
+        Node(Leaf(x), Leaf(_)) => x,
+        _ => "",
+    }
+}
+
+fn wrong_depth(t: Tree) -> Int
+    ensures match t { Node(Node(_, _), _) => result == 2, _ => true }
+{
+    match t {
+        Node(_, Leaf(_)) => { return 1 }
+        Node(Node(_, _), _) => { return 2 }
+        Node(_, _) => { return 3 }
+        Leaf(_) => { return 0 }
+    }
+}
+
+// The type of an inner field holds for what the name stands for, no more.
+fn wrong_range(o: Option<Option<Digit>>) -> Int
+    ensures 0 <= result && result <= 8
+{
+    return match o {
+        Some(Some(d)) => d,
+        Some(None) | None => 0,
+    }
+}
+
+fn wrong_truth_value(o: Option<Bool>) -> Int
+    ensures o == Some(false) ==> result == 1
+{
+    return match o {
+        Some(true) => 1,
+        Some(false) => 2,
+        None => 3,
+    }
+}
+
+fn wrong_in_a_contract(o: Option<Option<Int>>) -> Int
+    ensures match o { Some(None) => result == 1, Some(_) => result == 2, None => result == 1 }
+{
+    return 1
+}
+
+fn right(o: Option<Result<Int, Str>>) -> Int
+    ensures match o { Some(Ok(x)) => result == x, Some(Err("")) => result == 0, _ => result == -1 }
+    ensures o == Some(Ok(5)) ==> result == 5
+    ensures o == Some(Err("")) ==> result == 0
+    ensures o == Some(Err("a")) ==> result == -1
+{
+    match o {
+        None => { return -1 }
+        Some(Err("")) => { return 0 }
+        Some(Err(_)) => { return -1 }
+        Some(Ok(x)) => { return x }
+    }
+}
+
+fn right_range(o: Option<Option<Digit>>) -> Int
+    ensures 0 <= result && result <= 9
+{
+    return match o {
+        Some(Some(d)) => d,
+        Some(None) | None => 0,
+    }
+}
