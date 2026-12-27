@@ -10,7 +10,8 @@ import sys
 with open(os.environ["REFERENCE"]) as f:
     right = f.read()
 prompt = sys.stdin.read()
-assert ("write the body" in prompt and "c = c + 1" not in prompt) or ("as its first comment asks" in prompt and "check_answer" not in prompt)
+app = "Write `kv`" in prompt
+assert app or ("write the body" in prompt and "c = c + 1" not in prompt) or ("as its first comment asks" in prompt and "check_answer" not in prompt)
 
 with open(sys.argv[sys.argv.index("--mcp-config") + 1]) as f:
     server = json.load(f)["mcpServers"]["kei"]
@@ -27,9 +28,13 @@ def check(source):
     return ask("tools/call", {"name": "check", "arguments": {"source": source}})["content"][0]["text"]
 
 
-assert [t["name"] for t in ask("tools/list", {})["tools"]] == ["check"]
-assert "K0110" in check("pub fn count(")
-assert "No errors" in check(right)
+names = [t["name"] for t in ask("tools/list", {})["tools"]]
+if app and "`kei build --strict`" in prompt:
+    assert names == ["check", "doc"] and "fn recv_wait" in ask("tools/call", {"name": "doc", "arguments": {"package": "std/net"}})["content"][0]["text"]
+else:
+    assert names == ["check"]
+assert ("does not build" if app else "K0110") in check("pub fn count(")
+assert ("ok   commands" if app else "No errors") in check(right)
 assert "No calls are left" in check("")
 tool.stdin.close()
 print(json.dumps({"type": "assistant", "message": {"model": "stub"}}))

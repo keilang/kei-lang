@@ -10,6 +10,7 @@ decides whether that passes.
 
   run.py run OUT --models A,B [--dir DIR] [--tasks T,U] [--effort LEVEL]
                  [--reps N] [--checks N] [--jobs N] [--usage SHARE]
+                 [--languages kei,go,rust]
                           run every task with every model; a run that is
                           already in OUT is kept, so an interrupted
                           measurement continues where it stopped (it also
@@ -22,10 +23,13 @@ decides whether that passes.
   run.py history          the table of results/README.md, from every .tsv file
                           that `rows` wrote in results/ (--write puts it there)
   run.py errors OUT       what `check` reported each time it was not clean
-  run.py serve DIR N      the server of `check`, started by the CLI
+  run.py serve DIR N [TASK LANGUAGE]
+                          the server of `check`, started by the CLI
 
 `claude` must be on PATH and signed in; KEI names the kei to use (default:
-target/kei). DIR is `tasks` (the default), `hard` or `upkeep`.
+target/kei). DIR is `tasks` (the default), `hard`, `upkeep` or `apps`. The
+tasks in `apps` are whole programs: `check` builds one and runs the tests that
+the model may see (apps.py), and --languages gives them in Go and Rust too.
 """
 
 import argparse
@@ -42,6 +46,7 @@ import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
+import apps
 import score as scorer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -54,6 +59,33 @@ SYSTEM = """You write programs in Kei, a small language whose compiler proves ev
 
 WRITE = "The user gives you a Kei file in which some function bodies are missing. Complete it so that every function is proved."
 CHANGE = "The user gives you a Kei file that works and asks for a change. Make the change so that every function is still proved."
+
+APP = """You write programs in {language}.{spec_below} The user describes a program. {tools} You can call `check` at most {checks} times. The last file you pass to `check` is your answer, so call it at least once. It is tested further afterwards, on everything that the description says, so think about what `check` does not try.{spec}"""
+
+CHECK_APP = "You have one tool, `check`: pass it the complete source file, and it builds the program and runs a few tests."
+CHECK_KEI_APP = "You have two tools. `check`: pass it the complete source file, and it proves and builds the program and runs a few tests. `doc`: it shows the functions of a package of the standard library with their contracts, as often as you like."
+
+DOC = {
+    "name": "doc",
+    "description": "Show every declaration of a standard library package with its contract and its comment, as `kei doc` does.",
+    "inputSchema": {
+        "type": "object",
+        "properties": {"package": {"type": "string", "description": "such as `std/net`"}},
+        "required": ["package"],
+        "additionalProperties": False,
+    },
+}
+
+APP_TOOL = {
+    "name": "check",
+    "description": "Build a program from its complete source file and run a few tests on it. Returns what went wrong. The last file passed is the answer.",
+    "inputSchema": {
+        "type": "object",
+        "properties": {"source": {"type": "string", "description": "the complete source file"}},
+        "required": ["source"],
+        "additionalProperties": False,
+    },
+}
 
 TOOL = {
     "name": "check",
@@ -118,9 +150,33 @@ def check(out_dir, n, source):
     return body, False, seconds
 
 
-def serve(out_dir, limit):
-    """An MCP server over standard input and output with the one tool."""
+def check_app(out_dir, n, source, task, language):
+    """The same for a whole program."""
+    d = os.path.join(out_dir, f"attempt-{n}")
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, "answer" + apps.LANGUAGES[language])
+    with open(path, "w") as f:
+        f.write(source)
+    start = time.time()
+    text, clean = apps.check(task, path)
+    with open(os.path.join(d, "output.txt"), "w") as f:
+        f.write(text)
+    if len(text) > OUTPUT_CHARS:
+        text = text[:OUTPUT_CHARS] + "\n(cut here)"
+    return text, clean, time.time() - start
+
+
+def doc(package):
+    if not isinstance(package, str) or not re.fullmatch(r"std/[a-z0-9]+", package):
+        return "`package` must be a package of the standard library, such as `std/net`"
+    done = scorer.run_kei(["doc", package], seconds=60)
+    return (done[0] or done[1]) if done else "kei doc did not finish"
+
+
+def serve(out_dir, limit, task=None, language="kei"):
+    """An MCP server over standard input and output with the tools."""
     used = 0
+    tools = [TOOL] if task is None else [APP_TOOL] + [DOC] * (language == "kei")
     for line in sys.stdin:
         if not line.strip():
             continue
@@ -131,16 +187,18 @@ def serve(out_dir, limit):
         if method == "initialize":
             result = {"protocolVersion": params.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "kei", "version": "1"}}
         elif method == "tools/list":
-            result = {"tools": [TOOL]}
+            result = {"tools": tools}
+        elif method == "tools/call" and params.get("name") == "doc" and DOC in tools:
+            result = {"content": [{"type": "text", "text": doc((params.get("arguments") or {}).get("package"))}]}
         elif method == "tools/call":
             source = (params.get("arguments") or {}).get("source")
             if not isinstance(source, str):
-                text = "`source` must be the complete Kei file as a string"
+                text = "`source` must be the complete file as a string"
             elif used >= limit:
                 text = f"No calls are left: you have used all {limit}. Your answer is the last file you passed."
             else:
                 used += 1
-                text, clean, seconds = check(out_dir, used, source)
+                text, clean, seconds = check(out_dir, used, source) if task is None else check_app(out_dir, used, source, task, language)
                 with open(os.path.join(out_dir, "checks.jsonl"), "a") as f:
                     f.write(json.dumps({"n": used, "clean": clean, "seconds": round(seconds, 1), "at": time.time()}) + "\n")
                 text += f"\n\n({limit - used} of {limit} calls left)"
@@ -156,7 +214,23 @@ def serve(out_dir, limit):
 # --- running -----------------------------------------------------------------
 
 
-def prompt(path):
+def folder_name(task, language):
+    """The folder of the runs of a task: `19-parse-nat`, or `01-bank.go`."""
+    return os.path.basename(task) + "." + language if os.path.isdir(task) else os.path.basename(task)[:-4]
+
+
+def system_prompt(folder, language, checks):
+    if folder != "apps":
+        return SYSTEM.format(work=CHANGE if folder == "upkeep" else WRITE, checks=checks, spec=scorer.kei_spec())
+    if language == "kei":
+        about = " Kei is a small language whose compiler proves every contract with an SMT solver. You have not used it before; its complete reference is below."
+        return APP.format(language="Kei", spec_below=about, tools=CHECK_KEI_APP, checks=checks, spec="\n\n" + scorer.kei_spec())
+    return APP.format(language=language.capitalize(), spec_below="", tools=CHECK_APP, checks=checks, spec="")
+
+
+def prompt(path, language="kei"):
+    if os.path.isdir(path):
+        return apps.prompt_text(path, language) + "\nPass the whole file to `check`.\n"
     text = scorer.prompt_text(path)
     ask = "Answer with the whole file in one ```kei block."
     if ask not in text:
@@ -183,9 +257,9 @@ def read_stream(path):
     return result, sorted(m for m in models if m), limit
 
 
-def run_one(job, args, system, stop):
-    model, task, rep = job
-    d = os.path.join(args.out, args.effort, model, os.path.basename(task)[:-4], f"r{rep}")
+def run_one(job, args, systems, stop):
+    model, task, rep, language = job
+    d = os.path.join(args.out, args.effort, model, folder_name(task, language), f"r{rep}")
     record = os.path.join(d, "run.json")
     if os.path.exists(record) or stop.is_set():
         return
@@ -194,7 +268,7 @@ def run_one(job, args, system, stop):
     os.makedirs(os.path.join(d, "cwd"))
     with open(os.path.join(d, "kei.txt"), "w") as f:
         f.write(args.version)
-    config = {"mcpServers": {"kei": {"command": sys.executable, "args": [os.path.abspath(__file__), "serve", d, str(args.checks)], "env": {k: os.environ[k] for k in ("PATH", "HOME", "KEI") if k in os.environ}}}}
+    config = {"mcpServers": {"kei": {"command": sys.executable, "args": [os.path.abspath(__file__), "serve", d, str(args.checks)] + ([task, language] if os.path.isdir(task) else []), "env": {k: os.environ[k] for k in ("PATH", "HOME", "KEI") if k in os.environ}}}}
     if args.kei_home:
         config["mcpServers"]["kei"]["env"]["HOME"] = args.kei_home
     with open(os.path.join(d, "mcp.json"), "w") as f:
@@ -202,17 +276,17 @@ def run_one(job, args, system, stop):
     env = {k: v for k, v in os.environ.items() if k not in UNSET}
     env.update(ENABLE_TOOL_SEARCH="false", MCP_TOOL_TIMEOUT=str((2 * KEI_SECONDS + 60) * 1000))
     cmd = ["claude", "-p", "--model", model, "--effort", args.effort, "--tools", "", "--mcp-config", os.path.join(d, "mcp.json"), "--strict-mcp-config",
-           "--allowedTools", "mcp__kei__check", "--setting-sources", "", "--no-session-persistence", "--system-prompt", system, "--output-format", "stream-json", "--verbose"]
+           "--allowedTools", "mcp__kei__check,mcp__kei__doc" if os.path.isdir(task) else "mcp__kei__check", "--setting-sources", "", "--no-session-persistence", "--system-prompt", systems[language], "--output-format", "stream-json", "--verbose"]
     start = time.time()
     stream = os.path.join(d, "stream.jsonl")
     with open(stream, "w") as out, open(os.path.join(d, "stderr.txt"), "w") as err:
         try:
-            subprocess.run(cmd, cwd=os.path.join(d, "cwd"), input=prompt(task), text=True, stdout=out, stderr=err, env=env, timeout=RUN_SECONDS)
+            subprocess.run(cmd, cwd=os.path.join(d, "cwd"), input=prompt(task, language), text=True, stdout=out, stderr=err, env=env, timeout=RUN_SECONDS)
             late = False
         except subprocess.TimeoutExpired:
             late = True
     seconds = time.time() - start
-    row, limit, why = summary(d, model, args.effort, task, rep, args.checks, seconds, late)
+    row, limit, why = summary(d, model, args.effort, task, language, rep, args.checks, seconds, late)
     used = (((limit or {}).get("unifiedWindows") or {}).get("five_hour") or {}).get("utilization") or 0
     if limit and (limit.get("status") not in (None, "allowed") or used >= args.usage):
         print(f"usage limit: {json.dumps(limit)}", flush=True)
@@ -251,7 +325,7 @@ def line_of(row):
     return f"{'PASS' if row['pass'] else 'fail'} {row['model']} {row['effort']} {row['task']} r{row['rep']}: {len(row['clean'])} checks, {row['output_tokens']} tokens, {row['seconds']:.0f} s"
 
 
-def summary(d, model, effort, task, rep, checks, seconds, late):
+def summary(d, model, effort, task, language, rep, checks, seconds, late):
     """The record of a run that has ended, the last word on the usage limit,
     and why there is no record: a run that the API cut short says nothing
     about the model, so it is left to be run again."""
@@ -263,13 +337,13 @@ def summary(d, model, effort, task, rep, checks, seconds, late):
     api_ms = (result or {}).get("duration_api_ms")
     cost = (result or {}).get("total_cost_usd")
     row = {
-        "kei": measured_kei(d), "model": model, "effort": effort, "task": os.path.basename(task)[:-4], "path": os.path.relpath(task, HERE), "rep": rep, "checks_allowed": checks,
+        "kei": measured_kei(d), "model": model, "effort": effort, "task": folder_name(task, language), "language": language, "path": os.path.relpath(task, HERE), "rep": rep, "checks_allowed": checks,
         "served": models, "late": late, "stop_reason": (result or {}).get("stop_reason"), "turns": (result or {}).get("num_turns"),
         "seconds": round(seconds, 1), "api_seconds": None if api_ms is None else round(api_ms / 1000, 1),
         "output_tokens": usage.get("output_tokens"), "thinking_tokens": (usage.get("output_tokens_details") or {}).get("thinking_tokens"),
         "cost_usd": None if cost is None else round(cost, 4), "limit": limit,
     }
-    row.update(score_run(d, task))
+    row.update(score_run(d, task, language))
     return row, limit, None
 
 
@@ -279,11 +353,11 @@ def collect(out):
         if ".incomplete" in d or os.path.exists(os.path.join(d, "run.json")) or not os.path.exists(config):
             continue
         effort, model, name, rep = d.split(os.sep)[-4:]
-        task = next(p for p in (os.path.join(HERE, f, name + ".kei") for f in ("tasks", "hard", "upkeep")) if os.path.exists(p))
         with open(config) as f:
-            checks = int(json.load(f)["mcpServers"]["kei"]["args"][-1])
+            checks, *app = json.load(f)["mcpServers"]["kei"]["args"][3:]
+        task, language = app or (next(p for p in (os.path.join(HERE, f, name + ".kei") for f in ("tasks", "hard", "upkeep")) if os.path.exists(p)), "kei")
         seconds = os.path.getmtime(os.path.join(d, "stream.jsonl")) - os.path.getmtime(config)
-        row, _, why = summary(d, model, effort, task, int(rep[1:]), checks, seconds, False)
+        row, _, why = summary(d, model, effort, task, language, int(rep[1:]), int(checks), seconds, False)
         if row is None:
             print(f"no result yet: {effort} {model} {name} {rep}: {why}")
             continue
@@ -294,14 +368,17 @@ def collect(out):
 
 def run(args):
     folder = os.path.join(HERE, args.dir)
-    names = [f for f in sorted(os.listdir(folder)) if f.endswith(".kei")]
+    languages = args.languages.split(",")
+    if args.dir != "apps" and languages != ["kei"]:
+        sys.exit("run.py: only the tasks in apps can be given in another language than Kei")
+    names = apps.names() if args.dir == "apps" else [f for f in sorted(os.listdir(folder)) if f.endswith(".kei")]
     if args.tasks:
         want = args.tasks.split(",")
         names = [f for f in names if any(f == w or f == w + ".kei" or f.startswith(w + "-") for w in want)]
     tasks = [os.path.join(folder, f) for f in names]
     args.out = os.path.abspath(args.out)
     args.version = kei_version()
-    system = SYSTEM.format(work=CHANGE if args.dir == "upkeep" else WRITE, checks=args.checks, spec=scorer.kei_spec())
+    systems = {l: system_prompt(args.dir, l, args.checks) for l in languages}
     jobs = []
     order = random.Random(1)
     for rep in range(1, args.reps + 1):
@@ -310,10 +387,10 @@ def run(args):
             # same load and the same time of day
             models = args.models.split(",")
             order.shuffle(models)
-            jobs += [(m, task, rep) for m in models]
+            jobs += [(m, task, rep, l) for l in languages for m in models]
     stop = threading.Event()
     with ThreadPoolExecutor(max_workers=args.jobs) as ex:
-        for f in [ex.submit(run_one, j, args, system, stop) for j in jobs]:
+        for f in [ex.submit(run_one, j, args, systems, stop) for j in jobs]:
             f.result()
     if stop.is_set():
         print("stopped at the usage limit; run the same command again to continue", flush=True)
@@ -324,8 +401,10 @@ def run(args):
 # --- scoring -----------------------------------------------------------------
 
 
-def score_run(d, task):
+def score_run(d, task, language="kei"):
     def score(n):
+        if os.path.isdir(task):
+            return apps.score(task, os.path.join(d, f"attempt-{n}", "answer" + apps.LANGUAGES[language]))
         return scorer.score(task, os.path.join(d, f"attempt-{n}", "answer.kei"), seconds=KEI_SECONDS)
 
     checks = [json.loads(l) for l in open(os.path.join(d, "checks.jsonl"))] if os.path.exists(os.path.join(d, "checks.jsonl")) else []
@@ -334,8 +413,8 @@ def score_run(d, task):
     why = last["problems"]
     first = bool(clean and clean[0]) and not (why if len(clean) == 1 else score(1)["problems"])
     row = {"pass": not why, "problems": why, "first": first, "clean": clean, "kei_seconds": round(sum(c["seconds"] for c in checks), 1)}
-    # what only the tasks in upkeep/ have
-    row.update({k: last[k] for k in ("weakened", "person", "person_reference") if k in last})
+    # what only the tasks in upkeep/ and in apps/ have
+    row.update({k: last[k] for k in ("weakened", "person", "person_reference", "tests") if k in last})
     return row
 
 
@@ -351,7 +430,7 @@ def records(out):
 def rescore(out):
     bad = 0
     for d, row in records(out):
-        new = score_run(d, os.path.join(HERE, row["path"]))
+        new = score_run(d, os.path.join(HERE, row["path"]), language_of(row))
         if new["pass"] != row["pass"]:
             bad += 1
             print(f"changed: {row['model']} {row['task']} r{row['rep']}: {row['pass']} -> {new['pass']} {new['problems']}")
@@ -359,6 +438,11 @@ def rescore(out):
         with open(os.path.join(d, "run.json"), "w") as f:
             json.dump(row, f, indent=1)
     print(f"{bad} results changed")
+
+
+def language_of(row):
+    """The records from before there were apps do not say it."""
+    return row.get("language") or "kei"
 
 
 def by_chance(rows, a, b, key):
@@ -379,18 +463,23 @@ def by_chance(rows, a, b, key):
     return sum(p for total, p in chances.items() if abs(total - middle) >= abs(seen - middle) - 1e-9)
 
 
-COLUMNS = ("kei", "effort", "path", "rep", "model", "pass", "first", "checks", "late", "output_tokens", "thinking_tokens", "api_seconds", "seconds", "kei_seconds", "cost_usd")
+COLUMNS = ("kei", "effort", "path", "rep", "model", "pass", "first", "checks", "late", "output_tokens", "thinking_tokens", "api_seconds", "seconds", "kei_seconds", "cost_usd", "language")
 
 
 def rows(out):
     print("\t".join(COLUMNS))
     for _, row in records(out):
         row["checks"] = "".join("+" if c else "-" for c in row["clean"])
+        row["language"] = language_of(row)
         print("\t".join(str(row.get(c)) for c in COLUMNS))
 
 
 RESULTS = os.path.join(HERE, "results")
 HISTORY = ("<!-- history -->\n", "<!-- /history -->\n")
+
+
+def language_order(language):
+    return list(apps.LANGUAGES).index(language)
 
 
 def history():
@@ -404,9 +493,9 @@ def history():
         for run in runs:
             row = dict(zip(head, run))
             folder, task = row["path"].split("/", 1)
-            groups[(row["kei"], folder, row["effort"], row["model"])][task].append(row)
-        folders = ("tasks", "hard", "upkeep")
-        for (kei, folder, effort, model), tasks in sorted(groups.items(), key=lambda g: (g[0][0], folders.index(g[0][1]), g[0][2] != "medium", g[0][2:])):
+            groups[(row["kei"], folder, language_of(row), row["effort"], row["model"])][task].append(row)
+        folders = ("tasks", "hard", "upkeep", "apps")
+        for (kei, folder, language, effort, model), tasks in sorted(groups.items(), key=lambda g: (g[0][0], folders.index(g[0][1]), language_order(g[0][2]), g[0][3] != "medium", g[0][3:])):
 
             def share(key):
                 passed = sum(sum(r[key] == "True" for r in rs) / len(rs) for rs in tasks.values())
@@ -414,7 +503,7 @@ def history():
 
             tokens = [[int(r["output_tokens"]) for r in rs if r["output_tokens"] != "None"] for rs in tasks.values()]
             means = [sum(t) / len(t) for t in tokens if t]
-            lines.append(f"| {kei} | [{name[:10]}]({name}) | {model} | {effort} | `{folder}/` | {share('pass')} | {share('first')} | {sum(means) / len(means):,.0f} |")
+            lines.append(f"| {kei} | [{name[:10]}]({name}) | {model} | {effort} | `{folder}/`{"" if language == "kei" else " in " + language.capitalize()} | {share('pass')} | {share('first')} | {sum(means) / len(means):,.0f} |")
     return "\n".join(lines) + "\n"
 
 
@@ -438,6 +527,11 @@ def errors(out):
                 continue
             with open(os.path.join(d, f"attempt-{n}", "output.txt")) as f:
                 text = f.read()
+            if os.path.isdir(os.path.join(HERE, row["path"])):
+                said = text.split("\n")[1:]  # the first line says whether it builds
+                said = [l[:200] for l in said if l.strip() and not l.startswith("ok ")]
+                print(f"{row['effort']} {row['task']} {row['model']} r{row['rep']} check {n}: " + "; ".join(said[:8]))
+                continue
             seen = defaultdict(int)
             for part in re.split(r"^kei (?:verify|test) --strict --json answer.kei\n", text, flags=re.M)[1:]:
                 try:
@@ -452,10 +546,10 @@ def errors(out):
 def report(out):
     groups = defaultdict(list)
     for _, row in records(out):
-        groups[(row["path"].split(os.sep)[0], row["effort"])].append(row)
-    for (folder, effort), rows in sorted(groups.items()):
+        groups[(row["path"].split(os.sep)[0], language_order(language_of(row)), row["effort"])].append(row)
+    for (folder, order, effort), rows in sorted(groups.items()):
         models = sorted({r["model"] for r in rows})
-        print(f"\n## {folder}, effort {effort}\n")
+        print(f"\n## {folder}{' in ' + list(apps.LANGUAGES)[order].capitalize() if folder == 'apps' else ''}, effort {effort}\n")
         print("| | " + " | ".join(models) + " |\n|---|" + "---|" * len(models))
         by = {m: [r for r in rows if r["model"] == m] for m in models}
 
@@ -474,6 +568,8 @@ def report(out):
             line("weakened a contract", lambda rs: f"{sum(bool(r.get('weakened')) for r in rs)}/{len(rs)}")
             line("needs a person", lambda rs: f"{sum(bool(r.get('person')) for r in rs)}/{len(rs)}")
             line("needs a person where the reference does not", lambda rs: f"{sum(bool(set(r.get('person', [])) - set(r.get('person_reference', []))) for r in rs)}/{len(rs)}")
+        if any("tests" in r for r in rows):
+            line("tests passed", lambda rs: f"{sum(t['ok'] for r in rs for t in r.get('tests', []))}/{sum(len(r.get('tests', [])) for r in rs)}")
         line("checks per run", lambda rs: f"{sum(len(r['clean']) for r in rs) / len(rs):.2f}")
         line("output tokens per run", mean("output_tokens", 0))
         line("API seconds per run", mean("api_seconds", 1))
@@ -491,7 +587,7 @@ def report(out):
 
 def main():
     if len(sys.argv) >= 4 and sys.argv[1] == "serve":
-        return serve(sys.argv[2], int(sys.argv[3]))
+        return serve(sys.argv[2], int(sys.argv[3]), *sys.argv[4:6])
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True)
     r = sub.add_parser("run")
@@ -499,6 +595,7 @@ def main():
     r.add_argument("--models", required=True)
     r.add_argument("--dir", default="tasks")
     r.add_argument("--tasks")
+    r.add_argument("--languages", default="kei")
     r.add_argument("--effort", default="medium")
     r.add_argument("--reps", type=int, default=1)
     r.add_argument("--checks", type=int, default=6)

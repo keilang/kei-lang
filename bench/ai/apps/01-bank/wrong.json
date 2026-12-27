@@ -1,0 +1,76 @@
+[
+ {
+  "what": "the lock is let go between the check and the change",
+  "from": "main.go",
+  "replace": [
+   [
+    "\tb.accounts[from] -= amount\n\tb.accounts[to] += amount\n",
+    "\tb.mu.Unlock()\n\ttime.Sleep(time.Microsecond)\n\tb.mu.Lock()\n\tb.accounts[from] -= amount\n\tb.accounts[to] += amount\n"
+   ],
+   [
+    "\t\"syscall\"\n",
+    "\t\"syscall\"\n\t\"time\"\n"
+   ]
+  ],
+  "fails": [
+   "double_spending"
+  ]
+ },
+ {
+  "what": "`total` adds up while transfers go on",
+  "from": "main.go",
+  "replace": [
+   [
+    "\treturn strconv.FormatInt(b.total, 10)",
+    "\tsum := int64(0)\n\tids := []string{}\n\tfor id := range b.accounts {\n\t\tids = append(ids, id)\n\t}\n\tfor _, id := range ids {\n\t\tsum += b.accounts[id]\n\t\tb.mu.Unlock()\n\t\tb.mu.Lock()\n\t}\n\treturn strconv.FormatInt(sum, 10)"
+   ]
+  ],
+  "fails": [
+   "concurrent_transfers"
+  ]
+ },
+ {
+  "what": "a stamp holds the lock",
+  "from": "main.go",
+  "replace": [
+   [
+    "\t\t\treturn strconv.FormatInt(stamp(n, x), 10)",
+    "\t\t\tb.mu.Lock()\n\t\t\tdefer b.mu.Unlock()\n\t\t\treturn strconv.FormatInt(stamp(n, x), 10)"
+   ]
+  ],
+  "fails": [
+   "stamp_holds_up_nobody",
+   "stamps_run_in_parallel"
+  ]
+ },
+ {
+  "what": "replies wait for the end of a request that has begun",
+  "from": "main.go",
+  "replace": [
+   [
+    "bytes.IndexByte(rest, '\\n') < 0 && ",
+    "bytes.IndexByte(rest, '\\n') < 0 && len(rest) == 0 && "
+   ]
+  ],
+  "fails": [
+   "two_clients"
+  ]
+ },
+ {
+  "what": "replies that nobody reads pile up in memory",
+  "from": "main.go",
+  "replace": [
+   [
+    "bufio.NewWriter(c)\n",
+    "bufio.NewWriter(newPile(c))\n"
+   ],
+   [
+    "func main() {",
+    "type pile struct {\n\tmu   sync.Mutex\n\tmore *sync.Cond\n\tdata []byte\n}\n\nfunc newPile(c net.Conn) *pile {\n\tp := &pile{}\n\tp.more = sync.NewCond(&p.mu)\n\tgo func() {\n\t\tfor {\n\t\t\tp.mu.Lock()\n\t\t\tfor len(p.data) == 0 {\n\t\t\t\tp.more.Wait()\n\t\t\t}\n\t\t\tdata := p.data\n\t\t\tp.data = nil\n\t\t\tp.mu.Unlock()\n\t\t\tc.Write(data)\n\t\t}\n\t}()\n\treturn p\n}\n\nfunc (p *pile) Write(b []byte) (int, error) {\n\tp.mu.Lock()\n\tdefer p.mu.Unlock()\n\tp.data = append(p.data, b...)\n\tp.more.Signal()\n\treturn len(b), nil\n}\n\nfunc main() {"
+   ]
+  ],
+  "fails": [
+   "client_that_does_not_read"
+  ]
+ }
+]

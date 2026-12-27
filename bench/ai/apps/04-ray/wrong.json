@@ -1,0 +1,67 @@
+[
+ {
+  "what": "one processor does all",
+  "from": "main.go",
+  "replace": [
+   [
+    "range runtime.NumCPU()",
+    "range runtime.NumCPU() - runtime.NumCPU() + 1"
+   ]
+  ],
+  "fails": [
+   "large_picture"
+  ]
+ },
+ {
+  "what": "what is behind a light throws a shadow",
+  "from": "main.go",
+  "replace": [
+   [
+    "s.hit(p, to, far)",
+    "s.hit(p, to, math.Inf(1))"
+   ]
+  ],
+  "fails": [
+   "mirrors_and_shadows"
+  ]
+ },
+ {
+  "what": "one reflection too many",
+  "from": "main.go",
+  "replace": [
+   [
+    "depth < 4",
+    "depth < 5"
+   ]
+  ],
+  "fails": [
+   "inside_a_sphere"
+  ]
+ },
+ {
+  "what": "the checkerboard is cut off instead of rounded down",
+  "from": "main.go",
+  "replace": [
+   [
+    "math.Floor(p.x)+math.Floor(p.z)",
+    "math.Trunc(p.x)+math.Trunc(p.z)"
+   ]
+  ],
+  "fails": [
+   "small_scene"
+  ]
+ },
+ {
+  "what": "a bad scene leaves a file",
+  "from": "main.go",
+  "replace": [
+   [
+    "\ts := parse(string(text))\n",
+    "\tos.WriteFile(os.Args[2], nil, 0o644)\n\ts := parse(string(text))\n"
+   ]
+  ],
+  "fails": [
+   "rejected_scenes"
+  ]
+ }
+]

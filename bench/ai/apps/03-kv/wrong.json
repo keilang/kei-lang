@@ -1,0 +1,77 @@
+[
+ {
+  "what": "the reply comes before the record",
+  "from": "main.go",
+  "replace": [
+   [
+    "\t\t\ts.add(1, w[1], value[:len(value)-1])\n\t\t\tout.WriteString(\"ok\\n\")\n",
+    "\t\t\tout.WriteString(\"ok\\n\")\n\t\t\tout.Flush()\n\t\t\ttime.Sleep(20 * time.Microsecond)\n\t\t\ts.add(1, w[1], value[:len(value)-1])\n"
+   ],
+   [
+    "\t\"strings\"\n",
+    "\t\"strings\"\n\t\"time\"\n"
+   ]
+  ],
+  "fails": [
+   "killed_while_writing"
+  ]
+ },
+ {
+  "what": "`compact` writes over the file",
+  "from": "main.go",
+  "replace": [
+   [
+    "\tcheck(os.Rename(s.name+\".new\", s.name))\n",
+    "\tdata, err := os.ReadFile(s.name + \".new\")\n\tcheck(err)\n\tcheck(os.WriteFile(s.name, data, 0o644))\n\tn.file, err = os.OpenFile(s.name, os.O_RDWR, 0o644)\n\tcheck(err)\n"
+   ]
+  ],
+  "fails": [
+   "killed_while_compacting"
+  ]
+ },
+ {
+  "what": "the CRC is not looked at",
+  "from": "main.go",
+  "replace": [
+   [
+    "\t\tif sum.Sum32() != binary.LittleEndian.Uint32(head) && end == total {",
+    "\t\tif false {"
+   ],
+   [
+    "\t\tif sum.Sum32() != binary.LittleEndian.Uint32(head) || ",
+    "\t\tif "
+   ]
+  ],
+  "fails": [
+   "every_torn_end",
+   "damage"
+  ]
+ },
+ {
+  "what": "a torn end stays in the file",
+  "from": "main.go",
+  "replace": [
+   [
+    "\tcheck(f.Truncate(at))\n",
+    ""
+   ]
+  ],
+  "fails": [
+   "last_record_is_incomplete",
+   "every_torn_end"
+  ]
+ },
+ {
+  "what": "the file is read as a whole",
+  "from": "main.go",
+  "replace": [
+   [
+    "\tat := int64(8)\n",
+    "\tall, err := os.ReadFile(name)\n\tcheck(err)\n\tdefer func() { fmt.Fprint(io.Discard, len(all)) }()\n\tat := int64(8)\n"
+   ]
+  ],
+  "fails": [
+   "larger_than_memory"
+  ]
+ }
+]

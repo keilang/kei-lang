@@ -1,0 +1,436 @@
+// The reference in Kei: the file is the store, and memory holds only where
+// each value is.
+import "std/arrays"
+import "std/fs"
+import "std/os"
+import "std/strings"
+import "std/strmap"
+
+type Offset = Int where 0 <= self && self <= 1000000000000000
+
+type Size = Int where 0 <= self && self <= 16777216
+
+struct Place { at: Offset, len: Size }
+
+struct Store { name: Str, size: Offset, have: strmap.Map<Place> }
+
+fn fail(io: Io, why: Str) -> Never {
+    os.eprint(io, why + "\n")
+    os.exit(io, 1)
+}
+
+fn damaged(io: Io) -> Never {
+    os.eprint(io, "damaged\n")
+    os.exit(io, 2)
+}
+
+// ---- CRC-32
+
+fn table_entry(n: Byte) -> U32 {
+    var c: U32 = n
+    for i in 0..8 {
+        if c % 2 == 1 {
+            c = bit_xor(shr(c, 1), wrap_u32(3988292384))
+        } else {
+            c = shr(c, 1)
+        }
+    }
+    return c
+}
+
+fn crc_table() -> [U32]
+    ensures len(result) == 256
+{
+    var t: [U32] = []
+    for i in 0..256
+        invariant len(t) == i
+    {
+        t = push(t, table_entry(i))
+    }
+    return t
+}
+
+fn crc_more(table: [U32], before: U32, s: Str, lo: Int, hi: Int) -> U32
+    requires len(table) == 256
+    requires 0 <= lo && lo <= hi && hi <= len(s)
+{
+    var c = before
+    for i in lo..hi {
+        c = bit_xor(table[wrap_byte(bit_xor(c, wrap_u32(s[i])))], shr(c, 8))
+    }
+    return c
+}
+
+// ---- numbers in the file
+
+fn le(n: Int, bytes: Int) -> Str
+    requires 0 <= n && 0 <= bytes && bytes <= 8
+    ensures len(result) == bytes
+{
+    var o = ""
+    var left = n
+    for i in 0..bytes
+        invariant len(o) == i && 0 <= left
+    {
+        o = o + from_byte(left % 256)
+        left = left / 256
+    }
+    return o
+}
+
+fn u16_at(s: Str, i: Int) -> U16
+    requires 0 <= i && i + 2 <= len(s)
+{
+    return s[i] + 256 * s[i + 1]
+}
+
+fn u32_at(s: Str, i: Int) -> U32
+    requires 0 <= i && i + 4 <= len(s)
+{
+    return u16_at(s, i) + 65536 * u16_at(s, i + 2)
+}
+
+fn record(table: [U32], kind: Byte, key: Str, value: Str) -> Str
+    requires len(table) == 256 && len(key) <= 255 && len(value) <= 16777216
+    ensures len(result) == 11 + len(key) + len(value)
+{
+    let rest = from_byte(kind) + le(len(key), 2) + le(len(value), 4) + key
+    let c = crc_more(table, crc_more(table, 4294967295, rest, 0, len(rest)), value, 0, len(value))
+    return le(bit_not(c), 4) + rest + value
+}
+
+// ---- opening
+
+// A part of the file in memory, so that small records need no read each.
+struct Window { at: Offset, text: Str }
+
+fn has(w: Window, at: Int, n: Int) -> Bool {
+    return w.at <= at && n <= w.at + len(w.text) - at
+}
+
+// Makes n bytes from the offset at available. The file is known to have them.
+fn load(io: Io, name: Str, inout w: Window, at: Offset, n: Int)
+    requires 1 <= n && n <= 1000000
+    ensures has(w, at, n)
+{
+    if has(w, at, n) {
+        return
+    }
+    match fs.read_at(io, name, at, 1048576) {
+        Ok(s) => {
+            if len(s) < n {
+                fail(io, "the file has become shorter")
+            }
+            w = Window { at: at, text: s }
+        }
+        Err(e) => { fail(io, fs.describe(e)) }
+    }
+}
+
+fn valid_header(kind: Int, k: Int, v: Int) -> Bool {
+    return 1 <= k && k <= 255 && v <= 16777216 && (kind == 1 || kind == 2 && v == 0)
+}
+
+fn crc_of_file(io: Io, name: Str, table: [U32], inout w: Window, from: Offset, to: Offset) -> U32
+    requires len(table) == 256 && from <= to
+{
+    var c: U32 = 4294967295
+    var at = from
+    while at < to
+        invariant from <= at && at <= to
+    {
+        load(io, name, &w, at, 1)
+        let end = if w.at + len(w.text) < to { w.at + len(w.text) } else { to }
+        c = crc_more(table, c, w.text, at - w.at, end - w.at)
+        at = end
+    }
+    return bit_not(c)
+}
+
+fn copy_start(io: Io, name: Str, size: Offset) {
+    let new = name + ".new"
+    var at = 0
+    match fs.write(io, new, "") {
+        Ok(_) => {}
+        Err(e) => { fail(io, fs.describe(e)) }
+    }
+    while at < size
+        invariant 0 <= at && at <= size
+    {
+        let n = if size - at < 1048576 { size - at } else { 1048576 }
+        match fs.read_at(io, name, at, n) {
+            Ok(s) => {
+                if len(s) == 0 {
+                    fail(io, "the file has become shorter")
+                }
+                append(io, new, s)
+                at = at + len(s)
+            }
+            Err(e) => { fail(io, fs.describe(e)) }
+        }
+    }
+    rename(io, new, name)
+}
+
+fn append(io: Io, name: Str, s: Str) {
+    match fs.append(io, name, s) {
+        Ok(_) => {}
+        Err(e) => { fail(io, fs.describe(e)) }
+    }
+}
+
+fn rename(io: Io, from: Str, to: Str) {
+    match fs.rename(io, from, to) {
+        Ok(_) => {}
+        Err(e) => { fail(io, fs.describe(e)) }
+    }
+}
+
+fn size_of(io: Io, name: Str) -> Offset {
+    match fs.stat(io, name) {
+        Ok(i) => {
+            if 0 <= i.size && i.size <= 1000000000000000 {
+                return i.size
+            }
+            fail(io, "the file is too large")
+        }
+        Err(e) => {
+            if e.kind is fs.NotFound {
+                return 0
+            }
+            fail(io, fs.describe(e))
+        }
+    }
+}
+
+fn open(io: Io, name: Str, table: [U32]) -> Store
+    requires len(table) == 256
+{
+    let total = size_of(io, name)
+    if total == 0 {
+        append(io, name, "KVLOG001")
+        return Store { name: name, size: 8, have: strmap.new() }
+    }
+    if total < 8 {
+        damaged(io)
+    }
+    var w = Window { at: 0, text: "" }
+    load(io, name, &w, 0, 8)
+    if substr(w.text, 0 - w.at, 8 - w.at) != "KVLOG001" {
+        damaged(io)
+    }
+    var have: strmap.Map<Place> = strmap.new()
+    var at = 8
+    while at + 11 <= total
+        invariant 8 <= at && at <= total
+    {
+        load(io, name, &w, at, 11)
+        let i = at - w.at
+        let crc = u32_at(w.text, i)
+        let kind = w.text[i + 4]
+        let k = u16_at(w.text, i + 5)
+        let v = u32_at(w.text, i + 7)
+        let end = at + 11 + k + v
+        if end > total {
+            break
+        }
+        if crc_of_file(io, name, table, &w, at + 4, end) != crc {
+            if end == total {
+                break
+            }
+            damaged(io)
+        }
+        if !valid_header(kind, k, v) {
+            damaged(io)
+        }
+        load(io, name, &w, at + 11, k)
+        let key = substr(w.text, at + 11 - w.at, at + 11 + k - w.at)
+        if kind == 1 {
+            strmap.put(&have, key, Place { at: at + 11 + k, len: v })
+        } else {
+            let _ = strmap.remove(&have, key)
+        }
+        at = end
+    }
+    if at < total {
+        copy_start(io, name, at)
+    }
+    return Store { name: name, size: at, have: have }
+}
+
+// ---- commands
+
+fn put(io: Io, table: [U32], inout s: Store, key: Str, value: Str)
+    requires len(table) == 256 && len(key) <= 255 && len(value) <= 16777216
+{
+    if s.size > 999999000000000 {
+        fail(io, "the file is too large")
+    }
+    let r = record(table, 1, key, value)
+    append(io, s.name, r)
+    strmap.put(&s.have, key, Place { at: s.size + 11 + len(key), len: len(value) })
+    s.size = s.size + len(r)
+}
+
+fn del(io: Io, table: [U32], inout s: Store, key: Str)
+    requires len(table) == 256 && len(key) <= 255
+{
+    if s.size > 999999000000000 {
+        fail(io, "the file is too large")
+    }
+    let r = record(table, 2, key, "")
+    append(io, s.name, r)
+    let _ = strmap.remove(&s.have, key)
+    s.size = s.size + len(r)
+}
+
+fn read(io: Io, name: Str, p: Place) -> Str
+    ensures len(result) == p.len
+{
+    if p.len == 0 {
+        return ""
+    }
+    match fs.read_at(io, name, p.at, p.len) {
+        Ok(v) => {
+            if len(v) != p.len {
+                fail(io, "the file has become shorter")
+            }
+            return v
+        }
+        Err(e) => { fail(io, fs.describe(e)) }
+    }
+}
+
+fn compact(io: Io, table: [U32], inout s: Store)
+    requires len(table) == 256
+{
+    let new = s.name + ".new"
+    match fs.write(io, new, "KVLOG001") {
+        Ok(_) => {}
+        Err(e) => { fail(io, fs.describe(e)) }
+    }
+    var n = Store { name: new, size: 8, have: strmap.new() }
+    for key in arrays.sort(strmap.keys(s.have)) {
+        match strmap.get(s.have, key) {
+            Some(p) => {
+                if len(key) <= 255 {
+                    put(io, table, &n, key, read(io, s.name, p))
+                }
+            }
+            None => {}
+        }
+    }
+    rename(io, new, s.name)
+    n.name = s.name
+    s = n
+}
+
+fn valid_key(k: Str) -> Bool
+    ensures result ==> 1 <= len(k) && len(k) <= 255
+{
+    for c in k {
+        if c < '!' || c > '~' {
+            return false
+        }
+    }
+    return 1 <= len(k) && len(k) <= 255
+}
+
+// The LEN of a put: decimal digits, at most 16777216.
+fn length(s: Str) -> Option<Size> {
+    var n = 0
+    for c in s
+        invariant 0 <= n && n <= 16777216
+    {
+        if c < '0' || c > '9' {
+            return None
+        }
+        n = n * 10 + (c - '0')
+        if n > 16777216 {
+            return None
+        }
+    }
+    if len(s) == 0 {
+        return None
+    }
+    return Some(n)
+}
+
+// Whether the command could be read to its end.
+fn put_command(io: Io, table: [U32], inout s: Store, key: Str, n: Size) -> Bool
+    requires len(table) == 256 && len(key) <= 255
+{
+    match os.read_bytes(io, n + 1) {
+        os.Bytes(b) => {
+            if len(b) != n + 1 {
+                return false
+            }
+            put(io, table, &s, key, substr(b, 0, n))
+            os.print(io, "ok\n")
+            return true
+        }
+        os.InputEnded(_) => { return false }
+    }
+}
+
+fn command(io: Io, table: [U32], inout s: Store, line: Str) -> Bool
+    requires len(table) == 256
+{
+    let w = strings.split(line, " ")
+    if len(w) == 3 && w[0] == "put" && valid_key(w[1]) {
+        match length(w[2]) {
+            Some(n) => { return put_command(io, table, &s, w[1], n) }
+            None => {}
+        }
+    } else if len(w) == 2 && w[0] == "get" && valid_key(w[1]) {
+        match strmap.get(s.have, w[1]) {
+            Some(p) => { os.print(io, "value " + to_str(p.len) + "\n" + read(io, s.name, p) + "\n") }
+            None => { os.print(io, "none\n") }
+        }
+        return true
+    } else if len(w) == 2 && w[0] == "del" && valid_key(w[1]) {
+        if strmap.contains(s.have, w[1]) {
+            del(io, table, &s, w[1])
+            os.print(io, "ok\n")
+        } else {
+            os.print(io, "none\n")
+        }
+        return true
+    } else if line == "count" {
+        os.print(io, to_str(strmap.size(s.have)) + "\n")
+        return true
+    } else if line == "keys" {
+        os.print(io, "keys " + to_str(strmap.size(s.have)) + "\n")
+        for k in arrays.sort(strmap.keys(s.have)) {
+            os.print(io, k + "\n")
+        }
+        return true
+    } else if line == "compact" {
+        compact(io, table, &s)
+        os.print(io, "ok\n")
+        return true
+    }
+    os.print(io, "error\n")
+    return true
+}
+
+fn main(io: Io) {
+    let args = os.args(io)
+    if len(args) != 1 {
+        fail(io, "usage: kv FILE")
+    }
+    let table = crc_table()
+    var s = open(io, args[0], table)
+    while true
+        decreases *
+    {
+        match os.read_line(io) {
+            os.Line(l) => {
+                if !command(io, table, &s, l) {
+                    break
+                }
+            }
+            os.EndOfInput => { break }
+        }
+    }
+}
