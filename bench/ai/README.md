@@ -86,6 +86,7 @@ The tasks in `apps/` describe a program and what it must withstand:
 | `02-fetch` | a bulk downloader with a limit, timeouts, retries and cancellation |
 | `03-kv` | a key-value store in one file that survives `kill -9` |
 | `04-ray` | a ray tracer that writes PNG files and uses all processors |
+| `05-bill` | invoices, shares and compound interest, exact to the last unit |
 
 The text (`task.md`) names no language, so the same task can be given in Kei,
 Go and Rust: a task that fails only in Kei shows what Kei lacks. An answer is
