@@ -4293,6 +4293,11 @@ fn expr_bin(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
             }
             return "Str"
         }
+        if is_array(ba) || is_array(bb) {
+            errh(&c, "K0202", k, "`+` does not join arrays",
+                if md == 0 { "`arrays.concat(a, b)` of `std/arrays` does, and `push(xs, x)` adds one element" } else { "say what the elements are, such as `forall i in 0..len(a): result[i] == a[i]`" })
+            return ""
+        }
     }
     var operand = ""
     var out = "Bool"
@@ -6294,7 +6299,8 @@ fn call_rules(inout c: Ck, k: Int, f: FDecl, nargs: Int, md: Int) {
         // checked by `call_fn`
     } else if md == 0 {
         if is_spec(f.kind) && !c.ghost {
-            errq(&c, "K0208", "spec_only_in_code", k, "spec fn " + q(name) + " can only be used in specifications")
+            errr(&c, "K0208", "spec_only_in_code", k, "spec fn " + q(name) + " can only be used in specifications",
+                "to compute it, write a `fn` with the same body and `ensures result == " + short_name(name) + "(..)`, and call that")
         }
     } else if md == 1 {
         if (f.kind == "extern" || f.kind == "function") && !pure {

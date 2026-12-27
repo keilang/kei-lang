@@ -67,6 +67,46 @@ pub fn checked_add(a: Int, b: Int) -> Option<Int>
     return Some(a + b)
 }
 
+// a - b, or None when the difference does not fit in an Int.
+pub fn checked_sub(a: Int, b: Int) -> Option<Int>
+    ensures match result {
+        Some(r) => r == a - b,
+        None => (b < 0 && a > 9223372036854775807 + b) || (b > 0 && a < -9223372036854775807 - 1 + b),
+    }
+{
+    if b < 0 && a > 9223372036854775807 + b {
+        return None
+    }
+    if b > 0 && a < -9223372036854775807 - 1 + b {
+        return None
+    }
+    return Some(a - b)
+}
+
+// a * b, or None when the product does not fit in an Int.
+pub fn checked_mul(a: Int, b: Int) -> Option<Int>
+    ensures match result {
+        Some(r) => r == a * b,
+        None => a * b > 9223372036854775807 || a * b < -9223372036854775807 - 1,
+    }
+{
+    let most = 9223372036854775807
+    let least = -9223372036854775807 - 1
+    if a > 0 && b > 0 && a > most / b {
+        return None
+    }
+    if a < 0 && b < 0 && (a == least || b == least || -a > most / -b) {
+        return None
+    }
+    if a < 0 && b > 0 && a < least / b {
+        return None
+    }
+    if a > 0 && b < 0 && b < least / a {
+        return None
+    }
+    return Some(a * b)
+}
+
 // a + b, or the nearest Int when the sum does not fit in one: for counters
 // that nothing bounds, such as the requests a server has answered.
 pub fn saturating_add(a: Int, b: Int) -> Int

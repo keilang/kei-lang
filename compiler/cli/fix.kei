@@ -502,6 +502,47 @@ fn signature(ls: [Str], f: Int) -> Sig
     return Sig { text: s, brace: last }
 }
 
+// The lines after line b (0-based) up to the end of the function whose body
+// starts there.
+fn body_text(ls: [Str], b: Int) -> Str
+    requires 0 <= b && b < len(ls)
+{
+    var s = ""
+    var i = b + 1
+    while i < len(ls)
+        decreases len(ls) - i
+    {
+        if starts(ls[i], "}") {
+            return s
+        }
+        s = s + ls[i] + "\n"
+        i = i + 1
+    }
+    return s
+}
+
+// The integer parameter that a recursive function with this body seems to
+// make smaller: the first one that it subtracts from or divides, else the
+// first one; "" if there is none.
+fn shrinking(ps: [Param], body: Str) -> Str {
+    var first = ""
+    for p in ps {
+        if p.ty == "Int" || p.ty == "Nat" {
+            for op in [" - ", " / "] {
+                for before in ["(", " "] {
+                    if contains(body, before + p.name + op) {
+                        return p.name
+                    }
+                }
+            }
+            if first == "" {
+                first = p.name
+            }
+        }
+    }
+    return first
+}
+
 struct Param {
     name: Str,
     ty: Str,
@@ -1022,19 +1063,11 @@ pub fn suggest(d: load.Diag, src: Str) -> Option<Fix> {
     }
     if d.code == "K0215" && contains(d.msg, " needs a `decreases` clause") {
         let sig = signature(ls, l)
-        let ps = params(sig.text)
-        var k = 0
-        while k < len(ps)
-            invariant 0 <= k
-            decreases len(ps) - k
-        {
-            if ps[k].ty == "Int" || ps[k].ty == "Nat" {
-                return fixed("add `decreases " + ps[k].name + "` (the prover checks that it shrinks)",
-                    insert_before_brace(ls, sig.brace, indent_of(line), "decreases " + ps[k].name))
-            }
-            k = k + 1
+        let p = shrinking(params(sig.text), body_text(ls, sig.brace))
+        if p == "" {
+            return None
         }
-        return None
+        return fixed("add `decreases " + p + "` (the prover checks that it shrinks)", insert_before_brace(ls, sig.brace, indent_of(line), "decreases " + p))
     }
     if d.code == "K0211" {
         return main_io(ls, l)

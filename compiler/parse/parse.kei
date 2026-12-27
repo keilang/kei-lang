@@ -1978,6 +1978,10 @@ fn if_stmt(toks: [lex.Token], inout p: P) -> Int
     if p.failed {
         return -1
     }
+    if is_sym(toks, p.pos, "let") {
+        fail(toks, &p, "`if` takes a condition: `match` names the value inside an `Option` or a `Result`, and `o is Some` only asks which one it is")
+        return -1
+    }
     let cond = expr(toks, &p)
     if p.failed {
         return -1
@@ -2023,6 +2027,10 @@ fn stmt(toks: [lex.Token], inout p: P) -> Int
         bump(toks, &p)
         let name = new_name(toks, &p, "variable name")
         if p.failed {
+            return -1
+        }
+        if is_sym(toks, p.pos, "(") {
+            fail(toks, &p, "`" + kind + "` names one variable: take an `Option` or a `Result` apart with `match`, or pass `None` or the error on with `let x = f()?`")
             return -1
         }
         var ty = -1
@@ -2647,6 +2655,10 @@ fn match_stmt(toks: [lex.Token], inout p: P) -> Int
         }
         expect(toks, &p, "=>", "`=>`")
         if p.failed {
+            return -1
+        }
+        if !is_sym(toks, p.pos, "{") {
+            fail(toks, &p, "an arm of a `match` statement is a block, `Some(x) => { .. }`; for a value, write `return match` or `let y = match`")
             return -1
         }
         let body = block(toks, &p)

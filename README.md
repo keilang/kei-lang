@@ -517,6 +517,7 @@ v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs
 - [x] **D20** 公開した版でつまずいたエラーに、直し方を書く（`match` の腕の間の `,`、`with { a: v }`、`io.fs` など）。使っている `capability` に「使われていない」と警告しない
 - [x] **S21** v1.0 の前に、std の紛らわしい名前と重複をなくした。`core.ok_or` は `Option` を `Result` に変え、`os.env` は `Option<Str>` を返し、ファイルは `std/fs` だけで扱う。古い名前は、エラーが新しい書き方を示す
 - [x] **D21** 全部の整数にわたる `forall` があっても、`kei test` がすぐに終わり、試せない理由を示す
+- [x] **D22** `let Some(x) = ..`・`if let`・配列の `+` など、ほかの言語の書き方のエラーに直し方を書く。`std/math` に `checked_sub`・`checked_mul` を足す
 - [x] **R7** 証明の外にある部分を確かめる: `kei test --erased` は、実行時の検査を消したコードも同じ入力で動かして結果を比べる。CI は、gcc・clang・zig で作った 3 つの `kei` が同じ seed を書き出すことを確かめる
 - [x] **D13** 試用で残った 3 点: `kei fix` が `main` の結果型と `con.println(x)` も直す、後ろの `ensures` の反例を実行して前の `ensures` で止まったら、そう示す、`install.sh` が最新版を調べられないときに `KEI_VERSION` の指定を案内する
 - [x] **D18** `import` を忘れると、足りないパッケージの名前を言い、`kei fix` が足す。`xs.len()` のような呼び出しも `len(xs)` に直す
