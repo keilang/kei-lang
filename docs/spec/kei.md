@@ -859,6 +859,7 @@ Bundled with the compiler; everything is proved except the calls of the OS and t
 | `std/strings` | `has_prefix`, `index` (`Option<Int>`), `contains`, `count`, `split`, `cut`, `join`, `trim_space`, `trim_prefix`, `fields`, `replace_all`, `to_lower`, `to_upper`, `equal_fold`, `repeat` |
 | `std/strconv` | `parse_int`, `parse_float` (strict, `Result`), `format_int`, `parse_bool`, `quote`, `unquote` |
 | `std/bigint` | `BigInt`, integers of any size: `from_int`, `to_int` (`Option<Int>`), `parse`, `format`, `add`, `sub`, `mul`, `div_rem`, `pow`, `compare`; contracts use `bigint.value(x)` |
+| `std/decimal` | `Decimal` for money, exact: `of(125, 2)` is 1.25, `fixed(x, 2)`, others as in `std/bigint`; only `round(x, 2, decimal.HalfEven)` and `div(a, b, 2, decimal.Down)` round; contracts use `decimal.units(x, 2)` (125) |
 | `std/fmt` | `pad_left`, `pad_right`, `zero_pad`, `columns` |
 | `std/hashmap` | the same functions as `std/strmap` with `Map<K, V>` and `Set<K>` for any key type with `Hash` |
 | `std/strmap`, `std/intmap` | `Map<V>` with `Str`/`Int` keys: `new`, `put`, `get` (`Option<V>`), `get_or(m, k, d)`, `contains`, `remove`, `size`, `keys`, `entries` (`for e in strmap.entries(m)`: `e.key`, `e.value`); `Set`: `new_set`, `set_add`, `set_has`, `set_remove`, `set_size`, `set_items`. |

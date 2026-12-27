@@ -1,0 +1,103 @@
+// Decimal numbers, and what a caller can prove about them.
+import "std/decimal"
+import "std/strconv"
+
+fn dec(s: Str) -> decimal.Decimal
+    ensures decimal.is_decimal(s) ==> decimal.scale(result) <= decimal.after(s) && decimal.units(result, decimal.after(s)) == decimal.number(s)
+{
+    return match decimal.parse(s) {
+        Ok(x) => x,
+        Err(_) => decimal.from_int(0),
+    }
+}
+
+// The price with 8% tax, in whole yen: what is below one yen is left out.
+fn with_tax(price: Int) -> decimal.Decimal
+    requires 0 <= price
+    ensures decimal.scale(result) == 0
+    ensures decimal.units(result, 0) * 100 <= price * 108 && price * 108 < decimal.units(result, 0) * 100 + 100
+{
+    reveal decimal.ten
+    let exact = decimal.of(price, 0)
+    let total = decimal.mul(exact, decimal.of(108, 2))
+    return decimal.round(total, 0, decimal.Down)
+}
+
+struct Shares {
+    each: decimal.Decimal,
+    last: decimal.Decimal,
+}
+
+// Three shares of an amount in cents. Two are the same, the last takes what
+// rounding leaves, and together they are the amount again.
+fn split(amount: decimal.Decimal) -> Shares
+    requires decimal.scale(amount) <= 2
+    ensures decimal.scale(result.each) <= 2 && decimal.scale(result.last) <= 2
+    ensures decimal.units(result.each, 2) * 2 + decimal.units(result.last, 2) == decimal.units(amount, 2)
+{
+    let each = decimal.div(amount, decimal.from_int(3), 2, decimal.HalfEven)
+    let two = decimal.add(each, each)
+    return Shares { each: each, last: decimal.sub(amount, two) }
+}
+
+spec fn sum(xs: [decimal.Decimal], n: Int) -> Int decreases if n > 0 { n } else { 0 } {
+    return if n <= 0 || n > len(xs) { 0 } else { sum(xs, n - 1) + decimal.units(xs[n - 1], 2) }
+}
+
+// The total of the lines of a bill is exact.
+fn total(xs: [decimal.Decimal]) -> decimal.Decimal
+    requires forall i in 0..len(xs): decimal.scale(xs[i]) <= 2
+    ensures decimal.scale(result) <= 2 && decimal.units(result, 2) == sum(xs, len(xs))
+{
+    var out = decimal.from_int(0)
+    decimal.finer(out, 0, 2)
+    for i in 0..len(xs)
+        invariant decimal.scale(out) <= 2 && decimal.units(out, 2) == sum(xs, i)
+    {
+        out = decimal.add(out, xs[i])
+    }
+    return out
+}
+
+// Reading what was written gives the value again.
+fn again(x: decimal.Decimal) -> decimal.Decimal
+    ensures result == x
+{
+    return match decimal.parse(decimal.format(x)) {
+        Ok(y) => {
+            decimal.same(y, x)
+            return y
+        }
+        Err(_) => x,
+    }
+}
+
+fn error(s: Str) -> Str {
+    return match decimal.parse(s) {
+        Ok(x) => decimal.format(x),
+        Err(strconv.Empty) => "empty",
+        Err(strconv.Invalid(i)) => "not allowed at " + to_str(i),
+        Err(strconv.OutOfRange) => "too many places",
+    }
+}
+
+fn main(io: Io) {
+    println(io, decimal.format(with_tax(1980)))
+    let s = split(dec("100.00"))
+    println(io, decimal.fixed(s.each, 2) + " " + decimal.fixed(s.last, 2))
+    println(io, decimal.fixed(total([decimal.of(1999, 2), decimal.of(1, 2), decimal.of(5, 1)]), 2))
+    println(io, decimal.format(decimal.add(dec("0.1"), dec("0.2"))))
+    println(io, decimal.format(again(dec("-12.3400"))))
+    println(io, decimal.compare(dec("1.0"), dec("1.00")))
+    let half = dec("-2.5")
+    println(io, decimal.format(decimal.round(half, 0, decimal.HalfEven)) + " " + decimal.format(decimal.round(half, 0, decimal.HalfUp)) + " " + decimal.format(decimal.round(half, 0, decimal.Down)) + " " + decimal.format(decimal.round(half, 0, decimal.Up)) + " " + decimal.format(decimal.round(half, 0, decimal.Floor)) + " " + decimal.format(decimal.round(half, 0, decimal.Ceil)))
+    match decimal.to_f64(dec("0.1")) {
+        Some(f) => { println(io, f) }
+        None => { println(io, "none") }
+    }
+    match decimal.to_int(dec("42.0")) {
+        Some(n) => { println(io, n) }
+        None => { println(io, "none") }
+    }
+    println(io, error("") + ", " + error("1.") + ", " + error(".5") + ", " + error("01.5") + ", " + error("1e3") + ", " + error("1.2.3") + ", " + error("-0.0"))
+}
