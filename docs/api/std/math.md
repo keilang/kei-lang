@@ -11,6 +11,8 @@ std/math: small, fully verified integer helpers.
 - [`max`](#max)
 - [`clamp`](#clamp)
 - [`checked_add`](#checked_add)
+- [`checked_sub`](#checked_sub)
+- [`checked_mul`](#checked_mul)
 - [`saturating_add`](#saturating_add)
 - [`checked_add_f64`](#checked_add_f64)
 - [`checked_sub_f64`](#checked_sub_f64)
@@ -89,6 +91,30 @@ pub fn checked_add(a: Int, b: Int) -> Option<Int>
 a + b, or None when the sum does not fit in an Int (written so that
 the contract itself cannot overflow when tests check it): for adding up
 values that come from outside, where a `requires` cannot bound them.
+
+### `checked_sub`
+
+```kei
+pub fn checked_sub(a: Int, b: Int) -> Option<Int>
+    ensures match result {
+        Some(r) => r == a - b,
+        None => (b < 0 && a > 9223372036854775807 + b) || (b > 0 && a < -9223372036854775807 - 1 + b),
+    }
+```
+
+a - b, or None when the difference does not fit in an Int.
+
+### `checked_mul`
+
+```kei
+pub fn checked_mul(a: Int, b: Int) -> Option<Int>
+    ensures match result {
+        Some(r) => r == a * b,
+        None => a * b > 9223372036854775807 || a * b < -9223372036854775807 - 1,
+    }
+```
+
+a * b, or None when the product does not fit in an Int.
 
 ### `saturating_add`
 
