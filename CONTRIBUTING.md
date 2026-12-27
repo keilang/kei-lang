@@ -1,6 +1,6 @@
 # Contributing to Kei
 
-Kei はまだプロトタイプです。Issue・議論・Pull Request を歓迎します。
+Issue・議論・Pull Request を歓迎します。Kei 1.x では、[互換性の約束](docs/07-compatibility.md)を守れる変更だけを受け入れます。
 
 ## 開発環境
 

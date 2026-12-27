@@ -5,7 +5,7 @@
 **AI が書き、機械が証明し、人間は仕様だけを読む。**<br>
 *A verifiable, single-binary systems language for the AI era.*
 
-`status: prototype (v0.3)` · `compiler: Kei (self-hosted)` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
+`status: v1.0` · `compiler: Kei (self-hosted)` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
 
 [English](README.en.md) · 日本語 · [サイト](https://keilang.github.io/kei-lang/)
 
@@ -397,7 +397,7 @@ $ ./keic2 -o hello examples/hello.kei && ./hello
 
 ## 現時点の制限
 
-Kei 0.3 は**研究用プロトタイプ**です。本番利用はまだ想定していません。
+Kei 1.0 は、[互換性を約束する](docs/07-compatibility.md)最初の版です。本番のサービスで使われた例は、まだ確かめていません。使う前に、次の制限を確かめてください。
 
 - 制約は `Eq`・`Ord`・`Hash`・`Show`・`Json` だけで、ユーザー定義の制約は未対応です
 - I/O をするタスクは、1 つのタスクに 1 つの OS スレッドを使います。数万の同時接続には、イベントループの `http.serve` を使ってください
@@ -417,7 +417,7 @@ Kei 0.3 は**研究用プロトタイプ**です。本番利用はまだ想定�
 
 ## ロードマップ
 
-v1.0 までの詳しい作業計画（系統・依存・完了条件）は [docs/06-roadmap.md](docs/06-roadmap.md) にあります。v1.0 からの互換性の約束は [docs/07-compatibility.md](docs/07-compatibility.md) にあります。v1.0 の条件をいまどこまで満たしているかは [docs/08-v1-readiness.md](docs/08-v1-readiness.md) にまとめています。
+詳しい作業計画（系統・依存・完了条件）は [docs/06-roadmap.md](docs/06-roadmap.md) にあります。v1.0 からの互換性の約束は [docs/07-compatibility.md](docs/07-compatibility.md) にあります。v1.0 の条件をいまどこまで満たしているかは [docs/08-v1-readiness.md](docs/08-v1-readiness.md) にまとめています。
 
 - [x] **M0** 構文解析・型検査・C 生成・静的単一バイナリ
 - [x] **M1** SMT による契約証明、反例付き診断、契約からの PBT 自動生成、検証証明書
