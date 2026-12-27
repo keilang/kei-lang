@@ -1498,6 +1498,11 @@ fn types(d: load.Diag, ls: [Str], l: Int, col: Int) -> Option<Fix>
     if starts(d.msg, "values have no methods") {
         return match word_at(line, col) { Some(x) => method_call(line, n, x.e), None => None }
     }
+    // `return 0` in `main`: 0 is the exit status of a `main` that returns
+    if starts(d.msg, "`main` returns nothing, so its `return` has no value") {
+        let a = width(line) - width(trim_start(line)) + 1
+        return if col == a && trim(line) == "return 0" { fixed("`main` returns nothing: write `return` (the exit status is 0)", one(edit(n, a, a + 8, "return"))) } else { None }
+    }
     // `"a" + n`: numbers are converted explicitly
     if starts(d.msg, "cannot concatenate Str with Int") || starts(d.msg, "cannot concatenate Int with Str") {
         match word_at(line, col) {

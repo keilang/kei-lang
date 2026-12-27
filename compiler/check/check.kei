@@ -3438,8 +3438,13 @@ fn stmt_return(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
             err(&c, "K0202", k, "expected a return value of type " + ret)
         }
     } else if ret == "()" {
-        let ignored = expr(&c, v, 0, h)
-        err(&c, "K0202", k, "function has no return type but returns a value")
+        let ty = expr(&c, v, 0, h)
+        if c.fname == "main" {
+            errh(&c, "K0202", k, "`main` returns nothing, so its `return` has no value", "write `return`; `os.exit(io, 1)` ends the program with an exit status")
+        } else {
+            let want = if ty == "" || ty == "()" { "`->` and its type" } else { "`-> " + show_type(ty) + "`" }
+            errh(&c, "K0202", k, "function has no return type but returns a value", "write " + want + " after the parameters, or `return` without a value")
+        }
     } else {
         whole_value(&c, v)
         c.whole = v
