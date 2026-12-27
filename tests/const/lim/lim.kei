@@ -1,0 +1,23 @@
+// Limits that other packages use.
+
+const KIB: Int = 1024
+
+// The most bytes in a line.
+pub const MAX_LINE: Int = 8 * KIB
+
+pub type Port = Int where 0 < self && self < 65536
+
+pub const PORT: Port = 8080
+
+pub fn fits(n: Int) -> Bool {
+    return 0 <= n && n <= MAX_LINE
+}
+
+// The parameter has the name of a constant of the main package: here it is
+// only a parameter.
+pub fn half(MAX: Int) -> Int
+    requires MAX <= MAX_LINE
+    ensures result <= MAX_LINE / 2
+{
+    return MAX / 2
+}

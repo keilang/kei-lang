@@ -2152,6 +2152,10 @@ fn stmt(toks: [lex.Token], inout p: P) -> Int
     decreases (len(toks) - p.pos) * 16 + 13
 {
     let t = toks[p.pos]
+    if at_const(toks, p) {
+        fail(toks, &p, "a `const` stands outside functions: write `let` here")
+        return -1
+    }
     if is_sym(toks, p.pos, "let") || is_sym(toks, p.pos, "var") {
         let kind = if_var(toks, p.pos)
         bump(toks, &p)
@@ -3095,6 +3099,63 @@ fn capability_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     }
     var n = mk("capability", name, t.line, t.col, members)
     n.num = public
+    let k = add(&p, n)
+    return k
+}
+
+// Whether a constant starts at p.pos. `const` is a word only there, so that
+// programs that use it as a name keep their meaning.
+fn at_const(toks: [lex.Token], p: P) -> Bool
+    requires good(toks, p)
+{
+    return ident_at(toks, p.pos) == "const" && ident_at(toks, ahead(toks, p.pos, 1)) != ""
+}
+
+// `const LIMIT: Int = 4 * 1024`: a name for a value (ADR 0191). It is a
+// function without parameters whose body returns the value; the loader turns
+// every use of the name into a call.
+fn const_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    let t = toks[p.pos]
+    if is_eof(toks, p.pos) {
+        fail(toks, &p, "expected a declaration")
+        return -1
+    }
+    bump(toks, &p)
+    let name = ident(toks, &p, "constant name")
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, ":", "`:` and the type of the constant")
+    if p.failed {
+        return -1
+    }
+    let ret = type_ref(toks, &p)
+    if p.failed {
+        return -1
+    }
+    expect(toks, &p, "=", "`=`")
+    if p.failed {
+        return -1
+    }
+    let vt = toks[p.pos]
+    let value = expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    let r = add(&p, mk("return", "", vt.line, vt.col, [value]))
+    let body = add(&p, mk("block", "", vt.line, vt.col, [r]))
+    let pl = add(&p, mk("params", "", t.line, t.col, none()))
+    let rl = add(&p, mk("requires", "", t.line, t.col, none()))
+    let el = add(&p, mk("ensures", "", t.line, t.col, none()))
+    var n = mk("fn", name, t.line, t.col, [pl, ret, rl, el, -1, body])
+    n.aux = "function"
+    n.num = if public == 1 { 9 } else { 8 }
     let k = add(&p, n)
     return k
 }
@@ -4598,6 +4659,10 @@ fn decl(toks: [lex.Token], inout p: P, public: Int) -> Int
         let k = fn_decl(toks, &p, "function", public)
         return k
     }
+    if at_const(toks, p) {
+        let k = const_decl(toks, &p, public)
+        return k
+    }
     if is_sym(toks, p.pos, "property") {
         let k = fn_decl(toks, &p, "property", public)
         return k
@@ -4673,7 +4738,7 @@ fn decl(toks: [lex.Token], inout p: P, public: Int) -> Int
         return k
     }
     let found = describe(toks[p.pos].tok)
-    fail(toks, &p, "expected `fn`, `spec fn`, `opaque spec fn`, `lemma fn`, `property`, `example`, `protocol`, `actor`, `type`, `capability`, `struct`, `opaque struct` or `enum` at top level, found " + found)
+    fail(toks, &p, "expected `fn`, `const`, `spec fn`, `opaque spec fn`, `lemma fn`, `property`, `example`, `protocol`, `actor`, `type`, `capability`, `struct`, `opaque struct` or `enum` at top level, found " + found)
     return -1
 }
 
@@ -5162,7 +5227,12 @@ pub fn looks_inside(n: Node) -> Bool {
 // Whether the contract of function n uses the fields of an `opaque struct`:
 // only a function that no other package calls has such a contract.
 pub fn contract_inside(n: Node) -> Bool {
-    return n.num >= 4
+    return n.num % 8 >= 4
+}
+
+// Whether the function n was written as `const`.
+pub fn is_const(n: Node) -> Bool {
+    return n.kind == "fn" && n.num >= 8
 }
 
 fn show_list(p: P, head: Str, k: Int, fuel: Int) -> Str

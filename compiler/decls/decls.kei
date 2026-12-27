@@ -24,7 +24,7 @@ import "github.com/keilang/kei-lang/compiler/lex"
 pub struct Decl {
     // "function", "spec", "opaque", "lemma", "extern", "property",
     // "example", "type", "capability", "struct", "enum", "protocol" or
-    // "actor"
+    // "actor"; a `const` is a "function", as it is to the prover (ADR 0191)
     kind: Str,
     name: Str,
     // what tells it from the others of its package: types and functions
@@ -99,6 +99,11 @@ fn deeper(d: Int, w: Str) -> Int
     return d
 }
 
+// Whether a `const NAME: T = value` starts at i. `const` is a word only there.
+fn is_const(toks: [lex.Token], i: Int) -> Bool {
+    return 0 <= i && i < len(toks) - 2 && ident(toks, i) == "const" && ident(toks, i + 1) != "" && sym(toks, i + 2) == ":"
+}
+
 // Whether the token at i, outside all brackets, begins a declaration: a
 // keyword that starts one and does not continue one (`pub fn`, `spec fn`).
 // `fn` of a function type has no name after it.
@@ -112,6 +117,9 @@ fn begins(toks: [lex.Token], i: Int) -> Bool
     let w = sym(toks, i)
     if w == "fn" {
         return ident(toks, i + 1) != ""
+    }
+    if is_const(toks, i) {
+        return true
     }
     return w == "pub" || w == "import" || w == "spec" || w == "opaque" || w == "lemma" || w == "extern" || w == "property"
         || w == "example" || w == "type" || w == "capability" || w == "struct" || w == "enum" || w == "protocol" || w == "actor"
@@ -393,7 +401,9 @@ fn declaration(file: Str, toks: [lex.Token], lo: Int, hi: Int, im: Imports, ls: 
     // a function's head ends where its body opens
     var end = hi
     var whole = true
-    if kind == "function" || kind == "lemma" {
+    if is_const(toks, at) {
+        kind = "function"
+    } else if kind == "function" || kind == "lemma" {
         let b = last_block(toks, lo, hi)
         if b >= 0 {
             end = b
@@ -405,7 +415,7 @@ fn declaration(file: Str, toks: [lex.Token], lo: Int, hi: Int, im: Imports, ls: 
         also = variants(toks, lo, hi)
     }
     var params = array(0, "")
-    if !is_type(kind) && kind != "example" {
+    if !is_type(kind) && kind != "example" && !is_const(toks, at) {
         params = parameters(toks, lo, hi)
     }
     let name = ident(toks, name_at)

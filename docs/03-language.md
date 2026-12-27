@@ -15,6 +15,25 @@ import arr "std/arrays"        // 別名を付ける
 pub fn has_abs(xs: [Int], x: Int) -> Bool { return arr.contains(xs, math.abs(x)) }
 ```
 
+### 定数
+
+```kei
+const KIB: Int = 1024
+pub const MAX_BODY: Int = 8 * KIB       // ほかのパッケージからは `alias.MAX_BODY`
+
+pub fn fits(n: Int) -> Bool
+    ensures result ==> n <= MAX_BODY
+{
+    return 0 <= n && n <= MAX_BODY
+}
+```
+
+- `const 名前: 型 = 値` は、値に名前を付けます。コードでも契約でも、値をそのまま書いたのと同じように使えます。証明でも値が分かります。
+- 型は `Int`・`Bool`・`Str`・`F64`、それらの篩型、フィールドのないヴァリアントの列挙型です。値は、リテラル・演算子・ほかの定数だけで作ります。型の `where` を満たすこと、途中であふれないことは、使っていなくても証明します。
+- 配列や構造体は定数にできません。使うたびに作り直すことになるからです。`fn primes() -> [Int] { return [2, 3, 5] }` のような関数にして、結果を `let` で受け取ってください。
+- 定数と同じ名前は、引数・変数・パターンの中の名前に使えません（`K0205`）。`match n { LIMIT => ... }` は、`LIMIT` と比べるように見えて、どんな値にも当てはまってしまうからです。比べるときは `==` を使います。
+- `const` は、この場所でだけ意味を持つ語です。`const` という名前の変数を使うプログラムは、そのまま動きます（[ADR 0191](adr/0191-constants.md)）。
+
 ## 型
 
 | 型 | 意味 |

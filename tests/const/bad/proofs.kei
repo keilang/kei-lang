@@ -1,0 +1,26 @@
+type Port = Int where 0 < self && self < 65536
+
+const wrong_port: Port = 70000
+const wrong_product: Int = 4 * 4611686018427387904
+const wrong_quotient: Int = 1 / (LIMIT - 10)
+const LIMIT: Int = 10
+const NAME: Str = "kei"
+
+fn wrong_value() -> Int
+    ensures result == 11
+{
+    return LIMIT
+}
+
+fn wrong_name() -> Bool
+    ensures result
+{
+    return NAME == "key"
+}
+
+fn wrong_caller(n: Int) -> Int
+    requires n <= LIMIT
+    ensures result < LIMIT
+{
+    return n
+}
