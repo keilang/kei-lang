@@ -1494,7 +1494,8 @@ fn expr_of(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         let from = fresh(&g, "kl_o")
         let wide = fresh(&g, "kl_w")
         let bounds = "int64_t " + from + " = " + lo.c + ", " + end + " = " + hi.c + "; bool " + wide + " = kei_sp_wide(" + from + ", " + end + "); "
-        let going = if all { ok } else { "!" + ok }
+        // once a number did not fit, the check says nothing whatever follows
+        let going = (if all { ok } else { "!" + ok }) + " && !kei_spec_ovf"
         let loop = "for (int64_t " + at + " = " + from + "; " + going + " && " + at + " < " + end + "; " + at + " = " + wide + " ? kei_sp_next(" + at + ", " + from + ", " + end + ") : " + at
             + " + 1) { int64_t v_" + v + " = " + at + "; " + first + "if (" + (if all { "!" } else { "" }) + holds + ") " + ok + " = " + (if all { "false" } else { "true" }) + "; } "
         return ce("({ bool " + ok + " = " + (if all { "true" } else { "false" }) + "; " + bounds + loop + "kei_sp_seen(" + ok + ", " + (if all { "!" } else { "" }) + ok + ", " + wide + "); })", "Bool")

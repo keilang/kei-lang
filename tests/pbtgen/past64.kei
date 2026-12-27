@@ -1,0 +1,11 @@
+// The contract goes past the numbers that fit in 64 bits long before the end
+// of its range.
+spec fn double(k: Int) -> Int decreases if k > 0 { k } else { 0 } {
+    return if k <= 0 { 1 } else { double(k - 1) * 2 }
+}
+
+fn f(x: Int) -> Int
+    ensures forall i in 0..20000: double(i) * x == x * double(i)
+{
+    return x
+}
