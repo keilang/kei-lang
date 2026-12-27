@@ -30,12 +30,9 @@ fn env_text(io: Io, name: Str) -> Str {
 }
 
 // The `kei` executable that commands run again (proof workers, `kei lsp`'s
-// analyses, `kei review`'s worktrees): $KEI_BIN, else this program.
+// analyses, `kei review`'s worktrees): this program. No variable names
+// another one: $KEI_BIN is the directory where install.sh puts its link.
 pub fn self_bin(io: Io) -> Str {
-    let b = env_text(io, "KEI_BIN")
-    if b != "" {
-        return b
-    }
     return os.self_path(io)
 }
 

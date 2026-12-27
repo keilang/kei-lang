@@ -11,8 +11,12 @@ repo="$(cd "$2" && pwd)"
 work="$(mktemp -d)"
 cp "$repo/examples/hello.kei" "$repo/examples/verified.kei" "$work/"
 cd "$work"
+# KEI_BIN stays set, as in a shell that exports it: kei must not take the
+# directory for a program and miss the tools of the archive.
+KEI_BIN="$HOME/bin"
+export KEI_BIN
 KEI_ARCHIVE="$archive" sh "$repo/install.sh"
-PATH="$HOME/.local/bin:$PATH"
+PATH="$KEI_BIN:$PATH"
 export PATH
 out="$(kei run hello.kei)"
 if [ "$out" != "hello, kei" ]; then

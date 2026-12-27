@@ -13,7 +13,7 @@ Rust を一度に消すと、等価性を確かめる手段（Rust 版との比�
 ## 決定
 
 - `keifront` は、最初の引数が自分の `--` で始まるモード（`--cli`・`--c`・`--serve` など）でなければ `kei` として振る舞う（`compiler/cli/driver.kei`）。フラグの読み取りと既定値、`--strict` での拒否（`K0601`）、`dir/...` のパッケージ列挙、使い方の表示は、Rust の `kei` と同じにする。数値のフラグは Rust の `u64` と同じ規則で読み、範囲外や不正な値は既定値にする。
-- 自分自身の場所は `std/os.self_path`（新しい extern）で得る。Linux は `/proc/self/exe`、macOS は `_NSGetExecutablePath`、Windows は `_get_pgmptr` を使い、シンボリックリンクを解決した絶対パスを返す。証明ワーカー・`kei lsp` の解析・`kei review` の作業ツリーで自分を再び起動するときや、同梱の Z3・Zig（`../libexec/kei`）を探すときは、このパスを使う。`KEI_BIN`・`KEI_FRONT`・`KEI_Z3` があればそれを優先する。
+- 自分自身の場所は `std/os.self_path`（新しい extern）で得る。Linux は `/proc/self/exe`、macOS は `_NSGetExecutablePath`、Windows は `_get_pgmptr` を使い、シンボリックリンクを解決した絶対パスを返す。証明ワーカー・`kei lsp` の解析・`kei review` の作業ツリーで自分を再び起動するときや、同梱の Z3・Zig（`../libexec/kei`）を探すときは、このパスを使う。`KEI_FRONT`・`KEI_Z3` があればそれを優先する。（v1.0.0 までは `KEI_BIN` も優先していたが、`install.sh` では同じ名前がリンクを置くフォルダを表すので、読むのをやめた。）
 - 検証キャッシュの鍵に混ぜる指紋は、実行中の `keifront` の SHA-256 にする（これまでは Rust の `kei` の SHA-256 だった）。証明するのは `keifront` なので、こちらが正しい。CPU 数は `getconf _NPROCESSORS_ONLN`（なければ `sysctl -n hw.ncpu`）で得る。
 - 判定のない関数（ソルバーを起動できなかったか、2 回続けて答えずに止まったもの）は、Rust の検証器で証明し直さない。`kei build` と同じく、証明されなかったもの（`unknown`、`K0303`）として報告する。`kei __verify-rest` は Kei 版からは呼ばない。
 - Rust の `kei` は、比較用の環境変数と内部コマンド（`__vcs`・`__c` など）を除き、全引数を `keifront` に渡すだけにする。`keifront` が `PATH` だけを渡されたときに core を出すモードは、`--core` を付けて呼ぶ形に変える。
