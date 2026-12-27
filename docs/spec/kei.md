@@ -497,7 +497,7 @@ fn main() {
 }
 ```
 
-Performance: `s = s + t` and `xs = push(xs, v)` append in place when the buffer is not shared, as does any assignment at a nested place (`x.items[i].n = v`). Assign to the place itself: after `var a = x.items`, a write to `a` copies the array.
+Performance: `s = s + t` and `xs = push(xs, v)` append in place when the buffer is not shared, as does any assignment at a nested place (`x.items[i].n = v`). After `var a = x.items`, a write to `a` copies the array; a `let` that only proofs read does not.
 
 ### spec fn
 

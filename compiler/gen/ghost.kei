@@ -1,0 +1,110 @@
+// Locals that only proofs read (ADR 0192).
+//
+// `let before = xs` stands in a program for a lemma, an `assert` or an
+// invariant to speak of. Trusted code has none of these, so it does not have
+// the local either: it would keep a reference to the array, and the next write
+// to xs would copy it.
+
+import "github.com/keilang/kei-lang/compiler/index"
+import "github.com/keilang/kei-lang/compiler/parse"
+
+// A function's `let`s that may go, in source order, and the names that its
+// other code reads.
+struct Reads { lets: [Int], names: index.Index }
+
+// prog without the locals that no trusted code of it reads.
+fn without_ghosts(prog: Prog) -> Prog
+    ensures result.fns == prog.fns
+{
+    var out = prog
+    for i in 0..len(prog.fns)
+        invariant out.fns == prog.fns
+    {
+        let f = prog.fns[i]
+        if f.kind == "function" && 0 <= f.unit && f.unit < len(out.units) {
+            let p = out.units[f.unit].p
+            let fuel = small(len(p.nodes)) + 1
+            var r = Reads { lets: [], names: index.new() }
+            reads(prog, p, f.body, &r, fuel)
+            var j = len(r.lets)
+            while j > 0
+                invariant 0 <= j && j <= len(r.lets) && out.fns == prog.fns
+                decreases j
+            {
+                // a `let` reads only what stands before it, so the names that
+                // the later ones need are all there
+                j = j - 1
+                let k = r.lets[j]
+                let n = parse.node(p, k)
+                if index.get(r.names, n.text) >= 0 {
+                    plain(p, kid(n, 1), &r.names, fuel)
+                } else if f.unit < len(out.units) && 0 <= k && k < len(out.units[f.unit].p.nodes) {
+                    out.units[f.unit].p.nodes[k] = n with { kind = "ghost", text = "", kids = [] }
+                }
+            }
+        }
+    }
+    return out
+}
+
+// Whether node k only reads variables: evaluating it does nothing else, and it
+// ends. Notes the names.
+fn plain(p: parse.P, k: Int, inout names: index.Index, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 || k < 0 {
+        return k < 0
+    }
+    let n = parse.node(p, k)
+    if n.kind == "var" {
+        index.set(&names, n.text, 0)
+        return true
+    }
+    if n.kind != "field" && n.kind != "index" && n.kind != "bin" && n.kind != "not" && n.kind != "neg" && n.kind != "int" && n.kind != "bool" && n.kind != "str" && n.kind != "float" {
+        return false
+    }
+    var all = true
+    for i in 0..len(n.kids) {
+        all = plain(p, n.kids[i], &names, fuel - 1) && all
+    }
+    return all
+}
+
+// Walks the statements and expressions at node k that trusted code keeps.
+fn reads(prog: Prog, p: parse.P, k: Int, inout r: Reads, fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 || k < 0 {
+        return
+    }
+    let n = parse.node(p, k)
+    if n.kind == "assert" {
+        return
+    }
+    if n.kind == "expr" {
+        let e = parse.node(p, kid(n, 0))
+        let fi = if e.kind == "call" { find_fn(prog, e.text) } else { -1 }
+        if fi >= 0 && prog.fns[fi].kind == "lemma" {
+            return
+        }
+    }
+    if n.kind == "while" {
+        reads(prog, p, kid(n, 0), &r, fuel - 1)
+        reads(prog, p, kid(n, 3), &r, fuel - 1)
+        return
+    }
+    if n.kind == "let" {
+        var none = index.new()
+        if plain(p, kid(n, 1), &none, fuel - 1) {
+            r.lets = push(r.lets, k)
+            return
+        }
+    } else if n.text != "" {
+        index.set(&r.names, n.text, 0)
+    }
+    for i in 0..len(n.kids) {
+        reads(prog, p, n.kids[i], &r, fuel - 1)
+    }
+}
