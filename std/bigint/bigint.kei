@@ -1,0 +1,1451 @@
+// std/bigint: whole numbers without a limit on their size, written in Kei and
+// proved.
+//
+// `value(x)` is the number that x stands for, as a mathematical integer, and
+// every contract speaks about it: `value(mul(a, b)) == value(a) * value(b)`
+// holds for all a and b, since nothing overflows. A number has one form:
+// in a contract, `a == b` and `value(a) == value(b)` say the same. Code
+// compares with `compare`.
+//
+// `div_rem` cuts toward zero, like `/` and `%` on `Int`.
+
+import "std/arrays"
+import "std/strconv"
+
+// A sign and the digits in groups of nine (limbs), the lowest group first.
+// The highest group is not zero, and zero has no groups and no sign.
+pub opaque struct BigInt {
+    neg: Bool,
+    limbs: [Int],
+} where limbs_of(self.limbs) && trimmed(self.limbs) && (self.neg ==> len(self.limbs) > 0)
+
+// The number that x stands for.
+pub opaque spec fn value(x: BigInt) -> Int {
+    return if x.neg { -all(x.limbs) } else { all(x.limbs) }
+}
+
+spec fn limbs_of(xs: [Int]) -> Bool {
+    return forall i in 0..len(xs): 0 <= xs[i] && xs[i] < 1000000000
+}
+
+spec fn trimmed(xs: [Int]) -> Bool {
+    return len(xs) == 0 || at(xs, len(xs) - 1) > 0
+}
+
+spec fn at(xs: [Int], i: Int) -> Int {
+    return if 0 <= i && i < len(xs) { xs[i] } else { 0 }
+}
+
+spec fn unit_of(k: Int) -> Int decreases if k > 0 { k } else { 0 } {
+    return if k <= 0 { 1 } else { unit_of(k - 1) * 1000000000 }
+}
+
+spec fn low_of(xs: [Int], n: Int) -> Int decreases if n > 0 { n } else { 0 } {
+    return if n <= 0 { 0 } else { low_of(xs, n - 1) + at(xs, n - 1) * unit(n - 1) }
+}
+
+// 1000000000 to the power k: what the limb k counts. This and `low` are
+// opaque: a proof that needs one more step of them calls `low_next`, and no
+// other proof has the solver look for one.
+opaque spec fn unit(k: Int) -> Int {
+    return unit_of(k)
+}
+
+// The number that the lowest n limbs stand for.
+opaque spec fn low(xs: [Int], n: Int) -> Int {
+    return low_of(xs, n)
+}
+
+// The number that the limbs from j up stand for, counted in unit(j).
+spec fn high(xs: [Int], j: Int) -> Int decreases if j < len(xs) { len(xs) - j } else { 0 } {
+    return if j >= len(xs) { 0 } else { at(xs, j) + 1000000000 * high(xs, j + 1) }
+}
+
+spec fn all(xs: [Int]) -> Int {
+    return low(xs, len(xs))
+}
+
+// The lemmas about limbs. Those with products take only numbers, so that the
+// solver multiplies nothing else.
+
+lemma fn low_next(xs: [Int], n: Int)
+    requires 0 <= n
+    ensures low(xs, n + 1) == low(xs, n) + at(xs, n) * unit(n) && unit(n + 1) == unit(n) * 1000000000
+{
+    reveal low
+    reveal unit
+}
+
+lemma fn low_none(xs: [Int])
+    ensures low(xs, 0) == 0 && unit(0) == 1
+{
+    reveal low
+    reveal unit
+}
+
+lemma fn times_same(a: Int, b: Int, u: Int)
+    ensures a == b ==> a * u == b * u
+{
+}
+
+// Equal limbs make equal numbers.
+lemma fn low_same(xs: [Int], ys: [Int], n: Int)
+    requires 0 <= n && forall i in 0..n: at(xs, i) == at(ys, i)
+    ensures low(xs, n) == low(ys, n)
+    decreases n
+{
+    low_none(xs)
+    low_none(ys)
+    if n > 0 {
+        low_same(xs, ys, n - 1)
+        low_next(xs, n - 1)
+        low_next(ys, n - 1)
+        times_same(at(xs, n - 1), at(ys, n - 1), unit(n - 1))
+    }
+}
+
+// The same where it is not known whether they are equal.
+lemma fn low_equal(xs: [Int], ys: [Int], n: Int)
+    requires 0 <= n
+    ensures (forall i in 0..n: at(xs, i) == at(ys, i)) ==> low(xs, n) == low(ys, n)
+    decreases n
+{
+    low_none(xs)
+    low_none(ys)
+    if n > 0 {
+        low_equal(xs, ys, n - 1)
+        low_next(xs, n - 1)
+        low_next(ys, n - 1)
+        times_same(at(xs, n - 1), at(ys, n - 1), unit(n - 1))
+    }
+}
+
+// Limbs that are zero add nothing.
+lemma fn low_zeros(xs: [Int], m: Int, n: Int)
+    requires 0 <= m && m <= n && forall i in m..n: at(xs, i) == 0
+    ensures low(xs, n) == low(xs, m)
+    decreases n - m
+{
+    if n > m {
+        low_zeros(xs, m, n - 1)
+        low_next(xs, n - 1)
+    }
+}
+
+lemma fn split_step(n: Int, x: Int, t: Int, u: Int, v: Int, sum: Int)
+    requires n + x * u + v * t == sum && v == u * 1000000000
+    ensures n + u * (x + 1000000000 * t) == sum
+{
+}
+
+lemma fn split(xs: [Int], j: Int)
+    requires 0 <= j && j <= len(xs)
+    ensures low(xs, j) + unit(j) * high(xs, j) == all(xs)
+    decreases len(xs) - j
+{
+    if j < len(xs) {
+        split(xs, j + 1)
+        low_next(xs, j)
+        split_step(low(xs, j), at(xs, j), high(xs, j + 1), unit(j), unit(j + 1), all(xs))
+    }
+}
+
+lemma fn bound_step(x: Int, a: Int, u: Int)
+    requires 0 <= x && x < u && 0 <= a && a < 1000000000
+    ensures 0 <= x + a * u && x + a * u < u * 1000000000
+{
+    assert a * u <= 999999999 * u
+    assert a * u >= 0
+}
+
+// n limbs count less than unit(n).
+lemma fn bounded(xs: [Int], n: Int)
+    requires limbs_of(xs) && n >= 0
+    ensures 0 <= low(xs, n) && low(xs, n) < unit(n) && unit(n) >= 1
+    decreases n
+{
+    low_none(xs)
+    if n > 0 {
+        bounded(xs, n - 1)
+        low_next(xs, n - 1)
+        bound_step(low(xs, n - 1), at(xs, n - 1), unit(n - 1))
+    }
+}
+
+lemma fn positive(a: Int, b: Int)
+    requires a >= 1 && b >= 1
+    ensures a * b >= b
+{
+}
+
+// The highest limb is not zero, so the number is at least its unit.
+lemma fn at_least(xs: [Int])
+    requires limbs_of(xs) && trimmed(xs) && len(xs) > 0
+    ensures all(xs) >= unit(len(xs) - 1) && unit(len(xs) - 1) >= 1
+{
+    let m = len(xs) - 1
+    low_next(xs, m)
+    bounded(xs, m)
+    positive(at(xs, m), unit(m))
+}
+
+lemma fn unit_grows(m: Int, n: Int)
+    requires 0 <= m && m <= n
+    ensures 1 <= unit(m) && unit(m) <= unit(n)
+    decreases n
+{
+    if n > m {
+        unit_grows(m, n - 1)
+        low_next([], n - 1)
+    } else {
+        bounded([], n)
+    }
+}
+
+lemma fn less_step(x: Int, a: Int, y: Int, b: Int, u: Int)
+    requires 0 <= x && x < u && 0 <= y && a < b
+    ensures x + a * u < y + b * u
+{
+    assert (b - a) * u >= u
+    assert (b - a) * u == b * u - a * u
+}
+
+fn limb(xs: [Int], i: Int) -> Int
+    requires i >= 0
+    ensures result == at(xs, i)
+{
+    return if i < len(xs) { xs[i] } else { 0 }
+}
+
+// xs without the zeros on top.
+fn trim(xs: [Int]) -> [Int]
+    requires limbs_of(xs)
+    ensures limbs_of(result) && trimmed(result) && all(result) == all(xs)
+{
+    var n = len(xs)
+    while n > 0 && xs[n - 1] == 0
+        invariant 0 <= n && n <= len(xs) && forall i in n..len(xs): at(xs, i) == 0
+        decreases n
+    {
+        n = n - 1
+    }
+    var out = xs
+    arrays.truncate(&out, n)
+    low_same(xs, out, n)
+    low_zeros(xs, n, len(xs))
+    return out
+}
+
+// Negative, zero or positive as x is less than, equal to or greater than y.
+fn compare_limbs(x: [Int], y: [Int]) -> Int
+    requires limbs_of(x) && limbs_of(y) && trimmed(x) && trimmed(y)
+    ensures (result < 0) == (all(x) < all(y)) && (result > 0) == (all(x) > all(y))
+    ensures result == 0 ==> x == y
+{
+    bounded(x, len(x))
+    bounded(y, len(y))
+    if len(x) < len(y) {
+        at_least(y)
+        unit_grows(len(x), len(y) - 1)
+        return -1
+    }
+    if len(x) > len(y) {
+        at_least(x)
+        unit_grows(len(y), len(x) - 1)
+        return 1
+    }
+    var j = len(x)
+    while j > 0
+        invariant 0 <= j && j <= len(x) && forall i in j..len(x): x[i] == y[i]
+        invariant all(x) - low(x, j) == all(y) - low(y, j)
+        decreases j
+    {
+        let a = x[j - 1]
+        let b = y[j - 1]
+        low_next(x, j - 1)
+        low_next(y, j - 1)
+        bounded(x, j - 1)
+        bounded(y, j - 1)
+        if a < b {
+            less_step(low(x, j - 1), a, low(y, j - 1), b, unit(j - 1))
+            assert low(x, j) < low(y, j)
+            return -1
+        }
+        if a > b {
+            less_step(low(y, j - 1), b, low(x, j - 1), a, unit(j - 1))
+            assert low(x, j) > low(y, j)
+            return 1
+        }
+        times_same(a, b, unit(j - 1))
+        j = j - 1
+    }
+    low_none(x)
+    low_none(y)
+    return 0
+}
+
+// Two values that stand for the same number are equal.
+pub lemma fn same(a: BigInt, b: BigInt)
+    requires value(a) == value(b)
+    ensures a == b
+{
+    reveal value
+    low_none(a.limbs)
+    low_none(b.limbs)
+    if len(a.limbs) > 0 {
+        at_least(a.limbs)
+    }
+    if len(b.limbs) > 0 {
+        at_least(b.limbs)
+    }
+    split(a.limbs, 0)
+    split(b.limbs, 0)
+    same_limbs(a.limbs, b.limbs, 0)
+    assert a.limbs == b.limbs
+}
+
+// Limbs from j up that stand for the same number are the same.
+lemma fn same_limbs(xs: [Int], ys: [Int], j: Int)
+    requires limbs_of(xs) && limbs_of(ys) && trimmed(xs) && trimmed(ys) && 0 <= j && high(xs, j) == high(ys, j)
+    requires j <= len(xs) && j <= len(ys)
+    ensures len(xs) == len(ys) && forall i in j..len(xs): xs[i] == ys[i]
+    decreases len(xs) - j
+{
+    high_positive(xs, j)
+    high_positive(ys, j)
+    if j < len(xs) {
+        one_limb(at(xs, j), high(xs, j + 1), at(ys, j), high(ys, j + 1))
+        same_limbs(xs, ys, j + 1)
+    }
+}
+
+lemma fn one_limb(a: Int, h: Int, b: Int, k: Int)
+    requires 0 <= a && a < 1000000000 && 0 <= b && b < 1000000000 && a + 1000000000 * h == b + 1000000000 * k
+    ensures a == b && h == k
+{
+}
+
+lemma fn high_positive(xs: [Int], j: Int)
+    requires limbs_of(xs) && trimmed(xs) && 0 <= j
+    ensures (high(xs, j) > 0) == (j < len(xs)) && high(xs, j) >= 0
+    decreases if j < len(xs) { len(xs) - j } else { 0 }
+{
+    if j < len(xs) {
+        high_positive(xs, j + 1)
+    }
+}
+
+// -1, 0 or 1 as x is less than, equal to or greater than zero.
+pub fn sign(x: BigInt) -> Int
+    ensures result == (if value(x) < 0 { -1 } else { if value(x) > 0 { 1 } else { 0 } })
+{
+    reveal value
+    low_none(x.limbs)
+    if len(x.limbs) == 0 {
+        return 0
+    }
+    at_least(x.limbs)
+    return if x.neg { -1 } else { 1 }
+}
+
+lemma fn even_step(l: Int, h: Int, all: Int)
+    requires all == l + 1000000000 * h
+    ensures (all % 2 == 0) == (l % 2 == 0)
+{
+}
+
+pub fn is_even(x: BigInt) -> Bool
+    ensures result == (value(x) % 2 == 0)
+{
+    reveal value
+    split(x.limbs, 0)
+    low_none(x.limbs)
+    if len(x.limbs) == 0 {
+        return true
+    }
+    even_step(x.limbs[0], high(x.limbs, 1), all(x.limbs))
+    return x.limbs[0] % 2 == 0
+}
+
+lemma fn add_step(o: Int, x: Int, y: Int, a: Int, b: Int, c: Int, r: Int, h: Int, u: Int, v: Int)
+    requires o + c * u == x + y && a + b + c == r + h * 1000000000 && v == u * 1000000000
+    ensures (o + r * u) + h * v == (x + a * u) + (y + b * u)
+{
+    assert (a + b + c) * u == a * u + b * u + c * u
+    assert (r + h * 1000000000) * u == r * u + h * v
+}
+
+fn add_limbs(x: [Int], y: [Int]) -> [Int]
+    requires limbs_of(x) && limbs_of(y)
+    ensures limbs_of(result) && trimmed(result) && all(result) == all(x) + all(y)
+{
+    let n = if len(x) > len(y) { len(x) } else { len(y) }
+    var out: [Int] = []
+    var carry = 0
+    low_none(out)
+    low_none(x)
+    low_none(y)
+    for i in 0..n
+        invariant len(out) == i && limbs_of(out) && 0 <= carry && carry <= 1
+        invariant low(out, i) + carry * unit(i) == low(x, i) + low(y, i)
+    {
+        let a = limb(x, i)
+        let b = limb(y, i)
+        let s = a + b + carry
+        let h = if s >= 1000000000 { 1 } else { 0 }
+        let r = s - h * 1000000000
+        let before = out
+        low_next(x, i)
+        low_next(y, i)
+        add_step(low(out, i), low(x, i), low(y, i), a, b, carry, r, h, unit(i), unit(i + 1))
+        out = push(out, r)
+        low_same(before, out, i)
+        low_next(out, i)
+        carry = h
+    }
+    low_zeros(x, len(x), n)
+    low_zeros(y, len(y), n)
+    let before = out
+    out = push(out, carry)
+    low_same(before, out, n)
+    low_next(out, n)
+    return trim(out)
+}
+
+lemma fn product(b: Int, m: Int)
+    requires 0 <= b && b < 1000000000 && 0 <= m && m < 1000000000
+    ensures 0 <= b * m && b * m <= 999999998000000001
+{
+}
+
+lemma fn take_step(o: Int, x: Int, y: Int, a: Int, b: Int, m: Int, c: Int, r: Int, h: Int, u: Int, v: Int)
+    requires o - c * u == x - m * y && a - b * m - c == r - h * 1000000000 && v == u * 1000000000
+    ensures (o + r * u) - h * v == (x + a * u) - m * (y + b * u)
+{
+    assert (a - b * m - c) * u == a * u - (b * m) * u - c * u
+    assert (r - h * 1000000000) * u == r * u - h * v
+    assert m * (y + b * u) == m * y + (b * m) * u
+}
+
+lemma fn no_borrow(o: Int, c: Int, u: Int)
+    requires o - c * u >= 0 && o < u && c >= 0 && u >= 1
+    ensures c == 0
+{
+    if c > 0 {
+        assert (c - 1) * u >= 0
+        assert (c - 1) * u == c * u - u
+    }
+}
+
+// x - m * y
+fn take_limbs(x: [Int], y: [Int], m: Int) -> [Int]
+    requires limbs_of(x) && limbs_of(y) && 0 <= m && m < 1000000000 && m * all(y) <= all(x)
+    ensures limbs_of(result) && trimmed(result) && all(result) == all(x) - m * all(y)
+{
+    let n = if len(x) > len(y) { len(x) } else { len(y) }
+    var out: [Int] = []
+    var borrow = 0
+    low_none(out)
+    low_none(x)
+    low_none(y)
+    for i in 0..n
+        invariant len(out) == i && limbs_of(out) && 0 <= borrow && borrow < 1000000000
+        invariant low(out, i) - borrow * unit(i) == low(x, i) - m * low(y, i)
+    {
+        let a = limb(x, i)
+        let b = limb(y, i)
+        product(b, m)
+        let s = a - b * m - borrow + 1000000000000000000
+        let h = 1000000000 - s / 1000000000
+        let r = s % 1000000000
+        let before = out
+        low_next(x, i)
+        low_next(y, i)
+        assert a - b * m - borrow == r - h * 1000000000
+        take_step(low(out, i), low(x, i), low(y, i), a, b, m, borrow, r, h, unit(i), unit(i + 1))
+        out = push(out, r)
+        low_same(before, out, i)
+        low_next(out, i)
+        assert low(out, i + 1) == low(before, i) + r * unit(i)
+        borrow = h
+    }
+    low_zeros(x, len(x), n)
+    low_zeros(y, len(y), n)
+    bounded(out, n)
+    no_borrow(low(out, n), borrow, unit(n))
+    return trim(out)
+}
+
+// The numbers.
+
+pub fn from_int(n: Int) -> BigInt
+    ensures value(result) == n
+{
+    reveal value
+    let r = n % 1000000000
+    let m = n / 1000000000
+    let s = m % 1000000000
+    let t = m / 1000000000
+    let xs = if n < 0 { [-r, -s, -t] } else { [r, s, t] }
+    low_none(xs)
+    low_next(xs, 0)
+    low_next(xs, 1)
+    low_next(xs, 2)
+    assert unit(1) == 1000000000 && unit(2) == 1000000000000000000
+    let ys = trim(xs)
+    low_none(ys)
+    return BigInt { neg: n < 0, limbs: ys }
+}
+
+pub fn neg(x: BigInt) -> BigInt
+    ensures value(result) == -value(x)
+{
+    reveal value
+    low_none(x.limbs)
+    return BigInt { neg: !x.neg && len(x.limbs) > 0, limbs: x.limbs }
+}
+
+pub fn abs(x: BigInt) -> BigInt
+    ensures value(result) == (if value(x) < 0 { -value(x) } else { value(x) })
+{
+    reveal value
+    bounded(x.limbs, len(x.limbs))
+    return BigInt { neg: false, limbs: x.limbs }
+}
+
+pub fn add(a: BigInt, b: BigInt) -> BigInt
+    ensures value(result) == value(a) + value(b)
+{
+    reveal value
+    low_none(a.limbs)
+    bounded(a.limbs, len(a.limbs))
+    bounded(b.limbs, len(b.limbs))
+    if a.neg == b.neg {
+        let sum = add_limbs(a.limbs, b.limbs)
+        if a.neg {
+            at_least(a.limbs)
+            low_none(sum)
+        }
+        return BigInt { neg: a.neg, limbs: sum }
+    }
+    let c = compare_limbs(a.limbs, b.limbs)
+    if c == 0 {
+        low_none([])
+        return BigInt { neg: false, limbs: [] }
+    }
+    let rest = if c > 0 { take_limbs(a.limbs, b.limbs, 1) } else { take_limbs(b.limbs, a.limbs, 1) }
+    low_none(rest)
+    return BigInt { neg: if c > 0 { a.neg } else { b.neg }, limbs: rest }
+}
+
+pub fn sub(a: BigInt, b: BigInt) -> BigInt
+    ensures value(result) == value(a) - value(b)
+{
+    return add(a, neg(b))
+}
+
+// Negative, zero or positive as a is less than, equal to or greater than b.
+pub fn compare(a: BigInt, b: BigInt) -> Int
+    ensures (result < 0) == (value(a) < value(b)) && (result > 0) == (value(a) > value(b))
+    ensures (result == 0) == (a == b)
+{
+    reveal value
+    low_none(a.limbs)
+    bounded(a.limbs, len(a.limbs))
+    bounded(b.limbs, len(b.limbs))
+    if a.neg != b.neg {
+        if a.neg {
+            at_least(a.limbs)
+            return -1
+        }
+        at_least(b.limbs)
+        return 1
+    }
+    low_equal(a.limbs, b.limbs, len(a.limbs))
+    return if a.neg { compare_limbs(b.limbs, a.limbs) } else { compare_limbs(a.limbs, b.limbs) }
+}
+
+lemma fn unit_add(i: Int, j: Int)
+    requires i >= 0 && j >= 0
+    ensures unit(i + j) == unit(i) * unit(j)
+    decreases i
+{
+    low_none([])
+    if i > 0 {
+        unit_add(i - 1, j)
+        low_next([], i - 1)
+        low_next([], i - 1 + j)
+        regroup(unit(i - 1), 1000000000, unit(j), unit(i), unit(i - 1 + j))
+    }
+}
+
+lemma fn regroup(x: Int, k: Int, y: Int, xk: Int, xy: Int)
+    requires xk == x * k && xy == x * y
+    ensures xk * y == xy * k
+{
+}
+
+// m * y moved up by the unit p. It is kept whole in the proof of `add_row`.
+opaque spec fn part(m: Int, y: Int, p: Int) -> Int {
+    return (m * y) * p
+}
+
+lemma fn row_step(o: Int, w: Int, y: Int, a: Int, b: Int, m: Int, c: Int, r: Int, h: Int, u: Int, v: Int, p: Int, q: Int, y2: Int)
+    requires o + c * u == w + part(m, y, p) && a + b * m + c == r + h * 1000000000 && v == u * 1000000000 && u == q * p
+    requires y2 == y + b * q
+    ensures (o + r * u) + h * v == (w + a * u) + part(m, y2, p)
+{
+    reveal part
+    assert (a + b * m + c) * u == a * u + (b * m) * u + c * u
+    assert (r + h * 1000000000) * u == r * u + h * v
+    assert (b * m) * u == (b * m) * (q * p)
+    assert (m * (y + b * q)) * p == (m * y) * p + (b * m) * (q * p)
+}
+
+lemma fn nothing(m: Int, p: Int)
+    ensures part(m, 0, p) == 0
+{
+    reveal part
+}
+
+// Adds m * y, moved up by j limbs, to out, whose limbs from j + len(y) on are
+// zero.
+fn add_row(inout out: [Int], y: [Int], m: Int, j: Int)
+    requires limbs_of(out) && limbs_of(y) && 0 <= m && m < 1000000000
+    requires 0 <= j && j + len(y) < len(out) && forall k in j + len(y)..len(out): out[k] == 0
+    ensures limbs_of(out) && len(out) == len(old(out))
+    ensures all(out) == all(old(out)) + part(m, all(y), unit(j))
+    ensures forall k in j + len(y) + 1..len(out): out[k] == 0
+{
+    let n = len(y)
+    var carry = 0
+    low_none(y)
+    nothing(m, unit(j))
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n && len(out) == len(old(out)) && limbs_of(out) && 0 <= carry && carry < 1000000000
+        invariant forall k in j + i..len(out): out[k] == old(out)[k]
+        invariant low(out, j + i) + carry * unit(j + i) == low(old(out), j + i) + part(m, low(y, i), unit(j))
+        decreases n - i
+    {
+        let a = out[j + i]
+        let b = y[i]
+        product(b, m)
+        let s = a + b * m + carry
+        let h = s / 1000000000
+        let r = s % 1000000000
+        let before = out
+        low_next(old(out), j + i)
+        low_next(y, i)
+        unit_add(i, j)
+        row_step(low(out, j + i), low(old(out), j + i), low(y, i), a, b, m, carry, r, h, unit(j + i), unit(j + i + 1), unit(j), unit(i), low(y, i + 1))
+        out[j + i] = r
+        low_same(before, out, j + i)
+        low_next(out, j + i)
+        assert low(out, j + i + 1) == low(before, j + i) + r * unit(j + i)
+        carry = h
+        i = i + 1
+    }
+    assert low(y, i) == all(y)
+    let before = out
+    low_next(old(out), j + i)
+    low_zeros(old(out), j + i + 1, len(out))
+    assert at(old(out), j + i) * unit(j + i) == 0
+    assert all(old(out)) == low(old(out), j + i)
+    out[j + i] = carry
+    low_same(before, out, j + i)
+    low_next(out, j + i)
+    assert low(out, j + i + 1) == low(before, j + i) + carry * unit(j + i)
+    low_zeros(out, j + i + 1, len(out))
+    assert all(out) == low(out, j + i + 1)
+}
+
+lemma fn mul_step(w: Int, a: Int, b: Int, x: Int, u: Int, a2: Int)
+    requires w == a * b && a2 == a + x * u
+    ensures w + part(x, b, u) == a2 * b
+{
+    reveal part
+    assert (x * b) * u == (x * u) * b
+}
+
+fn mul_limbs(x: [Int], y: [Int]) -> [Int]
+    requires limbs_of(x) && limbs_of(y)
+    ensures limbs_of(result) && trimmed(result) && all(result) == all(x) * all(y)
+{
+    var out = array(len(x) + len(y), 0)
+    low_none(out)
+    low_none(x)
+    low_zeros(out, 0, len(out))
+    for j in 0..len(x)
+        invariant len(out) == len(x) + len(y) && limbs_of(out) && all(out) == low(x, j) * all(y)
+        invariant forall k in j + len(y)..len(out): out[k] == 0
+    {
+        low_next(x, j)
+        mul_step(all(out), low(x, j), all(y), x[j], unit(j), low(x, j + 1))
+        add_row(&out, y, x[j], j)
+    }
+    return trim(out)
+}
+
+spec fn signed(neg: Bool, x: Int) -> Int {
+    return if neg { -x } else { x }
+}
+
+lemma fn signs(p: Bool, x: Int, q: Bool, y: Int, z: Int)
+    requires z == x * y
+    ensures signed(p != q, z) == signed(p, x) * signed(q, y)
+{
+    if p && q {
+        assert (-x) * (-y) == x * y
+    }
+    if p && !q {
+        assert (-x) * y == -(x * y)
+    }
+    if !p && q {
+        assert x * (-y) == -(x * y)
+    }
+}
+
+pub fn mul(a: BigInt, b: BigInt) -> BigInt
+    ensures value(result) == value(a) * value(b)
+{
+    reveal value
+    let out = mul_limbs(a.limbs, b.limbs)
+    low_none(out)
+    signs(a.neg, all(a.limbs), b.neg, all(b.limbs), all(out))
+    assert signed(a.neg, all(a.limbs)) == value(a) && signed(b.neg, all(b.limbs)) == value(b)
+    return BigInt { neg: a.neg != b.neg && len(out) > 0, limbs: out }
+}
+
+// Division. Limbs of the quotient come from the top, one at a time.
+
+lemma fn estimate(e: Int, r: Int, b: Int, rt: Int, bt: Int, u: Int)
+    requires u >= 1 && rt * u <= r && 0 <= b && b < (bt + 1) * u && bt >= 0 && 0 <= e && e * (bt + 1) <= rt
+    ensures e * b <= r
+{
+    assert e * b <= e * ((bt + 1) * u)
+    assert e * ((bt + 1) * u) == (e * (bt + 1)) * u
+    assert (e * (bt + 1)) * u <= rt * u
+}
+
+lemma fn high_grows(xs: [Int], j: Int)
+    requires limbs_of(xs) && 0 <= j
+    ensures high(xs, j) >= 0 && high(xs, j) >= at(xs, j) + 1000000000 * at(xs, j + 1)
+    decreases if j < len(xs) { len(xs) - j } else { 0 }
+{
+    if j < len(xs) {
+        high_grows(xs, j + 1)
+    }
+}
+
+lemma fn more_times(a: Int, b: Int, u: Int)
+    requires a <= b && u >= 0
+    ensures a * u <= b * u
+{
+}
+
+// The limbs j and j + 1 alone count no more than all of them.
+lemma fn two_limbs(xs: [Int], j: Int)
+    requires limbs_of(xs) && 0 <= j && j < len(xs)
+    ensures (at(xs, j) + 1000000000 * at(xs, j + 1)) * unit(j) <= all(xs)
+{
+    split(xs, j)
+    bounded(xs, j)
+    high_grows(xs, j)
+    more_times(at(xs, j) + 1000000000 * at(xs, j + 1), high(xs, j), unit(j))
+}
+
+struct Digit { q: Int, r: [Int] }
+
+lemma fn once_more(r0: Int, d: Int, b: Int, r: Int, e: Int)
+    requires r0 == d * b + r
+    ensures r0 == (d + e) * b + (r - e * b)
+{
+}
+
+lemma fn small_digit(d: Int, b: Int, r: Int, r0: Int)
+    requires r0 == d * b + r && r >= 0 && b > 0 && r0 < 1000000000 * b
+    ensures d < 1000000000
+{
+    if d >= 1000000000 {
+        assert (d - 1000000000) * b >= 0
+        assert (d - 1000000000) * b == d * b - 1000000000 * b
+    }
+}
+
+// How often y goes into r0, and what is left: one limb of a long division.
+// Every round takes off what the two highest limbs of r and the highest limb
+// of y allow for sure.
+fn digit(r0: [Int], y: [Int]) -> Digit
+    requires limbs_of(r0) && trimmed(r0) && limbs_of(y) && trimmed(y) && len(y) > 0
+    requires all(r0) < 1000000000 * all(y)
+    ensures 0 <= result.q && result.q < 1000000000 && limbs_of(result.r) && trimmed(result.r)
+    ensures all(r0) == result.q * all(y) + all(result.r)
+    ensures all(result.r) < all(y)
+{
+    let m = len(y) - 1
+    let yt = y[m]
+    at_least(y)
+    low_next(y, m)
+    bounded(y, m)
+    bounded(r0, len(r0))
+    var q = 0
+    var r = r0
+    while compare_limbs(r, y) >= 0
+        invariant 0 <= q && q < 1000000000 && limbs_of(r) && trimmed(r) && all(r) >= 0
+        invariant all(r0) == q * all(y) + all(r)
+        decreases all(r)
+    {
+        var e = 1
+        if m < len(r) {
+            let rt = limb(r, m) + 1000000000 * limb(r, m + 1)
+            let g = rt / (yt + 1)
+            if g > 1 && g < 1000000000 {
+                two_limbs(r, m)
+                assert g * (yt + 1) <= rt
+                estimate(g, all(r), all(y), rt, yt, unit(m))
+                e = g
+            }
+        }
+        positive(e, all(y))
+        once_more(all(r0), q, all(y), all(r), e)
+        let left = take_limbs(r, y, e)
+        bounded(left, len(left))
+        small_digit(q + e, all(y), all(left), all(r0))
+        q = q + e
+        r = left
+    }
+    return Digit { q: q, r: r }
+}
+
+// 1000000000 * xs + a
+fn move_up(xs: [Int], a: Int) -> [Int]
+    requires limbs_of(xs) && trimmed(xs) && 0 <= a && a < 1000000000
+    ensures limbs_of(result) && trimmed(result) && all(result) == 1000000000 * all(xs) + a
+{
+    var out = [a]
+    var i = 0
+    low_none(xs)
+    low_none(out)
+    low_next(out, 0)
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs) && len(out) == i + 1 && limbs_of(out)
+        invariant low(out, i + 1) == 1000000000 * low(xs, i) + a
+        invariant i > 0 ==> out[i] == xs[i - 1]
+        decreases len(xs) - i
+    {
+        let before = out
+        out = push(out, xs[i])
+        low_same(before, out, i + 1)
+        low_next(out, i + 1)
+        low_next(xs, i)
+        up_step(low(xs, i), xs[i], unit(i), unit(i + 1), a)
+        i = i + 1
+    }
+    if len(xs) == 0 {
+        return trim(out)
+    }
+    return out
+}
+
+lemma fn up_step(x: Int, l: Int, u: Int, v: Int, a: Int)
+    requires v == u * 1000000000
+    ensures (1000000000 * x + a) + l * v == 1000000000 * (x + l * u) + a
+{
+}
+
+struct Halves { q: [Int], r: [Int] }
+
+lemma fn long_step(t: Int, q: Int, b: Int, r: Int, a: Int, d: Int, r2: Int)
+    requires t == q * b + r && 1000000000 * r + a == d * b + r2
+    ensures a + 1000000000 * t == (1000000000 * q + d) * b + r2
+{
+}
+
+lemma fn single(a: Int)
+    ensures all([a]) == a
+{
+    low_none([a])
+    low_next([a], 0)
+}
+
+struct Short { q: [Int], r: Int }
+
+lemma fn short_step(h: Int, a: Int, d: Int, k: Int, r: Int, q: Int, r2: Int)
+    requires h == d * k + r && r * 1000000000 + a == q * d + r2
+    ensures a + 1000000000 * h == d * (q + 1000000000 * k) + r2
+{
+}
+
+lemma fn short_digit(r: Int, a: Int, d: Int)
+    requires 0 < d && d < 1000000000 && 0 <= r && r < d && 0 <= a && a < 1000000000
+    ensures 0 <= (r * 1000000000 + a) / d && (r * 1000000000 + a) / d < 1000000000
+    ensures r * 1000000000 + a == (r * 1000000000 + a) / d * d + (r * 1000000000 + a) % d
+{
+    let q = (r * 1000000000 + a) / d
+    if q >= 1000000000 {
+        assert (q - 1000000000) * d >= 0
+    }
+}
+
+lemma fn high_same(xs: [Int], ys: [Int], j: Int)
+    requires 0 <= j && len(xs) == len(ys) && forall i in j..len(xs): at(xs, i) == at(ys, i)
+    ensures high(xs, j) == high(ys, j)
+    decreases if j < len(xs) { len(xs) - j } else { 0 }
+{
+    if j < len(xs) {
+        high_same(xs, ys, j + 1)
+    }
+}
+
+// The division by a single limb, from the highest limb down.
+fn divide_short(x: [Int], d: Int) -> Short
+    requires limbs_of(x) && 0 < d && d < 1000000000
+    ensures limbs_of(result.q) && trimmed(result.q) && 0 <= result.r && result.r < d
+    ensures all(x) == all(result.q) * d + result.r
+{
+    var q = x
+    var r = 0
+    var j = len(x)
+    while j > 0
+        invariant 0 <= j && j <= len(x) && len(q) == len(x) && limbs_of(q) && 0 <= r && r < d
+        invariant forall i in 0..j: q[i] == x[i]
+        invariant high(x, j) == d * high(q, j) + r
+        decreases j
+    {
+        j = j - 1
+        let t = r * 1000000000 + x[j]
+        short_digit(r, x[j], d)
+        let before = q
+        q[j] = t / d
+        high_same(before, q, j + 1)
+        short_step(high(x, j + 1), x[j], d, high(q, j + 1), r, q[j], t % d)
+        r = t % d
+    }
+    split(x, 0)
+    split(q, 0)
+    low_none(x)
+    low_none(q)
+    return Short { q: trim(q), r: r }
+}
+
+fn divide_limbs(x: [Int], y: [Int]) -> Halves
+    requires limbs_of(x) && limbs_of(y) && trimmed(y) && len(y) > 0
+    ensures limbs_of(result.q) && trimmed(result.q) && limbs_of(result.r) && trimmed(result.r)
+    ensures all(x) == all(result.q) * all(y) + all(result.r)
+    ensures 0 <= all(result.r) && all(result.r) < all(y)
+{
+    at_least(y)
+    if len(y) == 1 {
+        low_none(y)
+        low_next(y, 0)
+        let v = divide_short(x, y[0])
+        let r = trim([v.r])
+        single(v.r)
+        return Halves { q: v.q, r: r }
+    }
+    var q: [Int] = []
+    var r: [Int] = []
+    var j = len(x)
+    low_none(q)
+    low_none(x)
+    while j > 0
+        invariant 0 <= j && j <= len(x) && limbs_of(q) && trimmed(q) && limbs_of(r) && trimmed(r)
+        invariant high(x, j) == all(q) * all(y) + all(r)
+        invariant 0 <= all(r) && all(r) < all(y)
+        decreases j
+    {
+        let d = digit(move_up(r, x[j - 1]), y)
+        long_step(high(x, j), all(q), all(y), all(r), x[j - 1], d.q, all(d.r))
+        bounded(d.r, len(d.r))
+        q = move_up(q, d.q)
+        r = d.r
+        j = j - 1
+    }
+    split(x, 0)
+    return Halves { q: q, r: r }
+}
+
+pub struct Division { quotient: BigInt, remainder: BigInt }
+
+// The quotient of a and b, cut toward zero, and what is left: it has the
+// sign of a.
+pub fn div_rem(a: BigInt, b: BigInt) -> Division
+    requires value(b) != 0
+    ensures value(result.quotient) == value(a) / value(b)
+    ensures value(result.remainder) == value(a) % value(b)
+    ensures value(a) == value(result.quotient) * value(b) + value(result.remainder)
+{
+    reveal value
+    low_none(b.limbs)
+    low_none(a.limbs)
+    bounded(a.limbs, len(a.limbs))
+    bounded(b.limbs, len(b.limbs))
+    let h = divide_limbs(a.limbs, b.limbs)
+    low_none(h.q)
+    low_none(h.r)
+    bounded(h.q, len(h.q))
+    quotient_signs(a.neg, all(a.limbs), b.neg, all(b.limbs), all(h.q), all(h.r))
+    assert signed(a.neg, all(a.limbs)) == value(a) && signed(b.neg, all(b.limbs)) == value(b)
+    let q = BigInt { neg: a.neg != b.neg && len(h.q) > 0, limbs: h.q }
+    let r = BigInt { neg: a.neg && len(h.r) > 0, limbs: h.r }
+    return Division { quotient: q, remainder: r }
+}
+
+lemma fn quotient_signs(p: Bool, x: Int, s: Bool, y: Int, q: Int, r: Int)
+    requires x == q * y + r && 0 <= r && r < y && q >= 0 && x >= 0
+    ensures signed(p != s, q) == signed(p, x) / signed(s, y) && signed(p, r) == signed(p, x) % signed(s, y)
+    ensures signed(p, x) == signed(p != s, q) * signed(s, y) + signed(p, r)
+{
+    signs(p != s, q, s, y, q * y)
+}
+
+// Text.
+
+pub spec fn byte_at(s: Str, i: Int) -> Int {
+    return if 0 <= i && i < len(s) { s[i] } else { 0 }
+}
+
+// The number that the digits of s from lo up to (not including) hi say.
+pub spec fn digits(s: Str, lo: Int, hi: Int) -> Int decreases if hi > lo { hi - lo } else { 0 } {
+    return if hi <= lo { 0 } else { digits(s, lo, hi - 1) * 10 + byte_at(s, hi - 1) - '0' }
+}
+
+// Where the digits of s start, after a `-`.
+spec fn start(s: Str) -> Int {
+    return if len(s) > 0 && s[0] == '-' { 1 } else { 0 }
+}
+
+// Whether s is a whole number: digits without needless zeros in front, and a
+// `-` before them for a negative one.
+pub spec fn is_number(s: Str) -> Bool {
+    return start(s) < len(s) && (s[start(s)] == '0' ==> len(s) == start(s) + 1) && forall i in start(s)..len(s): '0' <= s[i] && s[i] <= '9'
+}
+
+// The number that s says.
+pub spec fn number(s: Str) -> Int {
+    return signed(start(s) == 1, digits(s, start(s), len(s)))
+}
+
+pub lemma fn digits_next(s: Str, lo: Int, hi: Int)
+    requires lo <= hi
+    ensures digits(s, lo, hi + 1) == digits(s, lo, hi) * 10 + byte_at(s, hi) - '0'
+{
+}
+
+pub lemma fn digits_same(s: Str, t: Str, lo: Int, hi: Int)
+    requires 0 <= lo && lo <= hi && forall i in lo..hi: byte_at(s, i) == byte_at(t, i)
+    ensures digits(s, lo, hi) == digits(t, lo, hi)
+    decreases hi - lo
+{
+    if hi > lo {
+        digits_same(s, t, lo, hi - 1)
+        digits_next(s, lo, hi - 1)
+        digits_next(t, lo, hi - 1)
+    }
+}
+
+lemma fn put_step(d0: Int, w: Int, v: Int, d: Int, k: Int, k1: Int, rest: Int, c: Int)
+    requires d * k + rest == d0 * w + v && k == k1 * 10
+    ensures (d * 10 + c) * k1 + (rest - c * k1) == d0 * w + v
+{
+}
+
+lemma fn ten_next(k: Int)
+    requires k >= 0
+    ensures power(10, k + 1) == power(10, k) * 10 && power(10, 0) == 1 && power(10, k) >= 1
+    decreases k
+{
+    if k > 0 {
+        ten_next(k - 1)
+    }
+}
+
+lemma fn quotient(rest: Int, p: Int)
+    requires p >= 1 && 0 <= rest && rest < p * 10
+    ensures 0 <= rest / p && rest / p <= 9 && rest - rest / p * p == rest % p && 0 <= rest % p && rest % p < p
+{
+}
+
+// Writes the w digits of v at the end of s.
+fn put_digits(inout s: Str, lo: Int, v: Int, w: Int, p0: Int)
+    requires 0 <= lo && lo <= len(s) && 1 <= w && w <= 9 && p0 == power(10, w - 1) && 0 <= v && v < power(10, w)
+    ensures len(s) == len(old(s)) + w && forall i in 0..len(old(s)): s[i] == old(s)[i]
+    ensures forall i in len(old(s))..len(s): '0' <= s[i] && s[i] <= '9'
+    ensures digits(s, lo, len(s)) == digits(old(s), lo, len(old(s))) * power(10, w) + v
+    ensures s[len(old(s))] == '0' ==> v < power(10, w - 1)
+{
+    var rest = v
+    var p = p0
+    var k = w
+    ten_next(w - 1)
+    while k > 0
+        invariant 0 <= k && k <= w && len(s) == len(old(s)) + w - k && forall i in 0..len(old(s)): s[i] == old(s)[i]
+        invariant forall i in len(old(s))..len(s): '0' <= s[i] && s[i] <= '9'
+        invariant 0 <= rest && rest < power(10, k) && (k > 0 ==> p == power(10, k - 1))
+        invariant digits(s, lo, len(s)) * power(10, k) + rest == digits(old(s), lo, len(old(s))) * power(10, w) + v
+        invariant k < w && s[len(old(s))] == '0' ==> v < power(10, w - 1)
+        invariant k == w ==> rest == v
+        decreases k
+    {
+        ten_next(k - 1)
+        quotient(rest, p)
+        let c = rest / p
+        let before = s
+        put_step(digits(old(s), lo, len(old(s))), power(10, w), v, digits(s, lo, len(s)), power(10, k), p, rest, c)
+        s = s + from_byte('0' + c)
+        digits_same(before, s, lo, len(before))
+        digits_next(s, lo, len(before))
+        rest = rest % p
+        k = k - 1
+        if k > 0 {
+            ten_next(k - 1)
+        }
+        p = p / 10
+    }
+    ten_next(0)
+}
+
+// How many digits v has, and 10 to the power of one less.
+struct Width { w: Int, p: Int }
+
+fn width(v: Int) -> Width
+    requires 1 <= v && v < 1000000000
+    ensures 1 <= result.w && result.w <= 9 && result.p == power(10, result.w - 1) && result.p <= v && v < power(10, result.w)
+{
+    var w = 1
+    var p = 1
+    ten_next(0)
+    while w < 9 && p * 10 <= v
+        invariant 1 <= w && w <= 9 && p == power(10, w - 1) && p <= v && 1 <= p && p <= 100000000
+        invariant w == 9 ==> p == 100000000
+        invariant p * 10 <= 1000000000
+        decreases 9 - w
+    {
+        ten_next(w)
+        w = w + 1
+        p = p * 10
+        nine(w)
+    }
+    ten_next(w - 1)
+    nine(w)
+    return Width { w: w, p: p }
+}
+
+lemma fn nine(w: Int)
+    requires 1 <= w && w <= 9
+    ensures power(10, w - 1) <= 100000000 && power(10, 9) == 1000000000 && power(10, 8) == 100000000
+{
+    assert power(10, 1) == 10
+    assert power(10, 2) == 100
+    assert power(10, 3) == 1000
+    assert power(10, 4) == 10000
+    assert power(10, 5) == 100000
+    assert power(10, 6) == 1000000
+    assert power(10, 7) == 10000000
+    assert power(10, 8) == 100000000
+}
+
+// The digits of x, with `-` in front of a negative number.
+pub fn format(x: BigInt) -> Str
+    ensures is_number(result) && number(result) == value(x) && (result[0] == '-') == (value(x) < 0)
+{
+    reveal value
+    low_none(x.limbs)
+    let n = len(x.limbs)
+    if n == 0 {
+        return "0"
+    }
+    at_least(x.limbs)
+    var s = if x.neg { "-" } else { "" }
+    let lo = len(s)
+    let t = width(x.limbs[n - 1])
+    split(x.limbs, 0)
+    put_digits(&s, lo, x.limbs[n - 1], t.w, t.p)
+    nine(9)
+    var j = n - 1
+    while j > 0
+        invariant 0 <= j && j < n && lo < len(s) && lo == (if x.neg { 1 } else { 0 }) && (x.neg ==> s[0] == '-')
+        invariant forall i in lo..len(s): '0' <= s[i] && s[i] <= '9'
+        invariant s[lo] != '0'
+        invariant digits(s, lo, len(s)) == high(x.limbs, j)
+        decreases j
+    {
+        put_digits(&s, lo, x.limbs[j - 1], 9, 100000000)
+        j = j - 1
+    }
+    return s
+}
+
+pub lemma fn digits_split(s: Str, lo: Int, mid: Int, hi: Int)
+    requires 0 <= lo && lo <= mid && mid <= hi
+    ensures digits(s, lo, hi) == digits(s, lo, mid) * power(10, hi - mid) + digits(s, mid, hi)
+    decreases hi - mid
+{
+    ten_next(0)
+    if hi > mid {
+        digits_split(s, lo, mid, hi - 1)
+        digits_next(s, lo, hi - 1)
+        digits_next(s, mid, hi - 1)
+        ten_next(hi - 1 - mid)
+        split_digit(digits(s, lo, mid), power(10, hi - 1 - mid), digits(s, mid, hi - 1), byte_at(s, hi - 1) - '0')
+    }
+}
+
+lemma fn split_digit(a: Int, t: Int, b: Int, c: Int)
+    ensures (a * t + b) * 10 + c == a * (t * 10) + (b * 10 + c)
+{
+}
+
+// The number that at most nine digits say.
+fn group(s: Str, lo: Int, hi: Int) -> Int
+    requires 0 <= lo && lo <= hi && hi <= len(s) && hi - lo <= 9
+    requires forall i in lo..hi: '0' <= s[i] && s[i] <= '9'
+    ensures result == digits(s, lo, hi) && 0 <= result && result < 1000000000
+{
+    var n = 0
+    var i = lo
+    ten_next(0)
+    while i < hi
+        invariant lo <= i && i <= hi && n == digits(s, lo, i) && 0 <= n && n < power(10, i - lo)
+        invariant power(10, i - lo) <= 1000000000
+        decreases hi - i
+    {
+        digits_next(s, lo, i)
+        ten_next(i - lo)
+        nine(9)
+        ten_grows(i - lo + 1, 9)
+        n = n * 10 + (s[i] - '0')
+        i = i + 1
+    }
+    return n
+}
+
+lemma fn ten_grows(m: Int, n: Int)
+    requires 0 <= m && m <= n
+    ensures power(10, m) <= power(10, n)
+    decreases n
+{
+    if n > m {
+        ten_grows(m, n - 1)
+        ten_next(n - 1)
+    }
+}
+
+lemma fn take_group(o: Int, u: Int, d: Int, d2: Int, g: Int, t: Int, sum: Int, v: Int)
+    requires o + u * d == sum && d == d2 * t + g && (d2 == 0 || t == 1000000000) && v == u * 1000000000
+    ensures (o + g * u) + v * d2 == sum
+{
+    if d2 != 0 {
+        assert u * (d2 * 1000000000 + g) == (u * 1000000000) * d2 + g * u
+    }
+}
+
+// The number that the digits of s from lo up to (not including) hi say. Zeros
+// in front do not matter, and no digits are 0.
+pub fn from_digits(s: Str, lo: Int, hi: Int) -> BigInt
+    requires 0 <= lo && lo <= hi && hi <= len(s) && forall i in lo..hi: '0' <= s[i] && s[i] <= '9'
+    ensures value(result) == digits(s, lo, hi)
+{
+    reveal value
+    var out: [Int] = []
+    var end = hi
+    low_none(out)
+    nine(9)
+    while end > lo
+        invariant lo <= end && end <= hi && limbs_of(out)
+        invariant all(out) + unit(len(out)) * digits(s, lo, end) == digits(s, lo, hi)
+        decreases end - lo
+    {
+        let mid = if end - lo > 9 { end - 9 } else { lo }
+        let g = group(s, mid, end)
+        let before = out
+        digits_split(s, lo, mid, end)
+        low_next(out, len(out))
+        take_group(all(out), unit(len(out)), digits(s, lo, end), digits(s, lo, mid), g, power(10, end - mid), digits(s, lo, hi), unit(len(out) + 1))
+        out = push(out, g)
+        low_same(before, out, len(before))
+        low_next(out, len(before))
+        end = mid
+    }
+    let limbs = trim(out)
+    return BigInt { neg: false, limbs: limbs }
+}
+
+// Reads a whole number: `0`, `-7`, `123456789012345678901234567890`. As
+// strict as `strconv.parse_int`, but no number is too large.
+pub fn parse(s: Str) -> Result<BigInt, strconv.ParseError>
+    ensures match result { Ok(x) => is_number(s) && value(x) == number(s), Err(_) => !is_number(s) }
+{
+    if len(s) == 0 {
+        return Err(strconv.Empty)
+    }
+    let lo = if s[0] == '-' { 1 } else { 0 }
+    if lo == len(s) {
+        return Err(strconv.Invalid(lo))
+    }
+    for i in lo..len(s)
+        invariant forall k in lo..i: '0' <= s[k] && s[k] <= '9'
+    {
+        if !strconv.is_digit(s[i]) {
+            return Err(strconv.Invalid(i))
+        }
+    }
+    if s[lo] == '0' && len(s) > lo + 1 {
+        return Err(strconv.Invalid(lo + 1))
+    }
+    let x = from_digits(s, lo, len(s))
+    return Ok(if lo == 1 { neg(x) } else { x })
+}
+
+// x as an `Int`, or `None` if it does not fit in 64 bits.
+pub fn to_int(x: BigInt) -> Option<Int>
+    ensures match result { Some(n) => n == value(x), None => value(x) < -9223372036854775808 || value(x) > 9223372036854775807 }
+{
+    reveal value
+    let n = len(x.limbs)
+    let a = limb(x.limbs, 0)
+    let b = limb(x.limbs, 1)
+    let c = limb(x.limbs, 2)
+    low_none(x.limbs)
+    low_next(x.limbs, 0)
+    low_next(x.limbs, 1)
+    low_next(x.limbs, 2)
+    assert unit(1) == 1000000000 && unit(2) == 1000000000000000000 && unit(3) == 1000000000000000000 * 1000000000
+    if n > 3 {
+        at_least(x.limbs)
+        unit_grows(3, n - 1)
+        return None
+    }
+    low_zeros(x.limbs, n, 3)
+    assert all(x.limbs) == a + b * 1000000000 + c * 1000000000000000000
+    let rest = a + b * 1000000000
+    if c > 9 || (c == 9 && rest > 223372036854775807 + (if x.neg { 1 } else { 0 })) {
+        return None
+    }
+    return Some(if x.neg { -rest - c * 1000000000000000000 } else { rest + c * 1000000000000000000 })
+}
+
+// b multiplied n times.
+pub spec fn power(b: Int, n: Int) -> Int decreases if n > 0 { n } else { 0 } {
+    return if n <= 0 { 1 } else { power(b, n - 1) * b }
+}
+
+pub fn pow(b: BigInt, n: Int) -> BigInt
+    requires n >= 0
+    ensures value(result) == power(value(b), n)
+{
+    var out = from_int(1)
+    var x = b
+    var k = n
+    power_square(value(b), 0)
+    while k > 0
+        invariant 0 <= k && value(out) * power(value(x), k) == power(value(b), n)
+        decreases k
+    {
+        power_square(value(x), k / 2)
+        let old_x = x
+        let old_out = out
+        if k % 2 == 1 {
+            out = mul(out, x)
+        }
+        if k > 1 {
+            x = mul(x, x)
+        }
+        power_square(value(x), 0)
+        pow_step(value(old_out), value(old_x), power(value(old_x), k), power(value(x), k / 2), k % 2 == 1, value(out))
+        k = k / 2
+    }
+    return out
+}
+
+// 10 to the power k, without a multiplication: k / 9 limbs of zeros and one
+// more.
+pub fn power_of_ten(k: Int) -> BigInt
+    requires k >= 0
+    ensures value(result) == power(10, k)
+{
+    reveal value
+    let n = k / 9
+    var out = array(n, 0)
+    low_none(out)
+    low_zeros(out, 0, n)
+    let zeros = out
+    out = push(out, small_power(k % 9))
+    low_same(zeros, out, n)
+    low_next(out, n)
+    tens_in_units(n, k % 9)
+    return BigInt { neg: false, limbs: out }
+}
+
+fn small_power(k: Int) -> Int
+    requires 0 <= k && k < 9
+    ensures result == power(10, k) && 1 <= result && result < 1000000000
+{
+    nine(k + 1)
+    var p = 1
+    for i in 0..k
+        invariant p == power(10, i) && 1 <= p && p <= 100000000
+    {
+        nine(i + 2)
+        p = p * 10
+    }
+    return p
+}
+
+lemma fn tens_in_units(n: Int, r: Int)
+    requires 0 <= n && 0 <= r
+    ensures power(10, r) * unit(n) == power(10, 9 * n + r)
+    decreases n
+{
+    low_none([])
+    if n > 0 {
+        tens_in_units(n - 1, r)
+        low_next([], n - 1)
+        nine_more(9 * (n - 1) + r)
+        regroup_unit(power(10, r), unit(n - 1), unit(n))
+    }
+}
+
+lemma fn regroup_unit(p: Int, u: Int, v: Int)
+    requires v == u * 1000000000
+    ensures p * v == p * u * 1000000000
+{
+}
+
+lemma fn nine_more(k: Int)
+    requires k >= 0
+    ensures power(10, k + 9) == power(10, k) * 1000000000
+{
+    ten_next(k)
+    ten_next(k + 1)
+    ten_next(k + 2)
+    ten_next(k + 3)
+    ten_next(k + 4)
+    ten_next(k + 5)
+    ten_next(k + 6)
+    ten_next(k + 7)
+    ten_next(k + 8)
+}
+
+lemma fn pow_step(o: Int, x: Int, all: Int, half: Int, odd: Bool, o2: Int)
+    requires all == (if odd { half * x } else { half }) && o2 == (if odd { o * x } else { o })
+    ensures o2 * half == o * all
+{
+    if odd {
+        assert (o * x) * half == o * (half * x)
+    }
+}
+
+// (b * b) to the power k is b to the power 2 * k.
+lemma fn power_square(b: Int, k: Int)
+    requires k >= 0
+    ensures power(b * b, k) == power(b, 2 * k) && power(b, 2 * k + 1) == power(b, 2 * k) * b && power(b, 0) == 1
+    decreases k
+{
+    if k > 0 {
+        power_square(b, k - 1)
+        assert power(b * b, k) == power(b * b, k - 1) * (b * b)
+        assert power(b, 2 * k) == power(b, 2 * k - 1) * b
+    }
+}

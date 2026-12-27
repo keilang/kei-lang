@@ -1,0 +1,106 @@
+// Numbers beyond 64 bits, and what a caller can prove about them.
+import "std/bigint"
+import "std/strconv"
+
+fn big(s: Str) -> bigint.BigInt
+    ensures bigint.is_number(s) ==> bigint.value(result) == bigint.number(s)
+{
+    return match bigint.parse(s) {
+        Ok(x) => x,
+        Err(_) => bigint.from_int(0),
+    }
+}
+
+spec fn product(n: Int) -> Int decreases if n > 0 { n } else { 0 } {
+    return if n <= 0 { 1 } else { product(n - 1) * n }
+}
+
+lemma fn product_next(v: Int, i: Int, k: Int)
+    requires i >= 0 && v == product(i) && k == i + 1
+    ensures product(i + 1) == v * k
+{
+}
+
+fn factorial(n: Int) -> bigint.BigInt
+    requires n >= 0
+    ensures bigint.value(result) == product(n)
+{
+    var out = bigint.from_int(1)
+    for i in 0..n
+        invariant bigint.value(out) == product(i)
+    {
+        let k = bigint.from_int(i + 1)
+        product_next(bigint.value(out), i, bigint.value(k))
+        out = bigint.mul(out, k)
+    }
+    return out
+}
+
+// The average of three numbers whose sum may not fit in an `Int` always does.
+fn average(a: Int, b: Int, c: Int) -> Int
+    ensures result == (a + b + c) / 3
+{
+    let sum = bigint.add(bigint.add(bigint.from_int(a), bigint.from_int(b)), bigint.from_int(c))
+    return match bigint.to_int(bigint.div_rem(sum, bigint.from_int(3)).quotient) {
+        Some(n) => n,
+        None => 0,
+    }
+}
+
+// Reading what was written gives the number again.
+fn again(x: bigint.BigInt) -> bigint.BigInt
+    ensures bigint.value(result) == bigint.value(x)
+{
+    return big(bigint.format(x))
+}
+
+fn error(s: Str) -> Str {
+    return match bigint.parse(s) {
+        Ok(x) => bigint.format(x),
+        Err(strconv.Empty) => "empty",
+        Err(strconv.Invalid(i)) => "invalid at " + to_str(i),
+        Err(strconv.OutOfRange) => "out of range",
+    }
+}
+
+fn main(io: Io) {
+    println(io, bigint.format(factorial(30)))
+    println(io, average(9223372036854775807, 9223372036854775807, 9223372036854775804))
+    println(io, average(-9223372036854775807 - 1, -9223372036854775807 - 1, -2))
+    let a = big("123456789012345678901234567890")
+    let b = big("-1000000000000000000000")
+    println(io, bigint.format(bigint.add(a, b)))
+    println(io, bigint.format(bigint.sub(a, b)))
+    println(io, bigint.format(bigint.mul(a, b)))
+    let d = bigint.div_rem(bigint.neg(a), b)
+    println(io, bigint.format(d.quotient))
+    println(io, bigint.format(d.remainder))
+    println(io, bigint.compare(a, b))
+    println(io, bigint.compare(b, again(b)))
+    println(io, bigint.sign(b))
+    println(io, bigint.is_even(b))
+    println(io, bigint.format(bigint.abs(b)))
+    println(io, bigint.format(bigint.pow(bigint.from_int(-2), 127)))
+    match bigint.to_int(bigint.from_int(-9223372036854775807 - 1)) {
+        Some(n) => {
+            println(io, n)
+        }
+        None => {
+            println(io, "none")
+        }
+    }
+    match bigint.to_int(big("9223372036854775808")) {
+        Some(n) => {
+            println(io, n)
+        }
+        None => {
+            println(io, "none")
+        }
+    }
+    for s in ["", "-", "0", "-0", "007", "-01", "12a", "+1", " 1", "1000000000000000000000"] {
+        println(io, error(s))
+    }
+    let tens = bigint.power_of_ten(21)
+    let sevenths = bigint.div_rem(tens, bigint.from_int(7))
+    println(io, bigint.format(tens) + " " + bigint.format(sevenths.quotient) + " " + bigint.format(sevenths.remainder))
+}
