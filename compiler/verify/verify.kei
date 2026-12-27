@@ -3698,7 +3698,7 @@ fn spec_wf(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guards:
             decreases len(n.kids) - j
         {
             let arm = parse.node(p, n.kids[j])
-            let pt = bind_pattern(&g, e, p, kid(arm, 0), sx.t, env, prior)
+            let pt = bind_arm(&g, e, p, n, j, sx.t, env, prior)
             if !pt.ok {
                 unported(&g, "an unknown variant")
             }
@@ -3891,6 +3891,34 @@ fn variant_of(g: Prog, name: Str) -> VRef {
 // environment with its bindings; `e` is the
 // scrutinee's enum, -1 for Bool.
 struct Pat { cond: Str, env: [Bind], binds: [Str], ok: Bool }
+
+// The pattern of part j of the match n, whose arms before it are taken where
+// one of `prior` holds. An arm after a `_` is never taken.
+fn bind_arm(inout g: G, e: Int, p: parse.P, n: parse.Node, j: Int, scrut: Str, env: [Bind], prior: [Str]) -> Pat {
+    var out = bind_pattern(&g, e, p, arm_pattern(p, n, j), scrut, env, prior)
+    for i in 1..j {
+        if takes_all(p, arm_pattern(p, n, i)) {
+            out.cond = "false"
+        }
+    }
+    return out
+}
+
+fn arm_pattern(p: parse.P, n: parse.Node, j: Int) -> Int {
+    return kid(parse.node(p, kid(n, j)), 0)
+}
+
+// Whether the pattern pk is a `_`, or has one between its `|`.
+fn takes_all(p: parse.P, pk: Int) -> Bool {
+    let pn = parse.node(p, pk)
+    var all = pn.kind == "wild"
+    if pn.kind == "alt" {
+        for k in pn.kids {
+            all = all || parse.node(p, k).kind == "wild"
+        }
+    }
+    return all
+}
 
 fn bind_pattern(inout g: G, e: Int, p: parse.P, pk: Int, scrut: Str, env: [Bind], prior: [Str]) -> Pat {
     let pn = parse.node(p, pk)
@@ -4355,7 +4383,7 @@ fn eval_node(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspe
             decreases len(n.kids) - j
         {
             let arm = parse.node(p, n.kids[j])
-            let pt = bind_pattern(&g, e, p, kid(arm, 0), sx.t, env, conds)
+            let pt = bind_arm(&g, e, p, n, j, sx.t, env, conds)
             if !pt.ok {
                 unported(&g, "an unknown variant")
                 return t2("0", "Int")
@@ -8844,7 +8872,7 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
             decreases len(s.kids) - j
         {
             let arm_n = parse.node(p, s.kids[j])
-            let pt = bind_pattern(&g, e, p, kid(arm_n, 0), sx.t, st.env, prior)
+            let pt = bind_arm(&g, e, p, s, j, sx.t, st.env, prior)
             if !pt.ok {
                 unported(&g, "an unknown variant")
                 return one(st)
