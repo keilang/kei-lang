@@ -34,6 +34,7 @@ import functools
 import importlib.util
 import json
 import os
+import pwd
 import re
 import resource
 import shutil
@@ -139,12 +140,12 @@ def confined(app):
     def within(*folders):
         return " ".join(f"(subpath {json.dumps(os.path.realpath(f), ensure_ascii=False)})" for f in folders)
 
-    # the last rule that matches decides
+    # the last rule that matches decides; HOME may be another (--kei-home)
     return ["/usr/bin/sandbox-exec", "-p", f"""(version 1)
 (allow default)
 (deny file-write*)
 (allow file-write* (subpath "/dev") {within(app.dir)})
-(deny file-read-data {within(os.path.expanduser("~"), scorer.ROOT, tempfile.gettempdir(), "/tmp")})
+(deny file-read-data {within(pwd.getpwuid(os.getuid()).pw_dir, scorer.ROOT, tempfile.gettempdir(), "/tmp")})
 (allow file-read-data {within(app.dir, os.path.dirname(app.exe))})
 (deny network-outbound)
 (allow network-outbound (remote ip "localhost:*"))
