@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 修正
+- 環境変数 `KEI_BIN`（`install.sh` がコマンドを置くフォルダ）を設定したまま `kei` を使うと、同梱の Z3 と Zig が見つからず、証明が必ず失敗していた。`kei` はこの変数を読まないようにした
+
 ## [1.0.0] - 2026-12-27
 
 互換性を約束する最初の版です。Kei 1.0 で証明とビルドが通ったプログラムは、その後の 1.x でも、同じ意味のまま通り続けます（約束の範囲と例外は [docs/07-compatibility.md](docs/07-compatibility.md)）。v1.0 の 6 つの条件を確かめた結果は [docs/08-v1-readiness.md](docs/08-v1-readiness.md) にあります。
