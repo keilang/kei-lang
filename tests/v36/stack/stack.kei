@@ -1,0 +1,33 @@
+// A package with an `opaque struct` that also calls a function of another
+// package: that function is proved without a view of the struct's fields, this
+// package's with one, and a remembered proof must not mix them up.
+import "std/arrays"
+
+pub opaque struct Stack {
+    items: [Int],
+    limit: Int,
+} where len(self.items) <= self.limit
+
+pub opaque spec fn size(s: Stack) -> Int {
+    return len(s.items)
+}
+
+pub fn new(limit: Int) -> Stack
+    requires limit >= 0
+    ensures size(result) == 0
+{
+    reveal size
+    return Stack { items: [], limit: limit }
+}
+
+pub fn drop_last(s: Stack) -> Stack
+    ensures size(s) > 0 ==> size(result) == size(s) - 1
+{
+    reveal size
+    if len(s.items) == 0 {
+        return s
+    }
+    var items = s.items
+    arrays.truncate(&items, len(items) - 1)
+    return Stack { items: items, limit: s.limit }
+}

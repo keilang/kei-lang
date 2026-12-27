@@ -394,7 +394,8 @@ fn put_part(part: Part, inout q: Reached, inout r: Reading) {
 // The key of the proof of function fi. `salt` is the digest of what all
 // keys depend on.
 fn key_of(g: Prog, inout ps: Parts, fi: Int, salt: Str, inout q: Reached, inout r: Reading) -> Str {
-    if fi < 0 || fi >= len(g.fns) || fi >= len(q.at) {
+    // a function whose own body g does not have is not one to remember
+    if fi < 0 || fi >= len(g.fns) || fi >= len(q.at) || g.fns[fi].body < 0 {
         return ""
     }
     let group = group_of(g, g.fns[fi].name)
