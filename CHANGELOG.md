@@ -1,8 +1,21 @@
 # Changelog
 
-このプロジェクトの主な変更を記録します。形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に、バージョンは [Semantic Versioning](https://semver.org/lang/ja/) に従います（1.0 までは互換性のない変更が入ることがあります）。
+このプロジェクトの主な変更を記録します。形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に、バージョンは [Semantic Versioning](https://semver.org/lang/ja/) に従います（1.0 からの約束は [docs/07-compatibility.md](docs/07-compatibility.md) にあります）。
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-27
+
+互換性を約束する最初の版です。Kei 1.0 で証明とビルドが通ったプログラムは、その後の 1.x でも、同じ意味のまま通り続けます（約束の範囲と例外は [docs/07-compatibility.md](docs/07-compatibility.md)）。v1.0 の 6 つの条件を確かめた結果は [docs/08-v1-readiness.md](docs/08-v1-readiness.md) にあります。
+
+**v0.5.0 から互換性のない変更が 4 つあります。** どれも標準ライブラリの名前と型で、古い書き方はエラーになり、直し方を示します（下の「変更」）。
+
+- `core.some_or` は `core.ok_or` になった。今までの `core.ok_or` は、`core.unwrap_or(core.ok(r), d)` と書く。
+- `json.JsonError` は `json.Error` になった。
+- `os.read_file`・`os.write_file`・`os.list_dir` は、`std/fs` の `fs.read`・`fs.write`・`fs.list` に替わった。
+- `os.env` は `Option<Str>` を返す。
+
+v0.5.0 の例・ベンチ・AI ベンチのプログラムのうち、もともと `kei verify --strict` に通る 156 本で確かめると、153 本がそのまま通ります。残りの 3 本のうち 1 本は `kei fix` だけで直り、`os.read_file` の結果を見分けている 2 本は、`match` の腕を `Ok` と `Err` に書き直します。
 
 ### 追加
 - つまずきやすい書き方のエラーに、直し方を書くようにした（ロードマップ D20）: 値を返す `match` の腕の間の `,` を忘れたとき、腕に `return` やブロックを書いたとき、`x with { a: v }` と書いたとき、`main` に `Fs` などを足したとき、`io.fs` と書いたとき。`?` のエラーの型が合わないときは `core.map_err` を案内する。`with` の `:` と、パッケージ名を付けていないヴァリアントは、`kei fix` が直す
@@ -455,6 +468,7 @@ v0.4.0 の例・ベンチ・AI ベンチのプログラムのうち、もとも�
 - 標準ライブラリ `std/math`、`std/arrays`
 - `zig cc` による静的単一バイナリとクロスコンパイル
 
+[1.0.0]: https://github.com/keilang/kei-lang/releases/tag/v1.0.0
 [0.5.0]: https://github.com/keilang/kei-lang/releases/tag/v0.5.0
 [0.4.0]: https://github.com/keilang/kei-lang/releases/tag/v0.4.0
 [0.3.0]: https://github.com/keilang/kei-lang/releases/tag/v0.3.0

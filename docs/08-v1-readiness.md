@@ -25,7 +25,7 @@
 
 - **実行時エラー**: 範囲外の添字・オーバーフロー・ゼロ除算・`match` の漏れは、証明できなければビルドできない。CI の `assurance` ジョブが、`std/` と `compiler/` のパッケージに `kei cert --strict` をかけ、証明されていない関数が 1 つでもあれば失敗する。
 - **型引数を持つ関数**: 証明は、使う側が決めた型ごとに行う。`std` の関数は、1 回ずつ呼ぶパッケージ `tests/instances` の中で証明する。どの証明書にも載らない関数があれば、`assurance` ジョブが失敗する（[ADR 0150](adr/0150-every-generic-function-of-std-is-proved.md)）。
-- **`extern`**: `std` の 81 個すべてを、C の実装に対する無作為なテストで確かめてある。外の世界を変えない 32 個は、契約を 1,000 件の入力で調べる。ファイル・通信・プロセスを扱う 49 個は、無作為な操作の列を実際の OS と模型の両方に行い、答えを比べる（[ADR 0151](adr/0151-externs-of-the-os-are-tested-against-a-model.md)）。証明書に `tested` と載らない `extern` があれば、`assurance` ジョブが失敗する。
+- **`extern`**: `std` の 78 個すべてを、C の実装に対する無作為なテストで確かめてある。外の世界を変えない 32 個は、契約を 1,000 件の入力で調べる。ファイル・通信・プロセスを扱う 46 個は、無作為な操作の列を実際の OS と模型の両方に行い、答えを比べる（[ADR 0151](adr/0151-externs-of-the-os-are-tested-against-a-model.md)）。証明書に `tested` と載らない `extern` があれば、`assurance` ジョブが失敗する。
 - **注意**: 「証明済み」は、契約に書いたとおりに動くという意味で、契約が十分に強いことは示さない。強さは毎週 [spec-strength.md](spec-strength.md) に測っている。
 
 ## 3. 並行

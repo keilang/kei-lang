@@ -5,7 +5,7 @@
 **AI writes the code, the machine proves it, humans read only the specification.**<br>
 *A verifiable, single-binary systems language for the AI era.*
 
-`status: prototype (v0.3)` · `compiler: Kei (self-hosted)` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
+`status: v1.0` · `compiler: Kei (self-hosted)` · `prover: Z3` · `backend: C → zig cc` · `license: MIT OR Apache-2.0`
 
 English · [日本語](README.md) · [Website](https://keilang.github.io/kei-lang/en/)
 
@@ -397,7 +397,7 @@ $ ./keic2 -o hello examples/hello.kei && ./hello
 
 ## Current limitations
 
-Kei 0.3 is a **research prototype**, not ready for production.
+Kei 1.0 is the first version with a [promise of compatibility](docs/07-compatibility.md) (Japanese). We do not know yet of a production service that runs on it. Check these limitations before you use it.
 
 - `Eq`, `Ord`, `Hash`, `Show` and `Json` are the only constraints: there are no user-defined ones.
 - A task that does I/O uses one OS thread. For tens of thousands of connections at once, use the event loop of `http.serve`.
@@ -415,7 +415,7 @@ The survey is in [docs/01-research.md](docs/01-research.md) (Japanese). In short
 
 ## Roadmap
 
-The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japanese) is in [docs/06-roadmap.md](docs/06-roadmap.md). The compatibility promise from v1.0 on is in [docs/07-compatibility.md](docs/07-compatibility.md) (Japanese). How far Kei meets the conditions for v1.0 today is in [docs/08-v1-readiness.md](docs/08-v1-readiness.md) (Japanese).
+The detailed plan (tracks, dependencies and completion criteria, in Japanese) is in [docs/06-roadmap.md](docs/06-roadmap.md). The compatibility promise from v1.0 on is in [docs/07-compatibility.md](docs/07-compatibility.md) (Japanese). How far Kei meets the conditions for v1.0 today is in [docs/08-v1-readiness.md](docs/08-v1-readiness.md) (Japanese).
 
 - [x] **M0** parsing, type checking, C generation, static single binaries
 - [x] **M1** SMT contract proofs, counterexample diagnostics, contract-derived PBT, certificates
