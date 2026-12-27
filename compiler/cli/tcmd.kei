@@ -850,7 +850,7 @@ struct Harness {
 // function has a result (`run_share`).
 fn run_harness(io: Io, p: gen.CProgram, n: Int, how: HarnessUse) -> Ran {
     // the system's directory for temporary files, as Rust's temp_dir
-    var tmp = os.env(io, "TMPDIR")
+    var tmp = env_text(io, "TMPDIR")
     if tmp == "" {
         tmp = "/tmp"
     }
@@ -1276,7 +1276,7 @@ fn cc_command(io: Io, opt: [Str], target: Str, cpu: Str) -> CcCommand {
     }
     let msvc = contains(target, "msvc")
     var argv = array(0, "")
-    let kcc = os.env(io, "KEI_CC")
+    let kcc = env_text(io, "KEI_CC")
     var zig = ""
     if kcc != "" {
         let ws = words(kcc)
@@ -1488,7 +1488,7 @@ fn file_exists(io: Io, p: Str) -> Bool {
 
 // Whether a program of this name is in a directory of the PATH.
 fn on_path(io: Io, name: Str) -> Bool {
-    let ps = split_on(os.env(io, "PATH"), ':')
+    let ps = split_on(env_text(io, "PATH"), ':')
     var i = 0
     while i < len(ps)
         invariant 0 <= i

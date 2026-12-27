@@ -2366,7 +2366,7 @@ fn suggest_for(io: Io, d: Decls, name: Str, kind: Str, files: [Str], traces: [St
         }
         i = i + 1
     }
-    if os.env(io, "KEI_TRACE") != "" {
+    if env_text(io, "KEI_TRACE") != "" {
         var o = "trace infer " + name + ": " + to_str(len(cands)) + " candidates left after " + to_str(traced_states(traces, name)) + " loop-head states\n"
         var j = 0
         while j < len(cands)

@@ -14,7 +14,7 @@
 //         return json.Obj(m3)
 //     }
 //
-//     fn Config$of_json(v: json.Json, o: json.Options) -> Result<Config, json.JsonError> {
+//     fn Config$of_json(v: json.Json, o: json.Options) -> Result<Config, json.Error> {
 //         let ms = json.members_of(v)?
 //         let f_name: Str = json.field_into(ms, "name", o)?
 //         let f_port: Port = json.field_into(ms, "port", o)?
@@ -161,7 +161,7 @@ fn head_from(p: parse.P, k: Int, name: Str) -> Str {
 }
 
 fn head_into(p: parse.P, k: Int, name: Str) -> Str {
-    return "fn zz_2" + name + params(p, k, ": Json") + "(zz_v: zz_Json, zz_o: zz_Options) -> zz_Result<" + name + params(p, k, "") + ", zz_JsonError> {\n"
+    return "fn zz_2" + name + params(p, k, ": Json") + "(zz_v: zz_Json, zz_o: zz_Options) -> zz_Result<" + name + params(p, k, "") + ", zz_Error> {\n"
 }
 
 fn of_struct(p: parse.P, k: Int, d: parse.Node) -> Str {

@@ -311,7 +311,7 @@ fn with_level(io: Io, root: Str, files: [Str], vouched: [Str], r0: RvReport) -> 
             if cfg.err != "" {
                 return rv_failed("kei.review: " + cfg.err)
             }
-            let lv = review_level(cfg, r, files, vouched, os.env(io, "KEI_REVIEW_LEVEL"))
+            let lv = review_level(cfg, r, files, vouched, env_text(io, "KEI_REVIEW_LEVEL"))
             r.level = lv.level
             r.reasons = lv.reasons
             r.blockers = lv.blockers
@@ -2456,7 +2456,7 @@ fn sym_is(t: lex.Tok, w: Str) -> Bool {
 
 // The kind of approval a changed file needs, or "".
 fn file_approval(f: Str) -> Str {
-    if starts(f, ".github/") || starts(f, ".claude/skills/kei-review-summary/") || f == "kei.review" || f == "tools/approval-status.sh" || f == "tools/assurance.py" || f == "tools/assurance-scope.txt" {
+    if starts(f, ".github/") || starts(f, ".claude/skills/kei-review-summary/") || f == "kei.review" || f == "tools/approval-status.sh" || f == "tools/fit-comment.sh" || f == "tools/assurance.py" || f == "tools/assurance-scope.txt" {
         return "ci"
     }
     // the code that writes the certificates, brings the base's to CI and

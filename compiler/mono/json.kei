@@ -121,7 +121,7 @@ fn lower_json(inout units: [load.Unit], u: Int, from: Int) {
 
 // p with the function that reads the type a, declared at node k of q:
 //
-//   fn type_into<A>(v: Json, o: Options) -> Result<A, JsonError> {
+//   fn type_into<A>(v: Json, o: Options) -> Result<A, Error> {
 //       match from_json<B>(v, o) {
 //           Ok(x) => { if P { return Ok(x) } }
 //           Err(e) => { return Err(e) }
@@ -134,7 +134,7 @@ fn with_type_into(p: parse.P, a: Str, q: parse.P, k: Int) -> parse.P {
         return p
     }
     let b = ty_of(q, d.kids[0])
-    let err = "std/json.JsonError"
+    let err = "std/json.Error"
     let got = "std/core.Result<" + b + "," + err + ">"
     let ret = "std/core.Result<" + a + "," + err + ">"
     var g = Gen2 { nodes: p.nodes, line: 1 }

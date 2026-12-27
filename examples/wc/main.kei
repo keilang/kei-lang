@@ -1,6 +1,7 @@
 // wc: count lines, words and bytes of a file (std/os: args, files, exit codes).
 // Run with: kei build examples/wc -o wc && ./wc README.md
 import "std/os"
+import "std/fs"
 
 struct Counts { lines: Int, words: Int, bytes: Int }
 
@@ -44,13 +45,13 @@ fn main(io: Io) {
         os.eprint(io, "usage: wc FILE\n")
         os.exit(io, 2)
     }
-    match os.read_file(io, argv[0]) {
-        os.Content(text) => {
+    match fs.read(io, argv[0]) {
+        Ok(text) => {
             let c = count(text)
             os.print(io, to_str(c.lines) + " " + to_str(c.words) + " " + to_str(c.bytes) + " " + argv[0] + "\n")
         }
-        os.ReadError(msg) => {
-            os.eprint(io, "wc: " + argv[0] + ": " + msg + "\n")
+        Err(e) => {
+            os.eprint(io, "wc: " + argv[0] + ": " + e.message + "\n")
             os.exit(io, 1)
         }
     }

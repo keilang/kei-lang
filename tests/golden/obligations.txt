@@ -166,10 +166,10 @@ fn Args$of_json
   `$f_depth` satisfies its type 19:1
   field `depth` satisfies its type 19:1
   field `depth` satisfies its type 19:1
-  argument of `std/core.Ok<Args,std/json.JsonError>` satisfies its type 19:1
-  argument of `std/core.Ok<Args,std/json.JsonError>` satisfies its type 19:1
-  argument of `std/core.Ok<Args,std/json.JsonError>` satisfies its type 19:1
-  argument of `std/core.Ok<Args,std/json.JsonError>` satisfies its type 19:1
+  argument of `std/core.Ok<Args,std/json.Error>` satisfies its type 19:1
+  argument of `std/core.Ok<Args,std/json.Error>` satisfies its type 19:1
+  argument of `std/core.Ok<Args,std/json.Error>` satisfies its type 19:1
+  argument of `std/core.Ok<Args,std/json.Error>` satisfies its type 19:1
   return value satisfies its type 19:1
   return value satisfies its type 19:1
   return value satisfies its type 19:1
@@ -1343,180 +1343,180 @@ fn main
 == examples/wc
 fn is_space
 fn count
-  loop invariant on entry 21:26
-  loop invariant on entry 22:30
+  loop invariant on entry 22:26
   loop invariant on entry 23:30
-  loop measure (decreases) is non-negative 24:26
-  string index in bounds 26:18
-  integer overflow 28:27
-  integer overflow 34:27
-  integer overflow 36:15
-  loop invariant preserved 21:26
-  loop invariant preserved 22:30
-  loop invariant preserved 23:30
-  loop measure (decreases) strictly decreases 24:26
-  postcondition 12:15
-  postcondition 12:47
-  postcondition 13:15
-  postcondition 13:47
-  postcondition 14:26
-fn main
-  precondition of `std/os.exit` 45:9
-  array index in bounds 47:32
-  array index in bounds 50:102
-  array index in bounds 53:40
-  precondition of `std/os.exit` 54:13
-== examples/webserver
-fn escape
-  loop invariant on entry 24:26
+  loop invariant on entry 24:30
   loop measure (decreases) is non-negative 25:26
   string index in bounds 27:18
-  byte in range 0..256 37:21
-  integer overflow 39:15
-  loop invariant preserved 24:26
+  integer overflow 29:27
+  integer overflow 35:27
+  integer overflow 37:15
+  loop invariant preserved 22:26
+  loop invariant preserved 23:30
+  loop invariant preserved 24:30
   loop measure (decreases) strictly decreases 25:26
+  postcondition 13:15
+  postcondition 13:47
+  postcondition 14:15
+  postcondition 14:47
+  postcondition 15:26
+fn main
+  precondition of `std/os.exit` 46:9
+  array index in bounds 48:27
+  array index in bounds 51:102
+  array index in bounds 54:40
+  precondition of `std/os.exit` 55:13
+== examples/webserver
+fn escape
+  loop invariant on entry 25:26
+  loop measure (decreases) is non-negative 26:26
+  string index in bounds 28:18
+  byte in range 0..256 38:21
+  integer overflow 40:15
+  loop invariant preserved 25:26
+  loop measure (decreases) strictly decreases 26:26
 fn route
-  argument `status` of `std/http.text` satisfies its type 47:33
-  argument `status` of `std/http.text` satisfies its type 47:33
-  argument `r` of `std/http.with_header` satisfies its type 47:16
-  argument `r` of `std/http.with_header` satisfies its type 47:16
-  argument `r` of `std/http.with_header` satisfies its type 47:16
-  argument `r` of `std/http.with_header` satisfies its type 47:16
-  argument `r` of `std/http.with_header` satisfies its type 47:16
-  argument `r` of `std/http.with_header` satisfies its type 47:16
-  argument `r` of `std/http.with_header` satisfies its type 47:16
-  argument `r` of `std/http.with_header` satisfies its type 47:16
-  argument `r` of `std/http.with_header` satisfies its type 47:16
-  argument `name` of `std/http.with_header` satisfies its type 47:16
-  argument `name` of `std/http.with_header` satisfies its type 47:16
-  argument `name` of `std/http.with_header` satisfies its type 47:16
-  argument `value` of `std/http.with_header` satisfies its type 47:16
-  argument `value` of `std/http.with_header` satisfies its type 47:16
-  argument `value` of `std/http.with_header` satisfies its type 47:16
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  argument `status` of `std/http.html` satisfies its type 50:16
-  argument `status` of `std/http.html` satisfies its type 50:16
-  return value satisfies its type 50:9
-  return value satisfies its type 50:9
-  return value satisfies its type 50:9
-  return value satisfies its type 50:9
-  return value satisfies its type 50:9
-  return value satisfies its type 50:9
-  return value satisfies its type 50:9
-  return value satisfies its type 50:9
-  return value satisfies its type 50:9
-  argument `status` of `std/http.html` satisfies its type 54:16
-  argument `status` of `std/http.html` satisfies its type 54:16
-  return value satisfies its type 54:9
-  return value satisfies its type 54:9
-  return value satisfies its type 54:9
-  return value satisfies its type 54:9
-  return value satisfies its type 54:9
-  return value satisfies its type 54:9
-  return value satisfies its type 54:9
-  return value satisfies its type 54:9
-  return value satisfies its type 54:9
-  argument `status` of `std/http.text` satisfies its type 57:16
-  argument `status` of `std/http.text` satisfies its type 57:16
-  return value satisfies its type 57:9
-  return value satisfies its type 57:9
-  return value satisfies its type 57:9
-  return value satisfies its type 57:9
-  return value satisfies its type 57:9
-  return value satisfies its type 57:9
-  return value satisfies its type 57:9
-  return value satisfies its type 57:9
-  return value satisfies its type 57:9
-  argument `status` of `std/http.json` satisfies its type 60:16
-  argument `status` of `std/http.json` satisfies its type 60:16
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  argument `status` of `std/http.text` satisfies its type 62:12
-  argument `status` of `std/http.text` satisfies its type 62:12
-  return value satisfies its type 62:5
-  return value satisfies its type 62:5
-  return value satisfies its type 62:5
-  return value satisfies its type 62:5
-  return value satisfies its type 62:5
-  return value satisfies its type 62:5
-  return value satisfies its type 62:5
-  return value satisfies its type 62:5
-  return value satisfies its type 62:5
+  argument `status` of `std/http.text` satisfies its type 48:33
+  argument `status` of `std/http.text` satisfies its type 48:33
+  argument `r` of `std/http.with_header` satisfies its type 48:16
+  argument `r` of `std/http.with_header` satisfies its type 48:16
+  argument `r` of `std/http.with_header` satisfies its type 48:16
+  argument `r` of `std/http.with_header` satisfies its type 48:16
+  argument `r` of `std/http.with_header` satisfies its type 48:16
+  argument `r` of `std/http.with_header` satisfies its type 48:16
+  argument `r` of `std/http.with_header` satisfies its type 48:16
+  argument `r` of `std/http.with_header` satisfies its type 48:16
+  argument `r` of `std/http.with_header` satisfies its type 48:16
+  argument `name` of `std/http.with_header` satisfies its type 48:16
+  argument `name` of `std/http.with_header` satisfies its type 48:16
+  argument `name` of `std/http.with_header` satisfies its type 48:16
+  argument `value` of `std/http.with_header` satisfies its type 48:16
+  argument `value` of `std/http.with_header` satisfies its type 48:16
+  argument `value` of `std/http.with_header` satisfies its type 48:16
+  return value satisfies its type 48:9
+  return value satisfies its type 48:9
+  return value satisfies its type 48:9
+  return value satisfies its type 48:9
+  return value satisfies its type 48:9
+  return value satisfies its type 48:9
+  return value satisfies its type 48:9
+  return value satisfies its type 48:9
+  return value satisfies its type 48:9
+  argument `status` of `std/http.html` satisfies its type 51:16
+  argument `status` of `std/http.html` satisfies its type 51:16
+  return value satisfies its type 51:9
+  return value satisfies its type 51:9
+  return value satisfies its type 51:9
+  return value satisfies its type 51:9
+  return value satisfies its type 51:9
+  return value satisfies its type 51:9
+  return value satisfies its type 51:9
+  return value satisfies its type 51:9
+  return value satisfies its type 51:9
+  argument `status` of `std/http.html` satisfies its type 55:16
+  argument `status` of `std/http.html` satisfies its type 55:16
+  return value satisfies its type 55:9
+  return value satisfies its type 55:9
+  return value satisfies its type 55:9
+  return value satisfies its type 55:9
+  return value satisfies its type 55:9
+  return value satisfies its type 55:9
+  return value satisfies its type 55:9
+  return value satisfies its type 55:9
+  return value satisfies its type 55:9
+  argument `status` of `std/http.text` satisfies its type 58:16
+  argument `status` of `std/http.text` satisfies its type 58:16
+  return value satisfies its type 58:9
+  return value satisfies its type 58:9
+  return value satisfies its type 58:9
+  return value satisfies its type 58:9
+  return value satisfies its type 58:9
+  return value satisfies its type 58:9
+  return value satisfies its type 58:9
+  return value satisfies its type 58:9
+  return value satisfies its type 58:9
+  argument `status` of `std/http.json` satisfies its type 61:16
+  argument `status` of `std/http.json` satisfies its type 61:16
+  return value satisfies its type 61:9
+  return value satisfies its type 61:9
+  return value satisfies its type 61:9
+  return value satisfies its type 61:9
+  return value satisfies its type 61:9
+  return value satisfies its type 61:9
+  return value satisfies its type 61:9
+  return value satisfies its type 61:9
+  return value satisfies its type 61:9
+  argument `status` of `std/http.text` satisfies its type 63:12
+  argument `status` of `std/http.text` satisfies its type 63:12
+  return value satisfies its type 63:5
+  return value satisfies its type 63:5
+  return value satisfies its type 63:5
+  return value satisfies its type 63:5
+  return value satisfies its type 63:5
+  return value satisfies its type 63:5
+  return value satisfies its type 63:5
+  return value satisfies its type 63:5
+  return value satisfies its type 63:5
 fn handle
-  substring bounds 69:30
-  return value satisfies its type 70:9
-  return value satisfies its type 70:9
-  return value satisfies its type 70:9
-  return value satisfies its type 70:9
-  return value satisfies its type 70:9
-  return value satisfies its type 70:9
-  return value satisfies its type 70:9
-  return value satisfies its type 70:9
-  return value satisfies its type 70:9
-  return value satisfies its type 72:5
-  return value satisfies its type 72:5
-  return value satisfies its type 72:5
-  return value satisfies its type 72:5
-  return value satisfies its type 72:5
-  return value satisfies its type 72:5
-  return value satisfies its type 72:5
-  return value satisfies its type 72:5
-  return value satisfies its type 72:5
+  substring bounds 70:30
+  return value satisfies its type 71:9
+  return value satisfies its type 71:9
+  return value satisfies its type 71:9
+  return value satisfies its type 71:9
+  return value satisfies its type 71:9
+  return value satisfies its type 71:9
+  return value satisfies its type 71:9
+  return value satisfies its type 71:9
+  return value satisfies its type 71:9
+  return value satisfies its type 73:5
+  return value satisfies its type 73:5
+  return value satisfies its type 73:5
+  return value satisfies its type 73:5
+  return value satisfies its type 73:5
+  return value satisfies its type 73:5
+  return value satisfies its type 73:5
+  return value satisfies its type 73:5
+  return value satisfies its type 73:5
 fn session
-  argument `resp` of `std/http.send` satisfies its type 85:28
-  argument `resp` of `std/http.send` satisfies its type 85:28
-  argument `resp` of `std/http.send` satisfies its type 85:28
-  argument `resp` of `std/http.send` satisfies its type 85:28
-  argument `resp` of `std/http.send` satisfies its type 85:28
-  argument `resp` of `std/http.send` satisfies its type 85:28
-  argument `resp` of `std/http.send` satisfies its type 85:28
-  argument `resp` of `std/http.send` satisfies its type 85:28
-  argument `resp` of `std/http.send` satisfies its type 85:28
+  argument `resp` of `std/http.send` satisfies its type 86:28
+  argument `resp` of `std/http.send` satisfies its type 86:28
+  argument `resp` of `std/http.send` satisfies its type 86:28
+  argument `resp` of `std/http.send` satisfies its type 86:28
+  argument `resp` of `std/http.send` satisfies its type 86:28
+  argument `resp` of `std/http.send` satisfies its type 86:28
+  argument `resp` of `std/http.send` satisfies its type 86:28
+  argument `resp` of `std/http.send` satisfies its type 86:28
+  argument `resp` of `std/http.send` satisfies its type 86:28
 fn port_arg
-  array index in bounds 96:28
-  array index in bounds 96:46
-  postcondition 93:15
-  postcondition 93:35
-  array index in bounds 101:14
-  loop invariant on entry 103:66
-  loop measure (decreases) is non-negative 104:26
-  string index in bounds 106:13
-  string index in bounds 106:27
-  postcondition 93:15
-  postcondition 93:35
-  integer overflow 109:15
-  string index in bounds 109:24
-  integer overflow 109:28
-  integer overflow 109:20
+  array index in bounds 97:28
+  array index in bounds 97:46
+  postcondition 94:15
+  postcondition 94:35
+  array index in bounds 102:14
+  loop invariant on entry 104:66
+  loop measure (decreases) is non-negative 105:26
+  string index in bounds 107:13
+  string index in bounds 107:27
+  postcondition 94:15
+  postcondition 94:35
   integer overflow 110:15
-  loop invariant preserved 103:66
-  loop measure (decreases) strictly decreases 104:26
-  postcondition 93:15
-  postcondition 93:35
-  postcondition 93:15
-  postcondition 93:35
+  string index in bounds 110:24
+  integer overflow 110:28
+  integer overflow 110:20
+  integer overflow 111:15
+  loop invariant preserved 104:66
+  loop measure (decreases) strictly decreases 105:26
+  postcondition 94:15
+  postcondition 94:35
+  postcondition 94:15
+  postcondition 94:35
 fn read_text
 fn main
-  precondition of `port_arg` 126:40
-  precondition of `std/http.defaults` 126:15
-  precondition of `port_arg` 127:13
-  array index in bounds 134:43
-  array index in bounds 134:64
-  precondition of `std/os.exit` 138:17
-  precondition of `std/http.listen` 142:15
-  precondition of `std/os.exit` 161:9
+  precondition of `port_arg` 127:40
+  precondition of `std/http.defaults` 127:15
+  precondition of `port_arg` 128:13
+  array index in bounds 135:43
+  array index in bounds 135:64
+  precondition of `std/os.exit` 139:17
+  precondition of `std/http.listen` 143:15
+  precondition of `std/os.exit` 162:9

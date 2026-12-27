@@ -619,11 +619,11 @@ pub fn git(io: Io, args: [Str], dir: Str) -> Run {
 }
 
 pub fn kei_home(io: Io) -> Str {
-    let h = os.env(io, "KEI_HOME")
+    let h = env_text(io, "KEI_HOME")
     if h != "" {
         return h
     }
-    var home = os.env(io, "HOME")
+    var home = env_text(io, "HOME")
     if home == "" {
         home = "."
     }
@@ -631,7 +631,7 @@ pub fn kei_home(io: Io) -> Str {
 }
 
 fn git_url(io: Io, module: Str) -> Str {
-    var base = os.env(io, "KEI_GIT_BASE")
+    var base = env_text(io, "KEI_GIT_BASE")
     if base == "" {
         base = "https://"
     }

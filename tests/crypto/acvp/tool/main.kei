@@ -11,7 +11,7 @@ fn bytes(h: Str) -> Str {
     if h == "-" {
         return ""
     }
-    return core.ok_or(encoding.hex_decode(h), "")
+    return core.unwrap_or(core.ok(encoding.hex_decode(h)), "")
 }
 
 fn digest(s: Str) -> Str {

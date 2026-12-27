@@ -82,7 +82,7 @@ fn verify(io: Io, certs: [x509.Cert], host: Str, now: Str, roots: Str) {
         os.print(io, "usage: verify HOST NOW ROOTS\n")
         return
     }
-    let nr = core.ok_or(n, 0)
+    let nr = core.unwrap_or(core.ok(n), 0)
     if nr < 0 || nr > len(certs) {
         os.print(io, "bad root count\n")
         return
@@ -102,7 +102,7 @@ fn verify(io: Io, certs: [x509.Cert], host: Str, now: Str, roots: Str) {
         }
         i = i + 1
     }
-    match x509.verify(chain, roots_, host, core.ok_or(t, 0)) {
+    match x509.verify(chain, roots_, host, core.unwrap_or(core.ok(t), 0)) {
         Ok(d) => { os.print(io, "verified " + to_str(d) + "\n") }
         Err(e) => { os.print(io, "refused " + e + "\n") }
     }

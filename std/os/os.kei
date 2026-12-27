@@ -1,20 +1,9 @@
-// std/os: files, standard streams, command-line arguments and exit codes.
+// std/os: standard streams, command-line arguments, the environment, other
+// programs and exit codes. Files are in std/fs.
 // Every function needs a capability (`Fs`, `Console`, `Env` or `Proc`, all of
 // which `Io` can be passed for), so effects show in signatures (ADR 0029).
 // These functions are implemented by the Kei runtime; their contracts are
 // part of the trusted base listed by `kei cert`.
-
-// The outcome of reading a file.
-pub enum ReadResult {
-    Content(Str),
-    ReadError(Str),
-}
-
-// Reads a whole file. Errors carry the operating system's message.
-pub extern fn read_file(fs: Fs, path: Str) -> ReadResult
-
-// Writes (creates or truncates) a file. Returns false on failure.
-pub extern fn write_file(fs: Fs, path: Str, data: Str) -> Bool
 
 // Reads all of standard input.
 pub extern fn read_stdin(con: Console) -> Str
@@ -42,16 +31,6 @@ pub extern fn args(vars: Env) -> [Str]
 // Ends the program with an exit status.
 pub extern fn exit(proc: Proc, code: Int) -> Never
     requires 0 <= code && code <= 255
-
-// The entries of a directory.
-pub enum DirResult {
-    Entries([Str]),
-    DirError(Str),
-}
-
-// Lists a directory, sorted by name, without `.` and `..`; names of
-// subdirectories end with `/`.
-pub extern fn list_dir(fs: Fs, path: Str) -> DirResult
 
 // The absolute form of a path with symbolic links resolved, or "" if it
 // does not exist.
@@ -199,5 +178,12 @@ extern fn sys_child_stop(proc: Proc, id: Int) -> Int
 // gives them.
 pub extern fn environ(vars: Env) -> [Str]
 
-// The value of an environment variable, or "" if it is not set.
-pub extern fn env(vars: Env, name: Str) -> Str
+// The value of an environment variable, or `None` if it is not set.
+pub fn env(vars: Env, name: Str) -> Option<Str> {
+    for v in environ(vars) {
+        if len(name) < len(v) && v[len(name)] == '=' && substr(v, 0, len(name)) == name {
+            return Some(substr(v, len(name) + 1, len(v)))
+        }
+    }
+    return None
+}

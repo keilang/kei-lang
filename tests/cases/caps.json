@@ -1,7 +1,7 @@
 [
   {"name": "narrow capabilities are proved and run", "args": ["run", "tests/caps/ok.kei", "--strict"], "exit": 0, "stdout": "hello, kei\nhello, clock\n42\n0\n"},
   {"name": "narrow capabilities are listed in the certificate", "args": ["cert", "tests/caps/ok.kei", "--strict"], "exit": 0, "json": {"functions": {"$all": [{"$some": {"name": "greet", "capabilities": ["Console"]}}, {"$some": {"name": "stamp", "capabilities": ["Clock", "Console"]}}, {"$some": {"name": "twice", "capabilities": []}}, {"$some": {"name": "main", "capabilities": ["Io"]}}]}}},
-  {"name": "misused capabilities are reported: err1", "sh": "exec $KEI check tests/caps/err1.kei 2>&1", "exit": 1, "stdout_has": ["error[K0209]", "`std/os.write_file` needs the capability `Fs`, but `Console` was passed"]},
+  {"name": "misused capabilities are reported: err1", "sh": "exec $KEI check tests/caps/err1.kei 2>&1", "exit": 1, "stdout_has": ["error[K0209]", "`std/fs.write` needs the capability `Fs`, but `Console` was passed"]},
   {"name": "misused capabilities are reported: err2", "sh": "exec $KEI check tests/caps/err2.kei 2>&1", "exit": 1, "stdout_has": ["error[K0209]", "`wide` needs the capability `Io`, but `Console` was passed"]},
   {"name": "misused capabilities are reported: err3", "sh": "exec $KEI check tests/caps/err3.kei 2>&1", "exit": 1, "stdout_has": ["error[K0201]", "unknown variable `io`"]},
   {"name": "misused capabilities are reported: err4", "sh": "exec $KEI check tests/caps/err4.kei 2>&1", "exit": 1, "stdout_has": ["error[K0202]", "`Net` cannot be stored in data"]},

@@ -106,7 +106,7 @@ pub fn explore_all(io: Io, path: Str, units: [load.Unit], b: Bounds) -> Explored
     if e.err != "" {
         return explored_err(e.err)
     }
-    var tmp = os.env(io, "TMPDIR")
+    var tmp = env_text(io, "TMPDIR")
     if tmp == "" {
         tmp = "/tmp"
     }

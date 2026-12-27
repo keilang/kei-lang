@@ -4453,17 +4453,6 @@ fn extern_name(name: Str) -> Str {
     return after_last(kei_ident(name), ".")
 }
 
-// The payload of the variant v of the package that declares the extern
-// function `name` (a C identifier).
-fn extern_payload(name: Str, v: Str) -> Str {
-    let whole = kei_ident(name)
-    let short = after_last(whole, ".")
-    if len(short) > len(whole) {
-        return ""
-    }
-    return payload(c_ident(substr(whole, 0, len(whole) - len(short)) + v), 0)
-}
-
 fn extern_impl(g: Cg, f: FDecl, cname: Str) -> Str {
     let short = extern_name(f.name)
     let head = cty(g.prog, f.ret) + " " + cname + f.name + "(" + params_c(g.prog, f) + ")"
@@ -4489,14 +4478,7 @@ fn extern_impl(g: Cg, f: FDecl, cname: Str) -> Str {
     if f.ret == "()" {
         body = "{ kei_x_" + short + "(" + args + "); }"
     }
-    if short == "read_file" {
-        let failed = "return (" + rt + "){ .tag = 1, ." + extern_payload(f.name, "ReadError") + " = kei_str_lit("
-        body = "{ char *p = kei_name(v_path); FILE *fp = fopen(p, \"rb\"); free(p);\nif (!fp) " + failed
-            + "strerror(errno), (int64_t)strlen(strerror(errno))) };\nkei_arr *a = kei_read_all(fp); fclose(fp);\nif (!a) " + failed
-            + "\"read error\", 10) };\nreturn (" + rt + "){ .tag = 0, ." + extern_payload(f.name, "Content") + " = a }; }"
-    } else if short == "write_file" {
-        body = "{ char *p = kei_name(v_path); FILE *fp = fopen(p, \"wb\"); free(p); if (!fp) return false;\nbool ok = fwrite(v_data->data, 1, (size_t)v_data->len, fp) == (size_t)v_data->len; return fclose(fp) == 0 && ok; }"
-    } else if short == "read_stdin" {
+    if short == "read_stdin" {
         body = "{ kei_arr *a = kei_read_all(stdin); return a ? a : kei_str_lit(\"\", 0); }"
     } else if short == "print" {
         body = "{ fwrite(v_s->data, 1, (size_t)v_s->len, stdout); }"
@@ -4506,15 +4488,10 @@ fn extern_impl(g: Cg, f: FDecl, cname: Str) -> Str {
         body = "{ int n = kei_argc > 1 ? kei_argc - 1 : 0; kei_arr *a = kei_arr_alloc(n, sizeof(kei_arr *), 0);\nfor (int i = 0; i < n; i++) ((kei_arr **)a->data)[i] = kei_str_lit(kei_argv[i + 1], (int64_t)strlen(kei_argv[i + 1]));\nreturn a; }"
     } else if short == "exit" {
         body = "{ fflush(stdout); exit((int)v_code); }"
-    } else if short == "list_dir" {
-        body = "{ kei_arr *a = kei_list_dir(v_path);\nif (!a) return (" + rt + "){ .tag = 1, ." + extern_payload(f.name, "DirError")
-            + " = kei_str_lit(strerror(errno), (int64_t)strlen(strerror(errno))) };\nreturn (" + rt + "){ .tag = 0, ." + extern_payload(f.name, "Entries") + " = a }; }"
     } else if short == "real_path" {
         body = "{ return kei_real_path(v_path); }"
     } else if short == "run" {
         body = "{ return kei_run(v_argv); }"
-    } else if short == "env" {
-        body = "{ return kei_getenv(v_name); }"
     }
     // the capability parameters have no run-time use
     var unused = ""
@@ -4861,9 +4838,7 @@ fn needs(prog: Prog, reach: [Bool]) -> Needs
                 if has_prefix(short, "crypto_mldsa") {
                     need.mldsa = true
                 }
-            } else if short == "read_file" || short == "write_file" || short == "read_stdin"
-                || short == "list_dir" || short == "real_path" || short == "run" || short == "env" || short == "environ"
-            {
+            } else if short == "read_stdin" || short == "real_path" || short == "run" || short == "environ" {
                 need.os = true
             } else if has_prefix(short, "fs_") || has_prefix(short, "time_") || has_prefix(short, "rand_") || short == "crypto_random" {
                 // std/fs, std/time, std/rand and the random bytes of

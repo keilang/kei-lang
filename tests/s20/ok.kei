@@ -35,7 +35,7 @@ fn same(r: Result<Int, Int>) -> Bool
 }
 
 fn apply(op: Int, a: F64, b: F64) -> Result<F64, Bad> {
-    return core.some_or(match op {
+    return core.ok_or(match op {
         '+' => math.checked_add_f64(a, b),
         '-' => math.checked_sub_f64(a, b),
         '*' => math.checked_mul_f64(a, b),

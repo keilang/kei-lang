@@ -103,7 +103,7 @@ pub fn cert_cmd(io: Io, args: [Str]) -> Int {
     var a = cert_args(args)
     if a.proofs != "" && len(a.paths) == 1 {
         a.path = a.paths[0]
-        let o = opened(io, a.path, Setup { z3: z3_path(io), timeout: a.timeout, salt_v: "", salt_f: "", version: "", only: commas(os.env(io, "KEI_ONLY")), lock: true })
+        let o = opened(io, a.path, Setup { z3: z3_path(io), timeout: a.timeout, salt_v: "", salt_f: "", version: "", only: commas(env_text(io, "KEI_ONLY")), lock: true })
         return certify(io, a, o, handed_proofs(io, a.proofs, o.pkg))
     }
     // without reading the cache; the proofs are recorded in it, so a
@@ -401,7 +401,7 @@ fn evidence(io: Io, a: CertArgs, f: Front, g: Prog, tab: index.Index, pk: Pkg, t
     // Each kind of evidence is its own function: in one function, the
     // verifier would follow every combination of their branches.
     let pf = cert_proofs(io, a, files, pk, texts)
-    let targets = verify.spec_fns(f.units, commas(os.env(io, "KEI_ONLY")))
+    let targets = verify.spec_fns(f.units, commas(env_text(io, "KEI_ONLY")))
     let probe_argv = server_argv(pf.argv, probe_timeout(a.timeout))
     // whether each contract decides what a caller can observe (ADR 0053),
     // and which extern contracts no result can meet (ADR 0055)
@@ -1724,9 +1724,7 @@ fn after_dot(n: Str) -> Str {
 // extern of std" in tests/cases/v27.json runs what this text says and checks
 // that the program calls the extern.
 fn model_test(name: Str) -> Str {
-    if starts(name, "std/fs.") || name == "std/os.read_file" || name == "std/os.write_file"
-        || name == "std/os.list_dir" || name == "std/os.real_path"
-    {
+    if starts(name, "std/fs.") || name == "std/os.real_path" {
         return "tested(20000, 1) by tests/externs/files of kei"
     }
     if starts(name, "std/net.") {

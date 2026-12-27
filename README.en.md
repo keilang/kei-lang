@@ -513,6 +513,7 @@ The detailed plan to v1.0 (tracks, dependencies and completion criteria, in Japa
 - [x] **V33** functions with several statements can be passed to `arrays.map(xs, f)` or `core.map_err(r, f)` and proved: a call in the code has the value that a contract means by the same call
 - [x] **D19** errors for easy mistakes say what to write (`f64_from(n)` for `to_f64(n)`, `fs.Dir` for `Dir`, the type at the `let` for `cli.parse<Args>(..)`)
 - [x] **D20** errors met while using the released version say what to write (a missing `,` between `match` arms, `with { a: v }`, `io.fs`); a `capability` in use is no longer called unused
+- [x] **S21** clearer names in std before v1.0: `core.ok_or` makes an `Option` a `Result`, `os.env` gives an `Option<Str>`, and files are only in `std/fs`; an old name is an error that says what to write
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D18** a forgotten `import` is named in the error and `kei fix` adds it; a call written as a method, `xs.len()`, becomes `len(xs)`

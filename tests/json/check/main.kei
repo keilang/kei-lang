@@ -4,11 +4,12 @@
 // compared. Driven by tests/cases/stdlib.json over JSONTestSuite.
 import "std/json"
 import "std/os"
+import "std/fs"
 
 fn check(io: Io, path: Str, roundtrip: Bool) {
-    let r = os.read_file(io, path)
+    let r = fs.read(io, path)
     match r {
-        os.Content(text) => {
+        Ok(text) => {
             let v = json.parse(text)
             match v {
                 Ok(x) => {
@@ -23,8 +24,8 @@ fn check(io: Io, path: Str, roundtrip: Bool) {
                 }
             }
         }
-        os.ReadError(why) => {
-            os.print(io, "error " + path + " " + why + "\n")
+        Err(why) => {
+            os.print(io, "error " + path + " " + why.message + "\n")
         }
     }
 }

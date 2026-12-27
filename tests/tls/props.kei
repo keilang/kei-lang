@@ -14,7 +14,7 @@ fn hex(s: Str) -> Str {
 }
 
 fn bytes(h: Str) -> Str {
-    return core.ok_or(encoding.hex_decode(h), "")
+    return core.unwrap_or(core.ok(encoding.hex_decode(h)), "")
 }
 
 fn th(s: Str) -> Str

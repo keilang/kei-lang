@@ -1099,7 +1099,7 @@ fn auto_hint(msg: Str) -> Str {
     return "package " + q(pkg) + " has no exported " + q(substr(quoted, dot + 1, len(quoted))) + "; only `pub` declarations are visible to importers"
 }
 
-// A call of a function that Kei removed (compiler/migrate, ADR 0075),
+// A use of a function or type that Kei removed (compiler/migrate, ADR 0075),
 // written `name` or `alias.name`: K0201 names the replacement, which
 // `kei fix` writes. False when `name` was not removed.
 fn removed_call(inout c: Ck, k: Int, name: Str) -> Bool {
@@ -1666,7 +1666,10 @@ fn named_type(inout c: Ck, t: Str, k: Int, fuel: Int)
                 return
             }
             let shown = as_written(c, t)
-            err(&c, "K0201", k, "unknown type " + q(shown))
+            let gone = removed_call(&c, k, shown)
+            if !gone {
+                err(&c, "K0201", k, "unknown type " + q(shown))
+            }
         } else if generic_arity(c.prog, t) > 0 {
             errh(&c, "K0219", k, q(t) + " is generic and needs type arguments", "write e.g. `" + t + "<Int>`")
         }
@@ -1681,7 +1684,10 @@ fn named_type(inout c: Ck, t: Str, k: Int, fuel: Int)
                 return
             }
             let shown = as_written(c, h)
-            err(&c, "K0201", k, "unknown type " + q(shown))
+            let gone = removed_call(&c, k, shown)
+            if !gone {
+                err(&c, "K0201", k, "unknown type " + q(shown))
+            }
         } else {
             err(&c, "K0219", k, q(h) + " is not generic and takes no type arguments")
         }
@@ -3637,8 +3643,18 @@ fn mismatch(inout c: Ck, k: Int, want: Str, got: Str) {
         errh(&c, "K0202", k, "expected " + want + ", found " + got,
             "a U64 is a bit pattern, not an Int: convert with `u64_from`/`u64_to_int`, compare with `<` and `<=` (unsigned), compute with `wrapping_add`, `bit_xor`, `rotr`, ...")
     } else {
-        err(&c, "K0202", k, "expected " + want + ", found " + got)
+        errh(&c, "K0202", k, "expected " + want + ", found " + got, option_hint(c, want, got))
     }
+}
+
+// What to write where a value of type want is expected and one that may be
+// missing is given, or "".
+fn option_hint(c: Ck, want: Str, got: Str) -> Str {
+    let args = mono.targs(got)
+    if mono.head(got) != "std/core.Option" || len(args) != 1 || !compatible(c, want, args[0]) {
+        return ""
+    }
+    return "the value may be missing: `core.unwrap_or(x, d)` is the value or `d`, and `match` tells `Some(v)` from `None`"
 }
 
 // The enum that the scrutinee's type names, or "" (an error is reported).
@@ -4325,8 +4341,9 @@ fn expr_bin(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
         } else if simple && has_u64(c.prog, ta) != has_u64(c.prog, tb) {
             errh(&c, "K0202", k, "cannot compare " + ta + " with " + tb, "a U64 is a bit pattern, not an Int: compare with `u64_from(n)`, or convert with `u64_to_int(x)`")
         } else if !compatible(c, ta, tb) || !simple {
+            let missing = option_hint(c, tb, ta)
             errh(&c, "K0202", k, "cannot compare " + ta + " with " + tb,
-                "in code `==` works on Int, F64, Bool, Str and U64 (in contracts on every type); compare arrays element-wise with `forall`, enums with `is`")
+                if missing != "" { missing } else { "in code `==` works on Int, F64, Bool, Str and U64 (in contracts on every type); compare arrays element-wise with `forall`, enums with `is`" })
         }
     }
     return out
@@ -5407,6 +5424,37 @@ fn held_type(c: Ck, tps: [Str], pt: Str, a: Str, r: Int, t: Str) -> Str {
     return if 0 <= r && r < len(own) && own[r] != "" && base(c.prog, own[r]) == t { own[r] } else { t }
 }
 
+// Whether an argument that should say what a type parameter is has another
+// type than the function takes, such as a `Result` for an `Option<T>`. Says so.
+fn other_type(inout c: Ck, f: FDecl, binds: [Str], args: [Int], md: Int, g: Int) -> Bool
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    let open = unbound(f.tps, binds)
+    var shown: [Str] = []
+    for tp in f.tps {
+        shown = push(shown, type_param(tp))
+    }
+    var i = 0
+    while i < len(f.params) && i < len(args)
+        invariant 0 <= i
+        decreases len(f.params) - i
+    {
+        let pt = f.params[i].ty
+        if mono.has_args(pt) && !is_fn_type(pt) && !is_array(pt) && mono.mentions_any(pt, open) {
+            let t = base(c.prog, probe(&c, args[i], md, g))
+            if t != "" && mono.head(t) != mono.head(pt) {
+                let both = mono.head(pt) == "std/core.Option" && mono.head(t) == "std/core.Result"
+                errh(&c, "K0202", args[i], "argument " + q(f.params[i].name) + ": expected " + mono.subst(show_type(pt), f.tps, shown) + ", found " + show_type(t),
+                    if both { "`core.ok(r)` is the value of a `Result` as an `Option`, and `core.unwrap_or(core.ok(r), d)` that value or `d`" } else { "" })
+                return true
+            }
+        }
+        i = i + 1
+    }
+    return false
+}
+
 fn all_bound(inout c: Ck, k: Int, tps: [Str], binds: [Str], what: Str) -> Bool {
     let ub = unbound(tps, binds)
     if len(ub) == 0 {
@@ -5656,6 +5704,10 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
     var f = c.prog.fns[fi]
     if len(f.tps) > 0 {
         let binds = infer(&c, f.tps, param_types(f), args, f.ret, want, args_first, md, g)
+        let misfit = other_type(&c, f, binds, args, md, g)
+        if misfit {
+            return ""
+        }
         let ok = all_bound(&c, k, f.tps, binds, q(name))
         if !ok {
             return ""
@@ -5899,7 +5951,7 @@ fn call_json(inout c: Ck, k: Int, name: Str, args: [Int], want: Str, md: Int, g:
         record(&c, k, name + "<" + t + ">")
         return if c.pkg == "" { "Json" } else { "std/json.Json" }
     }
-    // `Result<T, JsonError>` or `Schema<T>`
+    // `Result<T, Error>` or `Schema<T>`
     let xs = mono.targs(want)
     if len(xs) > 0 {
         record(&c, k, name + "<" + xs[0] + ">")
@@ -6385,7 +6437,7 @@ fn call_arg(inout c: Ck, f: FDecl, i: Int, args: [Int], md: Int, ok_step: Bool, 
             errr(&c, "K0241", "public_place", a, "argument " + q(p.name) + " of " + q(short_name(f.name)) + " is public (" + show_type(p.ty) + "), but a secret value (" + t + ") was passed",
                 "pass a public value, or give the parameter the type `Secret<" + mono.public_type(p.ty) + ">`; " + declassify_hint())
         } else {
-            err(&c, "K0202", a, "argument " + q(p.name) + ": expected " + show_type(p.ty) + ", found " + show_type(t))
+            errh(&c, "K0202", a, "argument " + q(p.name) + ": expected " + show_type(p.ty) + ", found " + show_type(t), option_hint(c, p.ty, t))
         }
     }
 }

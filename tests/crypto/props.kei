@@ -14,7 +14,7 @@ fn hex_eq(s: Str, want: Str) -> Bool {
 
 fn bytes(h: Str) -> Str {
     let r = encoding.hex_decode(h)
-    return core.ok_or(r, "")
+    return core.unwrap_or(core.ok(r), "")
 }
 
 fn bump_byte(s: Str, i: Int) -> Str

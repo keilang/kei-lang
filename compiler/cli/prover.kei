@@ -980,7 +980,7 @@ fn solver_version(io: Io, z3: Str) -> Str {
 }
 
 fn env_on(io: Io, name: Str) -> Bool {
-    let v = os.env(io, name)
+    let v = env_text(io, name)
     return v != "" && v != "0"
 }
 
@@ -1180,7 +1180,7 @@ fn prove_all(io: Io, pa: ProveArgs, lock: Bool) -> Proved {
     let salt_f = pa.salt_f
     let paths = pa.paths
     var z3 = z3_path(io)
-    let only = commas(os.env(io, "KEI_ONLY"))
+    let only = commas(env_text(io, "KEI_ONLY"))
     let version = solver_version(io, z3)
     // the cache, unless it is off or the solver cannot be run
     var dir = ""

@@ -14,7 +14,7 @@ fn main(io: Io) {
         os.exit(io, 2)
         return
     }
-    match x509.parse(core.ok_or(encoding.hex_decode(a[1]), "")) {
+    match x509.parse(core.unwrap_or(core.ok(encoding.hex_decode(a[1])), "")) {
         Err(why) => {
             os.eprint(io, "root: " + why + "\n")
             os.exit(io, 2)

@@ -241,12 +241,12 @@ fn step(io: Io, root: Str, es: [Entry], inout d: Dice) -> Step {
         p = "a\0b"
     }
     let full = root + "/" + p
-    let what = roll(&d, 14)
+    let what = roll(&d, 11)
     let k = find(es, p)
     let there = k >= 0
     let e = if there { es[k] } else { Entry { path: p, dir: false, data: "" } }
     let at = at_entry(es, p)
-    if what <= 2 {
+    if what <= 1 {
         let some = bytes(&d, 40)
         let long = roll(&d, 40)
         let data = if long == 0 { copies(some, 3000) } else { some }
@@ -255,16 +255,13 @@ fn step(io: Io, root: Str, es: [Entry], inout d: Dice) -> Step {
         if what == 0 {
             return Step { es: next, did: "fs.write " + p, ok: agrees(fs.write(io, full, data), len(data), may) }
         }
-        if what == 1 {
-            return Step { es: next, did: "fs.append " + p, ok: agrees(fs.append(io, full, data), len(data), may) }
-        }
-        return Step { es: next, did: "os.write_file " + p, ok: os.write_file(io, full, data) == (len(may) == 0) }
+        return Step { es: next, did: "fs.append " + p, ok: agrees(fs.append(io, full, data), len(data), may) }
     }
-    if what == 3 {
+    if what == 2 {
         let may = if there && e.dir { [fs.IsDir] } else { at }
         return Step { es: es, did: "fs.read " + p, ok: agrees(fs.read(io, full), e.data, may) }
     }
-    if what == 4 {
+    if what == 3 {
         let may = if there && e.dir { [fs.IsDir] } else { at }
         let from = roll(&d, len(e.data) + 3)
         let more = roll(&d, 100)
@@ -274,14 +271,7 @@ fn step(io: Io, root: Str, es: [Entry], inout d: Dice) -> Step {
         let did = "fs.read_at " + p + " " + to_str(from) + " " + to_str(n)
         return Step { es: es, did: did, ok: agrees(fs.read_at(io, full, from, n), substr(e.data, lo, hi), may) }
     }
-    if what == 5 {
-        let ok = match os.read_file(io, full) {
-            os.Content(s) => there && !e.dir && s == e.data,
-            os.ReadError(m) => (!there || e.dir) && len(m) > 0,
-        }
-        return Step { es: es, did: "os.read_file " + p, ok: ok }
-    }
-    if what == 6 {
+    if what == 4 {
         let ok = match fs.stat(io, full) {
             Ok(i) => there && 0 <= i.mode && i.mode < 4096 && i.mtime > 1500000000
                 && (if e.dir { i.kind == fs.Dir } else { i.kind == fs.File && i.size == len(e.data) }),
@@ -289,38 +279,31 @@ fn step(io: Io, root: Str, es: [Entry], inout d: Dice) -> Step {
         }
         return Step { es: es, did: "fs.stat " + p, ok: ok }
     }
-    if what == 7 || what == 8 {
+    if what == 5 || what == 6 {
         let way = on_the_way(es, p)
         let may = if len(way) == 0 && there { [fs.Exists] } else { way }
         let next = if len(may) == 0 { push(es, Entry { path: p, dir: true, data: "" }) } else { es }
         return Step { es: next, did: "fs.mkdir " + p, ok: agrees(fs.mkdir(io, full), full, may) }
     }
-    if what == 9 {
+    if what == 7 {
         let may = if there && e.dir && has_entries(es, p) { [fs.NotEmpty, fs.Exists] } else { at }
         let next = if len(may) == 0 { without(es, p) } else { es }
         return Step { es: next, did: "fs.remove " + p, ok: agrees(fs.remove(io, full), full, may) }
     }
-    if what == 10 {
+    if what == 8 {
         let q = some_path(&d)
         let may = renaming(es, p, q)
         let next = if len(may) == 0 { renamed(es, p, q) } else { es }
         let to = root + "/" + q
         return Step { es: next, did: "fs.rename " + p + " " + q, ok: agrees(fs.rename(io, full, to), to, may) }
     }
-    if what == 11 {
+    if what == 9 {
         let may = if there && !e.dir { [fs.NotDir] } else { at }
         let ok = match fs.list(io, full) {
             Ok(ns) => len(may) == 0 && strings.join(ns, " ") == names_in(es, p),
             Err(x) => among(may, x.kind),
         }
         return Step { es: es, did: "fs.list " + p, ok: ok }
-    }
-    if what == 12 {
-        let ok = match os.list_dir(io, full) {
-            os.Entries(ns) => there && e.dir && strings.join(ns, " ") == names_in(es, p),
-            os.DirError(m) => (!there || !e.dir) && len(m) > 0,
-        }
-        return Step { es: es, did: "os.list_dir " + p, ok: ok }
     }
     let real = os.real_path(io, full)
     return Step { es: es, did: "os.real_path " + p, ok: real == (if there { os.real_path(io, root) + "/" + p } else { "" }) }

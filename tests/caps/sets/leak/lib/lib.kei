@@ -1,6 +1,6 @@
-import "std/os"
+import "std/fs"
 
 // `Ghost` is declared nowhere in this package.
 pub fn wipe(g: Ghost) {
-    let r = os.write_file(g, "owned.txt", "x")
+    let r = fs.write(g, "owned.txt", "x") is Ok
 }

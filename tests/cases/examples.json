@@ -34,7 +34,7 @@
   {"name": "strings example runs", "args": ["run", "examples/strings.kei"], "exit": 0, "stdout": "hello, kei\n6\nhello\ntrue\n42!\n"},
   {"name": "strings example passes property tests", "args": ["test", "examples/strings.kei", "-n", "300"], "exit": 0},
   {"name": "wc reads files, takes arguments and sets exit codes",
-   "sh": "set -e\n$KEI build examples/wc -o $T/wc >/dev/null\nprintf 'hello world\\nfoo  bar baz\\n' > $T/in.txt\n$T/wc $T/in.txt | sed \"s|$T|T|\"\nset +e\n$T/wc /definitely/missing 2>$T/err; echo \"missing: $?\"\nhead -c 25 $T/err; echo\n$T/wc 2>/dev/null; echo \"no arguments: $?\"\n$KEI cert examples/wc | grep -c '\"std/os.read_file\"'",
+   "sh": "set -e\n$KEI build examples/wc -o $T/wc >/dev/null\nprintf 'hello world\\nfoo  bar baz\\n' > $T/in.txt\n$T/wc $T/in.txt | sed \"s|$T|T|\"\nset +e\n$T/wc /definitely/missing 2>$T/err; echo \"missing: $?\"\nhead -c 25 $T/err; echo\n$T/wc 2>/dev/null; echo \"no arguments: $?\"\n$KEI cert examples/wc | grep -c '\"std/fs.fs_read\"'",
    "exit": 0, "stdout": "2 5 25 T/in.txt\nmissing: 1\nwc: /definitely/missing: \nno arguments: 2\n1\n"},
   {"name": "reference counting frees everything: tests/rc/stress.kei", "args": ["run", "tests/rc/stress.kei"], "env": {"KEI_CC": "cc -DKEI_TRACK_ALLOC"}, "exit": 0, "stderr_has": ["kei-alloc: live=0"]},
   {"name": "reference counting frees everything: tests/rc/stress.kei --no-verify", "args": ["run", "tests/rc/stress.kei", "--no-verify"], "env": {"KEI_CC": "cc -DKEI_TRACK_ALLOC"}, "exit": 0, "stderr_has": ["kei-alloc: live=0"]},

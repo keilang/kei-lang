@@ -480,13 +480,14 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           sh tools/approval-status.sh "$GITHUB_REPOSITORY" "$PR" "$HEAD_SHA" "$RUNNER_TEMP/review.md"
-          { echo '<!-- kei-review -->'; cat "$RUNNER_TEMP/review.md"; } > "$RUNNER_TEMP/comment.md"
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          { echo '<!-- kei-review -->'; sh tools/fit-comment.sh "$RUNNER_TEMP/review.md" "$run"; } > "$RUNNER_TEMP/comment.md"
           api="repos/$GITHUB_REPOSITORY/issues/$PR/comments"
           id=$(gh api "$api?per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- kei-review -->")))][0].id // empty')
           if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null || true
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
           else
-            gh api "$api" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null || true
+            gh api "$api" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
           fi
 
   # roadmap D5: the release archive (kei with its Z3 and Zig) installs with

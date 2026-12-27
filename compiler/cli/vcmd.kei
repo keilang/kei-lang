@@ -105,7 +105,7 @@ pub fn verify_cmd(io: Io, args: [Str]) -> Int {
         }
         p = p + 1
     }
-    if os.env(io, "KEI_TRACE") != "" {
+    if env_text(io, "KEI_TRACE") != "" {
         os.eprint(io, "trace verify: " + to_str(len(pr.pkgs)) + " packages, " + to_str(here) + " reported by keifront\n")
     }
     return code

@@ -16,8 +16,8 @@
  },
  {
   "name": "a file name with a NUL byte is not cut there",
-  "sh": "cat > \"$T/a.kei\" <<'E'\nimport \"std/os\"\n\nfn main(io: Io) {\n    let dir = os.env(io, \"T\")\n    println(io, to_str(os.write_file(io, dir + \"/x\\0y\", \"data\")))\n    println(io, to_str(os.write_file(io, dir + \"/z\", \"data\")))\n    match os.read_file(io, dir + \"/z\\0y\") {\n        os.Content(s) => { println(io, s) }\n        os.ReadError(m) => { println(io, \"no such file\") }\n    }\n    println(io, os.env(io, \"T\\0\") + \".\")\n}\nE\nT=$T \"$KEI\" run \"$T/a.kei\"\ntest ! -e \"$T/x\"",
+  "sh": "cat > \"$T/a.kei\" <<'E'\nimport \"std/fs\"\nimport \"std/os\"\n\nfn main(io: Io) {\n    match os.env(io, \"T\") {\n        Some(dir) => {\n            println(io, fs.write(io, dir + \"/x\\0y\", \"data\") is Ok)\n            println(io, fs.write(io, dir + \"/z\", \"data\") is Ok)\n            println(io, fs.read(io, dir + \"/z\\0y\") is Ok)\n        }\n        None => {}\n    }\n    println(io, os.env(io, \"T\\0\") is Some)\n}\nE\nT=$T \"$KEI\" run \"$T/a.kei\"\ntest ! -e \"$T/x\"",
   "exit": 0,
-  "stdout": "false\ntrue\nno such file\n.\n"
+  "stdout": "false\ntrue\nfalse\nfalse\n"
  }
 ]

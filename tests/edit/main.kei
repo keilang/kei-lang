@@ -2,6 +2,7 @@
 // of tests/cases that change a source file. It fails when FILE has no FROM.
 
 import "std/os"
+import "std/fs"
 import "std/strings"
 
 fn main(io: Io) {
@@ -11,11 +12,11 @@ fn main(io: Io) {
         os.exit(io, 2)
         return
     }
-    match os.read_file(io, argv[0]) {
-        os.Content(text) => {
+    match fs.read(io, argv[0]) {
+        Ok(text) => {
             match strings.cut(text, argv[1]) {
                 Some(c) => {
-                    if !os.write_file(io, argv[0], c.before + argv[2] + c.after) {
+                    if fs.write(io, argv[0], c.before + argv[2] + c.after) is Err {
                         os.eprint(io, "edit: cannot write " + argv[0] + "\n")
                         os.exit(io, 1)
                     }
@@ -26,8 +27,8 @@ fn main(io: Io) {
                 }
             }
         }
-        os.ReadError(e) => {
-            os.eprint(io, "edit: cannot read " + argv[0] + ": " + e + "\n")
+        Err(e) => {
+            os.eprint(io, "edit: cannot read " + argv[0] + ": " + e.message + "\n")
             os.exit(io, 1)
         }
     }

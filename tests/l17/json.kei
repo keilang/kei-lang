@@ -3,7 +3,7 @@ import "std/json"
 
 struct Table: Json { name: Str, rows: [[Int]], names: [[Str]] }
 
-pub fn decode(s: Str) -> Result<Table, json.JsonError> {
+pub fn decode(s: Str) -> Result<Table, json.Error> {
     let t: Table = json.decode(s)?
     return Ok(t)
 }

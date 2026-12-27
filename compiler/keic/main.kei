@@ -14,6 +14,17 @@ import "github.com/keilang/kei-lang/compiler/check"
 import "github.com/keilang/kei-lang/compiler/mono"
 import "github.com/keilang/kei-lang/compiler/gen"
 
+// The value of an environment variable, or "" if it is not set.
+fn env_text(io: Io, name: Str) -> Str {
+    let start = name + "="
+    for v in os.environ(io) {
+        if len(start) <= len(v) && substr(v, 0, len(start)) == start {
+            return substr(v, len(start), len(v))
+        }
+    }
+    return ""
+}
+
 fn usage(io: Io) {
     os.eprint(io, "usage: keic [--trusted] [-o OUT] PATH\n")
     os.exit(io, 2)
@@ -148,7 +159,7 @@ fn main(io: Io) {
                 return
             }
             let flags = ["-O2", "-s", "-std=gnu11", "-fwrapv", "-ffp-contract=off", "-w", "-o", out, c_path]
-            let cc = words(os.env(io, "KEI_CC"))
+            let cc = words(env_text(io, "KEI_CC"))
             var status = 0
             if len(cc) > 0 {
                 status = os.run(io, concat(cc, flags))

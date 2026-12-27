@@ -270,7 +270,7 @@ pub fn stability_cmd(io: Io, args: [Str]) -> Int {
         }
     }
     // the keys as `cache-keys` writes them
-    let st = Setup { z3: z3, timeout: a.timeout, salt_v: "V", salt_f: "F", version: "Z", only: commas(os.env(io, "KEI_ONLY")), lock: true }
+    let st = Setup { z3: z3, timeout: a.timeout, salt_v: "V", salt_f: "F", version: "Z", only: commas(env_text(io, "KEI_ONLY")), lock: true }
     let pkgs = packages(io, a.paths, st, a.cores)
     var ok = true
     var p = 0
@@ -1062,7 +1062,7 @@ pub fn spec_check_cmd(io: Io, args: [Str]) -> Int {
         }
         k = k + 1
     }
-    let only = commas(os.env(io, "KEI_ONLY"))
+    let only = commas(env_text(io, "KEI_ONLY"))
     let fns = append_fns(verify.spec_fns(f.units, only), verify.spec_examples(f.units, only))
     let rs = spec_reports(io, server_argv(pk.argv, probe_timeout(timeout)), fns, v.reps, cores)
     let missing = rs.missing

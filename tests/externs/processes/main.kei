@@ -85,7 +85,10 @@ fn copy(io: Io, args: [Str]) {
             }
         }
     } else if what == "env" {
-        os.print(io, os.env(io, args[1]))
+        os.print(io, match os.env(io, args[1]) {
+            Some(v) => "is " + v,
+            None => "is not set",
+        })
     } else if what == "environ" {
         for v in os.environ(io) {
             os.print(io, to_str(len(v)) + ":" + v)
@@ -241,7 +244,7 @@ fn once(io: Io, me: Str, inout d: Dice) -> Step {
         let none = os.run_io(io, ["env", "KEI_V=" + v, me, "env", "KEI_W"], "")
         let all = os.run_io(io, ["env", "-i", "KEI_V=" + v, "KEI_W=", me, "environ"], "")
         let listed = to_str(len(v) + 6) + ":KEI_V=" + v + "6:KEI_W="
-        let one = gave(o, 0, v) && gave(none, 0, "") && os.env(io, "KEI_V\0") == ""
+        let one = gave(o, 0, "is " + v) && gave(none, 0, "is not set") && os.env(io, "KEI_V\0") is None
         return Step { did: "env and environ", ok: one && gave(all, 0, listed) }
     }
     if what == 8 {

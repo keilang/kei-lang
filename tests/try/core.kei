@@ -11,7 +11,7 @@ fn parse_digit(c: Int) -> Result<Int, Str>
 }
 
 fn main(io: Io) {
-    println(io, core.ok_or(parse_digit('7'), -1))
+    println(io, core.unwrap_or(core.ok(parse_digit('7')), -1))
     let r = parse_digit('x')
     match r {
         Ok(v) => { println(io, v) }
@@ -19,6 +19,6 @@ fn main(io: Io) {
     }
     let o: Option<Int> = None
     println(io, core.unwrap_or(o, 42))
-    let back = core.some_or(core.ok(parse_digit('3')), "lost")
-    println(io, core.ok_or(back, -1))
+    let back = core.ok_or(core.ok(parse_digit('3')), "lost")
+    println(io, core.unwrap_or(core.ok(back), -1))
 }

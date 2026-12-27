@@ -44,12 +44,12 @@ struct Item: Json {
 }
 
 // `Config` holds: the type of `port` is part of what was read
-fn load(text: Str) -> Result<Port, json.JsonError> {
+fn load(text: Str) -> Result<Port, json.Error> {
     let c: Config = json.decode(text)?
     return Ok(c.port)
 }
 
-fn width(text: Str) -> Result<Int, json.JsonError>
+fn width(text: Str) -> Result<Int, json.Error>
     ensures match result { Ok(n) => n >= 0, Err(_) => true }
 {
     let s: Span = json.decode(text)?
@@ -60,7 +60,7 @@ fn width(text: Str) -> Result<Int, json.JsonError>
 }
 
 // text read as a T and written again
-fn again<T: Json>(io: Io, x: Result<T, json.JsonError>) {
+fn again<T: Json>(io: Io, x: Result<T, json.Error>) {
     match x {
         Ok(v) => {
             match json.encode(v) {
@@ -79,12 +79,12 @@ fn again<T: Json>(io: Io, x: Result<T, json.JsonError>) {
 }
 
 fn config(io: Io, text: Str) {
-    let r: Result<Config, json.JsonError> = json.decode(text)
+    let r: Result<Config, json.Error> = json.decode(text)
     again(io, r)
 }
 
 fn shapes(io: Io, text: Str) {
-    let r: Result<Page<Shape>, json.JsonError> = json.decode(text)
+    let r: Result<Page<Shape>, json.Error> = json.decode(text)
     again(io, r)
 }
 
@@ -102,16 +102,16 @@ fn main(io: Io) {
     shapes(io, "{\"items\":[\"dot\"]}")
     shapes(io, "{\"items\":[{\"Rect\":[1]}]}")
     shapes(io, "{\"items\":[{\"Rect\":[1,\"\"]}],\"next\":null}")
-    let spans: Result<[Span], json.JsonError> = json.decode("[{\"lo\":1,\"hi\":2},{\"lo\":3,\"hi\":2}]")
+    let spans: Result<[Span], json.Error> = json.decode("[{\"lo\":1,\"hi\":2},{\"lo\":3,\"hi\":2}]")
     again(io, spans)
-    let items: Result<[Item], json.JsonError> = json.decode("[{\"type\":\"a\",\"size\":2}]")
+    let items: Result<[Item], json.Error> = json.decode("[{\"type\":\"a\",\"size\":2}]")
     again(io, items)
     // an unknown key is passed over, or refused when asked to
     var o = json.defaults()
-    let loose: Result<Item, json.JsonError> = json.decode_with("{\"type\":\"a\",\"siz\":1,\"size\":2}", o)
+    let loose: Result<Item, json.Error> = json.decode_with("{\"type\":\"a\",\"siz\":1,\"size\":2}", o)
     again(io, loose)
     o.unknown_keys = false
-    let strict: Result<Item, json.JsonError> = json.decode_with("{\"type\":\"a\",\"siz\":1,\"size\":2}", o)
+    let strict: Result<Item, json.Error> = json.decode_with("{\"type\":\"a\",\"siz\":1,\"size\":2}", o)
     again(io, strict)
     match load("{\"port\":99999}") {
         Ok(p) => {
@@ -129,8 +129,8 @@ fn main(io: Io) {
             println(io, json.describe(e))
         }
     }
-    let ns: Result<[Int], json.JsonError> = json.decode("[1,2.5]")
+    let ns: Result<[Int], json.Error> = json.decode("[1,2.5]")
     again(io, ns)
-    let big: Result<[Int], json.JsonError> = json.decode("[9223372036854775807,9223372036854775808]")
+    let big: Result<[Int], json.Error> = json.decode("[9223372036854775807,9223372036854775808]")
     again(io, big)
 }

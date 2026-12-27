@@ -669,11 +669,20 @@ fn removed_fix(d: load.Diag, ls: [Str], l: Int) -> Option<Fix>
     }
 }
 
-// The edits for one call of `shown` on line l (0-based), which the
+// The edits for one use of `shown` on line l (0-based), which the
 // diagnostic places at column `col`.
 fn call_fix(r: migrate.Removed, shown: Str, imps: [Imp], line: Str, l: Int, col: Int) -> Option<Fix>
     requires len(line) <= big() && small(l)
 {
+    if len(shown) > big() {
+        return None
+    }
+    if !r.call {
+        return match migrate.rewrite(r, [], alias_of(imps, r.needs)) {
+            Some(to) => some_edits("write `" + to + "`", replace_all(line, l + 1, col, shown, to)),
+            None => None,
+        }
+    }
     let cs = chars(line)
     let head = shown + "("
     var start = -1
@@ -692,7 +701,7 @@ fn call_fix(r: migrate.Removed, shown: Str, imps: [Imp], line: Str, l: Int, col:
             k = k + 1
         }
     }
-    if start < 0 || start >= len(cs) || len(shown) > big() {
+    if start < 0 || start >= len(cs) {
         return None
     }
     let open = start + width(shown)
