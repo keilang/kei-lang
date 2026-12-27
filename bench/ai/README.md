@@ -86,6 +86,7 @@ The tasks in `apps/` describe a program and what it must withstand:
 | `02-fetch` | a bulk downloader with a limit, timeouts, retries and cancellation |
 | `03-kv` | a key-value store in one file that survives `kill -9` |
 | `04-ray` | a ray tracer that writes PNG files and uses all processors |
+| `05-bill` | invoices, shares and compound interest, exact to the last unit |
 
 The text (`task.md`) names no language, so the same task can be given in Kei,
 Go and Rust: a task that fails only in Kei shows what Kei lacks. An answer is
@@ -105,11 +106,14 @@ bench/ai/apps.py selftest                       # five minutes
 `selftest` checks the tests as well: the references in `ref/` pass, and each
 mistake in `wrong.json`, made in a reference, fails the tests it names. Run it
 after a change to a task and, with a quiet machine, before a measurement. It
-needs Go and Rust; CI runs only the Kei reference of `03-kv`.
+needs Go and Rust; CI runs only the Kei reference of `03-kv`, without the
+tests marked `@heavy` (`APPS_LIGHT=1`), which fail on a busy machine.
 
-The answers of a model run as programs with the rights of whoever starts
-them. Run them on a machine or in a container that holds nothing else. The
-design is in [ADR 0188](../../docs/adr/0188-ai-benchmark-for-whole-programs.md)
+The answers of a model run as programs, and `check` lets a model run any
+program it likes, a shell too. On macOS they run in a sandbox: they read
+neither the references nor your files, write only in the directory of the
+test and reach only the machine itself. On Linux there is no sandbox yet, so
+use a machine or a container that holds nothing else. The design is in [ADR 0188](../../docs/adr/0188-ai-benchmark-for-whole-programs.md)
 (Japanese).
 
 ## Running models
@@ -117,7 +121,8 @@ design is in [ADR 0188](../../docs/adr/0188-ai-benchmark-for-whole-programs.md)
 `run.py` gives tasks to models through the Claude Code CLI, which must be
 signed in. A model gets the prompt, `kei spec` and one tool, `check`, which
 proves and tests a complete file a limited number of times. It has no shell
-and no files, so it cannot look at a reference.
+and no files, so it cannot look at a reference; what its programs in `apps/`
+can reach is [above](#writing-a-whole-program).
 
 ```bash
 bench/ai/run.py run OUT --models claude-opus-5-5,claude-opus-5-6

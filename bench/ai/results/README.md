@@ -25,12 +25,35 @@ its messages shows here.
 | v1.0.0 | [2026-12-27](2026-12-27-v1.0.0.tsv) | claude-opus-5-6 | medium | `tasks/` | 50/50 (100%) | 50/50 (100%) | 765 |
 | v1.0.0 | [2026-12-27](2026-12-27-v1.0.0.tsv) | claude-opus-5-6 | medium | `hard/` | 32/32 (100%) | 27/32 (84%) | 3,775 |
 | v1.0.0 | [2026-12-27](2026-12-27-v1.0.0.tsv) | claude-opus-5-6 | medium | `upkeep/` | 13/13 (100%) | 12/13 (92%) | 1,985 |
+| v1.0.1+3f716de-dirty | [2026-12-27](2026-12-27-v1.0.1-apps.tsv) | claude-opus-5-6 | medium | `apps/` | 4/4 (100%) | 3/4 (75%) | 30,480 |
+| v1.0.1+3f716de-dirty | [2026-12-27](2026-12-27-v1.0.1-apps.tsv) | claude-opus-5-6 | medium | `apps/` in Go | 4/4 (100%) | 4/4 (100%) | 10,064 |
 <!-- /history -->
 
 A task counts once, however often it was run: three passes in four runs count
 as 0.75. The set of tasks may grow between two lines, and one run of a task is
 one throw of a die. Look at the runs, not at the table alone, before you call
 a small change a change.
+
+## Kei 1.0.1, whole programs
+
+27 December 2026, with kei built from `3f716de`, whose compiler and standard
+library are those of the release, on a Mac mini in normal use. `-dirty` in the
+table is the sandbox for the answers, which was then only in the copy that ran
+this. Claude Opus 5.6 at effort `medium` wrote the first four programs of
+`apps/` once in Kei and once in Go
+([`2026-12-27-v1.0.1-apps.tsv`](2026-12-27-v1.0.1-apps.tsv)).
+
+- **All 8 passed**, with all 47 tests in either language. So these four tasks
+  do not show anything that Kei cannot do, nor do they tell the languages
+  apart by who passes.
+- **Kei takes more work**: 121,921 output tokens against 40,258, 18 minutes
+  against 5, and $4.45 against $1.18 at the prices of the API, which includes
+  reading `kei spec`. With one run of each task these are rough numbers.
+- **One first answer in Kei failed**: `01-bank` wrote `Pending` for
+  `net.Pending`. The message named the fix, and the next answer passed.
+- **`02-fetch` passed on its first check.** The four checks after it that
+  failed were experiments: the model used `check` to run programs that
+  measure connections and memory.
 
 ## Kei 1.0.0
 

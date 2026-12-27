@@ -1,0 +1,147 @@
+[
+ {
+  "what": "the tax is worked out for each item",
+  "from": "main.go",
+  "replace": [
+   [
+    "\tb.sums[key].Add(b.sums[key], cost)",
+    "\tb.sums[key].Add(b.sums[key], cost.Mul(divide(cost, power(20-b.places), b.mode), power(20-b.places)))"
+   ]
+  ],
+  "fails": [
+   "tax_once_for_each_rate"
+  ]
+ },
+ {
+  "what": "the tax comes from the rounded sum",
+  "from": "main.go",
+  "replace": [
+   [
+    "new(big.Int).Mul(b.sums[r], big.NewInt(r))",
+    "new(big.Int).Mul(new(big.Int).Mul(net, power(20-b.places)), big.NewInt(r))"
+   ]
+  ],
+  "fails": [
+   "tax_once_for_each_rate"
+  ]
+ },
+ {
+  "what": "half-even rounds every half up",
+  "from": "main.go",
+  "replace": [
+   [
+    "half == 0 && q.Bit(0) == 1",
+    "half == 0"
+   ]
+  ],
+  "fails": [
+   "halves"
+  ]
+ },
+ {
+  "what": "negative amounts are rounded down, not towards zero",
+  "from": "main.go",
+  "replace": [
+   [
+    "\treturn q\n}\n\nfunc amount",
+    "\tif a.Sign() < 0 && r.Sign() != 0 {\n\t\tq.Sub(q, one)\n\t}\n\treturn q\n}\n\nfunc amount"
+   ]
+  ],
+  "fails": [
+   "halves"
+  ]
+ },
+ {
+  "what": "costs are cut to 128 bits",
+  "from": "main.go",
+  "replace": [
+   [
+    "\tb.sums[key].Add(b.sums[key], cost)",
+    "\tb.sums[key].Add(b.sums[key], cost.Rem(cost, new(big.Int).Lsh(one, 127)))"
+   ]
+  ],
+  "fails": [
+   "numbers_of_every_size",
+   "a_hair_from_a_half"
+  ]
+ },
+ {
+  "what": "costs are kept as floating-point numbers",
+  "from": "main.go",
+  "replace": [
+   [
+    "\tb.sums[key].Add(b.sums[key], cost)",
+    "\tf, _ := new(big.Float).SetInt(cost).Float64()\n\tnew(big.Float).SetFloat64(f).Int(cost)\n\tb.sums[key].Add(b.sums[key], cost)"
+   ]
+  ],
+  "fails": [
+   "numbers_of_every_size",
+   "a_hair_from_a_half"
+  ]
+ },
+ {
+  "what": "the balance is kept in 64 bits",
+  "from": "main.go",
+  "replace": [
+   [
+    "\t\tbalance.Add(balance, divide(",
+    "\t\tbalance.SetInt64(balance.Int64()).Add(balance, divide("
+   ]
+  ],
+  "fails": [
+   "savings_without_limit"
+  ]
+ },
+ {
+  "what": "the interest is always rounded down",
+  "from": "main.go",
+  "replace": [
+   [
+    "big.NewInt(1_200_000_000), args[1]))",
+    "big.NewInt(1_200_000_000), \"down\"))"
+   ]
+  ],
+  "fails": [
+   "savings"
+  ]
+ },
+ {
+  "what": "what is left over goes to the first shares",
+  "from": "main.go",
+  "replace": [
+   [
+    "return lost[order[i]].Cmp(lost[order[j]]) > 0",
+    "return false"
+   ]
+  ],
+  "fails": [
+   "shares"
+  ]
+ },
+ {
+  "what": "what is left over goes to the last of equals",
+  "from": "main.go",
+  "replace": [
+   [
+    "lost[order[i]].Cmp(lost[order[j]]) > 0",
+    "lost[order[i]].Cmp(lost[order[j]]) > 0 || lost[order[i]].Cmp(lost[order[j]]) == 0 && order[i] > order[j]"
+   ]
+  ],
+  "fails": [
+   "shares"
+  ]
+ },
+ {
+  "what": "results are written before a bad line is found",
+  "from": "main.go",
+  "replace": [
+   [
+    "\t\tif !ok {\n\t\t\tbad()",
+    "\t\tif !ok {\n\t\t\tos.Stdout.WriteString(out.String())\n\t\t\tbad()"
+   ]
+  ],
+  "fails": [
+   "rejected_files"
+  ]
+ }
+]

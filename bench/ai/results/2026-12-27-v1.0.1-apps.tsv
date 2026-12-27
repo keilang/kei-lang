@@ -1,0 +1,9 @@
+kei	effort	path	rep	model	pass	first	checks	late	output_tokens	thinking_tokens	api_seconds	seconds	kei_seconds	cost_usd	language
+v1.0.1+3f716de-dirty	medium	apps/01-bank	1	claude-opus-5-6	True	True	+	False	6058	2339	47.4	48.7	0.5	0.1802	go
+v1.0.1+3f716de-dirty	medium	apps/01-bank	1	claude-opus-5-6	True	False	-+	False	30582	12266	234.0	237.7	2.7	1.3373	kei
+v1.0.1+3f716de-dirty	medium	apps/02-fetch	1	claude-opus-5-6	True	True	+	False	13217	6896	110.0	112.1	1.2	0.3807	go
+v1.0.1+3f716de-dirty	medium	apps/02-fetch	1	claude-opus-5-6	True	True	+----+	False	38086	16303	300.2	386.2	85.1	1.3037	kei
+v1.0.1+3f716de-dirty	medium	apps/03-kv	1	claude-opus-5-6	True	True	+	False	10954	5426	86.7	88.1	0.5	0.3189	go
+v1.0.1+3f716de-dirty	medium	apps/03-kv	1	claude-opus-5-6	True	True	++	False	27309	12090	210.5	214.6	3.3	0.9324	kei
+v1.0.1+3f716de-dirty	medium	apps/04-ray	1	claude-opus-5-6	True	True	+	False	10029	3167	73.5	74.8	0.6	0.2972	go
+v1.0.1+3f716de-dirty	medium	apps/04-ray	1	claude-opus-5-6	True	True	+	False	25944	15021	210.2	244.6	33.7	0.8768	kei

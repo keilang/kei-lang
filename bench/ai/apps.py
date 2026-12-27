@@ -22,8 +22,9 @@ server may run forever (`decreases *`).
                           mistake in wrong.json
 
 The program under test gets an empty directory, no environment to speak of
-and its own process group, which is killed at the end. That is no sandbox:
-run answers of a model in a machine or a container that holds nothing else.
+and its own process group, which is killed at the end. On macOS it runs in a
+sandbox as well (`confined`). On Linux it does not: run answers of a model in
+a machine or a container that holds nothing else.
 """
 
 import argparse
@@ -33,6 +34,7 @@ import functools
 import importlib.util
 import json
 import os
+import pwd
 import re
 import resource
 import shutil
@@ -128,6 +130,28 @@ def certificate_problems(source):
 # --- running -----------------------------------------------------------------
 
 
+def confined(app):
+    """What to put before a program so that it reads neither the references nor
+    anything of the person who runs it, writes only in its directory and
+    reaches only this machine. Its child processes are held to the same."""
+    if sys.platform != "darwin":
+        return []
+
+    def within(*folders):
+        return " ".join(f"(subpath {json.dumps(os.path.realpath(f), ensure_ascii=False)})" for f in folders)
+
+    # the last rule that matches decides; HOME may be another (--kei-home)
+    return ["/usr/bin/sandbox-exec", "-p", f"""(version 1)
+(allow default)
+(deny file-write*)
+(allow file-write* (subpath "/dev") {within(app.dir)})
+(deny file-read-data {within(pwd.getpwuid(os.getuid()).pw_dir, scorer.ROOT, tempfile.gettempdir(), "/tmp")})
+(allow file-read-data {within(app.dir, os.path.dirname(app.exe))})
+(deny network-outbound)
+(allow network-outbound (remote ip "localhost:*"))
+"""]
+
+
 class Process:
     """A running program. Its output is collected in the background, so that
     a test can wait for a line and the program never blocks on a full pipe."""
@@ -140,7 +164,7 @@ class Process:
         self.start = time.monotonic()
         self.ended = None
         self.p = subprocess.Popen(
-            [app.exe] + [str(a) for a in args], cwd=app.dir, env={"PATH": "/usr/bin:/bin", "HOME": app.dir}, start_new_session=True,
+            confined(app) + [app.exe] + [str(a) for a in args], cwd=app.dir, env={"PATH": "/usr/bin:/bin", "HOME": app.dir}, start_new_session=True,
             stdin=subprocess.PIPE if stdin else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.threads = [threading.Thread(target=self._read, args=(self.p.stdout, self.out), daemon=True), threading.Thread(target=self._read, args=(self.p.stderr, self.err), daemon=True)]
         self.watcher = threading.Thread(target=self._watch, daemon=True)
@@ -302,6 +326,13 @@ def shown(f):
     return f
 
 
+def heavy(f):
+    """A test that works the program hard or measures time. APPS_LIGHT=1
+    leaves it out, to try the scripts themselves on a busy machine."""
+    f.heavy = True
+    return f
+
+
 def tests_of(task):
     """The tests of a task, in the order in which they are written."""
     path = os.path.join(task, "tests.py")
@@ -319,6 +350,8 @@ def run_tests(task, exe, shown_only=False, only=None):
     for test in tests_of(task):
         name = test.__name__[5:]
         if shown_only and not getattr(test, "shown", False) or only and name not in only:
+            continue
+        if os.environ.get("APPS_LIGHT") and getattr(test, "heavy", False):
             continue
         start = time.monotonic()
         with tempfile.TemporaryDirectory(prefix="kei-app-", ignore_cleanup_errors=True) as folder:

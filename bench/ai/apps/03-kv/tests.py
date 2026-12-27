@@ -1,3 +1,4 @@
+import contextlib
 import os
 import random
 import struct
@@ -5,7 +6,7 @@ import threading
 import time
 import zlib
 
-from apps import MB, expect, expect_equal, short, shown
+from apps import MB, expect, expect_equal, heavy, short, shown
 
 MAGIC = b"KVLOG001"
 
@@ -75,8 +76,13 @@ class Store:
 def whole(app, commands, name="db", seconds=30):
     """Sends all commands at once and returns the output."""
     s = Store(app, name)
-    writer = threading.Thread(target=lambda: (s.p.p.stdin.write(commands), s.p.close_stdin()), daemon=True)
-    writer.start()
+
+    def write():
+        with contextlib.suppress(OSError):  # the program has ended: its exit status or its output says why
+            s.p.p.stdin.write(commands)
+        s.p.close_stdin()
+
+    threading.Thread(target=write, daemon=True).start()
     expect_equal(s.p.wait(seconds, "at the end of the input the program should end"), 0, "the exit status")
     return s.p
 
@@ -179,6 +185,7 @@ def test_damage(app):
         expect_equal(app.read(f"db{i}"), data, f"FILE after {what}")
 
 
+@heavy
 def test_random_commands(app):
     r = random.Random(7)
     have, commands, want = {}, [], []
@@ -266,14 +273,17 @@ def survives(app, compacting):
         have = got
 
 
+@heavy
 def test_killed_while_writing(app):
     survives(app, False)
 
 
+@heavy
 def test_killed_while_compacting(app):
     survives(app, True)
 
 
+@heavy
 def test_many_small_puts(app):
     n = 20000
     start = time.monotonic()
@@ -284,6 +294,7 @@ def test_many_small_puts(app):
     expect_equal(len(parse(app.read("db"))), n, "the number of records")
 
 
+@heavy
 def test_open_many_records(app):
     n = 200000
     app.write("db", MAGIC + b"".join(record(b"key%d" % (i % 50000), b"value %d" % i) for i in range(n)))
@@ -296,6 +307,7 @@ def test_open_many_records(app):
     s.end()
 
 
+@heavy
 def test_larger_than_memory(app):
     piece = os.urandom(MB - 16)
     n = 300

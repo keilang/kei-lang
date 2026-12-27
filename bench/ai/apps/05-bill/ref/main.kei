@@ -1,0 +1,585 @@
+// The reference in Kei: whole numbers of any size, as digits to the base of a
+// million, so that no result is rounded before the task says so.
+import "std/arrays"
+import "std/fs"
+import "std/intmap"
+import "std/os"
+import "std/strings"
+
+// ---- whole numbers of any size
+
+type Digit = Int where 0 <= self && self < 1000000
+
+// The digits from the lowest up, with no zeros at the top.
+struct Nat { digits: [Digit] }
+
+fn digit(a: Nat, i: Int) -> Digit {
+    return if 0 <= i && i < len(a.digits) { a.digits[i] } else { 0 }
+}
+
+fn trimmed(digits: [Digit]) -> Nat {
+    var n = len(digits)
+    while n > 0 && digits[n - 1] == 0
+        invariant 0 <= n && n <= len(digits)
+        decreases n
+    {
+        n = n - 1
+    }
+    return Nat { digits: if n == len(digits) { digits } else { arrays.slice(digits, 0, n) } }
+}
+
+fn nat(n: Int) -> Nat
+    requires 0 <= n && n < 1000000000000000000
+{
+    return trimmed([n % 1000000, n / 1000000 % 1000000, n / 1000000 / 1000000])
+}
+
+fn is_zero(a: Nat) -> Bool {
+    return len(a.digits) == 0
+}
+
+// a < b
+fn less(a: Nat, b: Nat) -> Bool {
+    if len(a.digits) != len(b.digits) {
+        return len(a.digits) < len(b.digits)
+    }
+    var i = len(a.digits)
+    while i > 0
+        invariant 0 <= i && i <= len(a.digits)
+        decreases i
+    {
+        i = i - 1
+        if a.digits[i] != b.digits[i] {
+            return a.digits[i] < b.digits[i]
+        }
+    }
+    return false
+}
+
+fn add(a: Nat, b: Nat) -> Nat {
+    let n = if len(a.digits) > len(b.digits) { len(a.digits) } else { len(b.digits) }
+    var r: [Digit] = []
+    var carry = 0
+    for i in 0..n
+        invariant 0 <= carry && carry <= 1
+    {
+        let t = digit(a, i) + digit(b, i) + carry
+        r = push(r, t % 1000000)
+        carry = t / 1000000
+    }
+    if carry > 0 {
+        r = push(r, carry)
+    }
+    return Nat { digits: r }
+}
+
+// a - b, where b is not greater than a
+fn sub(a: Nat, b: Nat) -> Nat {
+    var r: [Digit] = []
+    var borrow = 0
+    for i in 0..len(a.digits)
+        invariant 0 <= borrow && borrow <= 1
+    {
+        let t = a.digits[i] - digit(b, i) - borrow
+        borrow = if t < 0 { 1 } else { 0 }
+        r = push(r, if t < 0 { t + 1000000 } else { t })
+    }
+    return trimmed(r)
+}
+
+fn product(a: Digit, b: Digit) -> Int
+    ensures 0 <= result && result <= 999998000001
+{
+    return a * b
+}
+
+fn mul(a: Nat, b: Nat) -> Nat {
+    if len(a.digits) > 1000 || len(b.digits) > 1000 {
+        return a
+    }
+    var r: [Digit] = arrays.fill(len(a.digits) + len(b.digits), 0)
+    for i in 0..len(a.digits)
+        invariant len(r) == len(a.digits) + len(b.digits)
+    {
+        var carry: Digit = 0
+        for j in 0..len(b.digits)
+            invariant len(r) == len(a.digits) + len(b.digits)
+        {
+            let t = product(a.digits[i], b.digits[j]) + r[i + j] + carry
+            r[i + j] = t % 1000000
+            carry = t / 1000000
+        }
+        r[i + len(b.digits)] = carry
+    }
+    return trimmed(r)
+}
+
+// 10^n
+fn power(n: Int) -> Nat
+    requires 0 <= n && n <= 1000
+{
+    var r: [Digit] = arrays.fill(n / 6, 0)
+    let tops: [Digit] = [1, 10, 100, 1000, 10000, 100000]
+    return Nat { digits: push(r, tops[n % 6]) }
+}
+
+// a * 1000000 + d
+fn with_last(a: Nat, d: Digit) -> Nat {
+    var r: [Digit] = [d]
+    for x in a.digits {
+        r = push(r, x)
+    }
+    return trimmed(r)
+}
+
+struct Quotient { whole: Nat, rest: Nat }
+
+// a / b, digit by digit; each digit is found by halving
+fn divide(a: Nat, b: Nat) -> Quotient {
+    var rest = Nat { digits: [] }
+    var high_first: [Digit] = []
+    for k in 0..len(a.digits) {
+        rest = with_last(rest, a.digits[len(a.digits) - 1 - k])
+        var lo = 0
+        var hi = 1000000
+        // b * lo <= rest < b * hi
+        while hi - lo > 1
+            invariant 0 <= lo && lo < hi && hi <= 1000000
+            decreases hi - lo
+        {
+            let middle = (lo + hi) / 2
+            if less(rest, mul(b, nat(middle))) {
+                hi = middle
+            } else {
+                lo = middle
+            }
+        }
+        rest = sub(rest, mul(b, nat(lo)))
+        high_first = push(high_first, lo)
+    }
+    var whole: [Digit] = []
+    for k in 0..len(high_first) {
+        whole = push(whole, high_first[len(high_first) - 1 - k])
+    }
+    return Quotient { whole: trimmed(whole), rest: rest }
+}
+
+enum Mode { Down, HalfUp, HalfEven }
+
+// a / b, rounded; the sign does not matter to any of the modes
+fn rounded(a: Nat, b: Nat, mode: Mode) -> Nat {
+    let q = divide(a, b)
+    let twice = add(q.rest, q.rest)
+    let up = match mode {
+        Down => false,
+        HalfUp => !less(twice, b),
+        HalfEven => less(b, twice) || !less(twice, b) && digit(q.whole, 0) % 2 == 1,
+    }
+    return if up { add(q.whole, nat(1)) } else { q.whole }
+}
+
+// ---- numbers with a sign
+
+struct Signed { minus: Bool, size: Nat }
+
+// a - b
+fn difference(a: Nat, b: Nat) -> Signed {
+    return if less(a, b) { Signed { minus: true, size: sub(b, a) } } else { Signed { minus: false, size: sub(a, b) } }
+}
+
+fn sum(a: Signed, b: Signed) -> Signed {
+    if a.minus == b.minus {
+        return Signed { minus: a.minus, size: add(a.size, b.size) }
+    }
+    return if a.minus { difference(b.size, a.size) } else { difference(a.size, b.size) }
+}
+
+// ---- text
+
+type Places = Int where 0 <= self && self <= 6
+
+fn padded(s: Str, n: Int) -> Str
+    requires n <= 100
+    ensures len(result) >= n
+{
+    var r = s
+    while len(r) < n
+        decreases n - len(r)
+    {
+        r = "0" + r
+    }
+    return r
+}
+
+fn amount(a: Signed, places: Places) -> Str {
+    var s = ""
+    for i in 0..len(a.size.digits) {
+        let d = to_str(a.size.digits[i])
+        s = (if i + 1 < len(a.size.digits) { padded(d, 6) } else { d }) + s
+    }
+    s = padded(s, places + 1)
+    if places > 0 {
+        s = substr(s, 0, len(s) - places) + "." + substr(s, len(s) - places, len(s))
+    }
+    return if a.minus && !is_zero(a.size) { "-" + s } else { s }
+}
+
+type Whole = Int where 0 <= self && self < 1000000000000
+
+struct Number { minus: Bool, whole: Whole, millionths: Digit, places: Places }
+
+fn digits(s: Str, from: Int, to: Int) -> Option<Whole>
+    requires 0 <= from && from <= to && to <= len(s)
+{
+    if to - from < 1 || to - from > 12 {
+        return None
+    }
+    var n = 0
+    for i in from..to
+        invariant 0 <= n
+    {
+        if s[i] < '0' || s[i] > '9' || n >= 100000000000 {
+            return None
+        }
+        n = n * 10 + (s[i] - '0')
+    }
+    return if n < 1000000000000 { Some(n) } else { None }
+}
+
+fn number(s: Str) -> Option<Number> {
+    let minus = strings.has_prefix(s, "-")
+    let from = if minus { 1 } else { 0 }
+    match strings.index_byte(s, '.') {
+        None => {
+            match digits(s, from, len(s)) {
+                Some(n) => { return Some(Number { minus: minus, whole: n, millionths: 0, places: 0 }) }
+                None => { return None }
+            }
+        }
+        Some(p) => {
+            let places = len(s) - p - 1
+            if p < from || places > 6 {
+                return None
+            }
+            match digits(s, from, p) {
+                Some(n) => {
+                    match digits(s, p + 1, len(s)) {
+                        Some(m) => {
+                            let scale = [1000000, 100000, 10000, 1000, 100, 10, 1]
+                            let part = m * scale[places]
+                            return if part < 1000000 { Some(Number { minus: minus, whole: n, millionths: part, places: places }) } else { None }
+                        }
+                        None => { return None }
+                    }
+                }
+                None => { return None }
+            }
+        }
+    }
+}
+
+fn millionths(n: Number) -> Nat {
+    return trimmed([n.millionths, n.whole % 1000000, n.whole / 1000000])
+}
+
+// A number without a sign.
+fn plain(s: Str) -> Option<Number> {
+    return if strings.has_prefix(s, "-") { None } else { number(s) }
+}
+
+// Millionths of a percent.
+type Percent = Int where 0 <= self && self <= 100000000
+
+fn percent(s: Str) -> Option<Percent> {
+    return match plain(s) {
+        Some(n) => if n.whole < 100 || n.whole == 100 && n.millionths == 0 { Some(n.whole * 1000000 + n.millionths) } else { None },
+        None => None,
+    }
+}
+
+fn percent_text(p: Percent) -> Str {
+    let whole = to_str(p / 1000000)
+    if p % 1000000 == 0 {
+        return whole
+    }
+    let rest = padded(to_str(p % 1000000), 6)
+    var n = len(rest)
+    while n > 0 && rest[n - 1] == '0'
+        invariant 0 <= n && n <= len(rest)
+        decreases n
+    {
+        n = n - 1
+    }
+    return whole + "." + substr(rest, 0, n)
+}
+
+fn currency(s: Str) -> Option<Places> {
+    return if s == "JPY" { Some(0) } else if s == "USD" { Some(2) } else if s == "KWD" { Some(3) } else { None }
+}
+
+fn mode(s: Str) -> Option<Mode> {
+    return if s == "down" { Some(Down) } else if s == "half-up" { Some(HalfUp) } else if s == "half-even" { Some(HalfEven) } else { None }
+}
+
+// An amount of money, in units of the currency.
+fn money(s: Str, places: Places) -> Option<Signed> {
+    return match number(s) {
+        Some(n) => if n.places <= places { Some(Signed { minus: n.minus, size: divide(millionths(n), power(6 - places)).whole }) } else { None },
+        None => None,
+    }
+}
+
+// ---- invoices
+
+// The exact costs with one tax rate: units of 10^-20, given and taken back.
+struct Costs { plus: Nat, minus: Nat }
+
+struct Bill { open: Bool, places: Places, mode: Mode, place: intmap.Map<Int>, rates: [Percent], costs: [Costs] }
+where len(self.rates) == len(self.costs)
+
+fn no_bill() -> Bill {
+    return Bill { open: false, places: 0, mode: Down, place: intmap.new(), rates: [], costs: [] }
+}
+
+fn begin(words: [Str], inout b: Bill) -> Bool {
+    if len(words) != 3 {
+        return false
+    }
+    match currency(words[1]) {
+        Some(places) => {
+            match mode(words[2]) {
+                Some(m) => {
+                    b = Bill { open: true, places: places, mode: m, place: intmap.new(), rates: [], costs: [] }
+                    return true
+                }
+                None => { return false }
+            }
+        }
+        None => { return false }
+    }
+}
+
+fn book(inout b: Bill, rate: Percent, minus: Bool, cost: Nat) {
+    let at = match intmap.get(b.place, rate) { Some(i) => i, None => -1 }
+    if 0 <= at && at < len(b.costs) {
+        if minus {
+            b.costs[at].minus = add(b.costs[at].minus, cost)
+        } else {
+            b.costs[at].plus = add(b.costs[at].plus, cost)
+        }
+        return
+    }
+    let none = Nat { digits: [] }
+    intmap.put(&b.place, rate, len(b.costs))
+    b = b with { rates = push(b.rates, rate), costs = push(b.costs, if minus { Costs { plus: none, minus: cost } } else { Costs { plus: cost, minus: none } }) }
+}
+
+fn item(words: [Str], inout b: Bill) -> Bool {
+    if len(words) != 4 && len(words) != 5 {
+        return false
+    }
+    let discount = if len(words) == 5 { percent(words[4]) } else { Some(0) }
+    match plain(words[1]) {
+        Some(quantity) => {
+            match number(words[2]) {
+                Some(price) => {
+                    match percent(words[3]) {
+                        Some(rate) => {
+                            match discount {
+                                Some(d) => {
+                                    book(&b, rate, price.minus, mul(mul(millionths(quantity), millionths(price)), nat(100000000 - d)))
+                                    return true
+                                }
+                                None => { return false }
+                            }
+                        }
+                        None => { return false }
+                    }
+                }
+                None => { return false }
+            }
+        }
+        None => { return false }
+    }
+}
+
+fn finished(b: Bill) -> Str {
+    var out = ""
+    var total = Signed { minus: false, size: Nat { digits: [] } }
+    for rate in arrays.sort(b.rates) {
+        let at = match intmap.get(b.place, rate) { Some(i) => i, None => -1 }
+        if 0 <= at && at < len(b.costs) && 0 <= rate {
+            let s = difference(b.costs[at].plus, b.costs[at].minus)
+            let net = Signed { minus: s.minus, size: rounded(s.size, power(20 - b.places), b.mode) }
+            let tax = Signed { minus: s.minus, size: rounded(mul(s.size, nat(rate)), power(28 - b.places), b.mode) }
+            total = sum(total, sum(net, tax))
+            out = out + "tax " + percent_text(rate) + " " + amount(net, b.places) + " " + amount(tax, b.places) + "\n"
+        }
+    }
+    return out + "total " + amount(total, b.places) + "\n"
+}
+
+// ---- shares
+
+struct Share { size: Nat, lost: Nat, more: Bool }
+
+// The share that lost most among those that got nothing back yet.
+fn next(shares: [Share]) -> Int
+    ensures -1 <= result && result < len(shares)
+{
+    var best = -1
+    for i in 0..len(shares)
+        invariant -1 <= best && best < i
+    {
+        if !shares[i].more && (best < 0 || less(shares[best].lost, shares[i].lost)) {
+            best = i
+        }
+    }
+    return best
+}
+
+fn split(words: [Str]) -> Option<Str> {
+    if len(words) < 4 || len(words) > 1003 {
+        return None
+    }
+    let places = match currency(words[1]) { Some(p) => p, None => -1 }
+    if places < 0 {
+        return None
+    }
+    match money(words[2], places) {
+        Some(whole) => {
+            var weights: [Nat] = []
+            var all = Nat { digits: [] }
+            for i in 3..len(words) {
+                match plain(words[i]) {
+                    Some(w) => {
+                        weights = push(weights, millionths(w))
+                        all = add(all, millionths(w))
+                    }
+                    None => { return None }
+                }
+            }
+            if is_zero(all) {
+                return None
+            }
+            return Some(shared(whole, weights, all, places))
+        }
+        None => { return None }
+    }
+}
+
+fn shared(whole: Signed, weights: [Nat], all: Nat, places: Places) -> Str {
+    var shares: [Share] = []
+    var left = whole.size
+    for w in weights {
+        let q = divide(mul(whole.size, w), all)
+        shares = push(shares, Share { size: q.whole, lost: q.rest, more: false })
+        left = sub(left, q.whole)
+    }
+    for _ in 0..digit(left, 0) {
+        let i = next(shares)
+        if i >= 0 {
+            shares[i] = Share { size: add(shares[i].size, nat(1)), lost: shares[i].lost, more: true }
+        }
+    }
+    var out = "split"
+    for s in shares {
+        out = out + " " + amount(Signed { minus: whole.minus, size: s.size }, places)
+    }
+    return out + "\n"
+}
+
+// ---- savings
+
+fn savings(words: [Str]) -> Option<Str> {
+    if len(words) != 6 || strings.has_prefix(words[3], "-") {
+        return None
+    }
+    let places = match currency(words[1]) { Some(p) => p, None => -1 }
+    let rate = match percent(words[4]) { Some(r) => r, None => -1 }
+    let months = match digits(words[5], 0, len(words[5])) { Some(n) => n, None => 0 }
+    if places < 0 || rate < 0 || months < 1 || months > 1200 {
+        return None
+    }
+    match mode(words[2]) {
+        Some(m) => {
+            match money(words[3], places) {
+                Some(start) => { return Some(grown(start.size, places, m, rate, months)) }
+                None => { return None }
+            }
+        }
+        None => { return None }
+    }
+}
+
+fn grown(start: Nat, places: Places, m: Mode, rate: Percent, months: Int) -> Str {
+    var balance = start
+    let year = nat(1200000000)
+    for _ in 0..months {
+        balance = add(balance, rounded(mul(balance, nat(rate)), year, m))
+    }
+    return "savings " + amount(Signed { minus: false, size: balance }, places) + " " + amount(difference(balance, start), places) + "\n"
+}
+
+// ---- the file
+
+// Works out one line; false if it is bad.
+fn line(s: Str, inout b: Bill, inout out: Str) -> Bool {
+    if len(s) == 0 || s[0] == '#' {
+        return true
+    }
+    let words = strings.split(s, " ")
+    if b.open {
+        if words[0] == "item" {
+            return item(words, &b)
+        }
+        if s == "end" {
+            out = out + finished(b)
+            b = no_bill()
+            return true
+        }
+        return false
+    }
+    if words[0] == "invoice" {
+        return begin(words, &b)
+    }
+    let result = if words[0] == "split" { split(words) } else if words[0] == "savings" { savings(words) } else { None }
+    match result {
+        Some(text) => {
+            out = out + text
+            return true
+        }
+        None => { return false }
+    }
+}
+
+fn main(io: Io) {
+    let args = os.args(io)
+    if len(args) != 1 {
+        os.eprint(io, "usage: bill FILE\n")
+        os.exit(io, 1)
+    }
+    var text = ""
+    match fs.read(io, args[0]) {
+        Ok(t) => { text = t }
+        Err(e) => {
+            os.eprint(io, fs.describe(e) + "\n")
+            os.exit(io, 1)
+        }
+    }
+    var b = no_bill()
+    var out = ""
+    var n = 0
+    for s in strings.split(strings.trim_suffix(text, "\n"), "\n") {
+        n = n + 1
+        if !line(s, &b, &out) {
+            os.eprint(io, "line " + to_str(n) + "\n")
+            os.exit(io, 2)
+        }
+    }
+    if b.open {
+        os.eprint(io, "line " + to_str(n + 1) + "\n")
+        os.exit(io, 2)
+    }
+    os.print(io, out)
+}
