@@ -519,6 +519,7 @@ The detailed plan (tracks, dependencies and completion criteria, in Japanese) is
 - [x] **D23** a pattern such as `Some(None)`, which names a field like a variant of its type, is an error (it matched every value)
 - [x] **V34** an arm of a `match` after a `_` no longer lets a false contract be proved
 - [x] **L24** patterns inside patterns (`Some(Ok(x))`, `Some(None)`); a missing arm is shown as a pattern
+- [x] **L25** `return` and `?` in the branches of a `match` that gives a value (`let v = match r { Ok(v) => v, Err(_) => return 0 }`)
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D18** a forgotten `import` is named in the error and `kei fix` adds it; a call written as a method, `xs.len()`, becomes `len(xs)`

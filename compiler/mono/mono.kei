@@ -420,6 +420,133 @@ fn instance_of(gs: [Gen], t: Str) -> Str {
     return gs[gi].name + "<" + join(targs(t), ",") + ">"
 }
 
+// ---- a `match` that gives a value and can leave
+
+// What compiler/check notes at an arm of such a `match` that never returns.
+pub fn no_value_mark() -> Str {
+    return "$never"
+}
+
+// Writes each `match` that gives a value and has an arm that leaves, or a `?`
+// or a call that passes `&x` in an arm, as the statement:
+//   let v = match e { P => a, Q => return b }
+// becomes
+//   var $arm1: T = unset   match e { P => { $arm1 = a } Q => { return b } }
+//   let v = $arm1
+// and `x = match ..` and `return match ..` have `x = a` and `return a` in the
+// arms. `unset` is a value of T of which nothing is known: every arm that goes
+// on gives the variable another.
+fn lower_arms(inout p: parse.P) {
+    let live = subtrees(p, p.decls)
+    var nodes = p.nodes
+    p.nodes = []
+    var temps = small(p.temps)
+    var queue: [Int] = []
+    for k in 0..len(nodes) {
+        if nodes[k].kind == "block" && k < len(live) && live[k] {
+            queue = push(queue, k)
+        }
+    }
+    // every arm is written as a statement once
+    let bound = small(len(nodes)) * 2 + 1
+    let fuel = small(len(nodes))
+    var qi = 0
+    while qi < len(queue) && qi < bound
+        invariant 0 <= qi && 0 <= temps
+        decreases bound - qi
+    {
+        let b = queue[qi]
+        if 0 <= b && b < len(nodes) {
+            var out: [Int] = []
+            for s in nodes[b].kids
+                invariant 0 <= temps
+            {
+                lower_arms_of(&nodes, s, &temps, &out, &queue, fuel)
+            }
+            if b < len(nodes) {
+                nodes[b].kids = out
+            }
+        }
+        qi = qi + 1
+    }
+    p.nodes = nodes
+    p.temps = temps
+}
+
+// lower_arms for statement s: what it becomes goes to `out`, and the blocks of
+// its arms to `queue`.
+fn lower_arms_of(inout nodes: [parse.Node], s: Int, inout temps: Int, inout out: [Int], inout queue: [Int], fuel: Int)
+    requires 0 <= temps && 0 <= fuel
+    ensures 0 <= temps
+{
+    let v = if 0 <= s && s < len(nodes) { value_kid(nodes[s]) } else { -1 }
+    if s < 0 || s >= len(nodes) || v < 0 || v >= len(nodes) || nodes[v].kind != "match" {
+        out = push(out, s)
+        return
+    }
+    let n = nodes[s]
+    let m = nodes[v]
+    let binds = n.kind == "let" || n.kind == "var"
+    if n.kind != "expr" && !((binds || n.kind == "assign" || n.kind == "return") && parse.arms_step(nodes, v, fuel)) {
+        out = push(out, s)
+        return
+    }
+    // the statement that an arm with a value becomes
+    var use = n
+    if binds {
+        let id = next(&temps)
+        let name = arm_name() + to_str(id)
+        let ty = add_node(&nodes, mk("ty", m.text, m.line, m.col, []))
+        let none = add_node(&nodes, mk("unset", "", m.line, m.col, []))
+        let own = add_node(&nodes, mk("var", name, m.line, m.col, [ty, none]))
+        out = push(out, own)
+        use = mk("assign", name, m.line, m.col, [])
+    }
+    var kids = array(0, 0)
+    for i, a in m.kids {
+        if i == 0 || a < 0 || a >= len(nodes) || len(nodes[a].kids) != 2 {
+            kids = push(kids, a)
+            continue
+        }
+        var arm = nodes[a]
+        let body = arm.kids[1]
+        var inner = body
+        if 0 <= body && body < len(nodes) && nodes[body].kind != "block" {
+            let bn = nodes[body]
+            var st = body
+            if bn.kind != "return" {
+                var own = if arm.text == no_value_mark() { mk("expr", "", bn.line, bn.col, []) } else { use }
+                own.kids = [body]
+                own.line = bn.line
+                own.col = bn.col
+                st = add_node(&nodes, own)
+            }
+            inner = add_node(&nodes, mk("block", "", bn.line, bn.col, [st]))
+            queue = push(queue, inner)
+        }
+        arm.text = ""
+        arm.kids = [arm.kids[0], inner]
+        // (no copy is left behind: compiler/mono looks at every arm)
+        if a < len(nodes) {
+            nodes[a] = arm
+        }
+        kids = push(kids, a)
+    }
+    let whole = add_node(&nodes, mk("smatch", "", m.line, m.col, kids))
+    out = push(out, whole)
+    if binds {
+        if v < len(nodes) {
+            nodes[v] = mk("var", use.text, m.line, m.col, [])
+        }
+        out = push(out, s)
+    }
+}
+
+// How the names of the variables of `lower_arms` start.
+pub fn arm_name() -> Str {
+    return "$arm"
+}
+
 // ---- `?`
 
 // The value expression of a statement, where `?` may stand: -1 if none.
@@ -841,33 +968,6 @@ fn root_of(nodes: [parse.Node], k: Int, fuel: Int) -> Str
     return if n.kind == "var" || len(n.kids) == 0 { n.text } else { root_of(nodes, n.kids[0], fuel - 1) }
 }
 
-// Whether node k ends the function or changes a variable: a `?`, or a call
-// that passes `&x`.
-fn is_step(nodes: [parse.Node], k: Int) -> Bool {
-    return 0 <= k && k < len(nodes) && nodes[k].kind == "try" || parse.passes_inout(nodes, k)
-}
-
-// Whether a step (see is_step) is always reached in expression k, k itself
-// included.
-fn has_step(nodes: [parse.Node], k: Int, fuel: Int) -> Bool
-    requires 0 <= fuel
-    decreases fuel
-{
-    if k < 0 || k >= len(nodes) || fuel == 0 {
-        return false
-    }
-    let n = nodes[k]
-    if is_step(nodes, k) {
-        return true
-    }
-    for i in 0..parse.always(n) {
-        if has_step(nodes, n.kids[i], fuel - 1) {
-            return true
-        }
-    }
-    return false
-}
-
 // Computes the steps below expression k before the statement, and with them
 // what is computed before them:
 //   return g(a(), b()? + 1)   becomes   let $arg1 = a()   let $arg2 = b()?
@@ -886,7 +986,7 @@ fn lift_out(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int
     let n = nodes[k]
     var last = -1
     for i in 0..parse.always(n) {
-        if has_step(nodes, n.kids[i], fuel) {
+        if parse.has_step(nodes, n.kids[i], fuel) {
             last = i
         }
     }
@@ -895,7 +995,7 @@ fn lift_out(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int
     {
         if i <= last && 0 <= c && c < len(nodes) {
             // `f(&x)?` is one step, `f()??` is two
-            let step = is_step(nodes, c) && (n.kind != "try" || nodes[c].kind == "try")
+            let step = parse.is_step(nodes, c) && (n.kind != "try" || nodes[c].kind == "try")
             var changed: [Str] = []
             for j in i + 1..len(n.kids) {
                 if j <= last {
@@ -991,9 +1091,9 @@ fn lift_assign(inout nodes: [parse.Node], held: [Int], n: parse.Node, inout temp
     }
     let value = if len(n.kids) > 0 { n.kids[len(n.kids) - 1] } else { -1 }
     let whole = parse.passes_inout(nodes, value) || 0 <= value && value < len(nodes) && nodes[value].kind == "try"
-    var any = whole || has_step(nodes, value, fuel)
+    var any = whole || parse.has_step(nodes, value, fuel)
     for x in idxs {
-        any = any || has_step(nodes, x, fuel)
+        any = any || parse.has_step(nodes, x, fuel)
     }
     if !any {
         return
@@ -1632,6 +1732,7 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
         flatten(&p, ks[u], ts[u])
         lower_nevers(&p)
         lower_spawns(&p)
+        lower_arms(&p)
         lift_tries(&p)
         lower_inouts(&p)
         lower_tries(&p)

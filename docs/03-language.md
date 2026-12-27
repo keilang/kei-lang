@@ -488,7 +488,24 @@ fn two(s: Str) -> Result<Int, Str>
 ```
 
 - `e?` は `Ok(v)`/`Some(v)` なら `v` になり、`Err(x)`/`None` なら関数からそれを返します。関数の戻り値は対応する `Result<_, E>`（エラー型 `E` も同じ）または `Option<_>` でなければなりません（K0225）。
-- `?` は、文がいつも計算する所なら、式の途中にも書けます（`return Ok(digit(s[0])? * 10 + digit(s[1])?)`、[ADR 0161](adr/0161-question-marks-inside-expressions.md)）。書けないのは、`&&`・`||` の右側、`if`・`match` 式の分岐の中、関数の値の中、`while` の条件です。計算されないことがある、または何度も計算されるからです。
+- `?` は、文がいつも計算する所なら、式の途中にも書けます（`return Ok(digit(s[0])? * 10 + digit(s[1])?)`、[ADR 0161](adr/0161-question-marks-inside-expressions.md)）。書けないのは、`&&`・`||` の右側、文の一部である `if`・`match` 式の分岐の中、関数の値の中、`while` の条件です。計算されないことがある、または何度も計算されるからです。
+- `if`・`match` 式が、`let`・変数への代入・`return` の値の全体なら、分岐の中に `?` も `return` も書けます。`return` で終わる分岐には値が要らないので、値があるときだけ先へ進む形を、入れ子にせずに書けます（[ADR 0189](adr/0189-arms-that-leave.md)）。
+
+```kei
+import "std/strconv"
+
+fn port(s: Str) -> Result<Int, Str>
+    ensures match result { Ok(p) => 0 < p && p < 65536, Err(_) => true }
+{
+    let p = match strconv.parse_int(s) {
+        Ok(p) => p,
+        Err(_) => return Err("not a number: " + s),
+    }
+    return if 0 < p && p < 65536 { Ok(p) } else { Err("out of range: " + s) }
+}
+```
+
+- `match` の分岐には、`{ .. }` のブロックも書けます。ブロックは値を返さないので、`return`・`break`・`continue` か、戻らない関数の呼び出しで終わらなければなりません（K0206）。ブロックのあとの `,` は省けます。`if` 式の `{ }` の中に書けるのは、値か `return` だけです。
 - コンパイラは `?` を `match` に展開し、後続の文を `Ok`/`Some` の分岐に入れます（[ADR 0008](adr/0008-option-result-and-question-mark.md)）。
 - `unwrap_or`・`ok`・`ok_or`・`map_err` は `import "std/core"` を書いて `core.unwrap_or(o, 0)` のように呼びます。
 - `?` は、エラーの型が同じ関数でだけ使えます。違うときは `map_err` で変えます。同じ型のエラーに、起きた場所を書き足すときにも使えます（[ADR 0169](adr/0169-changing-errors-and-large-floats.md)）。

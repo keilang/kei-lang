@@ -1385,6 +1385,79 @@ pub fn passes_inout(nodes: [Node], k: Int) -> Bool {
     return false
 }
 
+// Whether node k ends the function or changes a variable: a `?`, or a call
+// that passes `&x`.
+pub fn is_step(nodes: [Node], k: Int) -> Bool {
+    return 0 <= k && k < len(nodes) && nodes[k].kind == "try" || passes_inout(nodes, k)
+}
+
+// Whether a step (see is_step) is always reached in expression k, k itself
+// included.
+pub fn has_step(nodes: [Node], k: Int, fuel: Int) -> Bool
+    requires 0 <= fuel
+    decreases fuel
+{
+    if k < 0 || k >= len(nodes) || fuel == 0 {
+        return false
+    }
+    let n = nodes[k]
+    if is_step(nodes, k) {
+        return true
+    }
+    for i in 0..always(n) {
+        if has_step(nodes, n.kids[i], fuel - 1) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether expression k is a `match` (or an `if`) whose arms have a step or
+// leave instead of giving a value: it is written as the statement (see
+// `lower_arms` in compiler/mono).
+pub fn arms_step(nodes: [Node], k: Int, fuel: Int) -> Bool
+    requires 0 <= fuel
+    decreases fuel
+{
+    if k < 0 || k >= len(nodes) || nodes[k].kind != "match" || fuel == 0 {
+        return false
+    }
+    let kids = nodes[k].kids
+    for i in 1..len(kids) {
+        let body = if 0 <= kids[i] && kids[i] < len(nodes) { kid(nodes[kids[i]], 1) } else { -1 }
+        if 0 <= body && body < len(nodes)
+            && (leaves(nodes[body]) || has_step(nodes, body, fuel) || arms_step(nodes, body, fuel - 1)) {
+            return true
+        }
+    }
+    return false
+}
+
+// `changes` for expression k and, if it is a `match`, for each arm of it.
+pub fn arm_changes(nodes: [Node], k: Int, fuel: Int) -> [Str]
+    requires 0 <= fuel
+    decreases fuel
+{
+    var out = changes(nodes, k, fuel)
+    if k < 0 || k >= len(nodes) || nodes[k].kind != "match" || fuel == 0 {
+        return out
+    }
+    for i, a in nodes[k].kids {
+        if 0 < i && 0 <= a && a < len(nodes) {
+            for v in arm_changes(nodes, kid(nodes[a], 1), fuel - 1) {
+                out = push(out, v)
+            }
+        }
+    }
+    return out
+}
+
+// Whether the arm n of a `match` that gives a value leaves instead of giving
+// one.
+pub fn leaves(n: Node) -> Bool {
+    return n.kind == "return" || n.kind == "block"
+}
+
 // The variables that computing expression k changes: those that the calls in
 // it, k included, are passed as `&x` where they are always computed.
 pub fn changes(nodes: [Node], k: Int, fuel: Int) -> [Str]
@@ -1629,17 +1702,15 @@ fn match_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
         if p.failed {
             return -1
         }
-        if is_sym(toks, p.pos, "{") || is_sym(toks, p.pos, "return") {
-            fail(toks, &p, "an arm of a `match` that gives a value is an expression: pass an error on with `?`, or write the `match` as a statement to `return` from it")
-            return -1
-        }
-        let body = expr(toks, &p)
+        // no `,` is needed after a block, as in the statement
+        let braces = is_sym(toks, p.pos, "{")
+        let body = arm_value(toks, &p)
         if p.failed {
             return -1
         }
         let arm = add(&p, mk("arm", "", t.line, t.col, [pat, body]))
         kids = push(kids, arm)
-        more = eat(toks, &p, ",")
+        more = eat(toks, &p, ",") || braces
     }
     if !more && ident_at(toks, p.pos) != "" {
         fail(toks, &p, "the arms of a `match` that gives a value have a `,` between them")
@@ -1650,6 +1721,54 @@ fn match_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
         return -1
     }
     let k = add(&p, mk("match", "", t.line, t.col, kids))
+    return k
+}
+
+// What an arm of a `match` that gives a value has after its `=>`: a value,
+// `return`, or a block that leaves in another way (compiler/check says where).
+fn arm_value(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+    decreases (len(toks) - p.pos) * 16 + 12
+{
+    if is_sym(toks, p.pos, "{") {
+        // the statements that a nested assignment around this puts before it
+        let pre = p.pre
+        let k = block(toks, &p)
+        p.pre = pre
+        return k
+    }
+    let k = value_or_return(toks, &p)
+    return k
+}
+
+// A value, or a `return` in the place of one.
+fn value_or_return(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+    decreases (len(toks) - p.pos) * 16 + 11
+{
+    if !is_sym(toks, p.pos, "return") {
+        let e = expr(toks, &p)
+        return e
+    }
+    let t = toks[p.pos]
+    bump(toks, &p)
+    if is_sym(toks, p.pos, "}") || is_sym(toks, p.pos, ",") {
+        let k = add(&p, mk("return", "", t.line, t.col, [-1]))
+        return k
+    }
+    let e = expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    let k = add(&p, mk("return", "", t.line, t.col, [e]))
     return k
 }
 
@@ -1766,7 +1885,7 @@ fn if_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
     if p.failed {
         return -1
     }
-    let a = expr(toks, &p)
+    let a = value_or_return(toks, &p)
     if p.failed {
         return -1
     }
@@ -1791,7 +1910,7 @@ fn if_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
         if p.failed {
             return -1
         }
-        b = expr(toks, &p)
+        b = value_or_return(toks, &p)
         if p.failed {
             return -1
         }
@@ -1911,7 +2030,7 @@ fn block(toks: [lex.Token], inout p: P) -> Int
     ensures p.failed || old(p).pos < p.pos
     ensures len(old(p).nodes) <= len(p.nodes)
     ensures ref(p, result)
-    decreases (len(toks) - p.pos) * 4 + 0
+    decreases (len(toks) - p.pos) * 16 + 11
 {
     let n0 = len(p.nodes)
     let t = toks[p.pos]
@@ -1982,7 +2101,7 @@ fn if_stmt(toks: [lex.Token], inout p: P) -> Int
     ensures p.failed || old(p).pos < p.pos
     ensures len(old(p).nodes) <= len(p.nodes)
     ensures ref(p, result)
-    decreases (len(toks) - p.pos) * 4 + 1
+    decreases (len(toks) - p.pos) * 16 + 12
 {
     let t = toks[p.pos]
     expect(toks, &p, "if", "`if`")
@@ -2030,7 +2149,7 @@ fn stmt(toks: [lex.Token], inout p: P) -> Int
     ensures p.failed || old(p).pos < p.pos
     ensures len(old(p).nodes) <= len(p.nodes)
     ensures ref(p, result)
-    decreases (len(toks) - p.pos) * 4 + 2
+    decreases (len(toks) - p.pos) * 16 + 13
 {
     let t = toks[p.pos]
     if is_sym(toks, p.pos, "let") || is_sym(toks, p.pos, "var") {
@@ -2298,7 +2417,7 @@ fn while_stmt(toks: [lex.Token], inout p: P) -> Int
     ensures p.failed || old(p).pos < p.pos
     ensures len(old(p).nodes) <= len(p.nodes)
     ensures ref(p, result)
-    decreases (len(toks) - p.pos) * 4 + 1
+    decreases (len(toks) - p.pos) * 16 + 12
 {
     let n0 = len(p.nodes)
     let t = toks[p.pos]
@@ -2455,7 +2574,7 @@ fn for_stmt(toks: [lex.Token], inout p: P) -> Int
     ensures p.failed || old(p).pos < p.pos
     ensures len(old(p).nodes) <= len(p.nodes)
     ensures ref(p, result)
-    decreases (len(toks) - p.pos) * 4 + 1
+    decreases (len(toks) - p.pos) * 16 + 12
 {
     let n0 = len(p.nodes)
     let t = toks[p.pos]
@@ -2640,7 +2759,7 @@ fn match_stmt(toks: [lex.Token], inout p: P) -> Int
     ensures p.failed || old(p).pos < p.pos
     ensures len(old(p).nodes) <= len(p.nodes)
     ensures ref(p, result)
-    decreases (len(toks) - p.pos) * 4 + 1
+    decreases (len(toks) - p.pos) * 16 + 12
 {
     let n0 = len(p.nodes)
     let t = toks[p.pos]
@@ -2694,7 +2813,7 @@ fn select_stmt(toks: [lex.Token], inout p: P) -> Int
     ensures p.failed || old(p).pos < p.pos
     ensures len(old(p).nodes) <= len(p.nodes)
     ensures ref(p, result)
-    decreases (len(toks) - p.pos) * 4 + 1
+    decreases (len(toks) - p.pos) * 16 + 12
 {
     let n0 = len(p.nodes)
     let t = toks[p.pos]
@@ -4870,6 +4989,12 @@ pub fn show_expr(p: P, k: Int, fuel: Int) -> Str
             i = i + 1
         }
         return o + " " + a + ")"
+    }
+    if n.kind == "return" {
+        return "(return " + show_opt(p, x, f) + " " + a + ")"
+    }
+    if n.kind == "block" && f <= 1000000000 {
+        return "(do\n" + show_block(p, k, 0, f) + ")"
     }
     if n.kind == "lambda" {
         let ps = node(p, x)

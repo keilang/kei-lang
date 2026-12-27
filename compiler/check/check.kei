@@ -133,6 +133,10 @@ struct Ck {
     // the expression being checked is a whole statement's value, where `?` is allowed
     // the `?` of the statement being checked that are always reached
     tries: [Int],
+    // the expression that is all the value of a `let`, of an assignment to a
+    // variable or of a `return`, -1 for none: if it is a `match` or an `if`,
+    // its arms may leave with a `return`
+    whole: Int,
     // the expression being checked is the argument for a parameter of
     // function type, where a function literal or a function's name is allowed
     fn_ok: Bool,
@@ -2454,6 +2458,14 @@ fn breaks(p: parse.P, k: Int, fuel: Int) -> Bool
 // Does every path through the block end in `return`?
 fn returns(c: Ck, b: Int, fuel: Int) -> Bool
     requires fuel >= 0
+{
+    return ends(c, b, false, fuel)
+}
+
+// Does every path through the block end in `return` or, if `jumps` is set, in
+// `break` or `continue`?
+fn ends(c: Ck, b: Int, jumps: Bool, fuel: Int) -> Bool
+    requires fuel >= 0
     decreases fuel
 {
     let p = cur_p(c)
@@ -2462,7 +2474,7 @@ fn returns(c: Ck, b: Int, fuel: Int) -> Bool
         return false
     }
     let s = parse.node(p, bn.kids[len(bn.kids) - 1])
-    if s.kind == "return" {
+    if s.kind == "return" || jumps && (s.kind == "break" || s.kind == "continue") {
         return true
     }
     if s.kind == "expr" {
@@ -2476,10 +2488,10 @@ fn returns(c: Ck, b: Int, fuel: Int) -> Bool
         return cond.kind == "bool" && cond.text == "true" && !breaks(p, kid(s, 3), fuel - 1)
     }
     if s.kind == "if" {
-        return returns(c, kid(s, 1), fuel - 1) && returns(c, kid(s, 2), fuel - 1)
+        return ends(c, kid(s, 1), jumps, fuel - 1) && ends(c, kid(s, 2), jumps, fuel - 1)
     }
     if s.kind == "scope" {
-        return returns(c, kid(s, 0), fuel - 1)
+        return ends(c, kid(s, 0), jumps, fuel - 1)
     }
     if s.kind == "select" {
         var j = 0
@@ -2488,7 +2500,7 @@ fn returns(c: Ck, b: Int, fuel: Int) -> Bool
             decreases len(s.kids) - j
         {
             let sa = parse.node(p, s.kids[j])
-            if !returns(c, kid(sa, 1), fuel - 1) {
+            if !ends(c, kid(sa, 1), jumps, fuel - 1) {
                 return false
             }
             j = j + 1
@@ -2505,7 +2517,7 @@ fn returns(c: Ck, b: Int, fuel: Int) -> Bool
             decreases len(s.kids) - i
         {
             let arm = parse.node(p, s.kids[i])
-            if !returns(c, kid(arm, 1), fuel - 1) {
+            if !ends(c, kid(arm, 1), jumps, fuel - 1) {
                 return false
             }
             i = i + 1
@@ -2520,12 +2532,13 @@ fn returns(c: Ck, b: Int, fuel: Int) -> Bool
 // Measures: expr 8f+7 < expect_ty, bool_expr, scrut_enum 8g+8 < the
 // expression helpers 8g+9 < call_fn 8g+10 < call 8g+11 < expr_var 8g+12,
 // where expr(f) only calls helpers at g = f - 1. Statement helpers (h)
-// call expressions at fuel h and blocks at h - 1: block 8h+11 > stmt 8h+10
-// > statement helpers 8h+9.
+// call expressions at fuel h and blocks at h - 1: block 8h+12 > stmt 8h+11
+// > stmt_jump 8h+10 > statement helpers 8h+9. An arm of a `match` that leaves
+// (leaving_arm 8g+8) is a statement or a block at g - 1.
 
 fn block(inout c: Ck, b: Int, ret: Str, h: Int)
     requires h >= 0
-    decreases h * 8 + 11
+    decreases h * 8 + 12
 {
     push_frame(&c)
     let bn = nd(c, b)
@@ -2542,7 +2555,7 @@ fn block(inout c: Ck, b: Int, ret: Str, h: Int)
 
 fn stmt(inout c: Ck, k: Int, ret: Str, h: Int)
     requires h >= 0
-    decreases h * 8 + 10
+    decreases h * 8 + 11
 {
     if h == 0 {
         return
@@ -2709,6 +2722,7 @@ fn stmt_let(inout c: Ck, k: Int, s: parse.Node, h: Int)
     }
     c.want = ty
     c.spawn_ok = nd(c, init).kind == "spawn"
+    c.whole = init
     let it = stmt_call(&c, init, h)
     c.spawn_ok = false
     if is_task(it) && s.kind == "var" {
@@ -2935,13 +2949,14 @@ fn stmt_assign(inout c: Ck, k: Int, s: parse.Node, h: Int)
 {
     let v = kid(s, 0)
     let nodes = cur_p(c).nodes
-    if contains(parse.changes(nodes, v, small(len(nodes))), s.text) {
+    if contains(parse.arm_changes(nodes, v, small(len(nodes))), s.text) {
         err(&c, "K0217", v, q(s.text) + " is both passed as " + q("&" + s.text) + " and assigned the result")
     }
     let lv = lookup(c, s.text)
     if lv.found {
         c.want = lv.ty
     }
+    c.whole = v
     let vt = stmt_call(&c, v, h)
     let t = assignable(&c, s.text, k)
     if t != "" && vt != "" && !compatible(c, t, vt) {
@@ -3254,7 +3269,7 @@ fn stmt_while(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
 // `break`, or `continue`, which in a `for` has the step to the next value.
 fn stmt_jump(inout c: Ck, k: Int, s: parse.Node, h: Int)
     requires h >= 1
-    decreases h * 8 + 9
+    decreases h * 8 + 10
 {
     if c.loops == 0 {
         let hint = if s.kind == "break" { "`return` leaves the function; an arm of a `match` or a `select` ends by itself" } else { "`continue` goes on with the next iteration of a `while` or a `for`" }
@@ -3427,6 +3442,7 @@ fn stmt_return(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
         err(&c, "K0202", k, "function has no return type but returns a value")
     } else {
         whole_value(&c, v)
+        c.whole = v
         expect_ty(&c, v, ret, 0, h)
         c.tries = []
         c.inout_ok = false
@@ -4030,7 +4046,7 @@ fn expr_try(inout c: Ck, k: Int, n: parse.Node, want0: Str, md: Int, g: Int) -> 
     let t = expr(&c, kid(n, 0), md, g)
     c.args_first = false
     if !allowed || md != 0 {
-        errh(&c, "K0225", k, "`?` can only stand where a statement always computes it: not to the right of `&&` or `||`, in a branch of an expression, in a function value or in the condition of a loop",
+        errh(&c, "K0225", k, "`?` can only stand where a statement always computes it: not to the right of `&&` or `||`, in a branch of an `if` or a `match` that is only a part of the value, in a function value or in the condition of a loop",
             "write `let v = f()?` as a statement of its own, where it is known that the value is needed")
         return ""
     }
@@ -5630,12 +5646,15 @@ fn expr_match(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, never_ok: 
     requires g >= 0
     decreases g * 8 + 9
 {
+    let whole = c.whole == k && md == 0
+    c.whole = -1
     let en = scrut_enum(&c, kid(n, 0), md, g)
     if en == "" {
         return ""
     }
     let arms = arms_of(n)
     check_exhaustive(&c, en, arms, k)
+    let as_statement = whole && parse.arms_step(cur_p(c).nodes, k, small(len(cur_p(c).nodes)))
     var out = ""
     var nevers = 0
     var i = 0
@@ -5655,9 +5674,28 @@ fn expr_match(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, never_ok: 
         } else {
             c.want = out
         }
-        c.never_ok = md == 0
-        let t = expr(&c, body, md, g)
-        c.never_ok = false
+        var t = ""
+        if parse.leaves(nd(c, body)) {
+            c.want = ""
+            leaving_arm(&c, body, whole, g)
+            t = "Never"
+        } else {
+            if whole {
+                whole_value(&c, body)
+                c.whole = body
+            }
+            c.never_ok = md == 0
+            t = expr(&c, body, md, g)
+            c.never_ok = false
+            c.whole = -1
+            if whole {
+                c.tries = []
+                c.inout_ok = false
+            }
+            if t == "Never" && as_statement {
+                record(&c, arms[i], mono.no_value_mark())
+            }
+        }
         pop_frame(&c)
         if t == "Never" {
             nevers = nevers + 1
@@ -5673,7 +5711,39 @@ fn expr_match(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, never_ok: 
     if nevers > 0 && nevers == len(arms) {
         return no_value(&c, k, "this expression", never_ok)
     }
+    if as_statement && out != "" {
+        // the type of the variable that compiler/mono makes for the value
+        record(&c, k, if want != "" { want } else { base(c.prog, out) })
+    }
     return out
+}
+
+// An arm that is a `return` or a block: it gives no value, so it has to leave
+// the `match` in another way.
+fn leaving_arm(inout c: Ck, body: Int, whole: Bool, g: Int)
+    requires g >= 0
+    decreases g * 8 + 8
+{
+    let n = nd(c, body)
+    if !whole {
+        let what = if n.kind == "return" { "`return`" } else { "a block" }
+        errh(&c, "K0225", body, what + " can only be an arm of a `match` or an `if` that is the whole value of a `let`, of an assignment to a variable or of a `return`",
+            "write `let v = match x { .. }` as a statement of its own, and use `v` here")
+        return
+    }
+    if g < 2 {
+        return
+    }
+    if n.kind == "return" {
+        stmt_return(&c, body, n, c.fn_ret, g - 1)
+        return
+    }
+    let ret = c.fn_ret
+    block(&c, body, ret, g - 1)
+    if !ends(c, body, true, small(len(cur_p(c).nodes))) {
+        errh(&c, "K0206", body, "this arm may reach its end without a value",
+            "end it with `return`, `break`, `continue` or a call that never returns; an arm that gives a value is an expression without braces, `Some(x) => x + 1`")
+    }
 }
 
 // The type of an expression that never has a value: `what` always ends the
@@ -6484,7 +6554,7 @@ fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_step: Bool
         return
     }
     if !ok_step {
-        errh(&c, "K0217", a, "a call that passes " + q("&" + n) + " can only stand where a statement always computes it: not to the right of `&&` or `||`, in a branch of an expression, in a function value, in the condition of a loop or in a contract",
+        errh(&c, "K0217", a, "a call that passes " + q("&" + n) + " can only stand where a statement always computes it: not to the right of `&&` or `||`, in a branch of an `if` or a `match` that is only a part of the value, in a function value, in the condition of a loop or in a contract",
             "write " + q("let r = " + name + "(&" + n + ", ...)") + " on its own line, where it is known that the call is needed")
     }
     let v = lookup(c, root)
@@ -6861,7 +6931,7 @@ pub fn check_all(units: [load.Unit]) -> Checked {
     var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }), vars: array(0, frame()),
         result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, ghost: false, ex_assert: false, ex_call: false, never_ok: false, old_ok: false, cur: 0, io_fn: false, loops: 0,
         tvars: array(0, ""), tbounds: array(0, ""), needs: array(0, Need { name: "", param: 0, con: "" }), want: "", args_first: false, no_json: array(0, ""), ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "", pkg: "", part: -1, in_contract: false, shown: "", reveal_u: array(0, 0), reveal_k: array(0, 0), reveal_f: array(0, 0),
-        fn_ret: "", tries: array(0, 0), fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
+        fn_ret: "", tries: array(0, 0), whole: -1, fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
         scopes: array(0, ""), scope_cancel: array(0, 0), spawn_ok: false, spawn_stmt: false,
         chan_args: array(0, 0), ch_names: array(0, ""), ch_scopes: array(0, ""), ch_depths: array(0, 0), scope_depths: array(0, 0),
         timed: array(0, ""), pure_uses: array(0, PureUse { unit: 0, node: 0, name: "", in_spec: false }) }

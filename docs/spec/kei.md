@@ -6,7 +6,7 @@ Kei is a programming language whose compiler proves programs correct. You write 
 
 1. Write the signature and the contract first, then the body. Add `example`s for the concrete cases a reader should check against the requirements, and describe a state machine as a `protocol` whose invariants `kei check-protocol` checks, and its implementation as an `actor` that `implements` it.
 2. `kei check PATH --json`: syntax and types. Diagnostics may carry a `fix`; `kei fix PATH` applies the fixes that reduce the error count. A code that covers several kinds of error (`K0208`, `K0229`, `K0241`) also carries a stable `reason`, such as `channel_direction`; `kei explain CODE` lists them.
-3. `kei verify PATH --strict --json`: proofs. A function that fails with a counterexample (`K0301`) or stays undecided (`K0302`) is run. `replay.status` is `reproduced` when the code really breaks the contract (fix the code), `not_reproduced` when it does not (the proof lacks a fact: strengthen a loop invariant, add an `assert`, or split the function), `fails_elsewhere` when it fails at another line first (fix that first), or `not_run` when it could not be run, as with a capability parameter (check it by hand). For a function with loops, the first error may carry a `suggestion`: loop invariants shown to hold, with `proves: true` and a `fix` (edits inserting them) when they make the function verify. Make those edits (`kei fix` does not).
+3. `kei verify PATH --strict --json`: proofs. A function that fails with a counterexample (`K0301`) or stays undecided (`K0302`) is run. `replay.status` is `reproduced` when the code really breaks the contract (fix the code), `not_reproduced` when it does not (the proof lacks a fact: strengthen a loop invariant, add an `assert`, or split the function), `fails_elsewhere` when it fails at another line first (fix that first), or `not_run` when it could not be run, as with a capability parameter (check it by hand). For a function with loops, the first error may carry a `suggestion`: loop invariants shown to hold, with `proves: true` and a `fix` when they make the function verify. Make those edits yourself.
 4. `kei verify PATH --spec-check --json`: the contract itself. `K0304` (contradictory `requires`) makes every proof vacuous; `K0305` (an `ensures` implied by the types) and `K0306` (a body mutation that still verifies) mean the contract is weak; `K0308` (an `ensures` no result can meet) leaves what follows a call proved vacuously; `K0309` flags an `example` whose assertions hold for any arguments.
 5. `kei test PATH --strict`: property-based tests of the compiled program, generated from the contracts.
 6. `kei build PATH --strict`: a binary without runtime checks, refused unless every function is proved.
@@ -83,11 +83,12 @@ primary   = int | float | string | char | "true" | "false" | "(" expr ")"
           | "[" [expr { "," expr } [","]] "]" | qname ["(" args ")"]
           | qname "{" [finit { "," finit } [","]] "}"
           | ifexpr
-          | "match" expr "{" { pattern "=>" expr [","] } "}"
+          | "match" expr "{" { pattern "=>" (branch | block) [","] } "}"
           | ("forall" | "exists") name "in" sum ".." sum ":" expr
           | "fn" "(" [field { "," field }] ")" "->" type { "requires" expr }
             "{" "return" expr "}"
-ifexpr    = "if" expr "{" expr "}" "else" ("{" expr "}" | ifexpr)
+ifexpr    = "if" expr "{" branch "}" "else" ("{" branch "}" | ifexpr)
+branch    = expr | "return" [expr]
 args      = [arg { "," arg }]
 arg       = "&" name { "." name | "[" expr "]" } | expr
 finit     = name ":" expr
@@ -313,7 +314,7 @@ fn add_k(x: U64) -> U64 {
 
 ### Floating point
 
-`+ - * /` round to nearest, and each result being finite is a proof obligation, so division by zero and overflow are caught. `==` is IEEE equality (`-0.0 == 0.0`) and, because there is no `NaN`, an equivalence relation. There is no `%`. Functions: `f64_from(n)` (nearest `F64`), `f64_to_int(x)` (truncates; the result fitting in `Int` is an obligation), `f64_floor`, `f64_ceil`, `f64_abs`, `f64_sqrt` (`0.0 <= x` is an obligation). `println` prints the shortest digits that read back to the same value. Nonlinear facts are often `unknown` to the solver; test them with `kei test` or split them with `assert`s.
+`+ - * /` round to nearest, and each result being finite is a proof obligation, so division by zero and overflow are caught. `==` is IEEE equality (`-0.0 == 0.0`) and there is no `NaN`. There is no `%`. Functions: `f64_from(n)` (nearest `F64`), `f64_to_int(x)` (truncates; the result fitting in `Int` is an obligation), `f64_floor`, `f64_ceil`, `f64_abs`, `f64_sqrt` (`0.0 <= x` is an obligation). `println` prints the shortest digits that read back to the same value. Nonlinear facts are often `unknown` to the solver: split them with `assert`s.
 
 ```kei
 type Unit = F64 where 0.0 <= self && self <= 1.0
@@ -328,7 +329,7 @@ fn lerp(a: F64, b: F64, t: Unit) -> F64
 
 ### Option, Result and `?`
 
-`e?` gives the value inside `Ok`/`Some`, and otherwise returns the `Err`/`None` from the current function, which must return a `Result` with the same error type or an `Option` (`K0225`). `?` can stand wherever a statement always computes it (`return Ok(f(a()?, b()? + 1))`): not right of `&&` or `||`, in a branch of an expression, in a function value or in the condition of a `while`. `core.map_err(r, f)?` turns an error `e` into `f(e)` (`std/core` has it and more).
+`e?` gives the value inside `Ok`/`Some`, and otherwise returns the `Err`/`None` from the current function, which must return a `Result` with the same error type or an `Option` (`K0225`). `?` can stand wherever a statement always computes it (`return Ok(f(a()?, b()? + 1))`): not right of `&&` or `||`, in a function value or in the condition of a `while`, and in a branch only as under Expressions. `core.map_err(r, f)?` turns an error `e` into `f(e)` (`std/core` has it and more).
 
 ```kei
 fn digit(c: Int) -> Result<Int, Str>
@@ -387,7 +388,7 @@ fn main(io: Io) {
 
 ### Secrets
 
-A key or anything else whose value must not show in what the program does has the type `Secret<T>`, where `T` is `Int`, `Bool`, `Str` or a refinement of one (`Secret<Byte>`). In code, `+`, `-`, `*`, bit operations and wrapping arithmetic (not with a secret shift amount), and `substr` and indexing at public positions give a secret result. `len` is public. A secret cannot decide `if`, `while`, `match`, `&&` or `||`, be an index or a `substr` bound, be compared or divided, or go where a public value is expected (`K0241`). A `Secret` has no `Show`, so a struct that holds one cannot declare `Show`. A public value goes where a secret is expected without a conversion.
+A key or anything else whose value must not show in what the program does has the type `Secret<T>`, where `T` is `Int`, `Bool`, `Str` or a refinement of one (`Secret<Byte>`). In code, `+`, `-`, `*`, bit operations and wrapping arithmetic (not with a secret shift amount), and `substr` and indexing at public positions give a secret result. `len` is public. A secret cannot decide `if`, `while`, `match`, `&&` or `||`, be an index or a `substr` bound, be compared or divided, or go where a public value is expected (`K0241`). Neither a `Secret` nor a struct that holds one has `Show`. A public value goes where a secret is expected without a conversion.
 
 `declassify(x)` returns the value of a secret on purpose, such as a tag check's outcome. `kei cert` lists the lines of each function that does (`declassifies`), and `kei review` asks a person to read them. Specifications see the values themselves. Compare secret strings with `declassify(crypto.equal(a, b))`, which takes the same time for every input.
 
@@ -413,14 +414,14 @@ The check covers the Kei source: what the C compiler and the processor make of i
 - Precedence from lowest: `==>` (right associative, specifications only), `||`, `&&`, comparisons `== != < <= > >=` (they do not chain: `a < b < c` is an error), `+ -`, `* / %`, unary `- !`, then calls, indexing `a[i]`, fields `a.f`, `?` and `with`.
 - `/` and `%` truncate toward zero, as in C; a zero divisor and `MIN / -1` are obligations.
 - `&&`, `||` and `==>` short-circuit, so `i < len(xs) && xs[i] > 0` is safe. Everything else is computed from left to right.
-- `if c { a } else { b }` is an expression (the `else` is required; `else if` chains), and so is a `match` with arms `Pattern => expression,`.
+- `if c { a } else { b }` is an expression (the `else` is required; `else if` chains), and so is a `match` with arms `Pattern => expression,`. As the whole value of a `let`, a `return` or an assignment to a variable, they may have `?`, `f(&x)` and `return` in a branch: `let v = match r { Ok(v) => v, Err(_) => return 0 }`. An arm may then be a block that ends in `return`, `break`, `continue` or a call that never returns.
 - In code, `==` and `!=` work on types with `Eq`, and `<` `<=` `>` `>=` on `Int`, `F64` and types with `Ord` (see Constraints). In specifications `==` and `!=` compare any two values of the same type structurally (fields, elements, variants).
 - `old(p)` is the entry value of an `inout` parameter `p`, in `ensures`, invariants, `assert` and lemma calls.
 - `b with { accounts[i].balance = v, fees = [] }` is b with each place replaced in turn (b is unchanged); indexes are obligations as in `a[i]`. `ensures result == b with { ... }` says what changes and that nothing else does. To change a variable, assign to it.
 
 ## Statements
 
-`let x = e` (immutable), `var x = e` (mutable; both may have a type, `let x: T = e`), `x = e`, `x[i] = e`, `x.f = e`, nested targets such as `x.items[i].balance = e`, and the others of the grammar. A function with a return type must end every path (`K0206`) with `return`, a `while true` without a `break`, or a call of a function that is `-> Never`, such as `os.exit(io, 1)`: it ends the program, and can also be an arm of an `if` or `match` expression. Assigning to a `let` binding is `K0203`.
+`let x = e` (immutable), `var x = e` (mutable; both may have a type, `let x: T = e`), `x = e`, `x[i] = e`, `x.f = e`, nested targets such as `x.items[i].balance = e`, and the others of the grammar. A function with a return type must end every path (`K0206`) with `return`, a `while true` without a `break`, or a call of a function that is `-> Never`, such as `os.exit(io, 1)`, which can also be a branch of an expression. Assigning to a `let` binding is `K0203`.
 
 ### Loops
 
@@ -587,7 +588,7 @@ property abs_idempotent(x: Int)
 
 ### example
 
-An `example` is a concrete case of the contracts, for people to read. It has a name and no parameters; its body calls functions and `assert`s the outcome (it needs both, `K0230`). `kei verify` proves the `assert`s from the contracts of the called functions alone, as any caller would, so a proved example shows that the contracts decide that case. A failed example (`K0301`) either contradicts the contracts or is not decided by them (the counterexample is another outcome they allow); running it shows whether the code agrees with it. A function whose body is a single `return` counts its definition as part of its contract. `kei test` runs each example once, an unproved example blocks `kei build`, examples cannot be called, and `kei cert` counts the examples that call each function.
+An `example` is a concrete case of the contracts, for people to read. It has no parameters; its body calls functions and `assert`s the outcome (`K0230`). `kei verify` proves the `assert`s from the contracts of the called functions alone, as any caller would, so a proved example shows that the contracts decide that case. A failed example (`K0301`) contradicts the contracts or is not decided by them; running it shows what the code does. A function whose body is a single `return` counts its definition as part of its contract. `kei test` runs each example once, an unproved example blocks `kei build`, examples cannot be called, and `kei cert` counts the examples that call each function.
 
 ```kei
 fn fee(amount: Int) -> Int
@@ -615,7 +616,7 @@ example small_amounts_are_free {
 
 ## Function values
 
-A parameter can have a function type `fn(A) -> R`. The argument is a named function (not generic, without `Io` or `inout`) or a lambda `fn(x: A) -> R requires P { return e }` whose parameter and result types are written out and whose body is a single `return`. A lambda copies the outer values it uses and is verified for every value its `requires` allows. Function values exist only as such arguments: not in `let`, fields, return values or arrays (`K0227`). Recursion through a function value is `K0228`. In specifications, `pre(f, x)` states that `f`'s `requires` holds for `x`. `std/arrays` has `map`, `filter`, `fold`, `any` and `all`.
+A parameter can have a function type `fn(A) -> R`. The argument is a named function (not generic, without `Io` or `inout`) or a lambda `fn(x: A) -> R requires P { return e }`, with its types written out and a single `return` as its body. A lambda copies the outer values it uses and is verified for every value its `requires` allows. Function values exist only as such arguments: not in `let`, fields, return values or arrays (`K0227`). Recursion through a function value is `K0228`. In specifications, `pre(f, x)` states that `f`'s `requires` holds for `x`. `std/arrays` has `map`, `filter`, `fold`, `any` and `all`.
 
 ```kei
 import "std/arrays"
@@ -670,7 +671,7 @@ fn total(xs: [Int]) -> Int
 
 ### Channels
 
-`let ch: Chan<T> = s.channel(n)` makes a channel with capacity `n >= 1` inside a scope; only functions that take a capability can make one. Tasks receive its ends as `Send<T>` or `Recv<T>` parameters. `tx.send(v)` returns `false` (and drops `v`) when no receiver is left; `rx.recv()` returns `Some(v)`, or `None` once every sending task has returned and the buffer is empty. Only tasks send; there is no `close`. The prover checks that sent values satisfy `T` and knows only that received values do. Ends are capabilities (`K0209`, `K0229`). A cycle of waiting tasks stops the program with `kei: deadlock` and exit status 105.
+`let ch: Chan<T> = s.channel(n)` makes a channel with capacity `n >= 1` inside a scope; only functions that take a capability can make one. Tasks receive its ends as `Send<T>` or `Recv<T>` parameters. `tx.send(v)` returns `false` (and drops `v`) when no receiver is left; `rx.recv()` returns `Some(v)`, or `None` once every sending task has returned and the buffer is empty. Only tasks send; there is no `close`. The prover checks that sent values satisfy `T` and knows only that received values do. Ends are capabilities (`K0209`, `K0229`). A cycle of waiting tasks or of `select`s without a time limit stops the program with `kei: deadlock` and exit status 105.
 
 ```kei
 type Small = Int where 0 <= self && self < 1000000
@@ -709,7 +710,7 @@ fn main(io: Io) {
 }
 ```
 
-`select { ... }` waits until one of its arms can proceed and runs it; when several can, one is chosen at random. Each arm is a receive, `let v = rx.recv() => { ... }` (`v` is an `Option<T>`), or a send, `tx.send(x) => { ... }` or `let ok = tx.send(x) => { ... }`; at least one is needed. One more arm, `after_millis(clock, ms) => { ... }`, runs if no other can proceed within `ms` milliseconds (`ms >= 0` is an obligation). An arm's names exist only in it. Values to send are computed before waiting, so they cannot use channels or tasks (`K0229`). A `select` without a time limit takes part in deadlock detection.
+`select { ... }` waits until one of its arms can proceed and runs it; when several can, one is chosen at random. Each arm is a receive, `let v = rx.recv() => { ... }` (`v` is an `Option<T>`), or a send, `tx.send(x) => { ... }` or `let ok = tx.send(x) => { ... }`; at least one is needed. One more arm, `after_millis(clock, ms) => { ... }`, runs if no other can proceed within `ms` milliseconds (`ms >= 0` is an obligation). An arm's names exist only in it. Values to send are computed before waiting, so they cannot use channels or tasks (`K0229`).
 
 ```kei
 fn merge(a: Recv<Int>, b: Recv<Int>, out: Send<Int>) -> Int {
@@ -738,7 +739,7 @@ fn merge(a: Recv<Int>, b: Recv<Int>, out: Send<Int>) -> Int {
 
 ### Simulation
 
-`kei test PATH --simulate [-n N] [--seed S]` runs the package's `main` once per seed (default 1000) on a deterministic scheduler: at every channel operation, `select`, spawn, await, socket call and clock read a seeded generator picks the task that runs next. Time is virtual: it jumps to the next deadline when no task can do more than poll, so a loop that only reads the clock never ends. `std/net` is an in-memory network, and `std/rand` and `std/crypto.random` are seeded. A run fails when its exit status is not 0: 101 for a failed runtime check, 105 for a deadlock, 106 for more than 1,000,000 scheduling steps (`KEI_SIM_STEPS`), or that of `os.exit`. The smallest failing seed is `K0402`, with the command that reproduces it. Files, environment variables and `os.run` are not simulated.
+`kei test PATH --simulate [-n N] [--seed S]` runs the package's `main` once per seed (default 1000) on a deterministic scheduler: at every channel operation, `select`, spawn, await, socket call and clock read a seeded generator picks the task that runs next. Time is virtual: it jumps to the next deadline when no task can do more than poll. `std/net` is an in-memory network, and `std/rand` and `std/crypto.random` are seeded. A run fails when its exit status is not 0 (101: a failed runtime check, 105: a deadlock, 106: more than 1,000,000 scheduling steps, `KEI_SIM_STEPS`). The smallest failing seed is `K0402`, with the command that reproduces it. Files, the environment and `os.run` are not simulated.
 
 ## Protocols
 
@@ -750,7 +751,7 @@ A `protocol` describes a state machine: its state is the variables declared with
 
 An action's parameters are `x in lo..hi` (an `Int` range whose bounds may use the state and earlier parameters) or have a type whose values can be tried one by one: `Bool`, or an enum without fields (`K0231` otherwise). Its `requires` are its guards: the action is taken only in states where they hold. In the body, the state variables are assigned like local variables. Each invariant has a name: `invariant name: expression`. A protocol needs at least one action (`K0231`).
 
-`kei verify` proves the declarations that the protocol becomes: the struct `P` of the state variables, `P@init` (the initial state), `P@a` per action with the state variables as `inout` parameters, and `spec fn P@i` per invariant. An action is proved assuming its guards and every invariant: state the sizes of arrays in one (`len(clients) == 2`). `kei check-protocol` also tries induction on the invariants: `P@init` establishes them, and every action keeps them. When each step is proved, they hold in every reachable state (`assurance: proved` in `--json`). Otherwise the assurance is `complete` (every state was explored) or `bounded` (they hold up to the depth), and the warning `K0240` names the steps not proved. `kei cert --diff` fails when a protocol's assurance drops, and exploring or testing less than the defaults (`--depth`, `--max-states`, `--sequences`, `--steps`) is an escape that `--strict` refuses.
+`kei verify` proves the declarations that the protocol becomes: the struct `P` of the state variables, `P@init` (the initial state), `P@a` per action with the state variables as `inout` parameters, and `spec fn P@i` per invariant. An action is proved assuming its guards and every invariant: state the sizes of arrays in one (`len(clients) == 2`). `kei check-protocol` also tries induction on the invariants: `P@init` establishes them, and every action keeps them. When each step is proved, they hold in every reachable state (`assurance: proved` in `--json`). Otherwise it is `complete` (every state was explored) or `bounded` (they hold up to the depth), and `K0240` names the steps not proved. `kei cert --diff` fails when a protocol's assurance drops, and exploring or testing less than the defaults (`--depth`, `--max-states`, `--sequences`, `--steps`) is an escape that `--strict` refuses.
 
 ### Actors
 
@@ -981,4 +982,4 @@ Not supported yet: `==` on arrays in code, quantifier trigger annotations.
 
 ## Compatibility
 
-From Kei 1.0, any program proved and built by Kei 1.x is accepted and proved, and behaves the same, under every later 1.y. The exceptions are fixes to verifier soundness bugs, security fixes, behavior the spec leaves open (`hash_of`, timing, scheduling) and solver updates, which can turn a proof `unknown`. A removed form first gets a diagnostic naming its replacement, with a fix that `kei fix` applies. A removed function is a row in `compiler/migrate`: calling it reports `K0201` with the replacement, and `kei fix` rewrites the call and adds any needed import. The `kei X.Y` line in `kei.mod` names the language version the module is written for; `kei new` writes the current one (newer ones are refused, `K0224`).
+From Kei 1.0, any program proved and built by Kei 1.x is accepted and proved, and behaves the same, under every later 1.y. The exceptions are fixes to verifier soundness bugs, security fixes, behavior the spec leaves open (`hash_of`, timing, scheduling) and solver updates, which can turn a proof `unknown`. A removed form first gets a diagnostic naming its replacement, with a fix that `kei fix` applies. Calling a removed function reports `K0201` with the replacement, and `kei fix` rewrites the call and adds any needed import. The `kei X.Y` line in `kei.mod` names the language version the module is written for; `kei new` writes the current one (newer ones are refused, `K0224`).

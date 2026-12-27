@@ -19,7 +19,7 @@ fn a(b: Bool) -> Bool {
 
 fn c(b: Bool) -> Int {
     var x = 1
-    return if b { bump(&x) } else { 0 }
+    return 1 + if b { bump(&x) } else { 0 }
 }
 
 fn d() -> [Int] {

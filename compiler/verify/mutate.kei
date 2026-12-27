@@ -12,6 +12,7 @@
 // mutated copy of the function.
 
 import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/mono"
 import "github.com/keilang/kei-lang/compiler/parse"
 
 // A mutation being made: the site numbered `target` among those met so
@@ -93,7 +94,8 @@ fn mut_stmts(inout m: Mut, blk: Int, fuel: Int) -> Int
                 } else if s.kind == "assign-field" {
                     name = name + "." + s.aux
                 }
-                note_made(&m, "dropping the assignment to `" + name + "`", s)
+                let what = if starts(name, mono.arm_name()) { "dropping the value of this arm" } else { "dropping the assignment to `" + name + "`" }
+                note_made(&m, what, s)
                 dropped = true
                 changed = true
             }

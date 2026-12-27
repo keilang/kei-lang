@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用（ロードマップ L19）。[ADR 0139](0139-calls-that-change-a-variable.md) のうち「`?` は文の値の全体としてだけ書ける」と、[ADR 0158](0158-places-as-inout-arguments.md) のうち「同じ呼び出しのほかの引数には、`x` を書けない」を緩める。関連: [ADR 0008](0008-option-result-and-question-mark.md)
+採用（ロードマップ L19）。[ADR 0139](0139-calls-that-change-a-variable.md) のうち「`?` は文の値の全体としてだけ書ける」と、[ADR 0158](0158-places-as-inout-arguments.md) のうち「同じ呼び出しのほかの引数には、`x` を書けない」を緩める。`match` の腕の中の `?` は [ADR 0189](0189-arms-that-leave.md) で広げた。関連: [ADR 0008](0008-option-result-and-question-mark.md)
 
 ## 背景
 
