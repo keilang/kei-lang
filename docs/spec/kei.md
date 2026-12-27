@@ -18,7 +18,7 @@ Never weaken a contract to make a proof pass (say the contract is wrong and stop
 ## Lexical structure
 
 - Source files are UTF-8 text with the extension `.kei`. Comments run from `//` to the end of the line.
-- Names are ASCII letters, digits and `_`, starting with a letter or `_`. Names never shadow: a function declares each one once, parameters included; `Some(None)` is an error. `_` marks a local that is not needed, any number of times: `let _ = f(x)`, `Node(_, v, _)`.
+- Names are ASCII letters, digits and `_`, starting with a letter or `_`. Names never shadow: a function declares each one once, parameters included. `_` marks a local that is not needed, any number of times: `let _ = f(x)`, `Node(_, v, _)`.
 - Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma example protocol action actor implements refines capability`. The names `for`, `scope`, `cancels`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `select`, `after_millis`, `result`, `self` and `old` have meaning only in their positions.
 - Integer literals are decimal (`42`, `1_000_000`), never hex, octal or binary. A literal outside the 64-bit range is `K0102`.
 - `F64` literals have digits on both sides of the point and an optional exponent: `0.5`, `1.0e-9`; `1e5`, `.5` and `2.` are not literals. A literal that rounds to infinity is `K0102`.
@@ -93,7 +93,7 @@ arg       = "&" name { "." name | "[" expr "]" } | expr
 finit     = name ":" expr
 pattern   = pat { "|" pat }
 pat       = "_" | "true" | "false" | ["-"] int | char | string
-          | qname ["(" [name { "," name }] ")"]
+          | qname ["(" [pattern { "," pattern }] ")"]
 ```
 
 A struct literal's type name starts with an uppercase letter, and a `return` without a value ends its block. Dot calls are `spawn`, `cancel` and `channel` on a scope, and `send` and `recv` on a channel end; `t.await` is the result of a task. A `select` arm is `after_millis`, or a `send` or `recv` that may be bound with `let`. An `actor` has exactly one `refines`.
@@ -186,7 +186,7 @@ fn amount(t: Tx) -> Int {
 
 - A struct literal names every field: `Account { id: 1, owner: "kuni", balance: 0 }`. Fields are read and assigned with `a.balance`.
 - A variant without fields is written by its name (`Freeze`); a variant with fields is called like a function (`Deposit(5)`).
-- `match` must cover every variant exactly once, or end with `_` (`K0214`). Patterns are a variant name with names for its fields (`Deposit(x)`), `_`, `true`/`false` for a `Bool`, or a literal for an `Int` or a `Str`, where `_` is required (`match op { '+' | '-' => 1, _ => 0 }`). After `|` comes another pattern for the same arm; its fields are `_`. Patterns do not nest: match again on an inner value.
+- `match` tries its arms in order and must cover every value (`K0214`). A pattern is a variant with a pattern for each field (`Some(Ok(x))`, `Some(None)`), a name for a field, `_`, `true`/`false`, or a literal for an `Int` or a `Str`, where `_` is required (`match op { '+' | '-' => 1, _ => 0 }`). After `|` comes another pattern for the same arm, without names. A pattern that the arms before it leave no value is an error.
 - `e is Freeze` tests the variant without taking it apart.
 
 ### Recursive types

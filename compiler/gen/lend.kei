@@ -109,7 +109,7 @@ fn lenders(g: Cg, k: Int, al: [Alias], fuel: Int) -> Roots
         for i in 1..len(n.kids) {
             let arm = nd(g, n.kids[i])
             // what a pattern binds of a temporary ends with the statement
-            let names = bound_names(g, kid(arm, 0))
+            let names = arm_names(g, kid(arm, 0))
             out.ok = out.ok && (from.ok || len(names) == 0)
             out = both(out, lenders(g, kid(arm, 1), push(al, Alias { names: names, roots: from.names }), f))
         }
@@ -150,12 +150,23 @@ fn lenders(g: Cg, k: Int, al: [Alias], fuel: Int) -> Roots
     return out
 }
 
-fn bound_names(g: Cg, pat: Int) -> [Str] {
+// The names that the pattern `pat` gives to fields.
+fn arm_names(g: Cg, pat: Int) -> [Str] {
+    return bound_names(g, pat, small(len(cur_p(g).nodes)) + 1)
+}
+
+fn bound_names(g: Cg, pat: Int, fuel: Int) -> [Str]
+    requires fuel >= 0
+    decreases fuel
+{
     let p = nd(g, pat)
+    if p.kind == "bind" {
+        return [p.text]
+    }
     var out = array(0, "")
-    if p.kind == "pat" {
-        for k in p.kids {
-            out = push(out, nd(g, k).text)
+    for k in if fuel > 0 { p.kids } else { [] } {
+        for name in bound_names(g, k, fuel - 1) {
+            out = push(out, name)
         }
     }
     return out
@@ -270,7 +281,7 @@ fn block_loan(g: Cg, k: Int, env0: [Lent], inout out: Loan, fuel: Int)
                     from = sources(g, env, roots)
                 }
                 var inner = env
-                for x in bound_names(g, kid(arm, 0)) {
+                for x in arm_names(g, kid(arm, 0)) {
                     inner = push(inner, Lent { name: x, own: !from.on, from: from.from })
                 }
                 block_loan(g, kid(arm, 1), inner, &out, f)

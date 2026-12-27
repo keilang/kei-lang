@@ -54,11 +54,7 @@ fn add_pair(a: Str, b: Str) -> Result<Int, ParseError> {
 fn main(io: Io) {
     match add_pair("120", "3x") {
         Ok(v) => { println(io, v) }
-        Err(e) => {
-            match e { // patterns do not nest: match again
-                NotDigit(i) => { println(io, "not a digit at " + to_str(i)) }
-                _ => { println(io, "bad input") }
-            }
-        }
+        Err(NotDigit(i)) => { println(io, "not a digit at " + to_str(i)) }
+        Err(_) => { println(io, "bad input") }
     }
 }

@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用（ロードマップ D23）。関連: [ADR 0162](0162-values-in-patterns.md)、[互換性の約束](../07-compatibility.md)
+採用（ロードマップ D23）。v1.1 からは、この名前がヴァリアントを表す（[ADR 0187](0187-patterns-inside-patterns.md)）。関連: [ADR 0162](0162-values-in-patterns.md)、[互換性の約束](../07-compatibility.md)
 
 ## 背景
 

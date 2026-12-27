@@ -1723,21 +1723,28 @@ fn str_c(s: Str) -> Str {
 // Condition and bindings (name, type, C source) of a pattern over `m`.
 struct Pat { cond: Str, binds: Frame, srcs: [Str] }
 
+// The pattern of an arm for `m`, a value of the enum ei (-1 for another type).
 fn pattern(g: Cg, ei: Int, pk: Int, m: Str) -> Pat {
-    let p = nd(g, pk)
-    if p.kind != "alt" {
-        return one_pattern(g, ei, pk, m)
-    }
-    var cond = ""
-    for i in 0..len(p.kids) {
-        cond = cond + (if i > 0 { " || " } else { "" }) + one_pattern(g, ei, p.kids[i], m).cond
-    }
-    return Pat { cond: cond, binds: frame(), srcs: [] }
+    return one_pattern(g, ei, pk, m, small(len(cur_p(g).nodes)) + 1)
 }
 
-fn one_pattern(g: Cg, ei: Int, pk: Int, m: Str) -> Pat {
+fn one_pattern(g: Cg, ei: Int, pk: Int, m: Str, fuel: Int) -> Pat
+    requires fuel >= 0
+    decreases fuel
+{
     let p = nd(g, pk)
     var out = Pat { cond: "1", binds: frame(), srcs: array(0, "") }
+    if fuel == 0 {
+        return out
+    }
+    if p.kind == "alt" {
+        // the patterns of `a | b` name no fields
+        out.cond = ""
+        for i in 0..len(p.kids) {
+            out.cond = out.cond + (if i > 0 { " || " } else { "" }) + one_pattern(g, ei, p.kids[i], m, fuel - 1).cond
+        }
+        return out
+    }
     if p.kind == "int" {
         out.cond = m + " == " + int_c(p.num)
         return out
@@ -1770,8 +1777,27 @@ fn one_pattern(g: Cg, ei: Int, pk: Int, m: Str) -> Pat {
         invariant 0 <= i
         decreases len(p.kids) - i
     {
-        out.binds = add(out.binds, nd(g, p.kids[i]).text, v.fields[i])
-        out.srcs = push(out.srcs, m + "." + payload(p.text, i))
+        let field = nd(g, p.kids[i])
+        var src = m + "." + payload(p.text, i)
+        if field.kind == "bind" {
+            out.binds = add(out.binds, field.text, v.fields[i])
+            out.srcs = push(out.srcs, src)
+        } else {
+            // a pattern for what the field holds, once the variant is known
+            var t = base(g.prog, v.fields[i])
+            if is_box(t) {
+                t = elem(t)
+                src = "(*(" + cty(g.prog, t) + " *)" + (if g.checked { "kei_box_at(" + src + ", " + to_str(field.line) + "))" } else { "(" + src + ")->data)" })
+            }
+            let inner = one_pattern(g, find_enum(g.prog, base(g.prog, t)), p.kids[i], src, fuel - 1)
+            out.cond = out.cond + " && (" + inner.cond + ")"
+            for j in 0..len(inner.srcs) {
+                if j < len(inner.binds.names) && j < len(inner.binds.tys) {
+                    out.binds = add(out.binds, inner.binds.names[j], inner.binds.tys[j])
+                    out.srcs = push(out.srcs, inner.srcs[j])
+                }
+            }
+        }
         i = i + 1
     }
     return out
