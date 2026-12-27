@@ -3474,6 +3474,19 @@ fn pattern(inout c: Ck, en: Str, pk: Int, k: Int) -> Frame {
     return frame()
 }
 
+// The name after its last `/`: `shapes` for the package `geo/shapes`.
+fn after_slash(n: Str) -> Str {
+    var from = 0
+    for i in 0..len(n)
+        invariant 0 <= from && from <= i
+    {
+        if n[i] == '/' {
+            from = i + 1
+        }
+    }
+    return substr(n, from, len(n))
+}
+
 // Says at k that `name` is no variant of the enum en. The variants of an
 // imported enum are written with its package.
 fn no_variant(inout c: Ck, k: Int, name: Str, en: Str) {
@@ -3484,16 +3497,19 @@ fn no_variant(inout c: Ck, k: Int, name: Str, en: Str) {
         err(&c, "K0201", k, msg)
         return
     }
-    var from = 0
-    for i in 0..len(pkg)
-        invariant 0 <= from && from <= i
-    {
-        if pkg[i] == '/' {
-            from = i + 1
+    errh(&c, "K0201", k, msg, "write " + q(after_slash(pkg) + "." + name) + ": a variant of an imported enum is written with its package")
+}
+
+// `Some(None)` reads as "holds a None", but the name of a field matches every
+// value: such a name is an error at k, for a field of the type ty.
+fn no_variant_name(inout c: Ck, k: Int, name: Str, ty: Str) {
+    for v in enum_inst(c.prog, ty).variants {
+        if name == v.name || type_param(v.name) == name {
+            errh(&c, "K0205", k, q(name) + " is a variant of " + q(ty) + ", so it cannot name the field",
+                "a pattern has only names for the fields: give the field a name, such as `x`, and look at it with `match x` or `x is " + (if package_of(v.name) == "std/core" { name } else { after_slash(as_written(c, v.name)) }) + "`")
+            return
         }
     }
-    let to = substr(pkg, from, len(pkg)) + "." + name
-    errh(&c, "K0201", k, msg, "write " + q(to) + ": a variant of an imported enum is written with its package")
 }
 
 fn one_pattern(inout c: Ck, en: Str, pk: Int, k: Int) -> Frame {
@@ -3534,7 +3550,9 @@ fn one_pattern(inout c: Ck, en: Str, pk: Int, k: Int) -> Frame {
         invariant 0 <= i
         decreases len(pn.kids) - i
     {
-        out.names = push(out.names, nd(c, pn.kids[i]).text)
+        let name = nd(c, pn.kids[i]).text
+        no_variant_name(&c, pn.kids[i], name, v.fields[i])
+        out.names = push(out.names, name)
         out.tys = push(out.tys, v.fields[i])
         out.muts = push(out.muts, false)
         i = i + 1

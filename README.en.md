@@ -516,6 +516,7 @@ The detailed plan (tracks, dependencies and completion criteria, in Japanese) is
 - [x] **S21** clearer names in std before v1.0: `core.ok_or` makes an `Option` a `Result`, `os.env` gives an `Option<Str>`, and files are only in `std/fs`; an old name is an error that says what to write
 - [x] **D21** `kei test` ends soon on a contract with a `forall` over every integer, and says why it could not check it
 - [x] **D22** errors about what other languages write (`let Some(x) = ..`, `if let`, `+` between arrays) say what to write; `checked_sub` and `checked_mul` in `std/math`
+- [x] **D23** a pattern such as `Some(None)`, which names a field like a variant of its type, is an error (it matched every value)
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D18** a forgotten `import` is named in the error and `kei fix` adds it; a call written as a method, `xs.len()`, becomes `len(xs)`
