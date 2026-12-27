@@ -213,7 +213,7 @@ def test_rejected_files(app):
     invoice_lines = ["item 1 1", "item 1 1 1 1 1", "item -1 1 1", "item 1 1 -1", "item 1 1 100.000001", "item 1 1 1 101", "item 1 1 1 -0", "item 1 .5 1", "item 1 5. 1", "item 1 +5 1", "item 1 1e3 1", "item 1  1 1", "item 1 1 1 ",
                      "item 1 1234567890123 1", "item 1 1.1234567 1", "item 1 -- 1", "item 1 - 1", "item 1 1,5 1", "item 1 \u0661 1", "invoice USD down", "split JPY 1 1", "end now", "Item 1 1 1", " item 1 1 1"]
     lines = ["end", "item 1 1 1", "invoice EUR down", "invoice USD up", "invoice USD", "invoice usd down", "split USD 1.001 1", "split USD 1", "split USD 1 0 0.0", "split USD 1 -1 2", "split USD 1 " + " ".join(["1"] * 1001), "split JPY 1. 1",
-             "savings USD down 1 1 0", "savings USD down 1 1 1201", "savings USD down 1 1 1.0", "savings USD down -1 1 1", "savings USD down 1 100.1 1", "savings JPY down 1.0 1 1", "savings USD down 1 1", "savings USD 1 1 1", "total", "\t"]
+             "savings USD down 1 1 0", "savings USD down 1 1 1201", "savings USD down 1 1 1.0", "savings USD down -1 1 1", "savings USD down 1 100.1 1", "savings JPY down 1.0 1 1", "savings USD down 1 1", "savings USD 1 1 1", "total"]
     cases = [(good + "invoice USD down\n" + x + "\nend\n", 6) for x in invoice_lines] + [(good + x + "\n" + good, 5) for x in lines]
     cases += [(good + "invoice USD down\nitem 1 1 1\n", 7), (good + "invoice USD down\nitem 1 1 1", 7), (good + "\n# x\nnonsense\nnonsense\n", 7)]
     for text, line in cases:

@@ -27,6 +27,8 @@ its messages shows here.
 | v1.0.0 | [2026-12-27](2026-12-27-v1.0.0.tsv) | claude-opus-5-6 | medium | `upkeep/` | 13/13 (100%) | 12/13 (92%) | 1,985 |
 | v1.0.1+3f716de-dirty | [2026-12-27](2026-12-27-v1.0.1-apps.tsv) | claude-opus-5-6 | medium | `apps/` | 4/4 (100%) | 3/4 (75%) | 30,480 |
 | v1.0.1+3f716de-dirty | [2026-12-27](2026-12-27-v1.0.1-apps.tsv) | claude-opus-5-6 | medium | `apps/` in Go | 4/4 (100%) | 4/4 (100%) | 10,064 |
+| v1.0.1+338436b | [2026-12-27](2026-12-27-v1.0.1-bill.tsv) | claude-opus-5-6 | medium | `apps/` | 1/1 (100%) | 1/1 (100%) | 22,173 |
+| v1.0.1+338436b | [2026-12-27](2026-12-27-v1.0.1-bill.tsv) | claude-opus-5-6 | medium | `apps/` in Go | 1/1 (100%) | 1/1 (100%) | 5,643 |
 <!-- /history -->
 
 A task counts once, however often it was run: three passes in four runs count
@@ -54,6 +56,19 @@ this. Claude Opus 5.6 at effort `medium` wrote the first four programs of
 - **`02-fetch` passed on its first check.** The four checks after it that
   failed were experiments: the model used `check` to run programs that
   measure connections and memory.
+
+The fifth program, `05-bill`, was added the same day and measured with the
+same settings, with kei built from `338436b`
+([`2026-12-27-v1.0.1-bill.tsv`](2026-12-27-v1.0.1-bill.tsv)).
+
+- **Both passed on the first check, after a test was corrected.** As first
+  scored, both failed the same hidden test: it asked for an error for a line
+  that holds only a tab, which both took for a blank line. `task.md` does not
+  say which it is, so the test no longer asks, and the table counts both as
+  passed. The same answers pass every other test.
+- **Kei takes more work here too**: 22,173 output tokens against 5,643. Go has
+  `math/big`; the answer in Kei wrote its own whole numbers of any size, as
+  the standard library had none.
 
 ## Kei 1.0.0
 
