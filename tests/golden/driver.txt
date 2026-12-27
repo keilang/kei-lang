@@ -112,19 +112,19 @@ exit 0
 $ kei version
 exit 0
 --- stdout
-kei 1.0.0
+kei 1.0.1
 --- stderr
 
 $ kei -V
 exit 0
 --- stdout
-kei 1.0.0
+kei 1.0.1
 --- stderr
 
 $ kei --version
 exit 0
 --- stdout
-kei 1.0.0
+kei 1.0.1
 --- stderr
 
 $ kei nonsense
