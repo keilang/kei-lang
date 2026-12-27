@@ -22,12 +22,31 @@ its messages shows here.
 | v0.5.0 | [2026-12-26](2026-12-26-v0.5.0.tsv) | claude-opus-5-6 | medium | `tasks/` | 50/50 (100%) | 50/50 (100%) | 739 |
 | v0.5.0 | [2026-12-26](2026-12-26-v0.5.0.tsv) | claude-opus-5-6 | medium | `hard/` | 31/32 (97%) | 26/32 (81%) | 3,960 |
 | v0.5.0 | [2026-12-26](2026-12-26-v0.5.0.tsv) | claude-opus-5-6 | medium | `upkeep/` | 13/13 (100%) | 10/13 (77%) | 2,160 |
+| v1.0.0 | [2026-12-27](2026-12-27-v1.0.0.tsv) | claude-opus-5-6 | medium | `tasks/` | 50/50 (100%) | 50/50 (100%) | 765 |
+| v1.0.0 | [2026-12-27](2026-12-27-v1.0.0.tsv) | claude-opus-5-6 | medium | `hard/` | 32/32 (100%) | 27/32 (84%) | 3,775 |
+| v1.0.0 | [2026-12-27](2026-12-27-v1.0.0.tsv) | claude-opus-5-6 | medium | `upkeep/` | 13/13 (100%) | 12/13 (92%) | 1,985 |
 <!-- /history -->
 
 A task counts once, however often it was run: three passes in four runs count
 as 0.75. The set of tasks may grow between two lines, and one run of a task is
 one throw of a die. Look at the runs, not at the table alone, before you call
 a small change a change.
+
+## Kei 1.0.0
+
+27 December 2026, before the release, with kei built from `8beb766`, whose
+compiler and standard library are those of the release: only tables of
+measurements changed after it. The machine and the settings are those of the
+measurement below. Every task ran once
+([`2026-12-27-v1.0.0.tsv`](2026-12-27-v1.0.0.tsv)).
+
+- **All 95 passed**, 89 of them on the first check (86 before). With one run
+  of each task, chance alone can make a gap of this size.
+- **`hard/67-heap-push` passed**: this time its test came to an end. With Kei
+  0.5.0 it was proved but not tested, because the test went through every
+  `Int` one by one.
+- **What the first check found**: in all 6 tasks the solver could not decide a
+  proof (`K0302`). None of the answers had a counterexample or a syntax error.
 
 ## Kei 0.5.0
 
