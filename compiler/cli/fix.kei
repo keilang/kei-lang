@@ -803,11 +803,15 @@ fn new_import(path: Str, last: Int) -> Edit
     return Edit { line: at, col: 1, end_line: at, end_col: 1, text: line }
 }
 
-// The standard packages that export a function `name`.
-fn std_with(name: Str) -> [Str] {
+// The standard packages that export a function `name`. `std/bigint` counts only
+// in a file that imports it: anywhere else, `abs` means the one for `Int`.
+fn std_with(name: Str, imps: [Imp]) -> [Str] {
     let all = stdlib.packages()
     var out = array(0, "")
     for i in 0..len(all) {
+        if all[i] == "std/bigint" && alias_of(imps, all[i]) == "" {
+            continue
+        }
         let src = stdlib.source(all[i])
         if contains(src, "\npub fn " + name + "(") || contains(src, "\npub fn " + name + "<") {
             out = push(out, all[i])
@@ -854,11 +858,11 @@ fn missing_import(ls: [Str], w: Str) -> Option<Fix> {
 fn std_function(ls: [Str], l: Int, col: Int, w: Str) -> Option<Fix>
     requires 0 <= l && l < len(ls) && small(l) && len(ls[l]) <= big()
 {
-    let has = std_with(w)
+    let imps = import_lines(ls)
+    let has = std_with(w, imps)
     if len(has) != 1 {
         return None
     }
-    let imps = import_lines(ls)
     let alias = alias_of(imps, has[0])
     match word_at(ls[l], col) {
         Some(x) => {
@@ -899,11 +903,11 @@ fn std_hint(d: load.Diag, src: Str) -> Str {
         return d.hint
     }
     let w = match quoted(d.msg) { Some(x) => x, None => "" }
-    let has = std_with(w)
+    let imps = import_lines(lines(src))
+    let has = std_with(w, imps)
     if len(has) < 2 {
         return ""
     }
-    let imps = import_lines(lines(src))
     var calls = ""
     var known = false
     for i in 0..len(has) {
@@ -1457,7 +1461,7 @@ fn unknown_name(d: load.Diag, src: Str, ls: [Str], l: Int, col: Int) -> Option<F
                         return Some(f)
                     }
                     None => {
-                        if len(std_with(w)) > 0 {
+                        if len(std_with(w, import_lines(ls))) > 0 {
                             return None
                         }
                         let known = conversion(w)
