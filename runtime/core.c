@@ -110,7 +110,7 @@ KEI_STATE(KEI_TLS int kei_spec_open, 0); /* a check said nothing (for `kei test`
 KEI_ONE _Noreturn void kei_fail(const char *msg, int line);
 #else
 KEI_ONE KEI_NOINLINE _Noreturn void kei_fail(const char *msg, int line) {
-    if (KEI_SPEC_LOST) msg = "a contract needs a number that does not fit in 64 bits, and cannot be checked";
+    if (KEI_SPEC_LOST) msg = "a contract needs a number that does not fit in 64 bits, or goes through too many, and cannot be checked";
     if (kei_testing) { kei_fail_msg = msg; kei_fail_line = line; kei_fail_lost = KEI_SPEC_LOST; kei_spec_depth = 0; longjmp(kei_jb, 1); }
     fputs("kei: runtime check failed at line ", stderr);
     kei_write_i64(stderr, (int64_t)line);
@@ -142,6 +142,23 @@ static inline void kei_spec_end(bool holds, const char *what, int line) {
 static inline int64_t kei_ck_add(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_add_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
 static inline int64_t kei_ck_sub(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_sub_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
 static inline int64_t kei_ck_mul(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_mul_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
+/* A quantifier over a range of more than KEI_SPEC_WIDE numbers, such as every
+   Int, is not gone through: it looks at the first and the last KEI_SPEC_NEAR
+   numbers and those around 0. A number that settles it does; otherwise the
+   check says nothing, like one whose arithmetic does not fit (ADR 0185). */
+#define KEI_SPEC_WIDE (UINT64_C(1) << 20)
+#define KEI_SPEC_NEAR INT64_C(128)
+static inline bool kei_sp_wide(int64_t lo, int64_t hi) { return lo < hi && (uint64_t)hi - (uint64_t)lo > KEI_SPEC_WIDE; }
+/* the number to look at after i, in a wide range */
+static KEI_NOINLINE int64_t kei_sp_next(int64_t i, int64_t lo, int64_t hi) {
+    int64_t last = hi - KEI_SPEC_NEAR;
+    i++;
+    if ((uint64_t)i - (uint64_t)lo < (uint64_t)KEI_SPEC_NEAR || i >= last) return i;
+    if (i < -KEI_SPEC_NEAR) return last < -KEI_SPEC_NEAR ? last : -KEI_SPEC_NEAR;
+    return i < KEI_SPEC_NEAR ? i : last;
+}
+/* the value of a quantifier: `settled` by a number, or by the whole range */
+static inline bool kei_sp_seen(bool holds, bool settled, bool wide) { if (wide && !settled) kei_spec_ovf = 1; return holds; }
 static inline int64_t kei_sp_add(int64_t a, int64_t b) { int64_t r; if (__builtin_add_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
 static inline int64_t kei_sp_sub(int64_t a, int64_t b) { int64_t r; if (__builtin_sub_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }
 static inline int64_t kei_sp_mul(int64_t a, int64_t b) { int64_t r; if (__builtin_mul_overflow(a, b, &r)) { kei_spec_ovf = 1; return 0; } return r; }

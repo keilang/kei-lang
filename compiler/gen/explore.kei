@@ -525,7 +525,7 @@ fn actor_tests(g: Prog, ai: Int, act: Actor, protos: [Proto]) -> Out {
     o = o + "typedef struct { int act; int64_t args[" + maxp + "]; } " + p + "_step;\n"
     o = o + "/* 1 when the view of c is s, 0 when not, -1 when the view cannot be\n"
     o = o + "   computed, since an operation in the `refines` fails, or -2 since it\n"
-    o = o + "   needs a number that does not fit in 64 bits */\n"
+    o = o + "   needs a number that does not fit in 64 bits, or goes through too many */\n"
     o = o + "static int " + p + "_view_eq(const " + ast + " *c, const " + pst + " *s) {\n"
     o = o + "    " + pst + " v;\n"
     o = o + "    if (setjmp(kei_jb)) { kei_testing = 0; return kei_fail_lost ? -2 : -1; }\n"
