@@ -1154,6 +1154,10 @@ fn flatten(inout p: parse.P, ks: [Int], texts: [Str]) {
         if 0 <= k && k < len(nodes) {
             var m = nodes[k]
             m.text = texts[i]
+            if m.kind == "bind" {
+                // the checker found that `None` in `Some(None)` is a variant
+                m.kind = "pat"
+            }
             nodes[k] = cmp_call(m)
         }
         i = i + 1
@@ -1946,6 +1950,26 @@ fn is_boxed(bv: [Str], bp: [Int], v: Str, j: Int) -> Bool {
     return false
 }
 
+// The patterns of variants in the pattern pk, itself included.
+fn variant_patterns(nodes: [parse.Node], pk: Int, fuel: Int) -> [Int]
+    requires fuel >= 0
+    decreases fuel
+{
+    var out = array(0, 0)
+    if fuel == 0 || pk < 0 || pk >= len(nodes) {
+        return out
+    }
+    if nodes[pk].kind == "pat" {
+        out = [pk]
+    }
+    for k in nodes[pk].kids {
+        for x in variant_patterns(nodes, k, fuel - 1) {
+            out = push(out, x)
+        }
+    }
+    return out
+}
+
 // Wrap boxed constructor arguments in `[...]`, and read boxed pattern
 // bindings through `[0]`.
 fn unbox_uses(inout p: parse.P, bv: [Str], bp: [Int]) {
@@ -1980,8 +2004,12 @@ fn unbox_uses(inout p: parse.P, bv: [Str], bp: [Int]) {
                 nodes[k] = m
             }
         } else if n.kind == "arm" && len(n.kids) == 2 {
-            let pk = n.kids[0]
-            if 0 <= pk && pk < len(nodes) && nodes[pk].kind == "pat" && index_of(bv, nodes[pk].text) >= 0 {
+            for pk in variant_patterns(nodes, n.kids[0], small(len(nodes)))
+                invariant 0 <= fresh
+            {
+                if pk < 0 || pk >= len(nodes) || index_of(bv, nodes[pk].text) < 0 {
+                    continue
+                }
                 let pat = nodes[pk]
                 var j = 0
                 while j < len(pat.kids)
@@ -1989,7 +2017,7 @@ fn unbox_uses(inout p: parse.P, bv: [Str], bp: [Int]) {
                     decreases len(pat.kids) - j
                 {
                     let bk = pat.kids[j]
-                    if is_boxed(bv, bp, pat.text, j) && 0 <= bk && bk < len(nodes) && fresh < 1000000000 {
+                    if is_boxed(bv, bp, pat.text, j) && 0 <= bk && bk < len(nodes) && nodes[bk].kind == "bind" && fresh < 1000000000 {
                         let old_name = nodes[bk].text
                         let box = old_name + "$box" + to_str(fresh)
                         fresh = fresh + 1

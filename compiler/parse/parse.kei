@@ -1129,18 +1129,19 @@ fn with_set(toks: [lex.Token], inout p: P) -> Int
     return k
 }
 
-// The pattern of an arm: one, or some with `|` between them. They are an
-// `alt`, which no other pattern holds.
-fn pattern(toks: [lex.Token], inout p: P) -> Int
+// The pattern of an arm or, if `inside`, of a field of a variant: one, or some
+// with `|` between them, which are an `alt`.
+fn pattern(toks: [lex.Token], inout p: P, inside: Bool) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
     ensures len(old(p).nodes) <= len(p.nodes)
     ensures ref(p, result)
+    decreases (len(toks) - p.pos) * 2 + 1
 {
     let n0 = len(p.nodes)
     let t = toks[p.pos]
-    let first = one_pattern(toks, &p)
+    let first = one_pattern(toks, &p, inside)
     if p.failed || !is_sym(toks, p.pos, "|") {
         return first
     }
@@ -1152,7 +1153,7 @@ fn pattern(toks: [lex.Token], inout p: P) -> Int
         decreases len(toks) - p.pos
     {
         bump(toks, &p)
-        let next = one_pattern(toks, &p)
+        let next = one_pattern(toks, &p, inside)
         if p.failed {
             return -1
         }
@@ -1167,12 +1168,16 @@ pub fn value_pattern(n: Node) -> Bool {
     return n.kind == "int" || n.kind == "str"
 }
 
-fn one_pattern(toks: [lex.Token], inout p: P) -> Int
+// A name for a field is a `bind`, also where it is that of a variant without
+// fields, such as `None`: that depends on the type of the field, so the type
+// checker tells (compiler/check).
+fn one_pattern(toks: [lex.Token], inout p: P, inside: Bool) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
     ensures p.failed || old(p).pos < p.pos
     ensures len(old(p).nodes) <= len(p.nodes)
     ensures ref(p, result)
+    decreases (len(toks) - p.pos) * 2
 {
     let n0 = len(p.nodes)
     let t = toks[p.pos]
@@ -1218,6 +1223,14 @@ fn one_pattern(toks: [lex.Token], inout p: P) -> Int
         let k = add(&p, mk("pat", w, t.line, t.col, none()))
         return k
     }
+    if inside && ident_at(toks, p.pos) != "" && !is_sym(toks, p.pos + 1, "(") && !is_sym(toks, p.pos + 1, ".") {
+        let b = new_name(toks, &p, "binding name")
+        if p.failed {
+            return -1
+        }
+        let k = add(&p, mk("bind", b, t.line, t.col, none()))
+        return k
+    }
     let n = qident(toks, &p, "pattern")
     if p.failed {
         return -1
@@ -1237,13 +1250,11 @@ fn one_pattern(toks: [lex.Token], inout p: P) -> Int
                 invariant good(toks, p) && !p.failed && start <= p.pos
                 decreases len(toks) - p.pos
             {
-                let bt = toks[p.pos]
-                let b = new_name(toks, &p, "binding name")
+                let field = pattern(toks, &p, true)
                 if p.failed {
                     return -1
                 }
-                let bk = add(&p, mk("bind", b, bt.line, bt.col, none()))
-                binds = push(binds, bk)
+                binds = push(binds, field)
                 more = eat(toks, &p, ",")
             }
         }
@@ -1610,7 +1621,7 @@ fn match_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
         invariant good(toks, p) && !p.failed && start <= p.pos
         decreases len(toks) - p.pos
     {
-        let pat = pattern(toks, &p)
+        let pat = pattern(toks, &p, false)
         if p.failed {
             return -1
         }
@@ -2649,7 +2660,7 @@ fn match_stmt(toks: [lex.Token], inout p: P) -> Int
         invariant good(toks, p) && !p.failed && start <= p.pos
         decreases len(toks) - p.pos
     {
-        let pat = pattern(toks, &p)
+        let pat = pattern(toks, &p, false)
         if p.failed {
             return -1
         }
@@ -4707,35 +4718,27 @@ fn show_kids(p: P, n: Node, from: Int, fuel: Int) -> Str
     return o
 }
 
-fn show_pat(p: P, k: Int) -> Str {
-    let n = node(p, k)
-    if n.kind == "alt" {
-        var o = "(|"
-        for i in 0..len(n.kids) {
-            o = o + " " + show_one(p, n.kids[i])
-        }
-        return o + ")"
-    }
-    return show_one(p, k)
-}
-
 // A value is `(= 43)` or `(= "get")`, so no variant can look like it.
-fn show_one(p: P, k: Int) -> Str {
+fn show_pat(p: P, k: Int, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
     let n = node(p, k)
+    if fuel == 0 {
+        return "?"
+    }
     if n.kind == "wild" {
         return "_"
+    }
+    if n.kind == "bind" {
+        return n.text
     }
     if value_pattern(n) {
         return "(= " + (if n.kind == "str" { quote(n.text) } else { to_str(n.num) }) + ")"
     }
-    var o = "(" + n.text
-    var i = 0
-    while i < len(n.kids)
-        invariant 0 <= i && i <= len(n.kids)
-        decreases len(n.kids) - i
-    {
-        o = o + " " + node(p, n.kids[i]).text
-        i = i + 1
+    var o = "(" + (if n.kind == "alt" { "|" } else { n.text })
+    for i in 0..len(n.kids) {
+        o = o + " " + show_pat(p, n.kids[i], fuel - 1)
     }
     return o + ")"
 }
@@ -4863,7 +4866,7 @@ pub fn show_expr(p: P, k: Int, fuel: Int) -> Str
             decreases len(n.kids) - i
         {
             let arm = node(p, n.kids[i])
-            o = o + " (arm " + show_pat(p, kid(arm, 0)) + " " + show_expr(p, kid(arm, 1), f) + ")"
+            o = o + " (arm " + show_pat(p, kid(arm, 0), f) + " " + show_expr(p, kid(arm, 1), f) + ")"
             i = i + 1
         }
         return o + " " + a + ")"
@@ -5003,7 +5006,7 @@ fn show_stmt(p: P, k: Int, ind: Int, fuel: Int) -> Str
             decreases len(n.kids) - i
         {
             let arm = node(p, n.kids[i])
-            o = o + sp + "  (arm " + show_pat(p, kid(arm, 0)) + "\n" + show_block(p, kid(arm, 1), ind + 2, f) + sp + "  )\n"
+            o = o + sp + "  (arm " + show_pat(p, kid(arm, 0), f) + "\n" + show_block(p, kid(arm, 1), ind + 2, f) + sp + "  )\n"
             i = i + 1
         }
         return o + sp + ")\n"

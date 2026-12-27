@@ -122,12 +122,19 @@ fn used_names(units: [load.Unit]) -> [Str] {
     {
         let p = units[u].p
         let decls = variant_decls(p)
+        var variants = array(0, "")
+        for d in decls {
+            variants = push(variants, parse.node(p, d).text)
+        }
+        let named = set_of(variants)
         var k = 0
         while k < len(p.nodes)
             invariant 0 <= k
             decreases len(p.nodes) - k
         {
-            if is_reference(p.nodes[k].kind) && !(p.nodes[k].kind == "variant" && has_int(decls, k)) && !strmap.set_has(seen, p.nodes[k].text) {
+            // `Red` in `Some(Red)` is not told from a name for the field here
+            let maybe = p.nodes[k].kind == "bind" && strmap.set_has(named, p.nodes[k].text)
+            if (maybe || is_reference(p.nodes[k].kind)) && !(p.nodes[k].kind == "variant" && has_int(decls, k)) && !strmap.set_has(seen, p.nodes[k].text) {
                 let new = strmap.set_add(&seen, p.nodes[k].text)
                 out = push(out, p.nodes[k].text)
             }

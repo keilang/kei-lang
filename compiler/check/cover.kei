@@ -1,0 +1,297 @@
+// ---- which values the arms of a match take (ADR 0187)
+//
+// Patterns inside patterns: the arms are rows of patterns, first with one
+// column for the value itself. A column whose patterns are variants is
+// replaced with the columns of their fields, one variant at a time, until no
+// column is left. A row that is left takes the values that led there.
+
+import "github.com/keilang/kei-lang/compiler/parse"
+
+// The patterns of one arm, one for each column: nodes, or -1 for any value.
+struct Row { ps: [Int] }
+
+// Values that no row takes: a pattern as text for each column.
+struct Miss { parts: [Str] }
+
+// What a pattern asks of a value: nothing (`any`), one of `alts`, or to be
+// `name`, a variant with patterns for its fields, a number or a string.
+struct Head { any: Bool, alts: [Int], name: Str, kids: [Int] }
+
+fn head_of(c: Ck, ty: Str, k: Int) -> Head {
+    let n = nd(c, k)
+    var h = Head { any: k < 0 || n.kind == "wild", alts: [], name: n.text, kids: n.kids }
+    if n.kind == "alt" {
+        h.alts = n.kids
+    } else if n.kind == "bind" {
+        h.name = variant_here(c, n.text, ty)
+        h.any = h.name == ""
+    } else if n.kind == "int" {
+        h.name = to_str(n.num)
+    } else if n.kind == "str" {
+        h.name = parse.quote(n.text)
+    }
+    return h
+}
+
+// The names of all values of a type, or [] if there is no end of them.
+fn all_heads(c: Ck, ty: Str) -> [Str] {
+    if ty == "Bool" {
+        return ["true", "false"]
+    }
+    var out = array(0, "")
+    for v in enum_inst(c.prog, ty).variants {
+        out = push(out, v.name)
+    }
+    return out
+}
+
+// The types of the fields of the variant `name` of ty.
+fn fields_of(c: Ck, ty: Str, name: Str) -> [Str] {
+    let e = enum_inst(c.prog, ty)
+    let i = variant_index(e, name)
+    var out = array(0, "")
+    if i >= 0 {
+        for t in e.variants[i].fields {
+            out = push(out, base(c.prog, t))
+        }
+    }
+    return out
+}
+
+fn first_of(ps: [Int]) -> Int {
+    return if len(ps) > 0 { ps[0] } else { -1 }
+}
+
+fn rest_of(ps: [Int]) -> [Int] {
+    var out = array(0, 0)
+    for i in 1..len(ps) {
+        out = push(out, ps[i])
+    }
+    return out
+}
+
+fn rest_types(ts: [Str]) -> [Str] {
+    var out = array(0, "")
+    for i in 1..len(ts) {
+        out = push(out, ts[i])
+    }
+    return out
+}
+
+// The rows with one pattern of each `a | b` in the first column.
+fn split_rows(c: Ck, rows: [Row], ty: Str) -> [Row] {
+    var out = array(0, Row { ps: [] })
+    for r in rows {
+        let h = head_of(c, ty, first_of(r.ps))
+        for a in h.alts {
+            out = push(out, Row { ps: with_first([a], r.ps) })
+        }
+        if len(h.alts) == 0 {
+            out = push(out, r)
+        }
+    }
+    return out
+}
+
+// The patterns `first` in place of the first one of ps.
+fn with_first(first: [Int], ps: [Int]) -> [Int] {
+    var out = first
+    for p in rest_of(ps) {
+        out = push(out, p)
+    }
+    return out
+}
+
+// The patterns ps, whose first one has the head h, for a value `name` with n
+// fields.
+fn opened(h: Head, ps: [Int], n: Int) -> [Int]
+    requires 0 <= n
+{
+    var kids = array(0, 0)
+    for i in 0..n {
+        kids = push(kids, if !h.any && i < len(h.kids) { h.kids[i] } else { -1 })
+    }
+    return with_first(kids, ps)
+}
+
+// The rows that take a value `name` with n fields, with columns for these.
+fn rows_for(c: Ck, rows: [Row], ty: Str, name: Str, n: Int) -> [Row]
+    requires 0 <= n
+{
+    var out = array(0, Row { ps: [] })
+    for r in rows {
+        let h = head_of(c, ty, first_of(r.ps))
+        if h.any || h.name == name {
+            out = push(out, Row { ps: opened(h, r.ps, n) })
+        }
+    }
+    return out
+}
+
+// The first n parts of a miss as the fields of `name`.
+fn closed(c: Ck, m: Miss, name: Str, n: Int) -> Miss
+    ensures len(result.parts) > 0
+{
+    var o = pattern_name(c, name)
+    var parts = [""]
+    for i in 0..len(m.parts)
+        invariant len(parts) > 0
+    {
+        if i < n {
+            o = o + (if i == 0 { "(" } else { ", " }) + m.parts[i]
+        } else {
+            parts = push(parts, m.parts[i])
+        }
+    }
+    parts[0] = if n > 0 { o + ")" } else { o }
+    return Miss { parts: parts }
+}
+
+// A variant as a pattern of the package that is checked writes it.
+fn pattern_name(c: Ck, name: Str) -> Str {
+    if package_of(name) == "std/core" {
+        return type_param(name)
+    }
+    return if package_of(name) == "" { name } else { after_slash(as_written(c, name)) }
+}
+
+// Some of the values that the patterns q take and no row does, for columns of
+// the types tys: none only if the rows take them all.
+fn missed(c: Ck, rows0: [Row], q: [Int], tys: [Str], fuel: Int) -> [Miss]
+    requires fuel >= 0
+    decreases fuel
+{
+    var out = array(0, Miss { parts: [] })
+    if len(tys) == 0 || fuel == 0 {
+        return if len(rows0) == 0 || fuel == 0 { [Miss { parts: [] }] } else { out }
+    }
+    let ty = tys[0]
+    let h = head_of(c, ty, first_of(q))
+    if len(h.alts) > 0 {
+        for a in h.alts {
+            for m in missed(c, rows0, with_first([a], q), tys, fuel - 1) {
+                out = push(out, m)
+            }
+        }
+        return out
+    }
+    let rows = split_rows(c, rows0, ty)
+    var used = array(0, "")
+    for r in rows {
+        let rh = head_of(c, ty, first_of(r.ps))
+        if !rh.any && !contains(used, rh.name) {
+            used = push(used, rh.name)
+        }
+    }
+    // the values to look at one by one: that of q, or all if the rows tell
+    // each of them apart
+    var names = if h.any { all_heads(c, ty) } else { [h.name] }
+    var absent = array(0, "")
+    if h.any {
+        for n in names {
+            if !contains(used, n) {
+                absent = push(absent, n)
+            }
+        }
+        if len(absent) > 0 || len(names) == 0 {
+            names = []
+        }
+    }
+    for name in names {
+        let fs = fields_of(c, ty, name)
+        var inner = fs
+        for t in rest_types(tys) {
+            inner = push(inner, t)
+        }
+        for m in missed(c, rows_for(c, rows, ty, name, len(fs)), opened(h, q, len(fs)), inner, fuel - 1) {
+            if len(out) < 4 {
+                out = push(out, closed(c, m, name, len(fs)))
+            }
+        }
+    }
+    if len(names) > 0 {
+        return out
+    }
+    // a value that no row names: only the rows that take any value are left
+    var open = array(0, Row { ps: [] })
+    for r in rows {
+        if head_of(c, ty, first_of(r.ps)).any {
+            open = push(open, Row { ps: rest_of(r.ps) })
+        }
+    }
+    for m in missed(c, open, rest_of(q), rest_types(tys), fuel - 1) {
+        var firsts = ["_"]
+        if len(used) > 0 && len(absent) > 0 {
+            firsts = []
+            for n in absent {
+                var any = Miss { parts: [] }
+                let fs = fields_of(c, ty, n)
+                for f in fs {
+                    any.parts = push(any.parts, "_")
+                }
+                firsts = push(firsts, closed(c, any, n, len(fs)).parts[0])
+            }
+        }
+        for f in firsts {
+            if len(out) < 4 {
+                var parts = [f]
+                for x in m.parts {
+                    parts = push(parts, x)
+                }
+                out = push(out, Miss { parts: parts })
+            }
+        }
+    }
+    return out
+}
+
+// Whether a pattern of the arms has more than names inside a variant of en.
+fn looks_inside(c: Ck, en: Str, arms: [Int]) -> Bool {
+    for a in arms {
+        for pk in patterns_of(c, kid(nd(c, a), 0)) {
+            let fs = fields_of(c, en, nd(c, pk).text)
+            let kids = nd(c, pk).kids
+            for i in 0..len(kids) {
+                if !head_of(c, if i < len(fs) { fs[i] } else { "" }, kids[i]).any {
+                    return true
+                }
+            }
+        }
+    }
+    return false
+}
+
+// Every value of the type en has an arm, and every pattern has a value that
+// no arm before it takes. (A `_` at the end may be left with none.) Of patterns
+// that have an error of their own, nothing more is said.
+fn check_cover(inout c: Ck, en: Str, arms: [Int], k: Int) {
+    let errors = len(c.diags)
+    let na = len(c.ann_u)
+    for a in arms {
+        arm_pattern(&c, en, kid(nd(c, a), 0), k)
+    }
+    let wrong = len(c.diags) > errors
+    undo(&c, errors, na)
+    if wrong {
+        return
+    }
+    let fuel = small(len(cur_p(c).nodes)) * 3 + 3
+    var rows = array(0, Row { ps: [] })
+    for a in arms {
+        for pk in patterns_of(c, kid(nd(c, a), 0)) {
+            if nd(c, pk).kind != "wild" && len(missed(c, rows, [pk], [en], fuel)) == 0 {
+                errh(&c, "K0214", pk, "this pattern never matches: the patterns before it take each of its values", "remove it, or move it before the pattern that takes more")
+            }
+            rows = push(rows, Row { ps: [pk] })
+        }
+    }
+    var missing = ""
+    for m in missed(c, rows, [-1], [en], fuel) {
+        for p in m.parts {
+            missing = missing + (if missing == "" { "" } else { ", " }) + q(p)
+        }
+    }
+    if missing != "" {
+        errh(&c, "K0214", k, "non-exhaustive match: missing " + missing, "add an arm for each missing pattern, or `_ => ...`")
+    }
+}

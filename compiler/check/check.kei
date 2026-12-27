@@ -3300,7 +3300,7 @@ fn stmt_match(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
         decreases len(arms) - i
     {
         let arm = nd(c, arms[i])
-        let binds = pattern(&c, en, kid(arm, 0), k)
+        let binds = arm_pattern(&c, en, kid(arm, 0), k)
         push_frame(&c)
         declare_all(&c, binds, k)
         block(&c, kid(arm, 1), ret, h - 1)
@@ -3456,16 +3456,26 @@ fn patterns_of(c: Ck, pk: Int) -> [Int] {
 
 // Validate the pattern of an arm against the type `en` that is matched;
 // returns the bindings and their types.
-fn pattern(inout c: Ck, en: Str, pk: Int, k: Int) -> Frame {
+fn arm_pattern(inout c: Ck, en: Str, pk: Int, k: Int) -> Frame {
+    let binds = pattern(&c, en, pk, k, small(len(cur_p(c).nodes)) * 5 + 5)
+    return binds
+}
+
+fn pattern(inout c: Ck, en: Str, pk: Int, k: Int, fuel: Int) -> Frame
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return frame()
+    }
     if nd(c, pk).kind != "alt" {
-        let binds = one_pattern(&c, en, pk, k)
+        let binds = one_pattern(&c, en, pk, k, fuel - 1)
         return binds
     }
     // which of the patterns matched is not known in the arm
     for one in patterns_of(c, pk) {
-        one_pattern(&c, en, one, k)
-        for b in nd(c, one).kids {
-            let name = nd(c, b).text
+        let binds = one_pattern(&c, en, one, k, fuel - 1)
+        for name in binds.names {
             if !starts_with(name, "$_") {
                 errh(&c, "K0204", one, "a pattern with `|` cannot name a field, found " + q(name), "write `_` for the field, or give the pattern an arm of its own")
             }
@@ -3500,22 +3510,76 @@ fn no_variant(inout c: Ck, k: Int, name: Str, en: Str) {
     errh(&c, "K0201", k, msg, "write " + q(after_slash(pkg) + "." + name) + ": a variant of an imported enum is written with its package")
 }
 
-// `Some(None)` reads as "holds a None", but the name of a field matches every
-// value: such a name is an error at k, for a field of the type ty.
-fn no_variant_name(inout c: Ck, k: Int, name: Str, ty: Str) {
+// The variant of the type ty that `name` stands for in the package that is
+// checked, or "". A variant of another package is written with its package.
+fn variant_here(c: Ck, name: Str, ty: Str) -> Str {
     for v in enum_inst(c.prog, ty).variants {
-        if name == v.name || type_param(v.name) == name {
+        let own = if c.pkg == "" { name } else { c.pkg + "." + name }
+        if v.name == own || v.name == name || v.name == "std/core." + name {
+            return v.name
+        }
+    }
+    return ""
+}
+
+// A field of the type ty has the pattern pk: a name for its value, or a
+// pattern that its value has to match.
+fn field_pattern(inout c: Ck, ty: Str, pk: Int, k: Int, fuel: Int) -> Frame
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return frame()
+    }
+    let pn = nd(c, pk)
+    let t = base(c.prog, ty)
+    if pn.kind == "bind" {
+        let v = variant_here(c, pn.text, t)
+        if v != "" {
+            // `None` in `Some(None)`: from here on a pattern
+            record(&c, pk, if mono.has_args(t) { v + "<" + mono.join(mono.targs(t), ",") + ">" } else { v })
+            let got = fields_pattern(&c, t, v, pk, k, fuel - 1)
+            return got
+        }
+        other_variant(&c, pk, pn.text, t)
+        var out = frame()
+        out.names = [pn.text]
+        out.tys = [ty]
+        out.muts = [false]
+        return out
+    }
+    if t != "Bool" && t != "Int" && t != "Str" && enum_inst(c.prog, t).name == "" {
+        errh(&c, "K0202", pk, "a pattern can only look into an enum, Bool, Int or Str, found a field of type " + q(show_type(ty)), "give the field a name, and compare it in the arm")
+        return frame()
+    }
+    let got = pattern(&c, t, pk, k, fuel - 1)
+    return got
+}
+
+// `Some(Red)`, where the field holds a variant `shapes.Red` of another
+// package, reads as that variant, but would name the field.
+fn other_variant(inout c: Ck, k: Int, name: Str, ty: Str) {
+    for v in enum_inst(c.prog, ty).variants {
+        if type_param(v.name) == name {
             errh(&c, "K0205", k, q(name) + " is a variant of " + q(ty) + ", so it cannot name the field",
-                "a pattern has only names for the fields: give the field a name, such as `x`, and look at it with `match x` or `x is " + (if package_of(v.name) == "std/core" { name } else { after_slash(as_written(c, v.name)) }) + "`")
+                "write " + q(after_slash(v.name)) + " for the variant: a variant of an imported enum is written with its package")
             return
         }
     }
 }
 
-fn one_pattern(inout c: Ck, en: Str, pk: Int, k: Int) -> Frame {
+fn one_pattern(inout c: Ck, en: Str, pk: Int, k: Int, fuel: Int) -> Frame
+    requires fuel >= 0
+    decreases fuel
+{
     let pn = nd(c, pk)
-    if pn.kind == "wild" {
+    if pn.kind == "wild" || fuel == 0 {
         return frame()
+    }
+    if pn.kind == "bind" {
+        // in `Some(Red | Blue)`
+        let got = field_pattern(&c, en, pk, k, fuel - 1)
+        return got
     }
     if en == "Int" || en == "Str" || parse.value_pattern(pn) {
         let found = if pn.kind == "int" { "Int" } else if pn.kind == "str" { "Str" } else { "" }
@@ -3540,27 +3604,46 @@ fn one_pattern(inout c: Ck, en: Str, pk: Int, k: Int) -> Frame {
         return frame()
     }
     record_variant(&c, pk, pn.text, en)
+    let got = fields_pattern(&c, en, pn.text, pk, k, fuel - 1)
+    return got
+}
+
+// The patterns of the fields of the variant `name` of en, in the pattern pk.
+fn fields_pattern(inout c: Ck, en: Str, name: Str, pk: Int, k: Int, fuel: Int) -> Frame
+    requires fuel >= 0
+    decreases fuel
+{
+    let pn = nd(c, pk)
+    let e = enum_inst(c.prog, en)
+    let vi = variant_index(e, name)
+    var out = frame()
+    if vi < 0 || fuel == 0 {
+        return out
+    }
     let v = e.variants[vi]
     if len(v.fields) != len(pn.kids) {
-        err(&c, "K0204", k, "variant " + q(pn.text) + " has " + to_str(len(v.fields)) + " fields, pattern binds " + to_str(len(pn.kids)))
+        err(&c, "K0204", k, "variant " + q(name) + " has " + to_str(len(v.fields)) + " fields, pattern binds " + to_str(len(pn.kids)))
     }
-    var out = frame()
-    var i = 0
-    while i < len(pn.kids) && i < len(v.fields)
-        invariant 0 <= i
-        decreases len(pn.kids) - i
-    {
-        let name = nd(c, pn.kids[i]).text
-        no_variant_name(&c, pn.kids[i], name, v.fields[i])
-        out.names = push(out.names, name)
-        out.tys = push(out.tys, v.fields[i])
-        out.muts = push(out.muts, false)
-        i = i + 1
+    for i in 0..len(pn.kids) {
+        if i < len(v.fields) {
+            let got = field_pattern(&c, v.fields[i], pn.kids[i], k, fuel - 1)
+            for j in 0..len(got.names) {
+                if j < len(got.tys) {
+                    out.names = push(out.names, got.names[j])
+                    out.tys = push(out.tys, got.tys[j])
+                    out.muts = push(out.muts, false)
+                }
+            }
+        }
     }
     return out
 }
 
 fn check_exhaustive(inout c: Ck, en: Str, arms: [Int], k: Int) {
+    if looks_inside(c, en, arms) {
+        check_cover(&c, en, arms, k)
+        return
+    }
     var covered = array(0, "")
     var wildcard = false
     var i = 0
@@ -5333,11 +5416,16 @@ fn probe(inout c: Ck, k: Int, md: Int, g: Int) -> Str
     let nd0 = len(c.diags)
     let na = len(c.ann_u)
     let t = expr(&c, k1, md, g)
+    undo(&c, nd0, na)
+    return t
+}
+
+// Drop the diagnostics from nd0 on and the annotations from na on.
+fn undo(inout c: Ck, nd0: Int, na: Int) {
     c.diags = take_diags(c.diags, nd0)
     c.ann_u = take_ints(c.ann_u, na)
     c.ann_k = take_ints(c.ann_k, na)
     c.ann_t = take_strs(c.ann_t, na)
-    return t
 }
 
 // Bind the type parameters in pat to the parts of got they stand for.
@@ -5556,7 +5644,7 @@ fn expr_match(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, never_ok: 
         decreases len(arms) - i
     {
         let arm = nd(c, arms[i])
-        let binds = pattern(&c, en, kid(arm, 0), k)
+        let binds = arm_pattern(&c, en, kid(arm, 0), k)
         push_frame(&c)
         declare_all(&c, binds, k)
         let body = kid(arm, 1)

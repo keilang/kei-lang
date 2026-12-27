@@ -1063,7 +1063,8 @@ fn value_type(g: Prog, p: parse.P, k: Int, inout names: [Bind], inout runs: Runs
     if n.kind == "pat" {
         let fs = variant_of(g, n.text).vd.fields
         for i in 0..len(n.kids) {
-            if i < len(fs) {
+            // the patterns of fields have named theirs already
+            if i < len(fs) && parse.node(p, n.kids[i]).kind == "bind" {
                 env_set(&names, parse.node(p, n.kids[i]).text, "", fs[i])
             }
         }
@@ -3889,17 +3890,32 @@ fn variant_of(g: Prog, name: Str) -> VRef {
 
 // The condition under which a pattern matches `scrut`, and the
 // environment with its bindings; `e` is the
-// scrutinee's enum, -1 for Bool.
+// scrutinee's enum, -1 for another type.
 struct Pat { cond: Str, env: [Bind], binds: [Str], ok: Bool }
 
-// The pattern of part j of the match n, whose arms before it are taken where
-// one of `prior` holds. An arm after a `_` is never taken.
+// The arm of part j of the match n: its condition says that its pattern
+// matches and that none before it did, where `prior` holds the conditions of
+// these. Only patterns that some value matches both can tell them apart, so
+// no others are written down.
 fn bind_arm(inout g: G, e: Int, p: parse.P, n: parse.Node, j: Int, scrut: Str, env: [Bind], prior: [Str]) -> Pat {
-    var out = bind_pattern(&g, e, p, arm_pattern(p, n, j), scrut, env, prior)
+    let fuel = len(p.nodes) + 1
+    let pk = arm_pattern(p, n, j)
+    var out = bind_pattern(&g, e, p, pk, scrut, env, fuel)
+    var before = ""
     for i in 1..j {
-        if takes_all(p, arm_pattern(p, n, i)) {
+        let q = arm_pattern(p, n, i)
+        if parse.node(p, q).kind == "wild" {
+            // no value is left
             out.cond = "false"
+            return out
         }
+        if i <= len(prior) && !apart(p, q, pk, fuel) {
+            before = before + " " + prior[i - 1]
+        }
+    }
+    if before != "" {
+        let none = "(not (or false" + before + "))"
+        out.cond = if out.cond == "true" { none } else { "(and " + out.cond + " " + none + ")" }
     }
     return out
 }
@@ -3908,67 +3924,76 @@ fn arm_pattern(p: parse.P, n: parse.Node, j: Int) -> Int {
     return kid(parse.node(p, kid(n, j)), 0)
 }
 
-// Whether the pattern pk is a `_`, or has one between its `|`.
-fn takes_all(p: parse.P, pk: Int) -> Bool {
-    let pn = parse.node(p, pk)
-    var all = pn.kind == "wild"
-    if pn.kind == "alt" {
-        for k in pn.kids {
-            all = all || parse.node(p, k).kind == "wild"
+// Whether no value matches both of the patterns a and b of one type. If it
+// cannot tell, the answer is no.
+fn apart(p: parse.P, a: Int, b: Int, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    let x = parse.node(p, a)
+    let y = parse.node(p, b)
+    if fuel == 0 {
+        return false
+    }
+    if x.kind == "alt" || y.kind == "alt" {
+        var all = true
+        for k in if x.kind == "alt" { x.kids } else { y.kids } {
+            all = all && apart(p, k, if x.kind == "alt" { b } else { a }, fuel - 1)
         }
+        return all
     }
-    return all
+    if x.kind != y.kind {
+        return false
+    }
+    if x.kind == "int" {
+        return x.num != y.num
+    }
+    if x.kind == "str" {
+        return x.text != y.text
+    }
+    if x.kind != "pat" {
+        return false
+    }
+    var one = x.text != y.text
+    for i in 0..len(x.kids) {
+        one = one || (i < len(y.kids) && apart(p, x.kids[i], y.kids[i], fuel - 1))
+    }
+    return one
 }
 
-fn bind_pattern(inout g: G, e: Int, p: parse.P, pk: Int, scrut: Str, env: [Bind], prior: [Str]) -> Pat {
+fn bind_pattern(inout g: G, e: Int, p: parse.P, pk: Int, scrut: Str, env: [Bind], fuel: Int) -> Pat
+    requires fuel >= 0
+    decreases fuel
+{
     let pn = parse.node(p, pk)
-    if pn.kind != "alt" {
-        let one = bind_one(&g, e, p, pk, scrut, env, prior)
-        return one
+    var out = Pat { cond: "true", env: env, binds: array(0, ""), ok: fuel > 0 }
+    if fuel == 0 || pn.kind == "wild" {
+        return out
     }
-    // the patterns of `a | b` name no fields
-    var out = Pat { cond: "(or", env: env, binds: [], ok: true }
-    for k in pn.kids {
-        let one = bind_one(&g, e, p, k, scrut, env, prior)
-        out.cond = out.cond + " " + one.cond
-        out.ok = out.ok && one.ok
+    if pn.kind == "alt" {
+        // the patterns of `a | b` name no fields
+        out.cond = "(or"
+        for k in pn.kids {
+            let one = bind_pattern(&g, e, p, k, scrut, env, fuel - 1)
+            out.cond = out.cond + " " + one.cond
+            out.ok = out.ok && one.ok
+        }
+        out.cond = out.cond + ")"
+        return out
     }
-    out.cond = out.cond + ")"
-    return out
-}
-
-fn bind_one(inout g: G, e: Int, p: parse.P, pk: Int, scrut: Str, env: [Bind], prior: [Str]) -> Pat {
-    let pn = parse.node(p, pk)
     if pn.kind == "int" {
-        return Pat { cond: "(= " + scrut + " " + int_lit(pn.num) + ")", env: env, binds: [], ok: true }
+        out.cond = "(= " + scrut + " " + int_lit(pn.num) + ")"
+        return out
     }
     if pn.kind == "str" {
         // equal strings, as with `==`
         let lit = str_lit_term(&g, pn.text)
-        return Pat { cond: "(= (str_canon " + scrut + ") (str_canon " + lit + "))", env: env, binds: [], ok: true }
-    }
-    var env2 = env
-    var binds = array(0, "")
-    if pn.kind == "wild" {
-        if len(prior) == 0 {
-            return Pat { cond: "true", env: env2, binds: binds, ok: true }
-        }
-        var c = "(not (or false"
-        var i = 0
-        while i < len(prior)
-            invariant 0 <= i && i <= len(prior)
-            decreases len(prior) - i
-        {
-            c = c + " " + prior[i]
-            i = i + 1
-        }
-        return Pat { cond: c + "))", env: env2, binds: binds, ok: true }
+        out.cond = "(= (str_canon " + scrut + ") (str_canon " + lit + "))"
+        return out
     }
     if e < 0 || e >= len(g.prog.enums) {
-        if pn.text == "true" {
-            return Pat { cond: scrut, env: env2, binds: binds, ok: true }
-        }
-        return Pat { cond: "(not " + scrut + ")", env: env2, binds: binds, ok: true }
+        out.cond = if pn.text == "true" { scrut } else { "(not " + scrut + ")" }
+        return out
     }
     let vs = g.prog.enums[e].vars
     var vi = -1
@@ -3983,20 +4008,34 @@ fn bind_one(inout g: G, e: Int, p: parse.P, pk: Int, scrut: Str, env: [Bind], pr
         i = i + 1
     }
     if vi < 0 {
-        return Pat { cond: "false", env: env2, binds: binds, ok: false }
+        out.cond = "false"
+        out.ok = false
+        return out
     }
     let fs = vs[vi].fields
+    out.cond = "((_ is V_" + pn.text + ") " + scrut + ")"
     i = 0
     while i < len(pn.kids) && i < len(fs)
         invariant 0 <= i
         decreases len(pn.kids) - i
     {
-        let b = parse.node(p, pn.kids[i]).text
-        env_set(&env2, b, "(V_" + pn.text + "__" + to_str(i) + " " + scrut + ")", fs[i])
-        binds = push(binds, b)
+        let field = parse.node(p, pn.kids[i])
+        let part = "(V_" + pn.text + "__" + to_str(i) + " " + scrut + ")"
+        if field.kind == "bind" {
+            env_set(&out.env, field.text, part, fs[i])
+            out.binds = push(out.binds, field.text)
+        } else {
+            let one = bind_pattern(&g, enum_of(g.prog, tbase(g.prog, fs[i])), p, pn.kids[i], part, out.env, fuel - 1)
+            out.cond = "(and " + out.cond + " " + one.cond + ")"
+            out.env = one.env
+            out.ok = out.ok && one.ok
+            for b in one.binds {
+                out.binds = push(out.binds, b)
+            }
+        }
         i = i + 1
     }
-    return Pat { cond: "((_ is V_" + pn.text + ") " + scrut + ")", env: env2, binds: binds, ok: true }
+    return out
 }
 
 // The facts added to `inner` from `from` on hold where `guard` does.
@@ -7619,14 +7658,8 @@ fn proper(g: G, u: Int, k: Int, env: [Bind], top: Bool, astray: Bool, inout fns:
         let whose = part_of(g, p, kid(n, 0), env, fuel - 1)
         for i in 1..len(n.kids) {
             let arm = parse.node(p, n.kids[i])
-            let pat = parse.node(p, kid(arm, 0))
-            let types = variant_of(g.prog, pat.text).vd.fields
             var names = env
-            for j in 0..len(pat.kids) {
-                if j < len(types) {
-                    env_set(&names, parse.node(p, pat.kids[j]).text, whose, types[j])
-                }
-            }
+            name_fields(g, p, kid(arm, 0), whose, &names, len(p.nodes) + 1)
             let ok = proper(g, u, kid(arm, 1), names, top, astray, &fns, fuel - 1)
             if !ok {
                 return false
@@ -7674,6 +7707,25 @@ fn proper(g: G, u: Int, k: Int, env: [Bind], top: Bool, astray: Bool, inout fns:
         }
     }
     return true
+}
+
+// Adds the names that the pattern pk gives to fields, as parts of `whose`.
+fn name_fields(g: G, p: parse.P, pk: Int, whose: Str, inout names: [Bind], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    let pat = parse.node(p, pk)
+    let types = variant_of(g.prog, pat.text).vd.fields
+    if fuel == 0 {
+        return
+    }
+    for j in 0..len(pat.kids) {
+        if parse.node(p, pat.kids[j]).kind != "bind" {
+            name_fields(g, p, pat.kids[j], whose, &names, fuel - 1)
+        } else if j < len(types) {
+            env_set(&names, parse.node(p, pat.kids[j]).text, whose, types[j])
+        }
+    }
 }
 
 // `proper` for the call n of a declared function.

@@ -29,10 +29,10 @@ pub fn explanation(code: Str) -> Str {
         return "Assignment to an immutable binding. Declare it with `var` to allow mutation."
     }
     if code == "K0204" {
-        return "Wrong number of arguments in a call."
+        return "Wrong number of arguments in a call, or of fields in a pattern; or a pattern with `|` that names a field."
     }
     if code == "K0205" {
-        return "Duplicate definition: two declarations of the same name, a function with the name of a built-in (`push`, `len`, `to_str` and the like), a parameter named `result` in a function with an `ensures`, or a pattern that names a field like a variant of its type (`Some(None)`: the name would match every value). A call by a built-in's name always means the built-in, so rename the function; until then its body and the calls to it are not checked. In an `ensures`, `result` always means the return value, so rename the parameter."
+        return "Duplicate definition: two declarations of the same name, a function with the name of a built-in (`push`, `len`, `to_str` and the like), a parameter named `result` in a function with an `ensures`, or a pattern that names a field like a variant of an imported enum (`Some(Red)`: the name would match every value; the variant is written with its package, `Some(shapes.Red)`). A call by a built-in's name always means the built-in, so rename the function; until then its body and the calls to it are not checked. In an `ensures`, `result` always means the return value, so rename the parameter."
     }
     if code == "K0206" {
         return "Not all paths return a value. Every path of a function with a return type must end in `return`, in a `while true` without a `break`, or in a call of a function that is `-> Never`, such as `os.exit(io, 1)`. A function that is `-> Never` itself has no `return`: each of its paths ends in one of the other two (roadmap L22, ADR 0167)."
@@ -59,7 +59,7 @@ pub fn explanation(code: Str) -> Str {
         return "Malformed `spec fn` or `lemma fn`: a spec fn must have a return type and a body `{ return <expr> }`, and no contracts; a lemma fn takes data only (no capabilities, no `inout`), returns nothing and starts no tasks."
     }
     if code == "K0214" {
-        return "Invalid `match`: every variant must be covered exactly once (or use `_`). A `match` on an `Int` or a `Str` needs `_`, and names each value once (`43` and `'+'` are the same value)."
+        return "Invalid `match`: every variant must be covered exactly once (or use `_`). With patterns inside patterns (`Some(Ok(x))`) every value must have an arm, and every pattern a value that no pattern before it takes. A `match` on an `Int` or a `Str` needs `_`, and names each value once (`43` and `'+'` are the same value)."
     }
     if code == "K0215" {
         return "Recursive function or `spec fn` without `decreases`. Add a termination measure: an Int expression over the parameters that is non-negative and strictly smaller at every recursive call, or a value of a recursive type, or an array of such values, whose parts are passed to every recursive call. Also a contract that calls its own function, directly or through other contracts: say what the function returns with a `spec fn` instead."
