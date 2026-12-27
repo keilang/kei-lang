@@ -1798,7 +1798,7 @@ fn left_out(v: json.Json) -> Str {
         o = push(o, more_inputs(turned, "did not meet `requires`"))
     }
     if open > 0 {
-        o = push(o, more_inputs(open, "could not be checked, as a contract needs a number that does not fit in 64 bits"))
+        o = push(o, more_inputs(open, "could not be checked, as a contract needs a number that does not fit in 64 bits, or goes through too many"))
     }
     if unmade > 0 {
         o = push(o, more_inputs(unmade, "could not be made, as no value tried satisfies the `where` of a type"))
@@ -1858,7 +1858,12 @@ fn result_line(v: json.Json, infos: [verify.FnInfo], again: Str) -> Str {
             + " (reproduce: " + again + ")" + input + "\n    hint: bound the inputs with `requires` (e.g. a fuel or size limit) so every case " + end
     }
     if st == "gave_up" {
-        let hint = if has_key(v, "seconds") { "add a property with smaller inputs, as these take long" } else { "add a property with simpler inputs, or loosen the precondition" }
+        var hint = "add a property with simpler inputs, or loosen the precondition"
+        if counted(v, "tests") == 0 && counted(v, "unchecked") > 0 {
+            hint = "a proof does not depend on this. To test it, write a contract or a property that stays within 64 bits and whose `forall` goes through the indexes or the elements of the input"
+        } else if has_key(v, "seconds") {
+            hint = "add a property with smaller inputs, as these take long"
+        }
         return "  warning " + kind + " `" + name + "`: not tested (only " + cases + "; " + left_out(v) + ")\n    hint: " + hint
     }
     var file = ""

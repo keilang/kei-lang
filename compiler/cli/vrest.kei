@@ -1134,7 +1134,7 @@ fn when_run(r: json.Json) -> Str {
         return "did not meet the `requires` when run"
     }
     if st == "unchecked" {
-        return "could not be checked when run, as a contract needs a number that does not fit in 64 bits"
+        return "could not be checked when run, as a contract needs a number that does not fit in 64 bits, or goes through too many"
     }
     if st != "timeout" {
         return "did not fail when run"

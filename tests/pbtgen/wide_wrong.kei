@@ -1,0 +1,22 @@
+// Wrong for the first number, for one near 0 and for the last one of a range
+// that a test does not go through: each is found.
+fn first(x: Int) -> Int
+    requires 0 <= x && x < 100
+    ensures !(exists v in -9223372036854775807..-9000000000000000000: v == -9223372036854775807)
+{
+    return x
+}
+
+fn zero(x: Int) -> Int
+    requires 0 <= x && x < 100
+    ensures forall v in -9223372036854775807..9223372036854775807: v != -5
+{
+    return x
+}
+
+fn last(x: Int) -> Int
+    requires 0 <= x && x < 100
+    ensures forall v in 5000..9223372036854775807: v != 9223372036854775806
+{
+    return x
+}

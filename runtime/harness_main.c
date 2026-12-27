@@ -15,7 +15,8 @@
                                        end */
 
 /* What running one input gave (ktest_try). KTEST_UNCHECKED: a check said
-   nothing, since its arithmetic does not fit in 64 bits (ADR 0120). */
+   nothing, since its arithmetic does not fit in 64 bits (ADR 0120) or it goes
+   through too many numbers (ADR 0185). */
 enum { KTEST_PASS, KTEST_FAIL, KTEST_DISCARD, KTEST_UNREADABLE, KTEST_UNCHECKED };
 
 /* A function under test. An input is a record of its arguments. */
@@ -345,6 +346,9 @@ static int ktest_test(const struct ktest_fn *f, const struct ktest_start *s) {
     for (; now->tests < f->cases; now->it++) {
         bool small = false;
         if ((out_of_time = ktest_long(f))) break;
+        /* a contract that says nothing of so many inputs, small ones first,
+           says nothing of any */
+        if (now->unchecked >= 300 && now->tests == 0) break;
         if (now->it < firsts) {
             /* a seed of the solver mostly has a large number, too */
             if (ktest_tame > 1 && now->it >= f->nsaved && now->it < f->nseeds) continue;

@@ -1,0 +1,39 @@
+// A test does not go through every Int. A `forall` over so many numbers is
+// looked at in part (ADR 0185): these functions are proved, and a test may not
+// call them wrong.
+spec fn count(xs: [Int], v: Int, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 0 } else { count(xs, v, n - 1) + (if xs[n - 1] == v { 1 } else { 0 }) }
+}
+
+// no number says that the contract holds: these inputs are not checked
+fn same(xs: [Int]) -> [Int]
+    ensures forall v in -9223372036854775807..9223372036854775807: count(result, v, len(result)) == count(xs, v, len(xs))
+{
+    return xs
+}
+
+// a number near the start of the range settles it
+fn some(x: Int) -> Int
+    requires 0 <= x && x < 100
+    ensures exists v in 0..9223372036854775807: v == result
+{
+    return x
+}
+
+// none of the numbers looked at settles this one
+fn far(x: Int) -> Int
+    requires 0 <= x && x < 100
+    ensures exists v in 0..9223372036854775807: v == result + 1000000
+{
+    return x
+}
+
+// a range that a test goes through
+fn whole(x: Int) -> Int
+    requires 0 <= x && x < 10
+    ensures exists v in 0..1000000: v == result + 999000
+{
+    return x
+}

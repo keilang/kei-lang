@@ -1490,9 +1490,14 @@ fn expr_of(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
             holds = fresh(&g, "kl_h")
             first = temps.decls + "bool " + holds + " = " + body.c + "; " + temps.drops
         }
-        let loop = "for (int64_t " + at + " = " + lo.c + ", " + end + " = " + hi.c + "; " + (if all { "" } else { "!" }) + ok + " && " + at + " < " + end + "; " + at
-            + "++) { int64_t v_" + v + " = " + at + "; " + first + "if (" + (if all { "!" } else { "" }) + holds + ") " + ok + " = " + (if all { "false" } else { "true" }) + "; } "
-        return ce("({ bool " + ok + " = " + (if all { "true" } else { "false" }) + "; " + loop + ok + "; })", "Bool")
+        // a range too wide to go through is looked at in part (ADR 0185)
+        let from = fresh(&g, "kl_o")
+        let wide = fresh(&g, "kl_w")
+        let bounds = "int64_t " + from + " = " + lo.c + ", " + end + " = " + hi.c + "; bool " + wide + " = kei_sp_wide(" + from + ", " + end + "); "
+        let going = if all { ok } else { "!" + ok }
+        let loop = "for (int64_t " + at + " = " + from + "; " + going + " && " + at + " < " + end + "; " + at + " = " + wide + " ? kei_sp_next(" + at + ", " + from + ", " + end + ") : " + at
+            + " + 1) { int64_t v_" + v + " = " + at + "; " + first + "if (" + (if all { "!" } else { "" }) + holds + ") " + ok + " = " + (if all { "false" } else { "true" }) + "; } "
+        return ce("({ bool " + ok + " = " + (if all { "true" } else { "false" }) + "; " + bounds + loop + "kei_sp_seen(" + ok + ", " + (if all { "!" } else { "" }) + ok + ", " + wide + "); })", "Bool")
     }
     if n.kind == "array" {
         let t = fresh(&g, "kl_a")
