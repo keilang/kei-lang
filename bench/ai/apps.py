@@ -325,6 +325,13 @@ def shown(f):
     return f
 
 
+def heavy(f):
+    """A test that works the program hard or measures time. APPS_LIGHT=1
+    leaves it out, to try the scripts themselves on a busy machine."""
+    f.heavy = True
+    return f
+
+
 def tests_of(task):
     """The tests of a task, in the order in which they are written."""
     path = os.path.join(task, "tests.py")
@@ -342,6 +349,8 @@ def run_tests(task, exe, shown_only=False, only=None):
     for test in tests_of(task):
         name = test.__name__[5:]
         if shown_only and not getattr(test, "shown", False) or only and name not in only:
+            continue
+        if os.environ.get("APPS_LIGHT") and getattr(test, "heavy", False):
             continue
         start = time.monotonic()
         with tempfile.TemporaryDirectory(prefix="kei-app-", ignore_cleanup_errors=True) as folder:

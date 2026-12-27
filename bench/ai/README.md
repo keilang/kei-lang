@@ -106,7 +106,8 @@ bench/ai/apps.py selftest                       # five minutes
 `selftest` checks the tests as well: the references in `ref/` pass, and each
 mistake in `wrong.json`, made in a reference, fails the tests it names. Run it
 after a change to a task and, with a quiet machine, before a measurement. It
-needs Go and Rust; CI runs only the Kei reference of `03-kv`.
+needs Go and Rust; CI runs only the Kei reference of `03-kv`, without the
+tests marked `@heavy` (`APPS_LIGHT=1`), which fail on a busy machine.
 
 The answers of a model run as programs, and `check` lets a model run any
 program it likes, a shell too. On macOS they run in a sandbox: they read
