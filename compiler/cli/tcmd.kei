@@ -1249,7 +1249,7 @@ fn cc(io: Io, c: Str, out: Str, errf: Str, opt: [Str], target: Str, cpu: Str) ->
 }
 
 // How to call the C compiler for one target: its words but for the files,
-// those that are only for making a program, whether it is zig's, the file
+// those that are only for making a program (`libs` after the files), whether it is zig's, the file
 // that marks that zig has built its C library ("" when there is none),
 // what an object file depends on besides the C it is made from ("" when that is
 // not known, and none may be kept), whether its linker keeps local symbols that
@@ -1257,6 +1257,7 @@ fn cc(io: Io, c: Str, out: Str, errf: Str, opt: [Str], target: Str, cpu: Str) ->
 struct CcCommand {
     words: [Str],
     link: [Str],
+    libs: [Str],
     zig: Bool,
     mark: Str,
     objects: Str,
@@ -1321,7 +1322,7 @@ fn cc_command(io: Io, opt: [Str], target: Str, cpu: Str) -> CcCommand {
             }
         } else {
             if target != "" {
-                return CcCommand { words: argv, link: array(0, ""), zig: false, mark: "", objects: "", strip: false, refused: "--target requires zig (install with `pip install ziglang`)" }
+                return CcCommand { words: argv, link: array(0, ""), libs: array(0, ""), zig: false, mark: "", objects: "", strip: false, refused: "--target requires zig (install with `pip install ziglang`)" }
             }
             argv = push(argv, "cc")
             if linux {
@@ -1349,6 +1350,9 @@ fn cc_command(io: Io, opt: [Str], target: Str, cpu: Str) -> CcCommand {
         flags = push(flags, "-fdata-sections")
         link = push(link, "-Wl,--gc-sections")
     }
+    // `sqrt` and others are in a file of their own in the C library of other
+    // compilers; zig finds them by itself
+    let libs = if zig == "" && !msvc { ["-lm"] } else { array(0, "") }
     argv = append(argv, flags)
     // zig builds the C library for each target and set of flags the first
     // time it needs it, which takes from seconds to minutes: say so then
@@ -1368,18 +1372,18 @@ fn cc_command(io: Io, opt: [Str], target: Str, cpu: Str) -> CcCommand {
     if mark != "" && cpu != "native" {
         objects = "object 1\n" + sys + mark + "\n" + strings.join(opt, " ") + "\n"
     }
-    return CcCommand { words: append(argv, opt), link: link, zig: zig != "", mark: mark, objects: objects, strip: strip, refused: "" }
+    return CcCommand { words: append(argv, opt), link: link, libs: libs, zig: zig != "", mark: mark, objects: objects, strip: strip, refused: "" }
 }
 
 // Makes the program `out` from the C file `c`, with the flags and object
 // files `more`.
 fn cc_run(io: Io, cc: CcCommand, more: [Str], c: Str, out: Str, errf: Str) -> Compiled {
-    return cc_call(io, cc, append(append(cc.link, more), [c]), out, errf)
+    return cc_call(io, cc, append(append(append(cc.link, more), [c]), cc.libs), out, errf)
 }
 
 // Makes the program `out` from object files.
 fn cc_link(io: Io, cc: CcCommand, objects: [Str], out: Str, errf: Str) -> Compiled {
-    return cc_call(io, cc, append(cc.link, objects), out, errf)
+    return cc_call(io, cc, append(append(cc.link, objects), cc.libs), out, errf)
 }
 
 // Makes the object file `out` from the C file `c` with the flags `more`,

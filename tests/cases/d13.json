@@ -2,11 +2,22 @@
  {
   "name": "a main with a narrow capability, a result and a method call: kei fix applies what it can",
   "sh": "cp tests/d13/wrongmain.broken $T/w.kei\n$KEI fix $T/w.kei\ns=$?\ncat $T/w.kei\nexit $s",
-  "exit": 1,
-  "stdout": "fn main(console: Io) {\n    println(console, 42)\n    return 0\n}\n",
+  "exit": 0,
+  "stdout": "fn main(console: Io) {\n    println(console, 42)\n    return\n}\n",
   "stderr_has": [
-   "2 fix(es) applied; 1 error(s) remain",
-   "function has no return type but returns a value"
+   "`main` returns nothing: write `return` (the exit status is 0)",
+   "3 fix(es) applied; the program checks"
+  ]
+ },
+ {
+  "name": "a value after return where none is expected: the hint says what to write, and only 0 in main is fixed",
+  "sh": "printf 'fn f(x: Int) {\\n    return [x]\\n}\\n\\nfn g(x: Int) {\\n    return f(x)\\n}\\n\\nfn main(io: Io) {\\n    f(1)\\n    g(2)\\n    return 1\\n}\\n' > $T/w.kei\n$KEI fix $T/w.kei",
+  "exit": 1,
+  "stderr_has": [
+   "write `-> [Int]` after the parameters, or `return` without a value",
+   "write `->` and its type after the parameters",
+   "`main` returns nothing, so its `return` has no value",
+   "`os.exit(io, 1)` ends the program with an exit status"
   ]
  },
  {
