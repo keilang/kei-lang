@@ -12,6 +12,7 @@
 - `std/decimal`: 金額や税率のための 10 進数。足し算・引き算・かけ算は正確で、丸めるのは `round` と `div` だけである。桁数と丸め方は必ず引数で渡す。「分けた金額を足すと元に戻る」のような性質を、使う側の契約に書いて証明できる（ロードマップ S23、ADR 0190）
 - 値に名前を付ける `const` を足した: `const MAX_BODY: Int = 8 * 1024`。コードでも契約でも使え、`pub const` はほかのパッケージからも使える。型の `where` を満たすことと、途中であふれないことを証明する（ロードマップ L27、ADR 0191）
 - 型の宣言で、`==`・`to_str`・JSON に使う関数を指定できるようにした: `pub opaque struct Email: Eq + Show(text) + Json(text, read) { .. }`。`opaque struct` も、宣言すれば `Eq`・`Hash`・`Show`・`Json` を持てる。`std/decimal` の `Decimal` と `std/bigint` の `BigInt` を、`==` で比べ、`to_str` で表示し、JSON で読み書きできる（ロードマップ L26、ADR 0193）
+- ペイロードのあるヴァリアントを、関数の値として渡せるようにした: `core.map_err(r, Refused)?`、`arrays.map(xs, Some)`（ロードマップ L28、ADR 0194）
 - 例 `examples/shop`: 注文を JSON ファイルに保存するプログラムを、ドメイン駆動設計の形で書いた。値オブジェクト・集約・不変条件・リポジトリの書き方を [docs/09-domain-models.md](docs/09-domain-models.md) にまとめた（ロードマップ D24）
 
 ### 変更

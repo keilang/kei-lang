@@ -23,10 +23,10 @@
 `examples/shop` は、外の世界に触れる所を `main.kei` と `store` だけに置いています。
 
 ```kei fragment
-let found = core.map_err(store.load(io, id), ...)?
+let found = core.map_err(store.load(io, id), Store)?
 let o = core.unwrap_or(found, order.open(id))
-let done = core.map_err(app.decide(o, command), ...)?
-let written = core.map_err(store.save(io, done.order), ...)?
+let done = core.map_err(app.decide(o, command), Refused)?
+let written = core.map_err(store.save(io, done.order), Store)?
 return Ok(done.event)
 ```
 
@@ -56,6 +56,5 @@ pub struct Money: Show + Json { amount: decimal.Decimal, currency: Currency }
 
 書いてみて分かった点です。どれも [ロードマップ](06-roadmap.md) にあります。
 
-- **エラーを包むのに関数が要る（L28）**: `core.map_err(r, Refused)` と書けず、`fn(e: order.Refusal) -> Failure { return Refused(e) }` を渡します。
 - **リポジトリを引数で差し替えられない（L29）**: 関数の値は、ケイパビリティや `inout` を取れません。1 つの操作の途中で何度も読むときも、読む所を外に出す必要があります。
 - **明細の合計のたびに、補題を書く（V37）**: 「明細を足すと合計がその分だけ増える」ことを、集約ごとに証明しています。

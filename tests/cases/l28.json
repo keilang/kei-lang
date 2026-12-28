@@ -1,0 +1,5 @@
+[
+  {"name": "a variant with payloads is a function where one is taken", "args": ["run", "tests/l28/main.kei"], "exit": 0, "stdout": "refused: 7 is too many\nrefused: 8 is too many\na crowd of 9\nrefused, 5, refused: 12 is too many\n31\nboth 1 one\nleft 5\nleft 6\n"},
+  {"name": "nothing false is proved of a variant that is passed as a function", "args": ["verify", "tests/l28/wrong.kei"], "exit": 1, "stderr_has": ["in `wrong_value`: cannot prove postcondition", "in `wrong_variant`: cannot prove postcondition", "in `wrong_false`: cannot prove postcondition", "proved   function `right_variant`"]},
+  {"name": "a variant that is passed as a function has the type that is taken", "args": ["check", "tests/l28/bad.kei"], "exit": 1, "stderr_has": ["bad.kei:15:14: error[K0219]: cannot infer type parameter U of `std/arrays.map`", "bad.kei:20:27: error[K0202]: argument `f`: expected fn(Int) -> E, found fn(Port) -> E", "bad.kei:24:27: error[K0202]: argument `f`: expected fn(Int) -> E, found E", "bad.kei:28:18: error[K0227]: in a specification, the variant `One` cannot be passed as a function value"]}
+]

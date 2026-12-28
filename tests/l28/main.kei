@@ -1,0 +1,80 @@
+import "std/arrays"
+import "std/core"
+import "example.com/l28/order"
+
+type Port = Int where 0 < self && self < 65536
+
+enum Failure { Refused(order.Refusal), Missing(Str), At(Port) }
+
+struct Boxed<T> { v: T }
+
+// the package `order` has a variant with the same name
+enum Crowd { TooMany(Int) }
+
+enum Either<A, B> { Left(A), Right(B), Both(A, B) }
+
+fn placed(n: Int) -> Result<Int, Failure>
+    ensures n == 0 ==> result == Err(Refused(order.Empty))
+{
+    let k = core.map_err(order.check(n), Refused)?
+    return Ok(k + 1)
+}
+
+fn all_some(xs: [Int]) -> [Option<Int>]
+    requires len(xs) < 1000
+    ensures len(result) == len(xs) && forall i in 0..len(xs): result[i] == Some(xs[i])
+{
+    return arrays.map(xs, Some)
+}
+
+fn of_any<T>(xs: [T]) -> [Option<T>]
+    requires len(xs) < 1000
+    ensures len(result) == len(xs)
+{
+    return arrays.map(xs, Some)
+}
+
+fn zipped(f: fn(Int, Str) -> Either<Int, Str>) -> Either<Int, Str> {
+    return f(1, "one")
+}
+
+fn lefts(xs: [Int]) -> [Either<Int, Str>]
+    requires len(xs) < 1000
+{
+    return arrays.map(xs, Left)
+}
+
+fn text(e: Either<Int, Str>) -> Str {
+    return match e {
+        Left(n) => "left " + to_str(n),
+        Right(s) => "right " + s,
+        Both(n, s) => "both " + to_str(n) + " " + s,
+    }
+}
+
+fn show(r: Result<Int, Failure>) -> Str {
+    return match r {
+        Ok(n) => to_str(n),
+        Err(Refused(order.TooMany(n))) => "refused: " + to_str(n) + " is too many",
+        Err(Refused(_)) => "refused",
+        Err(_) => "another failure",
+    }
+}
+
+fn main(io: Io) {
+    for r in order.each([7]) {
+        println(io, show(Err(Refused(r))))
+    }
+    for r in arrays.map([8], order.TooMany) {
+        println(io, show(Err(Refused(r))))
+    }
+    for c in arrays.map([9], TooMany) {
+        match c { TooMany(n) => { println(io, "a crowd of " + to_str(n)) } }
+    }
+    println(io, show(placed(0)) + ", " + show(placed(4)) + ", " + show(placed(12)))
+    println(io, to_str(len(all_some([1, 2, 3]))) + to_str(len(of_any(["a"]))))
+    println(io, text(zipped(Both)))
+    for e in lefts([5, 6]) {
+        println(io, text(e))
+    }
+}

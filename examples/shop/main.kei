@@ -48,10 +48,10 @@ fn run(io: Fs, args: [Str]) -> Result<order.Event, Failure> {
     }
     let id = order.OrderId { value: core.ok_or(number(args[0]), usage)? }
     let command = core.ok_or(command_of(args), usage)?
-    let found = core.map_err(store.load(io, id), fn(e: store.Failure) -> Failure { return Store(e) })?
+    let found = core.map_err(store.load(io, id), Store)?
     let o = core.unwrap_or(found, order.open(id))
-    let done = core.map_err(app.decide(o, command), fn(e: order.Refusal) -> Failure { return Refused(e) })?
-    let written = core.map_err(store.save(io, done.order), fn(e: store.Failure) -> Failure { return Store(e) })?
+    let done = core.map_err(app.decide(o, command), Refused)?
+    let written = core.map_err(store.save(io, done.order), Store)?
     return Ok(done.event)
 }
 

@@ -1,0 +1,28 @@
+import "std/arrays"
+import "std/core"
+
+enum Failure { Refused(Int), Lost(Int) }
+
+fn wrong_value(xs: [Int]) -> [Option<Int>]
+    ensures forall i in 0..len(xs): result[i] == Some(0)
+{
+    return arrays.map(xs, Some)
+}
+
+fn wrong_variant(r: Result<Int, Int>) -> Result<Int, Failure>
+    ensures match result { Err(Lost(_)) => true, _ => false }
+{
+    return core.map_err(r, Refused)
+}
+
+fn wrong_false(r: Result<Int, Int>) -> Result<Int, Failure>
+    ensures 1 == 2
+{
+    return core.map_err(r, Lost)
+}
+
+fn right_variant(r: Result<Int, Int>) -> Result<Int, Failure>
+    ensures match result { Err(Lost(_)) => false, _ => true }
+{
+    return core.map_err(r, Refused)
+}

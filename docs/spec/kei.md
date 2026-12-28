@@ -332,7 +332,7 @@ fn lerp(a: F64, b: F64, t: Unit) -> F64
 
 ### Option, Result and `?`
 
-`e?` gives the value inside `Ok`/`Some`, and otherwise returns the `Err`/`None` from the current function, which must return a `Result` with the same error type or an `Option` (`K0225`). `?` can stand wherever a statement always computes it (`return Ok(f(a()?, b()? + 1))`): not right of `&&` or `||`, in a function value or in the condition of a `while`, and in a branch only as under Expressions. `core.map_err(r, f)?` turns an error `e` into `f(e)` (`std/core` has it and more).
+`e?` gives the value inside `Ok`/`Some`, and otherwise returns the `Err`/`None` from the current function, which must return a `Result` with the same error type or an `Option` (`K0225`). `?` can stand wherever a statement always computes it (`return Ok(f(a()?, b()? + 1))`): not right of `&&` or `||`, in a function value or in the condition of a `while`, and in a branch only as under Expressions. `core.map_err(r, f)?` turns an error `e` into `f(e)`.
 
 ```kei
 fn digit(c: Int) -> Result<Int, Str>
@@ -619,7 +619,7 @@ example small_amounts_are_free {
 
 ## Function values
 
-A parameter can have a function type `fn(A) -> R`. The argument is a named function (not generic, without `Io` or `inout`) or a lambda `fn(x: A) -> R requires P { return e }`, with its types written out and a single `return` as its body. A lambda copies the outer values it uses and is verified for every value its `requires` allows. Function values exist only as such arguments: not in `let`, fields, return values or arrays (`K0227`). Recursion through a function value is `K0228`. In specifications, `pre(f, x)` states that `f`'s `requires` holds for `x`. `std/arrays` has `map`, `filter`, `fold`, `any` and `all`.
+A parameter can have a function type `fn(A) -> R`. The argument is a named function (not generic, without `Io` or `inout`), a variant with payloads (`core.map_err(r, Failed)`) or a lambda `fn(x: A) -> R requires P { return e }`, with its types and a single `return`. A lambda copies the outer values it uses and is verified for all that its `requires` allows. Function values exist only as such arguments: not in `let`, fields, return values or arrays (`K0227`). Recursion through a function value is `K0228`. In specifications, `pre(f, x)` states that `f`'s `requires` holds for `x`. `std/arrays` has `map`, `filter`, `fold`, `any` and `all`.
 
 ```kei
 import "std/arrays"

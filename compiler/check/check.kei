@@ -4230,6 +4230,15 @@ fn expr_var(inout c: Ck, k: Int, name: Str, want: Str, fn_ok: Bool, md: Int, g: 
             let t = named_fn_value(&c, k, fd)
             return t
         }
+        let ei = if is_global(c.pkg, name) { variant_enum(c.prog, name) } else { -1 }
+        if ei >= 0 {
+            let e = c.prog.enums[ei]
+            let vi = variant_index(e, name)
+            if vi >= 0 && len(e.variants[vi].fields) > 0 {
+                let t = variant_fn_value(&c, k, e, e.variants[vi], want, md)
+                return t
+            }
+        }
     }
     if is_global(c.pkg, name) && variant_enum(c.prog, name) >= 0 {
         // a constructor without fields, written without parentheses
@@ -4341,6 +4350,43 @@ fn named_fn_value(inout c: Ck, k: Int, f: FDecl) -> Str {
     }
     c.pure_uses = push(c.pure_uses, PureUse { unit: c.cur, node: k, name: name, in_spec: false })
     return fn_type(ps, f.ret)
+}
+
+// A variant used as a value, as in `core.map_err(r, Refused)`: the function that
+// makes the variant from its payloads. `want` is the type of the parameter that
+// takes it, with `?` for what is not known yet. compiler/mono makes the function
+// literal that it stands for.
+fn variant_fn_value(inout c: Ck, k: Int, e: EDecl, v: VDecl, want: Str, md: Int) -> Str {
+    if md != 0 {
+        errh(&c, "K0227", k, "in a specification, the variant " + q(v.name) + " cannot be passed as a function value", "pass a `spec fn` that returns it")
+        return ""
+    }
+    var ps = v.fields
+    var ret = e.name
+    var made = v.name
+    if len(e.tps) > 0 {
+        let args = "<" + mono.join(e.tps, ",") + ">"
+        var binds = array(len(e.tps), "")
+        let pat = fn_type(v.fields, e.name + args)
+        unify(pat, want, e.tps, &binds, small(len(pat)) + 1)
+        for i in 0..len(binds) {
+            if mono.mentions_any(binds[i], ["?"]) {
+                binds[i] = ""
+            }
+        }
+        let ok = all_bound(&c, k, e.tps, binds, q(v.name))
+        if !ok {
+            return ""
+        }
+        for i in 0..len(ps) {
+            ps[i] = mono.subst(ps[i], e.tps, binds)
+        }
+        ret = mono.subst(e.name + args, e.tps, binds)
+        made = mono.subst(v.name + args, e.tps, binds)
+        needs_met(&c, ret, k)
+    }
+    record(&c, k, mono.maker_mark(made, ps, ret))
+    return fn_type(ps, ret)
 }
 
 // A specification speaks of a function as mathematics does: it returns the
@@ -5724,6 +5770,7 @@ fn infer(inout c: Ck, tps: [Str], ptys: [Str], args: [Int], ret: Str, want: Str,
         let pt = ptys[i]
         if mono.mentions_any(pt, unbound(tps, binds)) {
             c.fn_ok = is_fn_type(pt)
+            c.want = if c.fn_ok { so_far(pt, tps, binds) } else { "" }
             let t = probe(&c, args[i], md, g)
             c.fn_ok = false
             unify(pt, t, tps, &binds, small(len(pt)) + 1)
@@ -5734,6 +5781,17 @@ fn infer(inout c: Ck, tps: [Str], ptys: [Str], args: [Int], ret: Str, want: Str,
         unify(ret, base(c.prog, want), tps, &binds, small(len(ret)) + 1)
     }
     return binds
+}
+
+// The type pt with what is known of its type parameters, and `?` for the others.
+fn so_far(pt: Str, tps: [Str], binds: [Str]) -> Str {
+    var out = binds
+    for i in 0..len(out) {
+        if out[i] == "" {
+            out[i] = "?"
+        }
+    }
+    return mono.subst(pt, tps, out)
 }
 
 // Whether a type parameter tp in the type pt has to be the very type that an
