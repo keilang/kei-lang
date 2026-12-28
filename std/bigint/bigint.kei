@@ -12,15 +12,31 @@
 import "std/arrays"
 import "std/strconv"
 
+// A whole number of any size. One of at most 18 digits needs no array.
+pub opaque struct BigInt {
+    // the number, or 0 if it is longer
+    short: Int,
+    // the longer number, or 0
+    long: Long,
+} where -1000000000000000000 < self.short && self.short < 1000000000000000000 && (is_short(self) || (self.short == 0 && len(self.long.limbs) > 2))
+
+spec fn is_short(x: BigInt) -> Bool {
+    return len(x.long.limbs) == 0
+}
+
+// The number that x stands for.
+pub opaque spec fn value(x: BigInt) -> Int {
+    return if is_short(x) { x.short } else { number_of(x.long) }
+}
+
 // A sign and the digits in groups of nine (limbs), the lowest group first.
 // The highest group is not zero, and zero has no groups and no sign.
-pub opaque struct BigInt {
+struct Long {
     neg: Bool,
     limbs: [Int],
 } where limbs_of(self.limbs) && trimmed(self.limbs) && (self.neg ==> len(self.limbs) > 0)
 
-// The number that x stands for.
-pub opaque spec fn value(x: BigInt) -> Int {
+opaque spec fn number_of(x: Long) -> Int {
     return if x.neg { -all(x.limbs) } else { all(x.limbs) }
 }
 
@@ -290,6 +306,41 @@ pub lemma fn same(a: BigInt, b: BigInt)
     ensures a == b
 {
     reveal value
+    if len(a.long.limbs) == 0 {
+        if len(b.long.limbs) > 0 {
+            beyond(b.long)
+        }
+        assert a.short == b.short
+    } else {
+        beyond(a.long)
+        same_long(a.long, b.long)
+    }
+}
+
+// More than two limbs make a number of more than 18 digits.
+lemma fn beyond(x: Long)
+    requires len(x.limbs) > 2
+    ensures number_of(x) <= -1000000000000000000 || number_of(x) >= 1000000000000000000
+{
+    reveal number_of
+    at_least(x.limbs)
+    unit_grows(2, len(x.limbs) - 1)
+    two_units()
+}
+
+lemma fn two_units()
+    ensures unit(0) == 1 && unit(1) == 1000000000 && unit(2) == 1000000000000000000
+{
+    low_none([])
+    low_next([], 0)
+    low_next([], 1)
+}
+
+lemma fn same_long(a: Long, b: Long)
+    requires number_of(a) == number_of(b)
+    ensures a == b
+{
+    reveal number_of
     low_none(a.limbs)
     low_none(b.limbs)
     if len(a.limbs) > 0 {
@@ -340,12 +391,12 @@ pub fn sign(x: BigInt) -> Int
     ensures result == (if value(x) < 0 { -1 } else { if value(x) > 0 { 1 } else { 0 } })
 {
     reveal value
-    low_none(x.limbs)
-    if len(x.limbs) == 0 {
-        return 0
+    if len(x.long.limbs) == 0 {
+        return if x.short < 0 { -1 } else { if x.short > 0 { 1 } else { 0 } }
     }
-    at_least(x.limbs)
-    return if x.neg { -1 } else { 1 }
+    reveal number_of
+    at_least(x.long.limbs)
+    return if x.long.neg { -1 } else { 1 }
 }
 
 lemma fn even_step(l: Int, h: Int, all: Int)
@@ -358,13 +409,14 @@ pub fn is_even(x: BigInt) -> Bool
     ensures result == (value(x) % 2 == 0)
 {
     reveal value
-    split(x.limbs, 0)
-    low_none(x.limbs)
-    if len(x.limbs) == 0 {
-        return true
+    if len(x.long.limbs) == 0 {
+        return x.short % 2 == 0
     }
-    even_step(x.limbs[0], high(x.limbs, 1), all(x.limbs))
-    return x.limbs[0] % 2 == 0
+    reveal number_of
+    split(x.long.limbs, 0)
+    low_none(x.long.limbs)
+    even_step(x.long.limbs[0], high(x.long.limbs, 1), all(x.long.limbs))
+    return x.long.limbs[0] % 2 == 0
 }
 
 lemma fn add_step(o: Int, x: Int, y: Int, a: Int, b: Int, c: Int, r: Int, h: Int, u: Int, v: Int)
@@ -481,7 +533,52 @@ fn take_limbs(x: [Int], y: [Int], m: Int) -> [Int]
 pub fn from_int(n: Int) -> BigInt
     ensures value(result) == n
 {
+    if -1000000000000000000 < n && n < 1000000000000000000 {
+        return short_of(n)
+    }
+    return fit(limbs_from(n))
+}
+
+fn short_of(n: Int) -> BigInt
+    requires -1000000000000000000 < n && n < 1000000000000000000
+    ensures value(result) == n
+{
     reveal value
+    return BigInt { short: n, long: Long { neg: false, limbs: [] } }
+}
+
+// x with limbs, however short it is.
+fn widen(x: BigInt) -> Long
+    ensures number_of(result) == value(x)
+{
+    reveal value
+    return if len(x.long.limbs) == 0 { limbs_from(x.short) } else { x.long }
+}
+
+// x in the form that its size asks for.
+fn fit(x: Long) -> BigInt
+    ensures value(result) == number_of(x)
+{
+    reveal value
+    let n = len(x.limbs)
+    if n > 2 {
+        return BigInt { short: 0, long: x }
+    }
+    reveal number_of
+    two_units()
+    low_none(x.limbs)
+    low_next(x.limbs, 0)
+    low_next(x.limbs, 1)
+    low_zeros(x.limbs, n, 2)
+    let v = limb(x.limbs, 0) + limb(x.limbs, 1) * 1000000000
+    assert v == all(x.limbs)
+    return short_of(if x.neg { -v } else { v })
+}
+
+fn limbs_from(n: Int) -> Long
+    ensures number_of(result) == n
+{
+    reveal number_of
     let r = n % 1000000000
     let m = n / 1000000000
     let s = m % 1000000000
@@ -494,29 +591,48 @@ pub fn from_int(n: Int) -> BigInt
     assert unit(1) == 1000000000 && unit(2) == 1000000000000000000
     let ys = trim(xs)
     low_none(ys)
-    return BigInt { neg: n < 0, limbs: ys }
+    return Long { neg: n < 0, limbs: ys }
 }
 
 pub fn neg(x: BigInt) -> BigInt
     ensures value(result) == -value(x)
 {
     reveal value
+    reveal number_of
+    return BigInt { short: -x.short, long: neg_long(x.long) }
+}
+
+fn neg_long(x: Long) -> Long
+    ensures number_of(result) == -number_of(x) && len(result.limbs) == len(x.limbs)
+{
+    reveal number_of
     low_none(x.limbs)
-    return BigInt { neg: !x.neg && len(x.limbs) > 0, limbs: x.limbs }
+    return Long { neg: !x.neg && len(x.limbs) > 0, limbs: x.limbs }
 }
 
 pub fn abs(x: BigInt) -> BigInt
     ensures value(result) == (if value(x) < 0 { -value(x) } else { value(x) })
 {
-    reveal value
-    bounded(x.limbs, len(x.limbs))
-    return BigInt { neg: false, limbs: x.limbs }
+    if sign(x) < 0 {
+        return neg(x)
+    }
+    return x
 }
 
 pub fn add(a: BigInt, b: BigInt) -> BigInt
     ensures value(result) == value(a) + value(b)
 {
     reveal value
+    if len(a.long.limbs) == 0 && len(b.long.limbs) == 0 {
+        return from_int(a.short + b.short)
+    }
+    return fit(add_long(widen(a), widen(b)))
+}
+
+fn add_long(a: Long, b: Long) -> Long
+    ensures number_of(result) == number_of(a) + number_of(b)
+{
+    reveal number_of
     low_none(a.limbs)
     bounded(a.limbs, len(a.limbs))
     bounded(b.limbs, len(b.limbs))
@@ -526,16 +642,16 @@ pub fn add(a: BigInt, b: BigInt) -> BigInt
             at_least(a.limbs)
             low_none(sum)
         }
-        return BigInt { neg: a.neg, limbs: sum }
+        return Long { neg: a.neg, limbs: sum }
     }
     let c = compare_limbs(a.limbs, b.limbs)
     if c == 0 {
         low_none([])
-        return BigInt { neg: false, limbs: [] }
+        return Long { neg: false, limbs: [] }
     }
     let rest = if c > 0 { take_limbs(a.limbs, b.limbs, 1) } else { take_limbs(b.limbs, a.limbs, 1) }
     low_none(rest)
-    return BigInt { neg: if c > 0 { a.neg } else { b.neg }, limbs: rest }
+    return Long { neg: if c > 0 { a.neg } else { b.neg }, limbs: rest }
 }
 
 pub fn sub(a: BigInt, b: BigInt) -> BigInt
@@ -550,6 +666,29 @@ pub fn compare(a: BigInt, b: BigInt) -> Int
     ensures (result == 0) == (a == b)
 {
     reveal value
+    if len(a.long.limbs) == 0 && len(b.long.limbs) == 0 {
+        return if a.short < b.short { -1 } else { if a.short > b.short { 1 } else { 0 } }
+    }
+    let c = compare_long(widen(a), widen(b))
+    if c == 0 {
+        same(a, b)
+    } else {
+        equal_long(a.long, b.long)
+    }
+    return c
+}
+
+lemma fn equal_long(a: Long, b: Long)
+    ensures a == b ==> number_of(a) == number_of(b)
+{
+    reveal number_of
+    low_equal(a.limbs, b.limbs, len(a.limbs))
+}
+
+fn compare_long(a: Long, b: Long) -> Int
+    ensures (result < 0) == (number_of(a) < number_of(b)) && (result > 0) == (number_of(a) > number_of(b))
+{
+    reveal number_of
     low_none(a.limbs)
     bounded(a.limbs, len(a.limbs))
     bounded(b.limbs, len(b.limbs))
@@ -710,11 +849,61 @@ pub fn mul(a: BigInt, b: BigInt) -> BigInt
     ensures value(result) == value(a) * value(b)
 {
     reveal value
+    if len(a.long.limbs) == 0 && len(b.long.limbs) == 0 && fits(a.short, b.short) {
+        return short_of(a.short * b.short)
+    }
+    return fit(mul_long(widen(a), widen(b)))
+}
+
+// Whether x * y surely has at most 18 digits.
+fn fits(x: Int, y: Int) -> Bool
+    requires -1000000000000000000 < x && x < 1000000000000000000
+    ensures result ==> -1000000000000000000 < x * y && x * y < 1000000000000000000
+{
+    if -1000000000 < x && x < 1000000000 && -1000000000 < y && y < 1000000000 {
+        nine_digits(x, y)
+        return true
+    }
+    let a = if x < 0 { -x } else { x }
+    if a == 0 {
+        return true
+    }
+    let most = 999999999999999999 / a
+    if y < -most || y > most {
+        return false
+    }
+    fits_step(a, y, most)
+    return true
+}
+
+lemma fn nine_digits(x: Int, y: Int)
+    requires -1000000000 < x && x < 1000000000 && -1000000000 < y && y < 1000000000
+    ensures -1000000000000000000 < x * y && x * y < 1000000000000000000
+{
+    let a = if x < 0 { -x } else { x }
+    let b = if y < 0 { -y } else { y }
+    product(a, b)
+    assert x * y == a * b || x * y == -(a * b)
+}
+
+lemma fn fits_step(a: Int, y: Int, most: Int)
+    requires a > 0 && most * a <= 999999999999999999 && -most <= y && y <= most
+    ensures -1000000000000000000 < a * y && a * y < 1000000000000000000
+    ensures -1000000000000000000 < -a * y && -a * y < 1000000000000000000
+{
+    assert (most - y) * a >= 0
+    assert (most + y) * a >= 0
+}
+
+fn mul_long(a: Long, b: Long) -> Long
+    ensures number_of(result) == number_of(a) * number_of(b)
+{
+    reveal number_of
     let out = mul_limbs(a.limbs, b.limbs)
     low_none(out)
     signs(a.neg, all(a.limbs), b.neg, all(b.limbs), all(out))
-    assert signed(a.neg, all(a.limbs)) == value(a) && signed(b.neg, all(b.limbs)) == value(b)
-    return BigInt { neg: a.neg != b.neg && len(out) > 0, limbs: out }
+    assert signed(a.neg, all(a.limbs)) == number_of(a) && signed(b.neg, all(b.limbs)) == number_of(b)
+    return Long { neg: a.neg != b.neg && len(out) > 0, limbs: out }
 }
 
 // Division. Limbs of the quotient come from the top, one at a time.
@@ -944,6 +1133,51 @@ fn divide_limbs(x: [Int], y: [Int]) -> Halves
         single(v.r)
         return Halves { q: v.q, r: r }
     }
+    // each round of `digit` takes off nearly all there is when the highest
+    // limb of y is large: with both numbers f times as large it is
+    let f = 1000000000 / (y[len(y) - 1] + 1)
+    if f <= 1 {
+        return divide_top_down(x, y)
+    }
+    single(f)
+    let more = mul_limbs([f], y)
+    positive(f, all(y))
+    low_none(more)
+    let h = divide_top_down(mul_limbs([f], x), more)
+    let v = divide_short(h.r, f)
+    scaled_back(f, all(x), all(y), all(h.q), all(h.r), all(v.q), v.r)
+    return Halves { q: h.q, r: v.q }
+}
+
+lemma fn scaled_back(f: Int, x: Int, y: Int, q: Int, r: Int, r2: Int, e: Int)
+    requires f > 0 && f * x == q * (f * y) + r && 0 <= r && r < f * y && r == r2 * f + e && 0 <= e && e < f
+    ensures x == q * y + r2 && 0 <= r2 && r2 < y
+{
+    let k = x - q * y - r2
+    assert q * (f * y) == f * (q * y)
+    assert f * k == f * x - f * (q * y) - f * r2
+    assert f * k == e
+    if k > 0 {
+        positive(k, f)
+    }
+    if k < 0 {
+        positive(-k, f)
+    }
+    if r2 < 0 {
+        positive(-r2, f)
+    }
+    if r2 >= y {
+        assert (r2 - y) * f >= 0
+    }
+}
+
+fn divide_top_down(x: [Int], y: [Int]) -> Halves
+    requires limbs_of(x) && limbs_of(y) && trimmed(y) && len(y) > 0
+    ensures limbs_of(result.q) && trimmed(result.q) && limbs_of(result.r) && trimmed(result.r)
+    ensures all(x) == all(result.q) * all(y) + all(result.r)
+    ensures 0 <= all(result.r) && all(result.r) < all(y)
+{
+    at_least(y)
     var q: [Int] = []
     var r: [Int] = []
     var j = len(x)
@@ -977,6 +1211,22 @@ pub fn div_rem(a: BigInt, b: BigInt) -> Division
     ensures value(a) == value(result.quotient) * value(b) + value(result.remainder)
 {
     reveal value
+    if len(a.long.limbs) == 0 && len(b.long.limbs) == 0 {
+        return Division { quotient: from_int(a.short / b.short), remainder: from_int(a.short % b.short) }
+    }
+    let d = divide_long(widen(a), widen(b))
+    return Division { quotient: fit(d.quotient), remainder: fit(d.remainder) }
+}
+
+struct LongDivision { quotient: Long, remainder: Long }
+
+fn divide_long(a: Long, b: Long) -> LongDivision
+    requires number_of(b) != 0
+    ensures number_of(result.quotient) == number_of(a) / number_of(b)
+    ensures number_of(result.remainder) == number_of(a) % number_of(b)
+    ensures number_of(a) == number_of(result.quotient) * number_of(b) + number_of(result.remainder)
+{
+    reveal number_of
     low_none(b.limbs)
     low_none(a.limbs)
     bounded(a.limbs, len(a.limbs))
@@ -986,10 +1236,10 @@ pub fn div_rem(a: BigInt, b: BigInt) -> Division
     low_none(h.r)
     bounded(h.q, len(h.q))
     quotient_signs(a.neg, all(a.limbs), b.neg, all(b.limbs), all(h.q), all(h.r))
-    assert signed(a.neg, all(a.limbs)) == value(a) && signed(b.neg, all(b.limbs)) == value(b)
-    let q = BigInt { neg: a.neg != b.neg && len(h.q) > 0, limbs: h.q }
-    let r = BigInt { neg: a.neg && len(h.r) > 0, limbs: h.r }
-    return Division { quotient: q, remainder: r }
+    assert signed(a.neg, all(a.limbs)) == number_of(a) && signed(b.neg, all(b.limbs)) == number_of(b)
+    let q = Long { neg: a.neg != b.neg && len(h.q) > 0, limbs: h.q }
+    let r = Long { neg: a.neg && len(h.r) > 0, limbs: h.r }
+    return LongDivision { quotient: q, remainder: r }
 }
 
 lemma fn quotient_signs(p: Bool, x: Int, s: Bool, y: Int, q: Int, r: Int)
@@ -1151,6 +1401,34 @@ pub fn format(x: BigInt) -> Str
     ensures is_number(result) && number(result) == value(x) && (result[0] == '-') == (value(x) < 0)
 {
     reveal value
+    return if len(x.long.limbs) == 0 { format_short(x.short) } else { format_long(x.long) }
+}
+
+fn format_short(x: Int) -> Str
+    requires -1000000000000000000 < x && x < 1000000000000000000
+    ensures is_number(result) && number(result) == x && (result[0] == '-') == (x < 0)
+{
+    if x == 0 {
+        return "0"
+    }
+    let v = if x < 0 { -x } else { x }
+    var s = if x < 0 { "-" } else { "" }
+    let lo = len(s)
+    let top = v / 1000000000
+    let low = v % 1000000000
+    nine(9)
+    let t = width(if top > 0 { top } else { low })
+    put_digits(&s, lo, if top > 0 { top } else { low }, t.w, t.p)
+    if top > 0 {
+        put_digits(&s, lo, low, 9, 100000000)
+    }
+    return s
+}
+
+fn format_long(x: Long) -> Str
+    ensures is_number(result) && number(result) == number_of(x) && (result[0] == '-') == (number_of(x) < 0)
+{
+    reveal number_of
     low_none(x.limbs)
     let n = len(x.limbs)
     if n == 0 {
@@ -1247,7 +1525,22 @@ pub fn from_digits(s: Str, lo: Int, hi: Int) -> BigInt
     requires 0 <= lo && lo <= hi && hi <= len(s) && forall i in lo..hi: '0' <= s[i] && s[i] <= '9'
     ensures value(result) == digits(s, lo, hi)
 {
-    reveal value
+    if hi - lo > 18 {
+        return fit(limbs_of_digits(s, lo, hi))
+    }
+    let mid = if hi - lo > 9 { hi - 9 } else { lo }
+    let top = group(s, lo, mid)
+    let low = group(s, mid, hi)
+    digits_split(s, lo, mid, hi)
+    nine(9)
+    return short_of(top * 1000000000 + low)
+}
+
+fn limbs_of_digits(s: Str, lo: Int, hi: Int) -> Long
+    requires 0 <= lo && lo <= hi && hi <= len(s) && forall i in lo..hi: '0' <= s[i] && s[i] <= '9'
+    ensures number_of(result) == digits(s, lo, hi)
+{
+    reveal number_of
     var out: [Int] = []
     var end = hi
     low_none(out)
@@ -1269,7 +1562,7 @@ pub fn from_digits(s: Str, lo: Int, hi: Int) -> BigInt
         end = mid
     }
     let limbs = trim(out)
-    return BigInt { neg: false, limbs: limbs }
+    return Long { neg: false, limbs: limbs }
 }
 
 // Reads a whole number: `0`, `-7`, `123456789012345678901234567890`. As
@@ -1303,6 +1596,16 @@ pub fn to_int(x: BigInt) -> Option<Int>
     ensures match result { Some(n) => n == value(x), None => value(x) < -9223372036854775808 || value(x) > 9223372036854775807 }
 {
     reveal value
+    if len(x.long.limbs) == 0 {
+        return Some(x.short)
+    }
+    return long_to_int(x.long)
+}
+
+fn long_to_int(x: Long) -> Option<Int>
+    ensures match result { Some(n) => n == number_of(x), None => number_of(x) < -9223372036854775808 || number_of(x) > 9223372036854775807 }
+{
+    reveal number_of
     let n = len(x.limbs)
     let a = limb(x.limbs, 0)
     let b = limb(x.limbs, 1)
@@ -1343,7 +1646,6 @@ pub fn pow(b: BigInt, n: Int) -> BigInt
         invariant 0 <= k && value(out) * power(value(x), k) == power(value(b), n)
         decreases k
     {
-        power_square(value(x), k / 2)
         let old_x = x
         let old_out = out
         if k % 2 == 1 {
@@ -1352,7 +1654,7 @@ pub fn pow(b: BigInt, n: Int) -> BigInt
         if k > 1 {
             x = mul(x, x)
         }
-        power_square(value(x), 0)
+        power_halved(value(old_x), k, k / 2, k % 2 == 1, value(x))
         pow_step(value(old_out), value(old_x), power(value(old_x), k), power(value(x), k / 2), k % 2 == 1, value(out))
         k = k / 2
     }
@@ -1365,7 +1667,21 @@ pub fn power_of_ten(k: Int) -> BigInt
     requires k >= 0
     ensures value(result) == power(10, k)
 {
-    reveal value
+    if k < 9 {
+        return short_of(small_power(k))
+    }
+    if k < 18 {
+        nine_more(k - 9)
+        return short_of(small_power(k - 9) * 1000000000)
+    }
+    return fit(limbs_of_ten(k))
+}
+
+fn limbs_of_ten(k: Int) -> Long
+    requires k >= 0
+    ensures number_of(result) == power(10, k)
+{
+    reveal number_of
     let n = k / 9
     var out = array(n, 0)
     low_none(out)
@@ -1375,7 +1691,7 @@ pub fn power_of_ten(k: Int) -> BigInt
     low_same(zeros, out, n)
     low_next(out, n)
     tens_in_units(n, k % 9)
-    return BigInt { neg: false, limbs: out }
+    return Long { neg: false, limbs: out }
 }
 
 fn small_power(k: Int) -> Int
@@ -1426,6 +1742,15 @@ lemma fn nine_more(k: Int)
     ten_next(k + 6)
     ten_next(k + 7)
     ten_next(k + 8)
+}
+
+// x to the power k, from x * x to the power k / 2.
+lemma fn power_halved(x: Int, k: Int, h: Int, odd: Bool, x2: Int)
+    requires h >= 0 && k == (if odd { 2 * h + 1 } else { 2 * h }) && x2 == (if h > 0 { x * x } else { x })
+    ensures power(x, k) == (if odd { power(x2, h) * x } else { power(x2, h) })
+{
+    power_square(x, h)
+    power_square(x2, 0)
 }
 
 lemma fn pow_step(o: Int, x: Int, all: Int, half: Int, odd: Bool, o2: Int)
