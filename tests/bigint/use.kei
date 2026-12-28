@@ -63,6 +63,14 @@ fn error(s: Str) -> Str {
     }
 }
 
+fn divided(io: Io, a: Str, b: Str) {
+    let y = big(b)
+    if bigint.sign(y) != 0 {
+        let d = bigint.div_rem(big(a), y)
+        println(io, bigint.format(d.quotient) + " " + bigint.format(d.remainder))
+    }
+}
+
 fn main(io: Io) {
     println(io, bigint.format(factorial(30)))
     println(io, average(9223372036854775807, 9223372036854775807, 9223372036854775804))
@@ -103,4 +111,10 @@ fn main(io: Io) {
     let tens = bigint.power_of_ten(21)
     let sevenths = bigint.div_rem(tens, bigint.from_int(7))
     println(io, bigint.format(tens) + " " + bigint.format(sevenths.quotient) + " " + bigint.format(sevenths.remainder))
+    // the guess of a limb is one too high, the top limbs are equal, a limb is zero
+    divided(io, "499999999500000000999999998000000000", "500000000000000000999999999")
+    divided(io, "999999999999999998000000000", "1000000000999999999")
+    divided(io, "500000000000000000000000000", "500000000000000001")
+    divided(io, "1000000002000000000500000000999999998500000004", "500000000999999999499999999")
+    divided(io, "-4500000004500000001000000001000000040", "1500000000999999999")
 }
