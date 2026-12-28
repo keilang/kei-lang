@@ -1,0 +1,57 @@
+// Orders kept as one JSON file each, in the current directory. The rows are
+// types of this package: a change of the domain does not change the files by
+// accident.
+
+import "std/core"
+import "std/fs"
+import "std/json"
+import "example.com/shop/money"
+import "example.com/shop/order"
+
+type Yen = Int where 0 <= self && self <= money.MOST
+
+struct LineRow: Json { product: Int, yen: Yen, pieces: order.Pieces }
+
+enum StatusRow: Json { Draft, Placed, Cancelled }
+
+struct OrderRow: Json { status: StatusRow, lines: [LineRow] }
+
+pub enum Failure: Show { Broken(Str), Disk(Str) }
+
+// The order, or None when the store has none of this name.
+pub fn load(io: Fs, id: order.OrderId) -> Result<Option<order.Order>, Failure> {
+    if !fs.is_file(io, path(id)) {
+        return Ok(None)
+    }
+    let text = core.map_err(fs.read(io, path(id)), disk)?
+    let row: OrderRow = core.map_err(json.decode(text), broken)?
+    var lines: [order.Line] = []
+    for l in row.lines {
+        lines = push(lines, order.Line { product: order.ProductId { value: l.product }, price: money.Money { yen: l.yen }, pieces: l.pieces })
+    }
+    let status = match row.status { Draft => order.Draft, Placed => order.Placed, Cancelled => order.Cancelled }
+    let o = core.ok_or(order.restore(id, status, lines), Broken("it breaks a rule of orders"))?
+    return Ok(Some(o))
+}
+
+pub fn save(io: Fs, o: order.Order) -> Result<Int, Failure> {
+    var rows: [LineRow] = []
+    for l in order.lines(o) {
+        rows = push(rows, LineRow { product: l.product.value, yen: l.price.yen, pieces: l.pieces })
+    }
+    let status = match order.status(o) { order.Draft => Draft, order.Placed => Placed, order.Cancelled => Cancelled }
+    let text = core.map_err(json.encode(OrderRow { status: status, lines: rows }), broken)?
+    return core.map_err(fs.write(io, path(order.id(o)), text), disk)
+}
+
+fn path(id: order.OrderId) -> Str {
+    return "order-" + to_str(id.value) + ".json"
+}
+
+fn disk(e: fs.Error) -> Failure {
+    return Disk(fs.describe(e))
+}
+
+fn broken(e: json.Error) -> Failure {
+    return Broken(json.describe(e))
+}

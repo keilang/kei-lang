@@ -1,0 +1,79 @@
+// Orders of a shop, kept as files: a small program in the shape of
+// domain-driven design.
+//
+//   kei build examples/shop -o shop
+//   ./shop 1 add 7 500 2      (order 1: 2 pieces of product 7 at 500 yen)
+//   ./shop 1 place
+//   ./shop 1 cancel
+//
+// What stands where:
+// - `money`: a value object. A wrong amount cannot be made.
+// - `order`: the aggregate. Its fields are seen in its package only, and its
+//   rules are its `where`, proved of every function that makes or changes it.
+// - `app`: what a user can do. It takes an order and a command, and returns
+//   the new order and what happened, or why not.
+// - `store`: orders as JSON files. The rows it writes are types of its own, so
+//   the domain does not know how it is stored.
+// - this file: the shell, which reads and writes, and decides nothing.
+//
+// `money`, `order` and `app` take no capability, so they cannot touch a file
+// or the clock. The imports point inwards: `store` knows `order`, not the
+// other way round.
+
+import "std/core"
+import "std/os"
+import "std/strconv"
+import "example.com/shop/app"
+import "example.com/shop/money"
+import "example.com/shop/order"
+import "example.com/shop/store"
+
+enum Failure: Show { Usage(Str), Refused(order.Refusal), Store(store.Failure) }
+
+fn main(io: Io) {
+    match run(io, os.args(io)) {
+        Ok(event) => { println(io, to_str(event)) }
+        Err(e) => {
+            println(io, to_str(e))
+            os.exit(io, 1)
+        }
+    }
+}
+
+// One command: read the order, decide, write the order.
+fn run(io: Fs, args: [Str]) -> Result<order.Event, Failure> {
+    let usage = Usage("shop ORDER (add PRODUCT YEN PIECES | place | cancel)")
+    if len(args) == 0 {
+        return Err(usage)
+    }
+    let id = order.OrderId { value: core.ok_or(number(args[0]), usage)? }
+    let command = core.ok_or(command_of(args), usage)?
+    let found = core.map_err(store.load(io, id), fn(e: store.Failure) -> Failure { return Store(e) })?
+    let o = core.unwrap_or(found, order.open(id))
+    let done = core.map_err(app.decide(o, command), fn(e: order.Refusal) -> Failure { return Refused(e) })?
+    let written = core.map_err(store.save(io, done.order), fn(e: store.Failure) -> Failure { return Store(e) })?
+    return Ok(done.event)
+}
+
+fn command_of(args: [Str]) -> Option<app.Command> {
+    if len(args) == 2 && args[1] == "place" {
+        return Some(app.Place)
+    }
+    if len(args) == 2 && args[1] == "cancel" {
+        return Some(app.Cancel)
+    }
+    if len(args) != 5 || args[1] != "add" {
+        return None
+    }
+    let product = number(args[2])?
+    let yen = number(args[3])?
+    let pieces = number(args[4])?
+    if yen < 0 || yen > money.MOST || pieces < 1 || pieces > order.MOST_PIECES {
+        return None
+    }
+    return Some(app.Add(order.Line { product: order.ProductId { value: product }, price: money.Money { yen: yen }, pieces: pieces }))
+}
+
+fn number(s: Str) -> Option<Int> {
+    return core.ok(strconv.parse_int(s))
+}

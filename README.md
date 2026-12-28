@@ -276,6 +276,8 @@ fn main(io: Io) {
 例題は [`examples/`](examples) にあります（`search.kei` 二分探索、`ledger.kei` 構造体と列挙型、`bank.kei` 入れ子の更新、`recursion.kei` 再帰と停止性、`strings.kei` 文字列、`wc/` ファイルと引数、`du/` ディレクトリの走査と日時、`modules/` パッケージ構成、`todo/`・`webserver/` Web サーバー）。
 Kei を順を追って学ぶには、証明と実行を CI で確かめている 21 本の短いプログラム [Kei by Example](docs/by-example/README.md) から始めてください。詳しくは [言語リファレンス](docs/03-language.md) を参照してください。
 
+もう少し大きなプログラムの組み立て方は、注文を扱う例 [`examples/shop`](examples/shop) と、その説明 [業務の決まりを Kei で書く](docs/09-domain-models.md) にあります。値オブジェクト・集約・不変条件・リポジトリを、Kei のどの仕組みで書くかをまとめています。
+
 ## 標準ライブラリ
 
 標準ライブラリ（[`std/`](std)）も Kei で書かれており、`std/os`・`std/net`・`std/fs`・`std/time`・`std/rand` の OS 呼び出しと同梱の検証済み暗号コードを除いて全関数が証明済みです。`Option`・`Result` と固定幅整数は import なしで使えます。全パッケージの API（各関数の契約付き）は [docs/api](docs/api/README.md) にあり、`kei doc std -o docs/api` で生成しています（[ADR 0049](docs/adr/0049-kei-doc.md)）。
@@ -529,6 +531,7 @@ Kei 1.0 は、[互換性を約束する](docs/07-compatibility.md)最初の版�
 - [x] **L30** 使っているパッケージが値として渡す関数の代わりに、自分のプログラムの同じ名前の関数が呼ばれることがあったのを直す
 - [x] **S24** 18 桁までの `BigInt` と `Decimal` を、配列を使わずに計算する
 - [x] **L27** 値に名前を付ける `const`（`const MAX_BODY: Int = 8 * 1024`）。コードと契約の両方で使える（[ADR 0191](docs/adr/0191-constants.md)）
+- [x] **D24** 業務の決まりをドメイン駆動設計の形で書いた例 [`examples/shop`](examples/shop) と、[その説明](docs/09-domain-models.md)
 - [x] **R7** 証明の外にある部分を確かめる: `kei test --erased` は、実行時の検査を消したコードも同じ入力で動かして結果を比べる。CI は、gcc・clang・zig で作った 3 つの `kei` が同じ seed を書き出すことを確かめる
 - [x] **D13** 試用で残った 3 点: `kei fix` が `main` の結果型と `con.println(x)` も直す、後ろの `ensures` の反例を実行して前の `ensures` で止まったら、そう示す、`install.sh` が最新版を調べられないときに `KEI_VERSION` の指定を案内する
 - [x] **D18** `import` を忘れると、足りないパッケージの名前を言い、`kei fix` が足す。`xs.len()` のような呼び出しも `len(xs)` に直す
