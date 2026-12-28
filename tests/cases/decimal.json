@@ -1,0 +1,5 @@
+[
+  {"name": "std/decimal verifies", "args": ["verify", "std/decimal", "--strict"], "exit": 0},
+  {"name": "decimal numbers are exact, round only as told, and a caller proves what they are", "args": ["run", "tests/decimal/use.kei", "--strict"], "exit": 0, "stdout": "2138\n33.33 33.34\n20.50\n0.3\n-12.34\n0\n-2 -3 -2 -3 -3 -2\n0.1\n42\nempty, not allowed at 2, not allowed at 0, not allowed at 1, not allowed at 1, not allowed at 3, 0\n"},
+  {"name": "a call without its package means the function for Int, unless the file imports std/decimal", "sh": "printf 'fn f(x: Int) -> Int {\\n    return abs(x)\\n}\\n' > $T/a.kei\n$KEI check $T/a.kei 2>&1 | grep fix:\nprintf 'import \"std/decimal\"\\n\\nfn f(x: decimal.Decimal) -> decimal.Decimal {\\n    return round(x, 2, decimal.Down)\\n}\\n' > $T/a.kei\n$KEI check $T/a.kei 2>&1 | grep fix:", "exit": 0, "stdout": "  fix: call `math.abs` of `std/math` (`kei fix` applies it)\n  fix: call `decimal.round` (`kei fix` applies it)\n"}
+]

@@ -1,0 +1,834 @@
+// std/decimal: decimal numbers that are never cut off on their own, written in
+// Kei and proved. For money, rates and measured values.
+//
+// `add`, `sub` and `mul` are exact. Only `div` and `round` round, and the
+// caller says to how many places after the point and which way: there is no
+// default. A number has one form, so 1.0 and 1.00 are the same value; `fixed`
+// writes the zeros.
+//
+// The contracts count in units: `units(x, n)` is x in units of 0.1 to the
+// power n, a whole number for every n from `scale(x)` on. For 1.25,
+// `units(x, 2)` is 125 and `units(x, 3)` is 1250.
+
+import "std/bigint"
+import "std/strconv"
+
+// A number of digits after the point.
+pub type Places = Int where 0 <= self && self <= 1000
+
+// A decimal number of any size, with at most 1000 digits after the point.
+// Inside, it is `coef` in units of 0.1 to the power `places`, and `places` is
+// as low as it can be.
+pub opaque struct Decimal {
+    coef: bigint.BigInt,
+    places: Places,
+} where self.places == 0 || bigint.value(self.coef) % 10 != 0
+
+// The digits that x has after the point: 2 for 1.25, and 0 for 3.
+pub spec fn scale(x: Decimal) -> Places {
+    return x.places
+}
+
+// `scale` for use in code.
+pub fn places(x: Decimal) -> Places
+    ensures result == scale(x)
+{
+    return x.places
+}
+
+// 10 to the power k.
+pub opaque spec fn ten(k: Int) -> Int {
+    return bigint.power(10, k)
+}
+
+// x in units of 0.1 to the power n, for n from `scale(x)` on.
+pub opaque spec fn units(x: Decimal, n: Int) -> Int {
+    return bigint.value(x.coef) * ten(n - x.places)
+}
+
+// The places that both a and b fit in.
+pub spec fn finest(a: Decimal, b: Decimal) -> Int {
+    return if scale(a) > scale(b) { scale(a) } else { scale(b) }
+}
+
+pub enum Rounding {
+    // to the nearest, and from the middle to the even digit
+    HalfEven,
+    // to the nearest, and from the middle away from zero
+    HalfUp,
+    // toward zero
+    Down,
+    // away from zero
+    Up,
+    // toward the lower number
+    Floor,
+    // toward the higher number
+    Ceil,
+}
+
+// Whether q is what rounding n / d by `by` gives. Exactly one q is.
+pub spec fn rounded(n: Int, d: Int, q: Int, by: Rounding) -> Bool {
+    return if d > 0 { leaves(n, d, q, n - q * d, by) } else { leaves(-n, -d, q, -n - q * (-d), by) }
+}
+
+// The same for d > 0, where e is what q leaves of n.
+spec fn leaves(n: Int, d: Int, q: Int, e: Int, by: Rounding) -> Bool {
+    return match by {
+        HalfEven => -d <= 2 * e && 2 * e <= d && (2 * e == d || 2 * e == -d ==> q % 2 == 0),
+        HalfUp => if n >= 0 { -d <= 2 * e && 2 * e < d } else { -d < 2 * e && 2 * e <= d },
+        Down => if n >= 0 { 0 <= e && e < d } else { -d < e && e <= 0 },
+        Up => if n >= 0 { -d < e && e <= 0 } else { 0 <= e && e < d },
+        Floor => 0 <= e && e < d,
+        Ceil => -d < e && e <= 0,
+    }
+}
+
+// Two numbers that round n / d the same way are the same number.
+pub lemma fn rounded_once(n: Int, d: Int, p: Int, q: Int, by: Rounding)
+    requires d != 0 && rounded(n, d, p, by) && rounded(n, d, q, by)
+    ensures p == q
+{
+    if d > 0 {
+        apart(d, p, q)
+    } else {
+        apart(-d, p, q)
+    }
+}
+
+lemma fn apart(d: Int, p: Int, q: Int)
+    requires d > 0
+    ensures p < q ==> p * d + d <= q * d
+    ensures q < p ==> q * d + d <= p * d
+    ensures q == p + 1 ==> q * d == p * d + d
+    ensures p == q + 1 ==> p * d == q * d + d
+    ensures p + 2 <= q ==> p * d + 2 * d <= q * d
+    ensures q + 2 <= p ==> q * d + 2 * d <= p * d
+{
+    if p + 2 <= q {
+        assert (q - p - 2) * d >= 0
+    }
+    if q + 2 <= p {
+        assert (p - q - 2) * d >= 0
+    }
+}
+
+lemma fn one_more(n: Int, q: Int, d: Int, r: Int, s: Int)
+    requires n == q * d + r
+    ensures n - (q + s) * d == r - s * d
+{
+}
+
+// n / d, rounded.
+fn divide(n: bigint.BigInt, d: bigint.BigInt, by: Rounding) -> bigint.BigInt
+    requires bigint.value(d) > 0
+    ensures rounded(bigint.value(n), bigint.value(d), bigint.value(result), by)
+{
+    let v = bigint.div_rem(n, d)
+    let q = v.quotient
+    let r = v.remainder
+    let s = bigint.sign(r)
+    let twice = bigint.abs(bigint.add(r, r))
+    let half = bigint.compare(twice, d)
+    let more = match by {
+        HalfEven => half > 0 || (half == 0 && !bigint.is_even(q)),
+        HalfUp => half >= 0,
+        Down => false,
+        Up => s != 0,
+        Floor => s < 0,
+        Ceil => s > 0,
+    }
+    one_more(bigint.value(n), bigint.value(q), bigint.value(d), bigint.value(r), 0)
+    if !more {
+        return q
+    }
+    one_more(bigint.value(n), bigint.value(q), bigint.value(d), bigint.value(r), s)
+    return bigint.add(q, bigint.from_int(s))
+}
+
+// Lemmas about powers of ten. Those with products take only numbers.
+
+lemma fn ten_next(k: Int)
+    requires k >= 0
+    ensures ten(k + 1) == ten(k) * 10 && ten(0) == 1
+{
+    reveal ten
+}
+
+lemma fn regroup(x: Int, y: Int, z: Int, xy: Int, yz: Int)
+    requires xy == x * y && yz == y * z
+    ensures xy * z == x * yz
+{
+}
+
+lemma fn ten_add(a: Int, b: Int)
+    requires a >= 0 && b >= 0
+    ensures ten(a + b) == ten(a) * ten(b)
+    decreases b
+{
+    ten_next(0)
+    if b > 0 {
+        ten_add(a, b - 1)
+        ten_next(b - 1)
+        ten_next(a + b - 1)
+        regroup(ten(a), ten(b - 1), 10, ten(a + b - 1), ten(b))
+    }
+}
+
+lemma fn ten_positive(k: Int)
+    requires k >= 0
+    ensures ten(k) >= 1
+    decreases k
+{
+    ten_next(0)
+    if k > 0 {
+        ten_positive(k - 1)
+        ten_next(k - 1)
+    }
+}
+
+// Every ten smaller units make a larger one.
+pub lemma fn finer(x: Decimal, m: Int, n: Int)
+    requires scale(x) <= m && m <= n
+    ensures units(x, n) == units(x, m) * ten(n - m)
+{
+    reveal units
+    ten_add(m - x.places, n - m)
+    regroup(bigint.value(x.coef), ten(m - x.places), ten(n - m), units(x, m), ten(n - x.places))
+}
+
+fn power_of_ten(k: Int) -> bigint.BigInt
+    requires k >= 0
+    ensures bigint.value(result) == ten(k) && bigint.value(result) >= 1
+{
+    reveal ten
+    ten_positive(k)
+    return bigint.power_of_ten(k)
+}
+
+// x in units of 0.1 to the power n.
+fn count(x: Decimal, n: Int) -> bigint.BigInt
+    requires scale(x) <= n
+    ensures bigint.value(result) == units(x, n)
+{
+    reveal units
+    if n == x.places {
+        ten_next(0)
+        return x.coef
+    }
+    return bigint.mul(x.coef, power_of_ten(n - x.places))
+}
+
+lemma fn tenth(c: Int, q: Int, t: Int, t10: Int)
+    requires c == q * 10 && t10 == t * 10
+    ensures c * t == q * t10
+{
+}
+
+// c units of 0.1 to the power p, in the one form that a number has.
+fn make(c: bigint.BigInt, p: Int) -> Decimal
+    requires 0 <= p && p <= 1000
+    ensures scale(result) <= p && units(result, p) == bigint.value(c)
+{
+    reveal units
+    let ten_ = bigint.from_int(10)
+    var coef = c
+    var n = p
+    ten_next(0)
+    while n > 0
+        invariant 0 <= n && n <= p && bigint.value(coef) * ten(p - n) == bigint.value(c)
+        decreases n
+    {
+        let v = bigint.div_rem(coef, ten_)
+        if bigint.sign(v.remainder) != 0 {
+            break
+        }
+        ten_next(p - n)
+        tenth(bigint.value(coef), bigint.value(v.quotient), ten(p - n), ten(p - n + 1))
+        coef = v.quotient
+        n = n - 1
+    }
+    return Decimal { coef: coef, places: n }
+}
+
+fn larger(a: Int, b: Int) -> Int
+    ensures result == (if a > b { a } else { b })
+{
+    return if a > b { a } else { b }
+}
+
+lemma fn times(x: Int, y: Int, z: Int, t: Int)
+    requires x == y + z
+    ensures x * t == y * t + z * t
+{
+}
+
+// What holds of the units at m holds of finer units, too.
+lemma fn sum_finer(r: Decimal, a: Decimal, b: Decimal, m: Int)
+    requires scale(r) <= m && scale(a) <= m && scale(b) <= m && units(r, m) == units(a, m) + units(b, m)
+    ensures forall n in m..1001: units(r, n) == units(a, n) + units(b, n)
+{
+    sum_up_to(r, a, b, m, 1001)
+}
+
+lemma fn sum_up_to(r: Decimal, a: Decimal, b: Decimal, m: Int, k: Int)
+    requires scale(r) <= m && scale(a) <= m && scale(b) <= m && units(r, m) == units(a, m) + units(b, m)
+    ensures forall n in m..k: units(r, n) == units(a, n) + units(b, n)
+    decreases if k > m { k - m } else { 0 }
+{
+    if k > m {
+        sum_up_to(r, a, b, m, k - 1)
+        finer(r, m, k - 1)
+        finer(a, m, k - 1)
+        finer(b, m, k - 1)
+        times(units(r, m), units(a, m), units(b, m), ten(k - 1 - m))
+    }
+}
+
+// Two values that stand for the same number are equal.
+pub lemma fn same(a: Decimal, b: Decimal)
+    requires units(a, finest(a, b)) == units(b, finest(a, b))
+    ensures a == b
+{
+    reveal units
+    ten_next(0)
+    if a.places > b.places {
+        coarser(bigint.value(a.coef), bigint.value(b.coef), a.places - b.places)
+    }
+    if b.places > a.places {
+        coarser(bigint.value(b.coef), bigint.value(a.coef), b.places - a.places)
+    }
+    bigint.same(a.coef, b.coef)
+}
+
+// A last digit that is not 0 cannot come from fewer places.
+lemma fn coarser(a: Int, b: Int, k: Int)
+    requires k > 0 && a == b * ten(k)
+    ensures a % 10 == 0
+{
+    ten_next(k - 1)
+    regroup(b, ten(k - 1), 10, b * ten(k - 1), ten(k))
+}
+
+// n units of 0.1 to the power `digits`: `of(125, 2)` is 1.25.
+pub fn of(n: Int, digits: Int) -> Decimal
+    requires 0 <= digits && digits <= 1000
+    ensures scale(result) <= digits && units(result, digits) == n
+{
+    return make(bigint.from_int(n), digits)
+}
+
+pub fn from_int(n: Int) -> Decimal
+    ensures scale(result) == 0 && units(result, 0) == n
+{
+    return make(bigint.from_int(n), 0)
+}
+
+pub fn neg(x: Decimal) -> Decimal
+    ensures scale(result) == scale(x) && forall n in scale(x)..1001: units(result, n) == -units(x, n)
+{
+    reveal units
+    return Decimal { coef: bigint.neg(x.coef), places: x.places }
+}
+
+pub fn abs(x: Decimal) -> Decimal
+    ensures scale(result) == scale(x)
+    ensures forall n in scale(x)..1001: units(result, n) == (if units(x, n) < 0 { -units(x, n) } else { units(x, n) })
+{
+    signs_agree(x)
+    return if bigint.sign(x.coef) < 0 { neg(x) } else { x }
+}
+
+lemma fn sign_step(c: Int, t: Int)
+    requires t >= 1
+    ensures (c < 0) == (c * t < 0) && (c > 0) == (c * t > 0)
+{
+}
+
+// The units of x have the sign of x.
+lemma fn signs_agree(x: Decimal)
+    ensures forall n in scale(x)..1001: (bigint.value(x.coef) < 0) == (units(x, n) < 0) && (bigint.value(x.coef) > 0) == (units(x, n) > 0)
+{
+    signs_up_to(x, 1001)
+}
+
+lemma fn signs_up_to(x: Decimal, k: Int)
+    ensures forall n in scale(x)..k: (bigint.value(x.coef) < 0) == (units(x, n) < 0) && (bigint.value(x.coef) > 0) == (units(x, n) > 0)
+    decreases if k > scale(x) { k - scale(x) } else { 0 }
+{
+    if k > scale(x) {
+        signs_up_to(x, k - 1)
+        reveal units
+        ten_positive(k - 1 - x.places)
+        sign_step(bigint.value(x.coef), ten(k - 1 - x.places))
+    }
+}
+
+// -1, 0 or 1 as x is less than, equal to or greater than zero.
+pub fn sign(x: Decimal) -> Int
+    ensures -1 <= result && result <= 1
+    ensures forall n in scale(x)..1001: (result < 0) == (units(x, n) < 0) && (result > 0) == (units(x, n) > 0)
+{
+    signs_agree(x)
+    return bigint.sign(x.coef)
+}
+
+pub fn add(a: Decimal, b: Decimal) -> Decimal
+    ensures scale(result) <= finest(a, b)
+    ensures forall n in finest(a, b)..1001: units(result, n) == units(a, n) + units(b, n)
+{
+    let m = larger(a.places, b.places)
+    let sum = make(bigint.add(count(a, m), count(b, m)), m)
+    sum_finer(sum, a, b, m)
+    return sum
+}
+
+pub fn sub(a: Decimal, b: Decimal) -> Decimal
+    ensures scale(result) <= finest(a, b)
+    ensures forall n in finest(a, b)..1001: units(result, n) == units(a, n) - units(b, n)
+{
+    return add(a, neg(b))
+}
+
+pub fn mul(a: Decimal, b: Decimal) -> Decimal
+    requires scale(a) + scale(b) <= 1000
+    ensures scale(result) <= scale(a) + scale(b)
+    ensures forall i in scale(a)..1001: forall j in scale(b)..1001 - i: units(result, i + j) == units(a, i) * units(b, j)
+{
+    let out = make(bigint.mul(count(a, a.places), count(b, b.places)), a.places + b.places)
+    products_up_to(out, a, b, 1001)
+    return out
+}
+
+lemma fn products_up_to(r: Decimal, a: Decimal, b: Decimal, k: Int)
+    requires scale(r) <= scale(a) + scale(b) && units(r, scale(a) + scale(b)) == units(a, scale(a)) * units(b, scale(b)) && k <= 1001
+    ensures forall i in scale(a)..k: forall j in scale(b)..1001 - i: units(r, i + j) == units(a, i) * units(b, j)
+    decreases if k > scale(a) { k - scale(a) } else { 0 }
+{
+    if k > scale(a) {
+        products_up_to(r, a, b, k - 1)
+        products_row(r, a, b, k - 1, 1001 - (k - 1))
+    }
+}
+
+lemma fn products_row(r: Decimal, a: Decimal, b: Decimal, i: Int, k: Int)
+    requires scale(r) <= scale(a) + scale(b) && units(r, scale(a) + scale(b)) == units(a, scale(a)) * units(b, scale(b)) && i >= scale(a)
+    ensures forall j in scale(b)..k: units(r, i + j) == units(a, i) * units(b, j)
+    decreases if k > scale(b) { k - scale(b) } else { 0 }
+{
+    if k > scale(b) {
+        products_row(r, a, b, i, k - 1)
+        product_at(r, a, b, i, k - 1)
+    }
+}
+
+lemma fn product_at(r: Decimal, a: Decimal, b: Decimal, i: Int, j: Int)
+    requires scale(r) <= scale(a) + scale(b) && units(r, scale(a) + scale(b)) == units(a, scale(a)) * units(b, scale(b)) && i >= scale(a) && j >= scale(b)
+    ensures units(r, i + j) == units(a, i) * units(b, j)
+{
+    finer(r, scale(a) + scale(b), i + j)
+    finer(a, scale(a), i)
+    finer(b, scale(b), j)
+    ten_add(i - scale(a), j - scale(b))
+    four(units(a, scale(a)), units(b, scale(b)), ten(i - scale(a)), ten(j - scale(b)), ten(i + j - scale(a) - scale(b)))
+}
+
+lemma fn four(x: Int, y: Int, s: Int, t: Int, st: Int)
+    requires st == s * t
+    ensures x * y * st == x * s * (y * t)
+{
+}
+
+// Negative, zero or positive as a is less than, equal to or greater than b.
+pub fn compare(a: Decimal, b: Decimal) -> Int
+    ensures forall n in finest(a, b)..1001: (result < 0) == (units(a, n) < units(b, n)) && (result > 0) == (units(a, n) > units(b, n))
+{
+    let d = sub(a, b)
+    return sign(d)
+}
+
+// x with at most `digits` digits after the point.
+pub fn round(x: Decimal, digits: Int, by: Rounding) -> Decimal
+    requires 0 <= digits && digits <= 1000
+    ensures scale(result) <= digits
+    ensures forall n in larger_of(scale(x), digits)..1001: rounded(units(x, n), ten(n - digits), units(result, digits), by)
+    ensures scale(x) <= digits ==> result == x
+{
+    ten_next(0)
+    if x.places <= digits {
+        round_up_to(units(x, digits), 1, units(x, digits), by, x, digits, digits, 1001)
+        return x
+    }
+    let q = divide(count(x, x.places), power_of_ten(x.places - digits), by)
+    let out = make(q, digits)
+    round_up_to(units(x, scale(x)), ten(scale(x) - digits), units(out, digits), by, x, digits, scale(x), 1001)
+    return out
+}
+
+spec fn larger_of(a: Int, b: Int) -> Int {
+    return if a > b { a } else { b }
+}
+
+// The same quotient rounds the same way in finer units.
+lemma fn round_up_to(u: Int, d: Int, q: Int, by: Rounding, x: Decimal, digits: Int, m: Int, k: Int)
+    requires scale(x) <= m && 0 <= digits && digits <= m && u == units(x, m) && d == ten(m - digits) && rounded(u, d, q, by)
+    ensures forall n in m..k: rounded(units(x, n), ten(n - digits), q, by)
+    decreases if k > m { k - m } else { 0 }
+{
+    if k > m {
+        round_up_to(u, d, q, by, x, digits, m, k - 1)
+        finer(x, m, k - 1)
+        ten_add(m - digits, k - 1 - m)
+        ten_positive(k - 1 - m)
+        ten_positive(m - digits)
+        same_rounded(u, d, q, by, ten(k - 1 - m), units(x, k - 1), ten(k - 1 - digits))
+    }
+}
+
+lemma fn same_rounded(n: Int, d: Int, q: Int, by: Rounding, t: Int, nt: Int, dt: Int)
+    requires t >= 1 && d != 0 && nt == n * t && dt == d * t && rounded(n, d, q, by)
+    ensures rounded(nt, dt, q, by)
+{
+    sign_step(d, t)
+    sign_step(n, t)
+    let e = if d > 0 { n - q * d } else { -n - q * (-d) }
+    let c = if d > 0 { d } else { -d }
+    assert (n * t) - q * (d * t) == (n - q * d) * t
+    assert -(n * t) - q * (-(d * t)) == (-n - q * (-d)) * t
+    sign_step(e, t)
+    sign_step(c - e, t)
+    sign_step(c + e, t)
+    sign_step(c - 2 * e, t)
+    sign_step(c + 2 * e, t)
+}
+
+// a / b with at most `digits` digits after the point.
+pub fn div(a: Decimal, b: Decimal, digits: Int, by: Rounding) -> Decimal
+    requires 0 <= digits && digits <= 1000 && units(b, scale(b)) != 0
+    ensures scale(result) <= digits
+    ensures forall n in finest(a, b)..1001: rounded(units(a, n) * ten(digits), units(b, n), units(result, digits), by)
+{
+    let m = larger(a.places, b.places)
+    let n = bigint.mul(count(a, m), power_of_ten(digits))
+    let d = count(b, m)
+    finer(b, scale(b), m)
+    ten_positive(m - scale(b))
+    sign_step(units(b, scale(b)), ten(m - scale(b)))
+    let q = if bigint.sign(d) < 0 { divide(bigint.neg(n), bigint.neg(d), by) } else { divide(n, d, by) }
+    quotient_up_to(a, b, digits, bigint.value(q), by, m, 1001)
+    return make(q, digits)
+}
+
+lemma fn quotient_up_to(a: Decimal, b: Decimal, digits: Int, q: Int, by: Rounding, m: Int, k: Int)
+    requires scale(a) <= m && scale(b) <= m && 0 <= digits && units(b, m) != 0 && rounded(units(a, m) * ten(digits), units(b, m), q, by)
+    ensures forall n in m..k: rounded(units(a, n) * ten(digits), units(b, n), q, by)
+    decreases if k > m { k - m } else { 0 }
+{
+    if k > m {
+        quotient_up_to(a, b, digits, q, by, m, k - 1)
+        quotient_at(a, b, digits, q, by, m, k - 1)
+    }
+}
+
+lemma fn quotient_at(a: Decimal, b: Decimal, digits: Int, q: Int, by: Rounding, m: Int, n: Int)
+    requires scale(a) <= m && scale(b) <= m && 0 <= digits && units(b, m) != 0 && rounded(units(a, m) * ten(digits), units(b, m), q, by) && m <= n
+    ensures rounded(units(a, n) * ten(digits), units(b, n), q, by)
+{
+    finer(a, m, n)
+    finer(b, m, n)
+    ten_positive(n - m)
+    swap(units(a, m), ten(n - m), ten(digits), units(a, n))
+    same_rounded(units(a, m) * ten(digits), units(b, m), q, by, ten(n - m), units(a, n) * ten(digits), units(b, n))
+}
+
+lemma fn swap(x: Int, t: Int, u: Int, xt: Int)
+    requires xt == x * t
+    ensures xt * u == x * u * t
+{
+}
+
+// Text. A decimal number is written `0`, `-7`, `12.50`: digits, and if there is
+// a point, digits on both sides of it.
+
+spec fn start(s: Str) -> Int {
+    return if len(s) > 0 && s[0] == '-' { 1 } else { 0 }
+}
+
+// The offset of the first point at or after i, or len(s).
+spec fn point_from(s: Str, i: Int) -> Int decreases if i < len(s) { len(s) - i } else { 0 } {
+    return if i < 0 || i >= len(s) || s[i] == '.' { if i < len(s) { i } else { len(s) } } else { point_from(s, i + 1) }
+}
+
+spec fn all_digits(s: Str, lo: Int, hi: Int) -> Bool {
+    return forall i in lo..hi: '0' <= s[i] && s[i] <= '9'
+}
+
+spec fn written(s: Str, p: Int) -> Bool {
+    return start(s) < p && p <= len(s) && (s[start(s)] == '0' ==> p == start(s) + 1) && all_digits(s, start(s), p) && (p < len(s) ==> p + 1 < len(s) && len(s) - p - 1 <= 1000 && all_digits(s, p + 1, len(s)))
+}
+
+opaque spec fn without_point(s: Str, p: Int) -> Int {
+    return if p < len(s) { bigint.digits(s, start(s), p) * ten(len(s) - p - 1) + bigint.digits(s, p + 1, len(s)) } else { bigint.digits(s, start(s), p) }
+}
+
+// Whether s is a decimal number with at most 1000 digits after the point.
+pub spec fn is_decimal(s: Str) -> Bool {
+    return written(s, point_from(s, 0))
+}
+
+// The digits that s has after the point: 2 for `1.50`.
+pub spec fn after(s: Str) -> Int {
+    return if point_from(s, 0) < len(s) { len(s) - point_from(s, 0) - 1 } else { 0 }
+}
+
+// The number that s says when its point is left out: -150 for `-1.50`.
+pub spec fn number(s: Str) -> Int {
+    return if start(s) == 1 { -without_point(s, point_from(s, 0)) } else { without_point(s, point_from(s, 0)) }
+}
+
+// The first point is at p when there is none before it.
+lemma fn point_is(s: Str, i: Int, p: Int)
+    requires 0 <= i && i <= p && p <= len(s) && (p < len(s) ==> s[p] == '.') && forall k in i..p: s[k] != '.'
+    ensures point_from(s, i) == p
+    decreases p - i
+{
+    if i < p {
+        point_is(s, i + 1, p)
+    }
+}
+
+// Reads a decimal number. As strict as `strconv.parse_int`: no spaces, no `+`,
+// no exponent. More than 1000 digits after the point are out of range.
+pub fn parse(s: Str) -> Result<Decimal, strconv.ParseError>
+    ensures match result { Ok(x) => is_decimal(s) && scale(x) <= after(s) && units(x, after(s)) == number(s), Err(_) => !is_decimal(s) }
+{
+    let p = find_point(s)?
+    return Ok(read(s, p))
+}
+
+fn read(s: Str, p: Int) -> Decimal
+    requires is_decimal(s) && p == point_from(s, 0)
+    ensures scale(result) <= after(s) && units(result, after(s)) == number(s)
+{
+    reveal without_point
+    let negative = s[0] == '-'
+    let lo = if negative { 1 } else { 0 }
+    let whole = bigint.from_digits(s, lo, p)
+    if p == len(s) {
+        return make(if negative { bigint.neg(whole) } else { whole }, 0)
+    }
+    let n = len(s) - p - 1
+    let c = bigint.add(bigint.mul(whole, power_of_ten(n)), bigint.from_digits(s, p + 1, len(s)))
+    return make(if negative { bigint.neg(c) } else { c }, n)
+}
+
+// Where the point of s is, or len(s), when s is a decimal number.
+fn find_point(s: Str) -> Result<Int, strconv.ParseError>
+    ensures match result { Ok(p) => is_decimal(s) && p == point_from(s, 0), Err(_) => !is_decimal(s) }
+{
+    if len(s) == 0 {
+        return Err(strconv.Empty)
+    }
+    let lo = if s[0] == '-' { 1 } else { 0 }
+    var p = lo
+    while p < len(s) && s[p] != '.'
+        invariant lo <= p && p <= len(s) && all_digits(s, lo, p)
+        decreases len(s) - p
+    {
+        if !strconv.is_digit(s[p]) {
+            point_after(s, p)
+            return Err(strconv.Invalid(p))
+        }
+        p = p + 1
+    }
+    point_is(s, 0, p)
+    if p == lo {
+        return Err(strconv.Invalid(p))
+    }
+    if s[lo] == '0' && p > lo + 1 {
+        return Err(strconv.Invalid(lo + 1))
+    }
+    if p == len(s) {
+        return Ok(p)
+    }
+    for i in p + 1..len(s)
+        invariant all_digits(s, p + 1, i)
+    {
+        if !strconv.is_digit(s[i]) {
+            return Err(strconv.Invalid(i))
+        }
+    }
+    if p + 1 == len(s) {
+        return Err(strconv.Invalid(len(s)))
+    }
+    return if len(s) - p - 1 > 1000 { Err(strconv.OutOfRange) } else { Ok(p) }
+}
+
+// The point is not before a byte that every byte up to it differs from.
+lemma fn point_after(s: Str, p: Int)
+    requires 0 <= p && p < len(s) && forall k in 0..p + 1: s[k] != '.'
+    ensures point_from(s, 0) > p
+{
+    point_not_before(s, 0, p)
+}
+
+lemma fn point_not_before(s: Str, i: Int, p: Int)
+    requires 0 <= i && i <= p && p < len(s) && forall k in i..p + 1: s[k] != '.'
+    ensures point_from(s, i) > p
+    decreases p - i
+{
+    if i < p {
+        point_not_before(s, i + 1, p)
+    } else {
+        point_in(s, p + 1)
+    }
+}
+
+lemma fn point_in(s: Str, i: Int)
+    requires 0 <= i && i <= len(s)
+    ensures i <= point_from(s, i) && point_from(s, i) <= len(s)
+    decreases len(s) - i
+{
+    if i < len(s) {
+        point_in(s, i + 1)
+    }
+}
+
+lemma fn shifted(s: Str, t: Str, by: Int, lo: Int, hi: Int)
+    requires lo <= hi && forall i in lo..hi: bigint.byte_at(s, i) == bigint.byte_at(t, i + by)
+    ensures bigint.digits(s, lo, hi) == bigint.digits(t, lo + by, hi + by)
+    decreases hi - lo
+{
+    if hi > lo {
+        shifted(s, t, by, lo, hi - 1)
+        bigint.digits_next(s, lo, hi - 1)
+        bigint.digits_next(t, lo + by, hi + by - 1)
+    }
+}
+
+// x with exactly `digits` digits after the point: 1.5 is `1.50` with two.
+pub fn fixed(x: Decimal, digits: Int) -> Str
+    requires scale(x) <= digits && digits <= 1000
+    ensures is_decimal(result) && after(result) == digits && number(result) == units(x, digits)
+{
+    let c = count(x, digits)
+    return signed_text(padded(magnitude(c), digits + 1), digits, bigint.sign(c) < 0)
+}
+
+// The digits of x without its sign.
+fn magnitude(x: bigint.BigInt) -> Str
+    ensures len(result) > 0 && all_digits(result, 0, len(result)) && (result[0] == '0' ==> len(result) == 1)
+    ensures bigint.digits(result, 0, len(result)) == (if bigint.value(x) < 0 { -bigint.value(x) } else { bigint.value(x) })
+{
+    return bigint.format(bigint.abs(x))
+}
+
+fn signed_text(t: Str, n: Int, negative: Bool) -> Str
+    requires 0 <= n && n <= 1000 && len(t) > n && all_digits(t, 0, len(t)) && (t[0] == '0' ==> len(t) == n + 1)
+    ensures is_decimal(result) && after(result) == n
+    ensures number(result) == (if negative { -bigint.digits(t, 0, len(t)) } else { bigint.digits(t, 0, len(t)) })
+{
+    return if n == 0 { put_sign(t, negative) } else { put_point(t, n, negative) }
+}
+
+fn put_sign(t: Str, negative: Bool) -> Str
+    requires len(t) > 0 && all_digits(t, 0, len(t)) && (t[0] == '0' ==> len(t) == 1)
+    ensures is_decimal(result) && after(result) == 0
+    ensures number(result) == (if negative { -bigint.digits(t, 0, len(t)) } else { bigint.digits(t, 0, len(t)) })
+{
+    reveal without_point
+    let sign_ = if negative { "-" } else { "" }
+    let out = sign_ + t
+    shifted(t, out, len(sign_), 0, len(t))
+    point_is(out, 0, len(out))
+    return out
+}
+
+// t with a point before its last n digits.
+fn put_point(t: Str, n: Int, negative: Bool) -> Str
+    requires 0 < n && n <= 1000 && len(t) > n && all_digits(t, 0, len(t)) && (t[0] == '0' ==> len(t) == n + 1)
+    ensures is_decimal(result) && after(result) == n
+    ensures number(result) == (if negative { -bigint.digits(t, 0, len(t)) } else { bigint.digits(t, 0, len(t)) })
+{
+    reveal without_point
+    let sign_ = if negative { "-" } else { "" }
+    let cut = len(t) - n
+    let out = sign_ + substr(t, 0, cut) + "." + substr(t, cut, len(t))
+    let p = len(sign_) + cut
+    shifted(t, out, len(sign_), 0, cut)
+    shifted(t, out, len(sign_) + 1, cut, len(t))
+    bigint.digits_split(t, 0, cut, len(t))
+    point_is(out, 0, p)
+    joined(bigint.digits(t, 0, cut), n, bigint.digits(out, start(out), p))
+    assert without_point(out, p) == bigint.digits(t, 0, len(t))
+    return out
+}
+
+lemma fn joined(a: Int, n: Int, b: Int)
+    requires a == b
+    ensures a * bigint.power(10, n) == b * ten(n)
+{
+    reveal ten
+}
+
+// s with zeros in front, at least n digits long.
+fn padded(s: Str, n: Int) -> Str
+    requires len(s) >= 1 && n <= 1001 && all_digits(s, 0, len(s)) && (s[0] == '0' ==> len(s) == 1)
+    ensures len(result) >= n && len(result) >= 1 && all_digits(result, 0, len(result))
+    ensures bigint.digits(result, 0, len(result)) == bigint.digits(s, 0, len(s))
+    ensures result[0] == '0' ==> len(result) == n || len(result) == 1
+{
+    if len(s) >= n {
+        return s
+    }
+    var zeros = ""
+    while len(zeros) < n - len(s)
+        invariant len(zeros) <= n - len(s) && forall i in 0..len(zeros): zeros[i] == '0'
+        decreases n - len(zeros)
+    {
+        zeros = zeros + "0"
+    }
+    let out = zeros + s
+    zero_digits(out, len(zeros))
+    bigint.digits_split(out, 0, len(zeros), len(out))
+    shifted(s, out, len(zeros), 0, len(s))
+    return out
+}
+
+lemma fn zero_digits(s: Str, n: Int)
+    requires 0 <= n && n <= len(s) && forall i in 0..n: s[i] == '0'
+    ensures bigint.digits(s, 0, n) == 0
+    decreases n
+{
+    if n > 0 {
+        zero_digits(s, n - 1)
+        bigint.digits_next(s, 0, n - 1)
+    }
+}
+
+// x with as many digits after the point as it needs: `1.5`, `-0.001`, `1200`.
+pub fn format(x: Decimal) -> Str
+    ensures is_decimal(result) && after(result) == scale(x) && number(result) == units(x, scale(x))
+{
+    return fixed(x, x.places)
+}
+
+// x as an `Int`, or `None` when it has digits after the point or does not fit.
+pub fn to_int(x: Decimal) -> Option<Int>
+    ensures match result {
+        Some(n) => scale(x) == 0 && n == units(x, 0),
+        None => scale(x) > 0 || units(x, 0) < -9223372036854775808 || units(x, 0) > 9223372036854775807,
+    }
+{
+    if x.places > 0 {
+        return None
+    }
+    return bigint.to_int(count(x, 0))
+}
+
+// The `F64` nearest to x, or `None` when x is too large for one.
+pub fn to_f64(x: Decimal) -> Option<F64> {
+    return match strconv.parse_float(format(x)) {
+        Ok(f) => Some(f),
+        Err(_) => None,
+    }
+}

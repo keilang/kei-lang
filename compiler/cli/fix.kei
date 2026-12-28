@@ -803,13 +803,14 @@ fn new_import(path: Str, last: Int) -> Edit
     return Edit { line: at, col: 1, end_line: at, end_col: 1, text: line }
 }
 
-// The standard packages that export a function `name`. `std/bigint` counts only
-// in a file that imports it: anywhere else, `abs` means the one for `Int`.
+// The standard packages that export a function `name`. Those that have numbers
+// of their own count only in a file that imports them: anywhere else, `abs`
+// means the one for `Int`.
 fn std_with(name: Str, imps: [Imp]) -> [Str] {
     let all = stdlib.packages()
     var out = array(0, "")
     for i in 0..len(all) {
-        if all[i] == "std/bigint" && alias_of(imps, all[i]) == "" {
+        if has(["std/bigint", "std/decimal"], all[i]) && alias_of(imps, all[i]) == "" {
             continue
         }
         let src = stdlib.source(all[i])
