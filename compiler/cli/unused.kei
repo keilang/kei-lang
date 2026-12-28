@@ -104,7 +104,7 @@ fn candidate(n: parse.Node) -> Str {
         return ""
     }
     if n.kind == "fn" && (n.aux == "function" || n.aux == "spec" || n.aux == "opaque") {
-        return "function"
+        return if parse.is_const(n) { "constant" } else { "function" }
     }
     return if n.kind == "fn" { "" } else { "type" }
 }

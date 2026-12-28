@@ -1,0 +1,13 @@
+type Port = Int where 0 < self && self < 65536
+
+struct Point { x: Int, y: Int }
+
+const A: Int = B
+const B: Int = A
+const LIST: [Int] = [1, 2]
+const POINT: Point = Point { x: 1, y: 2 }
+const MAYBE: Option<Int> = Some(3)
+const LENGTH: Int = len("abc")
+const CHOICE: Int = if true { 1 } else { 2 }
+const TEXT: Str = 4
+const UNKNOWN: Int = MISSING

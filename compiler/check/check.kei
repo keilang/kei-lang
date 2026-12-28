@@ -1286,12 +1286,42 @@ fn lookup(c: Ck, n: Str) -> Var {
     return Var { ty: "", can_set: false, found: false }
 }
 
+// The constant that `n` means where the program is checked, or -1. The loader
+// has given a use of another package's constant its package.
+fn constant(c: Ck, n: Str) -> Int
+    ensures -1 <= result && result < len(c.prog.fns)
+{
+    let f = fn_value(c, n)
+    return if f >= 0 && is_const(c.prog, f) { f } else { -1 }
+}
+
+fn is_const(g: Prog, f: Int) -> Bool {
+    return 0 <= f && f < len(g.fns) && parse.is_const(parse.node(unit_of(g, g.fns[f].unit), g.fns[f].node))
+}
+
+// A new name is not that of a constant, which every use of it would mean. In
+// a pattern this also says that a constant is not compared with there.
+fn not_constant(inout c: Ck, n: Str, k: Int) {
+    let at = nd(c, k)
+    for d in c.diags {
+        // a protocol's state is a parameter of each of its actions
+        if d.code == "K0205" && d.line == at.line && d.col == at.col && d.file == unit_file(c) {
+            return
+        }
+    }
+    if constant(c, n) >= 0 {
+        errh(&c, "K0205", k, q(n) + " is the name of a constant",
+            "choose another name; to compare a value with the constant, write `==`")
+    }
+}
+
 // Bind a new name in the innermost scope; names never shadow.
 fn declare(inout c: Ck, n: Str, t: Str, m: Bool, k: Int) {
     let v = lookup(c, n)
     if v.found {
         err(&c, "K0205", k, q(n) + " shadows an existing binding; choose a new name")
     }
+    not_constant(&c, n, k)
     set_var(&c, n, t, m)
 }
 
@@ -2161,7 +2191,7 @@ fn check_fn_names(inout c: Ck) {
                 "rename the function: a call to " + q(f.name) + " always means the built-in")
         } else if dup {
             c.cur = f.unit
-            err(&c, "K0205", f.node, "duplicate function " + q(f.name))
+            err(&c, "K0205", f.node, (if parse.is_const(nd(c, f.node)) { "duplicate constant " } else { "duplicate function " }) + q(f.name))
         } else if reserved_name(f.name) {
             c.cur = f.unit
             errh(&c, "K0205", f.node, "function name " + q(f.name) + " starts with `__`, which is reserved for the compiler's own functions",
@@ -2215,6 +2245,7 @@ fn check_params(inout c: Ck, f: FDecl) -> Frame {
         if frame_has(scope, p.name) {
             err(&c, "K0205", p.node, "duplicate parameter " + q(p.name))
         }
+        not_constant(&c, p.name, p.node)
         scope = frame_set(scope, p.name, p.ty, p.byref)
         i = i + 1
     }
@@ -2341,7 +2372,9 @@ fn check_contracts(inout c: Ck, f: FDecl, recursive: Bool, fuel: Int)
         bool_expr(&c, f.pres[i], 1, fuel)
         i = i + 1
     }
-    if f.kind == "opaque" && recursive {
+    if recursive && is_const(c.prog, find_fn(c.prog, f.name)) {
+        errh(&c, "K0215", f.node, "the constant " + q(f.name) + " is defined by itself", "give it a value of its own")
+    } else if f.kind == "opaque" && recursive {
         errh(&c, "K0215", f.node, "opaque spec fn " + q(f.name) + " cannot be recursive",
             "write it as a recursive `spec fn`, or make the recursive part a separate `spec fn` that this one calls")
     } else if f.dec >= 0 {
@@ -2367,6 +2400,53 @@ fn check_contracts(inout c: Ck, f: FDecl, recursive: Bool, fuel: Int)
     c.result_ty = ""
 }
 
+// The value of a constant is made from literals, operators, variants and other
+// constants, and its type is one whose values cost nothing to make: every use
+// makes the value again.
+fn check_constant(inout c: Ck, f: FDecl) {
+    let short = after_slash(f.name)
+    let name = substr(short, find(short, '.') + 1, len(short))
+    let prelude = name == "Some" || name == "None" || name == "Ok" || name == "Err"
+    if name == "result" || name == "self" || name == "_" || prelude || variant_enum(c.prog, f.name) >= 0 {
+        errh(&c, "K0205", f.node, q(name) + " already means something else in an expression", "choose another name for the constant")
+        return
+    }
+    let b = base(c.prog, f.ret)
+    if !(b == "Int" || b == "Bool" || b == "Str" || b == "F64" || find_enum(c.prog, b) >= 0) {
+        errh(&c, "K0202", f.node, "the constant " + q(f.name) + " cannot have the type " + q(show_type(f.ret)),
+            "a constant is a number, a `Bool`, a `Str`, a refinement of one of them, or an enum's variant without fields; write a function for other values")
+        return
+    }
+    let k = not_constant_part(c, f.ebody, fuel_of(c))
+    if k >= 0 {
+        errh(&c, "K0202", k, "the value of the constant " + q(f.name) + " is not made from literals, operators and other constants",
+            "write a function without parameters: `fn " + f.name + "() -> " + show_type(f.ret) + " { ... }`")
+    }
+}
+
+// The first part of an expression that a constant cannot have, or -1.
+fn not_constant_part(c: Ck, k: Int, fuel: Int) -> Int
+    requires fuel >= 0
+    decreases fuel
+{
+    let n = nd(c, k)
+    let name = n.kind == "var" || (n.kind == "call" && len(n.kids) == 0 && constant(c, n.text) >= 0)
+    let literal = n.kind == "int" || n.kind == "bool" || n.kind == "str" || n.kind == "float"
+    if name || literal {
+        return -1
+    }
+    if fuel == 0 || !(n.kind == "bin" || n.kind == "neg" || n.kind == "not") {
+        return k
+    }
+    for x in n.kids {
+        let bad = not_constant_part(c, x, fuel - 1)
+        if bad >= 0 {
+            return bad
+        }
+    }
+    return -1
+}
+
 fn check_fn(inout c: Ck, f: FDecl, recursive: Bool) {
     c.cur = f.unit
     c.tvars = f.tps
@@ -2376,6 +2456,9 @@ fn check_fn(inout c: Ck, f: FDecl, recursive: Bool) {
     c.fn_ret = f.ret
     let scope = check_params(&c, f)
     check_signature(&c, f)
+    if parse.is_const(nd(c, f.node)) {
+        check_constant(&c, f)
+    }
     c.vars = [scope]
     c.inouts = inout_names(f)
     let fuel = fuel_of(c)
@@ -2933,6 +3016,10 @@ fn expr_recv(inout c: Ck, k: Int, n: parse.Node, md: Int) -> Str {
 // The type of an assignable variable, or "" (an error is reported).
 fn assignable(inout c: Ck, name: Str, k: Int) -> Str {
     let v = lookup(c, name)
+    if !v.found && constant(c, name) >= 0 {
+        errh(&c, "K0203", k, "cannot assign to the constant " + q(name), "keep the value that changes in a `var`")
+        return ""
+    }
     if !v.found {
         err(&c, "K0201", k, "unknown variable " + q(name))
         return ""
@@ -5132,6 +5219,7 @@ fn expr_quant(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
     }
     expect_ty(&c, kid(n, 0), "Int", md, g)
     expect_ty(&c, kid(n, 1), "Int", md, g)
+    not_constant(&c, n.text, k)
     c.vars = push(c.vars, frame_set(frame(), n.text, "Int", false))
     bool_expr(&c, kid(n, 2), md, g)
     pop_frame(&c)

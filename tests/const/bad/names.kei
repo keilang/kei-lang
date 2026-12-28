@@ -1,0 +1,51 @@
+enum Mode { Fast, Slow }
+
+const LIMIT: Int = 10
+const result: Int = 3
+const self: Int = 3
+const None: Int = 3
+const Fast: Int = 3
+const LIMIT: Int = 11
+
+fn param(LIMIT: Int) {
+}
+
+fn local() {
+    let LIMIT = 1
+}
+
+fn assign() {
+    LIMIT = 1
+}
+
+fn loop_var() {
+    for LIMIT in 0..3 {
+    }
+}
+
+fn bound(n: Int)
+    requires forall LIMIT in 0..n: LIMIT < n
+{
+}
+
+fn pattern(n: Option<Int>) -> Bool {
+    return match n {
+        Some(LIMIT) => true,
+        _ => false,
+    }
+}
+
+fn apply(f: fn(Int) -> Int) -> Int {
+    return f(1)
+}
+
+fn literal() -> Int {
+    return apply(fn(LIMIT: Int) -> Int { return LIMIT })
+}
+
+protocol Count {
+    var LIMIT: Int = 0
+    action add(n in 0..3) {
+        LIMIT = n
+    }
+}

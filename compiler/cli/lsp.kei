@@ -1157,6 +1157,10 @@ fn declaration(io: Fs, s: Sym) -> Str {
         decreases 16 - taken
     {
         let t = trim_end(ls[i])
+        if starts(t, "const ") || starts(t, "pub const ") {
+            // a constant is a function to the prover, and has no body to stop at
+            return t
+        }
         if is_fn && trim(t) == "{" {
             return join_lines(out)
         }

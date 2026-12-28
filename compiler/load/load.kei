@@ -69,6 +69,8 @@ struct PkgInfo {
     // is public. The last declaration of a name counts
     decls: index.Index,
     variants: index.Index,
+    // the names that `const` declares, likewise
+    consts: index.Index,
 }
 
 // A required module and the directory of its sources, as resolved by the
@@ -416,6 +418,7 @@ fn find_pkg(l: L, key: Str) -> Int
 fn pkg_info(key: Str, files: [parse.P]) -> PkgInfo {
     var decls = index.new()
     var variants = index.new()
+    var consts = index.new()
     var f = 0
     while f < len(files)
         invariant 0 <= f && f <= len(files)
@@ -432,6 +435,9 @@ fn pkg_info(key: Str, files: [parse.P]) -> PkgInfo {
             if n.kind == "fn" || n.kind == "type" || n.kind == "struct" || n.kind == "enum" || n.kind == "capability" {
                 index.set(&decls, n.text, public)
             }
+            if parse.is_const(n) {
+                index.set(&consts, n.text, public)
+            }
             if n.kind == "enum" {
                 var j = 0
                 while j < len(n.kids)
@@ -446,7 +452,7 @@ fn pkg_info(key: Str, files: [parse.P]) -> PkgInfo {
         }
         f = f + 1
     }
-    return PkgInfo { key: key, decls: decls, variants: variants }
+    return PkgInfo { key: key, decls: decls, variants: variants, consts: consts }
 }
 
 // Whether `name` is declared, and public, in a package: 0 no, 1 private, 2 public.
@@ -547,7 +553,9 @@ fn resolve(l: L, info: PkgInfo, key: Str, is_main: Bool, aliases: [Str], paths: 
         return n
     }
     var local = false
-    if kind == "var" || kind == "variant" {
+    if kind == "var" {
+        local = lookup(info.variants, n) > 0 || lookup(info.consts, n) > 0
+    } else if kind == "variant" {
         local = lookup(info.variants, n) > 0
     } else if kind == "callee" {
         local = lookup(info.decls, n) > 0 || lookup(info.variants, n) > 0
@@ -929,6 +937,10 @@ pub fn load_with(io: Io, input: Str, deps: [Dep], resolved: Bool) -> LoadResult 
         return LoadFailed(l.diags)
     }
     expand_capabilities(&l)
+    if len(l.diags) > 0 {
+        return LoadFailed(l.diags)
+    }
+    call_constants(&l)
     if len(l.diags) > 0 {
         return LoadFailed(l.diags)
     }
@@ -1395,6 +1407,82 @@ fn cap_spelling(set: [Bool]) -> Str {
         k = k + 1
     }
     return o
+}
+
+// ---- constants (ADR 0191)
+//
+// `const LIMIT: Int = 1000` is a function without parameters. A use of the
+// name becomes a call here, so what comes after the loader knows functions
+// only.
+
+// The names of the constants, as the units that can use them write them: the
+// main package's have no package in front.
+fn constants(units: [Unit]) -> index.Index {
+    var out = index.new()
+    for u in units {
+        for d in u.p.decls {
+            let n = parse.node(u.p, d)
+            if parse.is_const(n) {
+                index.set(&out, n.text, 1)
+            }
+        }
+    }
+    return out
+}
+
+// Whether `name`, in unit u, is a constant: a name without a package means
+// one only in the main package, whose units are those from `main_from` on.
+fn is_constant(cs: index.Index, main_from: Int, u: Int, name: Str) -> Bool {
+    return (u >= main_from || find(name, '.') >= 0) && lookup(cs, name) > 0
+}
+
+// Unit u with every use of a constant made a call.
+fn with_calls(cs: index.Index, main_from: Int, u: Int, unit: Unit) -> Unit {
+    var out = unit
+    for k in 0..len(unit.p.nodes)
+        invariant len(out.p.nodes) == len(unit.p.nodes)
+    {
+        let n = unit.p.nodes[k]
+        if n.kind == "var" && len(n.kids) == 0 && is_constant(cs, main_from, u, n.text) {
+            out.p.nodes[k].kind = "call"
+        }
+    }
+    return out
+}
+
+// The calls that the program writes itself, `LIMIT()`.
+fn called_constants(cs: index.Index, main_from: Int, u: Int, unit: Unit) -> [Diag] {
+    var out: [Diag] = []
+    for n in unit.p.nodes {
+        if n.kind == "call" && is_constant(cs, main_from, u, n.text) {
+            var d = diag("K0204", unit.file, n.line, n.col, "`" + n.text + "` is a constant, not a function")
+            d.hint = "write it without `()`"
+            out = push(out, d)
+        }
+    }
+    return out
+}
+
+fn call_constants(inout l: L) {
+    let units = l.units
+    let cs = constants(units)
+    var found = false
+    for u in units {
+        for d in u.p.decls {
+            found = found || parse.is_const(parse.node(u.p, d))
+        }
+    }
+    if !found {
+        return
+    }
+    var out: [Unit] = []
+    for u in 0..len(units) {
+        for d in called_constants(cs, l.main_from, u, units[u]) {
+            add_diag(&l, d)
+        }
+        out = push(out, with_calls(cs, l.main_from, u, units[u]))
+    }
+    l.units = out
 }
 
 fn empty_p() -> parse.P {

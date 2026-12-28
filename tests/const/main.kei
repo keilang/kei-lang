@@ -1,0 +1,63 @@
+// Constants (ADR 0191): their values are known in code and in contracts.
+import "example.com/const/lim"
+
+enum Mode { Fast, Slow }
+
+const MAX: Int = 100
+const MORE: Int = lim.MAX_LINE + MAX
+const LOW: Int = -MAX
+const NAME: Str = "kei" + "!"
+const THIRD: F64 = 1.0 / 4.0
+const MODE: Mode = Slow
+const LINE_FEED: Int = '\n'
+const BOTH: Bool = MAX > 10 && !false
+
+fn next(n: Int) -> Int
+    requires lim.fits(n)
+    ensures result <= MORE
+    ensures n < MAX ==> result == n + MAX
+{
+    if n < MAX {
+        return n + MAX
+    }
+    return n
+}
+
+fn known() -> Bool
+    ensures result
+{
+    let slow = match MODE {
+        Slow => true,
+        Fast => false,
+    }
+    return slow && NAME == "kei!" && THIRD == 0.25 && LINE_FEED == 10 && BOTH && LOW == -100 && lim.PORT == 8080
+}
+
+fn ports() -> [lim.Port]
+    ensures len(result) == 2
+{
+    return [lim.PORT, lim.PORT]
+}
+
+// `const` is a word only where a declaration starts.
+fn const(const: Int) -> Int
+    requires const < MAX
+    ensures result == const
+{
+    let r = const
+    return r
+}
+
+example at_most {
+    let r = next(lim.MAX_LINE)
+    assert r <= MORE
+}
+
+fn main(io: Io) {
+    let xs = array(MAX, MAX)
+    println(io, next(lim.MAX_LINE) + len(xs) + const(1))
+    println(io, lim.half(MAX))
+    println(io, known())
+    println(io, NAME)
+    println(io, ports())
+}

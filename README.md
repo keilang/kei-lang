@@ -525,6 +525,7 @@ Kei 1.0 は、[互換性を約束する](docs/07-compatibility.md)最初の版�
 - [x] **S22** 桁数に上限のない整数 `std/bigint`（四則・べき乗・比較・文字列との変換。結果が数学の整数の計算と等しいことを証明済み）
 - [x] **S23** 10 進数の計算 `std/decimal`（桁があふれず、丸め方をその場で書く。[ADR 0190](docs/adr/0190-decimal-numbers.md)）
 - [x] **V36** `opaque struct` の中身を使う関数の本体を変えたとき、覚えていた前の証明を使って「証明済み」と表示することがあったのを直す
+- [x] **L27** 値に名前を付ける `const`（`const MAX_BODY: Int = 8 * 1024`）。コードと契約の両方で使える（[ADR 0191](docs/adr/0191-constants.md)）
 - [x] **R7** 証明の外にある部分を確かめる: `kei test --erased` は、実行時の検査を消したコードも同じ入力で動かして結果を比べる。CI は、gcc・clang・zig で作った 3 つの `kei` が同じ seed を書き出すことを確かめる
 - [x] **D13** 試用で残った 3 点: `kei fix` が `main` の結果型と `con.println(x)` も直す、後ろの `ensures` の反例を実行して前の `ensures` で止まったら、そう示す、`install.sh` が最新版を調べられないときに `KEI_VERSION` の指定を案内する
 - [x] **D18** `import` を忘れると、足りないパッケージの名前を言い、`kei fix` が足す。`xs.len()` のような呼び出しも `len(xs)` に直す

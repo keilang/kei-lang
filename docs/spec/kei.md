@@ -19,21 +19,22 @@ Never weaken a contract to make a proof pass (say the contract is wrong and stop
 
 - Source files are UTF-8 text with the extension `.kei`. Comments run from `//` to the end of the line.
 - Names are ASCII letters, digits and `_`, starting with a letter or `_`. Names never shadow: a function declares each one once, parameters included. `_` marks a local that is not needed, any number of times: `let _ = f(x)`, `Node(_, v, _)`.
-- Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma example protocol action actor implements refines capability`. The names `for`, `scope`, `cancels`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `select`, `after_millis`, `result`, `self` and `old` have meaning only in their positions.
+- Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma example protocol action actor implements refines capability`. The names `for`, `scope`, `cancels`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `select`, `after_millis`, `const`, `result`, `self` and `old` have meaning only in their positions.
 - Integer literals are decimal (`42`, `1_000_000`), never hex, octal or binary. A literal outside the 64-bit range is `K0102`.
 - `F64` literals have digits on both sides of the point and an optional exponent: `0.5`, `1.0e-9`; `1e5`, `.5` and `2.` are not literals. A literal that rounds to infinity is `K0102`.
 - String literals use double quotes; character literals use single quotes and denote the byte value as an `Int` (`'a'` is 97). The only escapes are `\n \t \r \0 \\ \' \"` (`K0101`).
-- Statements end at the end of the line, without semicolons.
+- A statement ends with its line, without a semicolon.
 
 ## Grammar
 
-EBNF: `{ x }` repeats zero or more times, `[ x ]` is optional, `|` separates choices, and quoted text is literal. `name` is an identifier, `qname` is `name` or `alias.name` for an imported package, and `int`, `float`, `string` and `char` are literals. Where a list allows a trailing comma, the rule says `[","]`.
+EBNF: `{ x }` repeats zero or more times, `[ x ]` is optional, `|` separates choices, quotes are literal. `name` is an identifier, `qname` is `name` or `alias.name` for an imported package, and `int`, `float`, `string` and `char` are literals. Where a list allows a trailing comma, the rule says `[","]`.
 
 ```text
 file      = { import } { ["pub"] decl }
 import    = "import" [name] string
 decl      = ["spec" | "opaque" "spec" | "lemma"] "fn" sig block | "extern" "fn" sig
           | "property" sig block | "example" name block
+          | "const" name ":" type "=" expr
           | "type" name "=" type "where" expr | "capability" name "=" qname { "+" qname }
           | ["opaque"] "struct" name [tparams] [":" bounds] "{" [field { "," field } [","]] "}" ["where" expr]
           | "enum" name [tparams] [":" bounds] "{" [variant { "," variant } [","]] "}"
@@ -101,8 +102,9 @@ A struct literal's type name starts with an uppercase letter, and a `return` wit
 
 ## Programs, packages and modules
 
-- All `.kei` files of one directory form a package. A single file passed on the command line is a package on its own.
-- A file starts with its `import` lines, then declarations. Only declarations marked `pub` are visible to other packages, and they are named `alias.name` there (also for struct literals, `geom.Point { x: 1, y: 2 }`, enum variants, `shapes.Circle(3)`, and patterns, `x509.RsaKey(n, e)`).
+- The `.kei` files of a directory form a package. A single file given to `kei` is one on its own.
+- Only declarations marked `pub` are visible to other packages, and they are named `alias.name` there (also for struct literals, `geom.Point { x: 1, y: 2 }`, enum variants, `shapes.Circle(3)`, and patterns, `x509.RsaKey(n, e)`).
+- `const LIMIT: Int = 4 * 1024` names a number, `Bool`, `Str` or variant, made from literals, operators and other constants, also for contracts. No local or pattern variable can have its name.
 - The alias defaults to the last element of the import path. An unused import is `K0223`, an import cycle `K0221`.
 - A program's main package has `fn main()` or `fn main(io: Io)` without contracts (`K0211`).
 - A module is a directory tree with a `kei.mod` at its root. Its module path is both its name and where `kei get` fetches it with git. Versions are exact (`require github.com/alice/vec v1.4.2`), resolved by minimal version selection, and checked against `kei.sum` (SHA-256). `kei build`, `kei verify` and the other commands never use the network; `kei get`, `kei mod tidy` and `kei mod download` do.
@@ -151,7 +153,7 @@ replace github.com/alice/vec => ../vec
 | `Chan<T>`, `Send<T>`, `Recv<T>` | Channel and its ends, inside a `scope`. |
 | `Secret<T>` | A secret `Int`, `Bool` or `Str` (or a refinement of one): code cannot branch on it, index with it, compare or print it (see Secrets). |
 
-There are no implicit conversions: `Int`, `F64` and `U64` never mix (`K0202`).
+`Int`, `F64` and `U64` never mix or convert by themselves (`K0202`).
 
 A struct's `where` is proved where a value is made, passed, returned or stored. After `x.f = v` it may fail until `x` is next used whole, a loop round ends or, for `inout`, the function returns, so fields can change in turn, and no `invariant` repeats it. A `spec fn` does not assume it of its arguments.
 
@@ -453,7 +455,7 @@ fn clamp(x: Int, lo: Int, hi: Int) -> Int
 
 - `requires` clauses are obligations for every caller; `ensures` clauses are obligations for the body, with `result` naming the return value (so a parameter cannot). Several clauses of a kind are joined by `&&`.
 - Specifications (`requires`, `ensures`, `invariant`, `assert`, `decreases` and `spec fn` bodies) may use `==>`, `forall i in lo..hi: P`, `exists i in lo..hi: P` (half-open ranges), `match`, `if`, `old`, `result` and structural `==`. Arithmetic in specifications is unbounded. Every index and `substr` range in `requires`, `ensures`, `invariant`, `assert` and a recursive `spec fn` body (for all its arguments) must be within its array or string; `&&`, `==>`, `||`, `if`, `match` and a quantifier's range guard it, as in code. A function called in a specification needs its `requires` and its parameter types, a `spec fn` that does not recurse is checked where it is applied, and a refinement predicate must read within bounds too. `ensures result[1] == 3` on `[3]` fails with `K0301` "specification reads within bounds".
-- Specifications can call `spec fn`s and pure functions whose body is exactly `{ return <expr> }`, whose definition is unfolded. Calling other code functions from a specification is `K0208`.
+- Specifications can call `spec fn`s and pure functions whose body is exactly `{ return <expr> }`, which are unfolded. Any other code function there is `K0208`.
 - Calls in code are verified modularly: the caller proves the callee's `requires` and then knows only its `ensures` (plus the parameter and result types). Write each `ensures` in terms of the function's own parameters and `result`, so callers can use it.
 - `assert e` is an obligation at that point and a fact after it; use it to give the solver an intermediate step. It may call any pure function; the function's `ensures` is known there if the arguments fit their types (`x + 1` may not fit 64 bits) and it makes no array or string longer (`push`, `Str` `+`). Call one that does in code and assert about its result.
 
@@ -495,7 +497,7 @@ fn main() {
 }
 ```
 
-Performance: `s = s + t` and `xs = push(xs, v)` append in place when the buffer is not shared, and so do both, and any assignment, at a nested place (`x.items[i].n = v`). Assign to the place itself: after `var a = x.items`, a write to `a` copies the array.
+Performance: `s = s + t` and `xs = push(xs, v)` append in place when the buffer is not shared, as does any assignment at a nested place (`x.items[i].n = v`). Assign to the place itself: after `var a = x.items`, a write to `a` copies the array.
 
 ### spec fn
 
@@ -539,7 +541,7 @@ fn pass_on(xs: [Int]) -> Int
 
 ### lemma fn
 
-A lemma is a proof written as a function: it takes data (no capabilities, no `inout`), returns nothing and starts no tasks (`K0213`). It is mathematics, not code: an `Int` is any integer and nothing overflows, but what it binds or passes on must satisfy the `where` of its type. Its body may call `spec fn`s, and other functions as an `assert` does. Calling it as a statement makes its `requires` an obligation and its `ensures` a fact from then on; it cannot be called inside an expression (`K0208`). Induction is recursion with `decreases`. Lemmas, their calls and `reveal` statements are erased before code generation.
+A lemma is a proof written as a function: it takes data (no capabilities, no `inout`), returns nothing and starts no tasks (`K0213`). In it an `Int` is any integer and nothing overflows, but what it binds or passes on must satisfy the `where` of its type. Its body may call `spec fn`s, and other functions as an `assert` does. Calling it as a statement makes its `requires` an obligation and its `ensures` a fact from then on; it cannot be called inside an expression (`K0208`). Induction is recursion with `decreases`. Lemmas, their calls and `reveal` statements are erased before code generation.
 
 ```kei
 spec fn sum_to(n: Int) -> Int
