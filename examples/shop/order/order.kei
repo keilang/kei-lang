@@ -27,7 +27,7 @@ pub enum Refusal: Show { NotDraft, NotPlaced, NoLines, TooManyLines, TooExpensiv
 pub opaque struct Order { id: OrderId, status: Status, lines: [Line], total: money.Money }
 where len(self.lines) <= MOST_LINES
     && self.total.yen == arrays.sum_of(self.lines, len(self.lines), cost)
-    && (self.status is Placed ==> len(self.lines) > 0)
+    && (self.status is Draft || len(self.lines) > 0)
 
 fn cost(l: Line) -> Int {
     return l.price.yen * l.pieces
@@ -50,7 +50,7 @@ pub fn total(o: Order) -> money.Money {
 }
 
 pub fn open(id: OrderId) -> Order
-    ensures id(result) == id && status(result) is Draft && len(lines(result)) == 0
+    ensures id(result) == id && status(result) is Draft && len(lines(result)) == 0 && total(result).yen == 0
 {
     return Order { id: id, status: Draft, lines: [], total: money.zero() }
 }
@@ -58,10 +58,17 @@ pub fn open(id: OrderId) -> Order
 pub fn add(inout o: Order, line: Line) -> Result<Event, Refusal>
     ensures id(o) == id(old(o)) && status(o) == status(old(o))
     ensures match result {
-        Ok(e) => status(o) is Draft && lines(o) == push(lines(old(o)), line) && e == Added(id(o), line.product, line.pieces),
+        Ok(e) => status(o) is Draft && lines(o) == push(lines(old(o)), line) && e == Added(id(o), line.product, line.pieces)
+            && total(o).yen == total(old(o)).yen + line.price.yen * line.pieces,
         Err(_) => o == old(o),
     }
-    ensures !(status(old(o)) is Draft) ==> result == Err(NotDraft)
+    ensures match result {
+        Ok(_) => true,
+        Err(NotDraft) => !(status(old(o)) is Draft),
+        Err(TooManyLines) => status(old(o)) is Draft && len(lines(old(o))) == MOST_LINES,
+        Err(TooExpensive) => status(old(o)) is Draft && total(old(o)).yen + line.price.yen * line.pieces > money.MOST,
+        Err(_) => false,
+    }
 {
     if !(o.status is Draft) {
         return Err(NotDraft)
@@ -80,8 +87,10 @@ pub fn add(inout o: Order, line: Line) -> Result<Event, Refusal>
 pub fn place(inout o: Order) -> Result<Event, Refusal>
     ensures id(o) == id(old(o)) && lines(o) == lines(old(o))
     ensures match result {
-        Ok(e) => status(old(o)) is Draft && status(o) is Placed && e == OrderPlaced(id(o), total(o)),
-        Err(_) => o == old(o),
+        Ok(e) => status(old(o)) is Draft && status(o) is Placed && total(o) == total(old(o)) && e == OrderPlaced(id(o), total(o)),
+        Err(NotDraft) => o == old(o) && !(status(o) is Draft),
+        Err(NoLines) => o == old(o) && status(o) is Draft && len(lines(o)) == 0,
+        Err(_) => false,
     }
 {
     if !(o.status is Draft) {
@@ -97,8 +106,9 @@ pub fn place(inout o: Order) -> Result<Event, Refusal>
 pub fn cancel(inout o: Order) -> Result<Event, Refusal>
     ensures id(o) == id(old(o)) && lines(o) == lines(old(o))
     ensures match result {
-        Ok(e) => status(old(o)) is Placed && status(o) is Cancelled && e == OrderCancelled(id(o)),
-        Err(_) => o == old(o),
+        Ok(e) => status(old(o)) is Placed && status(o) is Cancelled && total(o) == total(old(o)) && e == OrderCancelled(id(o)),
+        Err(NotPlaced) => o == old(o) && !(status(o) is Placed),
+        Err(_) => false,
     }
 {
     if !(o.status is Placed) {
@@ -112,7 +122,7 @@ pub fn cancel(inout o: Order) -> Result<Event, Refusal>
 pub fn restore(id: OrderId, status: Status, lines: [Line]) -> Option<Order>
     ensures match result {
         Some(o) => id(o) == id && status(o) == status && lines(o) == lines,
-        None => true,
+        None => len(lines) > 0 || !(status is Draft),
     }
 {
     var o = open(id)
@@ -124,18 +134,24 @@ pub fn restore(id: OrderId, status: Status, lines: [Line]) -> Option<Order>
             return None
         }
     }
-    if status is Placed && len(lines) == 0 {
+    if !(status is Draft) && len(lines) == 0 {
         return None
     }
     o.status = status
     return Some(o)
 }
 
-example a_placed_order_takes_no_more_lines {
+example the_life_of_an_order {
     var o = open(OrderId { value: 1 })
     let tea = Line { product: ProductId { value: 7 }, price: money.Money { yen: 500 }, pieces: 2 }
+    let early = place(&o)
+    assert early == Err(NoLines)
     let added = add(&o, tea)
+    assert added is Ok && total(o).yen == 1000
     let placed = place(&o)
+    assert placed is Ok
     let more = add(&o, tea)
-    assert placed is Ok ==> more == Err(NotDraft)
+    assert more == Err(NotDraft)
+    let cancelled = cancel(&o)
+    assert cancelled is Ok && status(o) is Cancelled && len(lines(o)) == 1
 }

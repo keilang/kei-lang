@@ -12,7 +12,16 @@ pub enum Command { Add(order.Line), Place, Cancel }
 pub struct Done { order: order.Order, event: order.Event }
 
 pub fn decide(o: order.Order, c: Command) -> Result<Done, order.Refusal>
-    ensures match result { Ok(d) => order.id(d.order) == order.id(o), Err(_) => true }
+    ensures match result {
+        Ok(d) => order.id(d.order) == order.id(o) && match c {
+            Add(line) => order.status(d.order) is order.Draft && order.lines(d.order) == push(order.lines(o), line),
+            Place => order.status(d.order) is order.Placed && order.lines(d.order) == order.lines(o),
+            Cancel => order.status(d.order) is order.Cancelled && order.lines(d.order) == order.lines(o),
+        },
+        Err(_) => true,
+    }
+    ensures c is Place && order.status(o) is order.Draft && len(order.lines(o)) > 0 ==> result is Ok
+    ensures c is Cancel && order.status(o) is order.Placed ==> result is Ok
 {
     var next = o
     let event = match c {
