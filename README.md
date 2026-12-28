@@ -535,6 +535,7 @@ Kei 1.0 は、[互換性を約束する](docs/07-compatibility.md)最初の版�
 - [x] **L26** 中身を隠した型（`opaque struct`）を、`==` で比べ、`to_str` で表示し、JSON にできるようにする。使う関数も指定できる（`Show(text)`）
 - [x] **L28** ヴァリアントを、関数の値として渡せるようにする（`core.map_err(r, Refused)`）
 - [x] **L29** ケイパビリティや `inout` を取る関数を、引数で渡せるようにする（`load: fn(Fs, S, Id) -> ..`）
+- [x] **V37** 補題に関数を渡せるようにし、配列の合計とその補題を `std/arrays` に置く（`sum_of`・`sum_push`・`sum_set`）
 - [x] **R7** 証明の外にある部分を確かめる: `kei test --erased` は、実行時の検査を消したコードも同じ入力で動かして結果を比べる。CI は、gcc・clang・zig で作った 3 つの `kei` が同じ seed を書き出すことを確かめる
 - [x] **D13** 試用で残った 3 点: `kei fix` が `main` の結果型と `con.println(x)` も直す、後ろの `ensures` の反例を実行して前の `ensures` で止まったら、そう示す、`install.sh` が最新版を調べられないときに `KEI_VERSION` の指定を案内する
 - [x] **D18** `import` を忘れると、足りないパッケージの名前を言い、`kei fix` が足す。`xs.len()` のような呼び出しも `len(xs)` に直す

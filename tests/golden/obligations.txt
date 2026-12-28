@@ -461,327 +461,320 @@ fn example.com/shop/money.times
   postcondition 24:13
 fn example.com/shop/order.MOST_LINES
 fn example.com/shop/order.MOST_PIECES
-fn example.com/shop/order.price_of
-  specification reads within bounds 35:12
-  termination: `decreases` of `example.com/shop/order.price_of` gets smaller 35:53
+fn example.com/shop/order.cost
+  integer overflow 33:24
 fn example.com/shop/order.id
 fn example.com/shop/order.status
 fn example.com/shop/order.lines
 fn example.com/shop/order.total
 fn example.com/shop/order.open
-  array length is non-negative 57:50
-  field `lines` satisfies its type 57:50
-  field `lines` satisfies its type 57:50
-  field `lines` satisfies its type 57:50
-  field `lines` satisfies its type 57:50
-  field `lines` satisfies its type 57:50
-  field `lines` satisfies its type 57:50
-  field `lines` satisfies its type 57:50
-  return value satisfies its type (part 1 of its `where`) 57:5
-  return value satisfies its type (part 2 of its `where`) 57:5
-  return value satisfies its type (part 3 of its `where`) 57:5
-  specification reads within bounds 55:57
-  postcondition 55:24
-  postcondition 55:48
-  postcondition 55:79
+  array length is non-negative 55:50
+  field `lines` satisfies its type 55:50
+  field `lines` satisfies its type 55:50
+  field `lines` satisfies its type 55:50
+  field `lines` satisfies its type 55:50
+  field `lines` satisfies its type 55:50
+  field `lines` satisfies its type 55:50
+  field `lines` satisfies its type 55:50
+  return value satisfies its type (part 1 of its `where`) 55:5
+  return value satisfies its type (part 2 of its `where`) 55:5
+  return value satisfies its type (part 3 of its `where`) 55:5
+  specification reads within bounds 53:57
+  postcondition 53:24
+  postcondition 53:48
+  postcondition 53:79
 fn example.com/shop/order.add
-  return value satisfies its type 69:9
-  return value satisfies its type 69:9
-  return value satisfies its type 69:9
-  return value satisfies its type 69:9
-  return value satisfies its type 69:9
-  return value satisfies its type 69:9
-  return value satisfies its type 69:9
-  return value satisfies its type 69:9
-  return value satisfies its type 69:9
-  postcondition 61:19
-  postcondition 61:46
-  specification reads within bounds 62:13
-  postcondition 62:13
-  postcondition 66:40
-  return value satisfies its type 72:9
-  return value satisfies its type 72:9
-  return value satisfies its type 72:9
-  return value satisfies its type 72:9
-  return value satisfies its type 72:9
-  return value satisfies its type 72:9
-  return value satisfies its type 72:9
-  return value satisfies its type 72:9
-  return value satisfies its type 72:9
-  postcondition 61:19
-  postcondition 61:46
-  specification reads within bounds 62:13
-  postcondition 62:13
-  postcondition 66:40
-  precondition of `example.com/shop/money.times` 74:23
-  return value satisfies its type 74:84
-  return value satisfies its type 74:84
-  return value satisfies its type 74:84
-  return value satisfies its type 74:84
-  return value satisfies its type 74:84
-  return value satisfies its type 74:84
-  return value satisfies its type 74:84
-  return value satisfies its type 74:84
-  return value satisfies its type 74:84
-  postcondition 61:19
-  postcondition 61:46
-  specification reads within bounds 62:13
-  postcondition 62:13
-  postcondition 66:40
-  return value satisfies its type 75:73
-  return value satisfies its type 75:73
-  return value satisfies its type 75:73
-  return value satisfies its type 75:73
-  return value satisfies its type 75:73
-  return value satisfies its type 75:73
-  return value satisfies its type 75:73
-  return value satisfies its type 75:73
-  return value satisfies its type 75:73
-  postcondition 61:19
-  postcondition 61:46
-  specification reads within bounds 62:13
-  postcondition 62:13
-  postcondition 66:40
-  field `lines` satisfies its type 76:5
-  field `lines` satisfies its type 76:5
-  field `lines` satisfies its type 76:5
-  field `lines` satisfies its type 76:5
-  field `lines` satisfies its type 76:5
-  field `lines` satisfies its type 76:5
-  field `lines` satisfies its type 76:5
-  argument `xs` of `example.com/shop/order.same_price` satisfies its type 78:5
-  argument `xs` of `example.com/shop/order.same_price` satisfies its type 78:5
-  argument `xs` of `example.com/shop/order.same_price` satisfies its type 78:5
-  argument `xs` of `example.com/shop/order.same_price` satisfies its type 78:5
-  precondition of `example.com/shop/order.same_price` 78:5
-  argument of `example.com/shop/order.Added` satisfies its type 79:45
-  argument of `example.com/shop/order.Added` satisfies its type 79:45
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 79:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 79:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 79:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 79:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 79:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 79:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 79:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 79:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 79:15
-  return value satisfies its type 79:5
-  return value satisfies its type 79:5
-  return value satisfies its type 79:5
-  return value satisfies its type 79:5
-  return value satisfies its type 79:5
-  return value satisfies its type 79:5
-  return value satisfies its type 79:5
-  return value satisfies its type 79:5
-  return value satisfies its type 79:5
-  `o` satisfies its type at the end (part 1 of its `where`) 79:5
-  `o` satisfies its type at the end (part 2 of its `where`) 79:5
-  `o` satisfies its type at the end (part 3 of its `where`) 79:5
-  specification reads within bounds 61:33
-  postcondition 61:19
-  postcondition 61:46
-  specification reads within bounds 62:13
-  postcondition 62:13
-  postcondition 66:40
+  return value satisfies its type 67:9
+  return value satisfies its type 67:9
+  return value satisfies its type 67:9
+  return value satisfies its type 67:9
+  return value satisfies its type 67:9
+  return value satisfies its type 67:9
+  return value satisfies its type 67:9
+  return value satisfies its type 67:9
+  return value satisfies its type 67:9
+  postcondition 59:19
+  postcondition 59:46
+  specification reads within bounds 60:13
+  postcondition 60:13
+  postcondition 64:40
+  return value satisfies its type 70:9
+  return value satisfies its type 70:9
+  return value satisfies its type 70:9
+  return value satisfies its type 70:9
+  return value satisfies its type 70:9
+  return value satisfies its type 70:9
+  return value satisfies its type 70:9
+  return value satisfies its type 70:9
+  return value satisfies its type 70:9
+  postcondition 59:19
+  postcondition 59:46
+  specification reads within bounds 60:13
+  postcondition 60:13
+  postcondition 64:40
+  precondition of `example.com/shop/money.times` 72:23
+  return value satisfies its type 72:84
+  return value satisfies its type 72:84
+  return value satisfies its type 72:84
+  return value satisfies its type 72:84
+  return value satisfies its type 72:84
+  return value satisfies its type 72:84
+  return value satisfies its type 72:84
+  return value satisfies its type 72:84
+  return value satisfies its type 72:84
+  postcondition 59:19
+  postcondition 59:46
+  specification reads within bounds 60:13
+  postcondition 60:13
+  postcondition 64:40
+  return value satisfies its type 73:73
+  return value satisfies its type 73:73
+  return value satisfies its type 73:73
+  return value satisfies its type 73:73
+  return value satisfies its type 73:73
+  return value satisfies its type 73:73
+  return value satisfies its type 73:73
+  return value satisfies its type 73:73
+  return value satisfies its type 73:73
+  postcondition 59:19
+  postcondition 59:46
+  specification reads within bounds 60:13
+  postcondition 60:13
+  postcondition 64:40
+  field `lines` satisfies its type 74:5
+  field `lines` satisfies its type 74:5
+  field `lines` satisfies its type 74:5
+  field `lines` satisfies its type 74:5
+  field `lines` satisfies its type 74:5
+  field `lines` satisfies its type 74:5
+  field `lines` satisfies its type 74:5
+  argument `xs` of `std/arrays.sum_push<example.com/shop/order.Line>@cost` satisfies its type 76:5
+  argument `xs` of `std/arrays.sum_push<example.com/shop/order.Line>@cost` satisfies its type 76:5
+  argument `xs` of `std/arrays.sum_push<example.com/shop/order.Line>@cost` satisfies its type 76:5
+  argument `xs` of `std/arrays.sum_push<example.com/shop/order.Line>@cost` satisfies its type 76:5
+  argument of `example.com/shop/order.Added` satisfies its type 77:45
+  argument of `example.com/shop/order.Added` satisfies its type 77:45
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 77:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 77:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 77:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 77:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 77:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 77:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 77:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 77:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 77:15
+  return value satisfies its type 77:5
+  return value satisfies its type 77:5
+  return value satisfies its type 77:5
+  return value satisfies its type 77:5
+  return value satisfies its type 77:5
+  return value satisfies its type 77:5
+  return value satisfies its type 77:5
+  return value satisfies its type 77:5
+  return value satisfies its type 77:5
+  `o` satisfies its type at the end (part 1 of its `where`) 77:5
+  `o` satisfies its type at the end (part 2 of its `where`) 77:5
+  `o` satisfies its type at the end (part 3 of its `where`) 77:5
+  specification reads within bounds 59:33
+  postcondition 59:19
+  postcondition 59:46
+  specification reads within bounds 60:13
+  postcondition 60:13
+  postcondition 64:40
 fn example.com/shop/order.place
-  return value satisfies its type 90:9
-  return value satisfies its type 90:9
-  return value satisfies its type 90:9
-  return value satisfies its type 90:9
-  return value satisfies its type 90:9
-  return value satisfies its type 90:9
-  return value satisfies its type 90:9
-  return value satisfies its type 90:9
-  return value satisfies its type 90:9
-  postcondition 83:19
-  postcondition 83:45
-  postcondition 84:13
-  return value satisfies its type 93:9
-  return value satisfies its type 93:9
-  return value satisfies its type 93:9
-  return value satisfies its type 93:9
-  return value satisfies its type 93:9
-  return value satisfies its type 93:9
-  return value satisfies its type 93:9
-  return value satisfies its type 93:9
-  return value satisfies its type 93:9
-  postcondition 83:19
-  postcondition 83:45
-  postcondition 84:13
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 96:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 96:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 96:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 96:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 96:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 96:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 96:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 96:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 96:15
-  return value satisfies its type 96:5
-  return value satisfies its type 96:5
-  return value satisfies its type 96:5
-  return value satisfies its type 96:5
-  return value satisfies its type 96:5
-  return value satisfies its type 96:5
-  return value satisfies its type 96:5
-  return value satisfies its type 96:5
-  return value satisfies its type 96:5
-  `o` satisfies its type at the end (part 1 of its `where`) 96:5
-  `o` satisfies its type at the end (part 2 of its `where`) 96:5
-  `o` satisfies its type at the end (part 3 of its `where`) 96:5
-  specification reads within bounds 83:33
-  postcondition 83:19
-  postcondition 83:45
-  specification reads within bounds 84:13
-  postcondition 84:13
+  return value satisfies its type 88:9
+  return value satisfies its type 88:9
+  return value satisfies its type 88:9
+  return value satisfies its type 88:9
+  return value satisfies its type 88:9
+  return value satisfies its type 88:9
+  return value satisfies its type 88:9
+  return value satisfies its type 88:9
+  return value satisfies its type 88:9
+  postcondition 81:19
+  postcondition 81:45
+  postcondition 82:13
+  return value satisfies its type 91:9
+  return value satisfies its type 91:9
+  return value satisfies its type 91:9
+  return value satisfies its type 91:9
+  return value satisfies its type 91:9
+  return value satisfies its type 91:9
+  return value satisfies its type 91:9
+  return value satisfies its type 91:9
+  return value satisfies its type 91:9
+  postcondition 81:19
+  postcondition 81:45
+  postcondition 82:13
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 94:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 94:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 94:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 94:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 94:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 94:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 94:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 94:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 94:15
+  return value satisfies its type 94:5
+  return value satisfies its type 94:5
+  return value satisfies its type 94:5
+  return value satisfies its type 94:5
+  return value satisfies its type 94:5
+  return value satisfies its type 94:5
+  return value satisfies its type 94:5
+  return value satisfies its type 94:5
+  return value satisfies its type 94:5
+  `o` satisfies its type at the end (part 1 of its `where`) 94:5
+  `o` satisfies its type at the end (part 2 of its `where`) 94:5
+  `o` satisfies its type at the end (part 3 of its `where`) 94:5
+  specification reads within bounds 81:33
+  postcondition 81:19
+  postcondition 81:45
+  specification reads within bounds 82:13
+  postcondition 82:13
 fn example.com/shop/order.cancel
-  return value satisfies its type 107:9
-  return value satisfies its type 107:9
-  return value satisfies its type 107:9
-  return value satisfies its type 107:9
-  return value satisfies its type 107:9
-  return value satisfies its type 107:9
-  return value satisfies its type 107:9
-  return value satisfies its type 107:9
-  return value satisfies its type 107:9
-  postcondition 100:19
-  postcondition 100:45
-  postcondition 101:13
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 110:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 110:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 110:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 110:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 110:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 110:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 110:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 110:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 110:15
-  return value satisfies its type 110:5
-  return value satisfies its type 110:5
-  return value satisfies its type 110:5
-  return value satisfies its type 110:5
-  return value satisfies its type 110:5
-  return value satisfies its type 110:5
-  return value satisfies its type 110:5
-  return value satisfies its type 110:5
-  return value satisfies its type 110:5
-  `o` satisfies its type at the end (part 1 of its `where`) 110:5
-  `o` satisfies its type at the end (part 2 of its `where`) 110:5
-  `o` satisfies its type at the end (part 3 of its `where`) 110:5
-  specification reads within bounds 100:33
-  postcondition 100:19
-  postcondition 100:45
-  specification reads within bounds 101:13
-  postcondition 101:13
+  return value satisfies its type 105:9
+  return value satisfies its type 105:9
+  return value satisfies its type 105:9
+  return value satisfies its type 105:9
+  return value satisfies its type 105:9
+  return value satisfies its type 105:9
+  return value satisfies its type 105:9
+  return value satisfies its type 105:9
+  return value satisfies its type 105:9
+  postcondition 98:19
+  postcondition 98:45
+  postcondition 99:13
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 108:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 108:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 108:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 108:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 108:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 108:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 108:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 108:15
+  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 108:15
+  return value satisfies its type 108:5
+  return value satisfies its type 108:5
+  return value satisfies its type 108:5
+  return value satisfies its type 108:5
+  return value satisfies its type 108:5
+  return value satisfies its type 108:5
+  return value satisfies its type 108:5
+  return value satisfies its type 108:5
+  return value satisfies its type 108:5
+  `o` satisfies its type at the end (part 1 of its `where`) 108:5
+  `o` satisfies its type at the end (part 2 of its `where`) 108:5
+  `o` satisfies its type at the end (part 3 of its `where`) 108:5
+  specification reads within bounds 98:33
+  postcondition 98:19
+  postcondition 98:45
+  specification reads within bounds 99:13
+  postcondition 99:13
 fn example.com/shop/order.restore
-  loop invariant on entry 121:5
-  loop invariant on entry 122:31
-  loop invariant on entry 123:38
-  specification reads within bounds 123:38
-  loop measure (decreases) is non-negative 121:5
-  array index in bounds 121:5
-  return value satisfies its type 126:13
-  return value satisfies its type 126:13
-  return value satisfies its type 126:13
-  return value satisfies its type 126:13
-  return value satisfies its type 126:13
-  return value satisfies its type 126:13
-  return value satisfies its type 126:13
-  return value satisfies its type 126:13
-  return value satisfies its type 126:13
-  return value satisfies its type 126:13
-  return value satisfies its type 126:13
-  return value satisfies its type 126:13
-  return value satisfies its type 126:13
-  return value satisfies its type 126:13
-  specification reads within bounds 115:13
-  postcondition 115:13
-  integer overflow 121:5
-  loop invariant preserved 121:5
-  loop invariant preserved 122:31
-  loop invariant preserved 123:38
-  loop measure (decreases) strictly decreases 121:5
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  specification reads within bounds 115:13
-  postcondition 115:13
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  return value satisfies its type 130:9
-  specification reads within bounds 115:13
-  postcondition 115:13
-  argument of `std/core.Some<example.com/shop/order.Order>` satisfies its type (part 1 of its `where`) 133:17
-  argument of `std/core.Some<example.com/shop/order.Order>` satisfies its type (part 2 of its `where`) 133:17
-  argument of `std/core.Some<example.com/shop/order.Order>` satisfies its type (part 3 of its `where`) 133:17
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  specification reads within bounds 115:13
-  postcondition 115:13
-  argument of `std/core.Some<example.com/shop/order.Order>` satisfies its type (part 1 of its `where`) 133:17
-  argument of `std/core.Some<example.com/shop/order.Order>` satisfies its type (part 2 of its `where`) 133:17
-  argument of `std/core.Some<example.com/shop/order.Order>` satisfies its type (part 3 of its `where`) 133:17
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  return value satisfies its type 133:5
-  specification reads within bounds 115:13
-  postcondition 115:13
-fn example.com/shop/order.same_price
-  specification reads within bounds 137:53
-  precondition of `example.com/shop/order.same_price` 142:9
-  termination: `decreases` of `example.com/shop/order.same_price` gets smaller 142:9
-  postcondition 138:29
+  loop invariant on entry 119:5
+  loop invariant on entry 120:31
+  loop invariant on entry 121:38
+  specification reads within bounds 121:38
+  loop measure (decreases) is non-negative 119:5
+  array index in bounds 119:5
+  return value satisfies its type 124:13
+  return value satisfies its type 124:13
+  return value satisfies its type 124:13
+  return value satisfies its type 124:13
+  return value satisfies its type 124:13
+  return value satisfies its type 124:13
+  return value satisfies its type 124:13
+  return value satisfies its type 124:13
+  return value satisfies its type 124:13
+  return value satisfies its type 124:13
+  return value satisfies its type 124:13
+  return value satisfies its type 124:13
+  return value satisfies its type 124:13
+  return value satisfies its type 124:13
+  specification reads within bounds 113:13
+  postcondition 113:13
+  integer overflow 119:5
+  loop invariant preserved 119:5
+  loop invariant preserved 120:31
+  loop invariant preserved 121:38
+  loop measure (decreases) strictly decreases 119:5
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  specification reads within bounds 113:13
+  postcondition 113:13
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  return value satisfies its type 128:9
+  specification reads within bounds 113:13
+  postcondition 113:13
+  argument of `std/core.Some<example.com/shop/order.Order>` satisfies its type (part 1 of its `where`) 131:17
+  argument of `std/core.Some<example.com/shop/order.Order>` satisfies its type (part 2 of its `where`) 131:17
+  argument of `std/core.Some<example.com/shop/order.Order>` satisfies its type (part 3 of its `where`) 131:17
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  specification reads within bounds 113:13
+  postcondition 113:13
+  argument of `std/core.Some<example.com/shop/order.Order>` satisfies its type (part 1 of its `where`) 131:17
+  argument of `std/core.Some<example.com/shop/order.Order>` satisfies its type (part 2 of its `where`) 131:17
+  argument of `std/core.Some<example.com/shop/order.Order>` satisfies its type (part 3 of its `where`) 131:17
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  return value satisfies its type 131:5
+  specification reads within bounds 113:13
+  postcondition 113:13
 fn example.com/shop/order.a_placed_order_takes_no_more_lines
-  field `price` satisfies its type (part 1 of its `where`) 148:62
-  field `price` satisfies its type (part 2 of its `where`) 148:62
-  field `pieces` satisfies its type 148:96
-  field `pieces` satisfies its type 148:96
-  assertion 152:25
+  field `price` satisfies its type (part 1 of its `where`) 136:62
+  field `price` satisfies its type (part 2 of its `where`) 136:62
+  field `pieces` satisfies its type 136:96
+  field `pieces` satisfies its type 136:96
+  assertion 140:25
 fn example.com/shop/app.decide
   return value satisfies its type 19:44
   return value satisfies its type 19:44

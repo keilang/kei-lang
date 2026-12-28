@@ -393,7 +393,7 @@ let odd = arrays.filter(xs, fn(x: Int) -> Bool { return x % 2 == 1 })
 - 外側の変数は値としてコピーされます（捕捉）。ケイパビリティは捕捉できません（K0209）。使うときは、ラムダ自身の引数として受け取ります。
 - ヴァリアントの名前は、その値を作る関数になります（[ADR 0194](adr/0194-variants-as-function-values.md)）。`core.map_err(r, Refused)` は、エラー `e` を `Refused(e)` に変えます。`arrays.map(xs, Some)` のように、型引数も決まります。契約の中では渡せません。
 - 関数値を書けるのは、関数型の引数に渡す実引数だけです。`let` への束縛、構造体のフィールド、戻り値、配列の要素にはできません（K0227）。関数型の引数は呼び出すか、別の関数へ渡すことしかできません。ジェネリックな関数は渡せません。
-- ケイパビリティか `inout` を取る関数値は、普通の関数と同じように呼びます（`save(files, &s, o)`）。何も返さない関数も渡せて、そのときは `->` を書きません。契約の中では呼べず（K0208）、`spec fn` には渡せません（K0227）。ケイパビリティは、渡される側が必要とする分より多くてもかまいません。`fn(Io)` の引数に `fn(Fs)` の関数を渡せます（[ADR 0195](adr/0195-functions-with-effects-as-arguments.md)）。
+- ケイパビリティか `inout` を取る関数値は、普通の関数と同じように呼びます（`save(files, &s, o)`）。何も返さない関数も渡せて、そのときは `->` を書きません。契約の中では呼べず（K0208）、`spec fn` と補題には渡せません（K0227）。ケイパビリティは、渡される側が必要とする分より多くてもかまいません。`fn(Io)` の引数に `fn(Fs)` の関数を渡せます（[ADR 0195](adr/0195-functions-with-effects-as-arguments.md)）。
 - 仕様の中では `pre(f, x)` で `f` の `requires` を表せます（`requires` のない関数では `true`。コードの中では使えません、K0208）。ケイパビリティは書かず、`inout` の引数には呼び出す前の値を書きます。
 - コンパイラは渡された関数ごとに呼び出し先を複製し（`apply@double` のような名前）、ラムダはトップレベルの関数に持ち上げて、インスタンスごとに証明・PBT・C 生成を行います。関数値を経由した再帰は書けません（K0228、[ADR 0028](adr/0028-function-values-by-defunctionalization.md)）。
 
@@ -897,7 +897,7 @@ fn triangle(n: Int) -> Int
 }
 ```
 
-- 補題はケイパビリティと `inout` を受け取れず、値を返せず、タスクも始められません（K0213）。本体では `spec fn` を呼べ、引数も仕様の式として扱います。
+- 補題はケイパビリティと `inout` を受け取れず、値を返せず、タスクも始められません（K0213）。関数は受け取れます。渡した関数ごとに補題を証明します（[ADR 0196](adr/0196-sums-of-arrays.md)）。本体では `spec fn` を呼べ、引数も仕様の式として扱います。
 - 引数の型の `where` は仮定できますが、`Int` が 64 ビットに収まることは仮定できません。要るときは `requires` に書きます。変数に入れる値と、ほかの補題に渡す値は、型の `where` を満たすことが証明義務になります。
 - 補題の中で通常の関数の `ensures` を使えるのは、`assert` の中と同じく、引数が 64 ビットに収まると分かるときだけです（[ADR 0105](adr/0105-proved-facts-where-they-were-proved.md)）。
 - 呼び出せるのは文としてだけです（式の中では K0208）。
@@ -986,7 +986,7 @@ fn main(io: Io) {
 |---|---|
 | `std/core` | `Option<T>`・`Result<T, E>` とそのバリアント（import なしで使える）、`unwrap_or`、`ok`（`Result` を `Option` に変える）、`ok_or`（`Option` を `Result` に変える）、`map_err`（エラーを変える） |
 | `std/math` | `Nat`、`abs`、`min`、`max`、`clamp`、`checked_add`・`checked_sub`・`checked_mul`（外から来た値の足し算・引き算・掛け算）、`checked_add_f64`・`checked_sub_f64`・`checked_mul_f64`・`checked_div_f64`（`F64` の計算。結果が大きすぎるときと 0.0 で割るときは `None`）、`saturating_add`（`Int` の上限で止まる。上限を決められないカウンターに使う）、`gcd` |
-| `std/arrays` | `sorted`、`contains_spec`（`spec fn`）、`contains`、`index_of`（最初の場所を `Option<Int>` で返す）、`fill`、`slice`、`concat`、最後の要素を取り除いて返す `pop(&xs)` と、先頭の n 個だけを残す `truncate(&xs, n)`（どちらもその場で変えるので、要素の数によらず速い。[ADR 0168](adr/0168-taking-from-the-end-of-an-array.md)）、関数を受け取る `map`・`filter`・`fold`・`any`・`all`（仕様用の `count_where`・`folded`） |
+| `std/arrays` | `sorted`、`contains_spec`（`spec fn`）、`contains`、`index_of`（最初の場所を `Option<Int>` で返す）、`fill`、`slice`、`concat`、最後の要素を取り除いて返す `pop(&xs)` と、先頭の n 個だけを残す `truncate(&xs, n)`（どちらもその場で変えるので、要素の数によらず速い。[ADR 0168](adr/0168-taking-from-the-end-of-an-array.md)）、関数を受け取る `map`・`filter`・`fold`・`any`・`all`（仕様用の `count_where`・`folded`）、和を表す仕様用の `sum_of` と、その補題 `sum_push`・`sum_set`・`sum_same`・`sum_between`（[ADR 0196](adr/0196-sums-of-arrays.md)） |
 | `std/net` | ノンブロッキング TCP（`listen`、`accept`、`recv`、`send`、`close`）、ポーラー（`watch`、`wait`）、`workers`、`stopping`。ソケット・ポーラー・`stopping` は `Net`、`workers` は `Proc` が必要（時刻は `std/time`）。[05-net.md](05-net.md) |
 | `std/http` | HTTP/1.1 のパーサ（`parse_head`、`chunked_body`）、レスポンス（`text`、`html`、`json`、`with_header`、`serialize`）、サーバー（`serve`、`next`、`reply`。`with_tls` で HTTPS に対応）、パスと静的ファイル（`path_clean`、`SafePath`、`serve_file`、`static_file`）、クエリとルーティング（`query_get`、`route_match`）、クライアント（`get`、`fetch`、`parse_url`。`https://` は `std/tls` で証明書を検証して接続）。[05-net.md](05-net.md) |
 | `std/strings` | `has_prefix`、`index`（`Option<Int>`）、`contains`、`count`、`split`、`cut`（`Option<Cut>`）、`join`、`trim_space`、`trim_prefix`、`fields`、`replace_all`、`to_lower`/`to_upper`、`equal_fold`、`repeat`（上限付き、`Option<Str>`）。`Str` はバイト列なので、バイト列操作もこのパッケージで行う |

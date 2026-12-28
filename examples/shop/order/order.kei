@@ -2,6 +2,7 @@
 // the program changes an order with the functions below, so the rules in its
 // `where` hold of every order there is.
 
+import "std/arrays"
 import "example.com/shop/money"
 
 pub const MOST_LINES: Int = 100
@@ -25,14 +26,11 @@ pub enum Refusal: Show { NotDraft, NotPlaced, NoLines, TooManyLines, TooExpensiv
 
 pub opaque struct Order { id: OrderId, status: Status, lines: [Line], total: money.Money }
 where len(self.lines) <= MOST_LINES
-    && self.total.yen == price_of(self.lines, len(self.lines))
+    && self.total.yen == arrays.sum_of(self.lines, len(self.lines), cost)
     && (self.status is Placed ==> len(self.lines) > 0)
 
-// The price of the first n lines.
-spec fn price_of(lines: [Line], n: Int) -> Int
-    decreases if n > 0 { n } else { 0 }
-{
-    return if n <= 0 || n > len(lines) { 0 } else { price_of(lines, n - 1) + lines[n - 1].price.yen * lines[n - 1].pieces }
+fn cost(l: Line) -> Int {
+    return l.price.yen * l.pieces
 }
 
 pub fn id(o: Order) -> OrderId {
@@ -75,7 +73,7 @@ pub fn add(inout o: Order, line: Line) -> Result<Event, Refusal>
     let total = match money.add(o.total, price) { Some(t) => t, None => return Err(TooExpensive) }
     o.lines = push(o.lines, line)
     o.total = total
-    same_price(old(o).lines, o.lines, len(old(o).lines))
+    arrays.sum_push(old(o).lines, line, cost)
     return Ok(Added(o.id, line.product, line.pieces))
 }
 
@@ -131,16 +129,6 @@ pub fn restore(id: OrderId, status: Status, lines: [Line]) -> Option<Order>
     }
     o.status = status
     return Some(o)
-}
-
-lemma fn same_price(xs: [Line], ys: [Line], n: Int)
-    requires 0 <= n && n <= len(xs) && n <= len(ys) && forall i in 0..n: xs[i] == ys[i]
-    ensures price_of(xs, n) == price_of(ys, n)
-    decreases n
-{
-    if n > 0 {
-        same_price(xs, ys, n - 1)
-    }
 }
 
 example a_placed_order_takes_no_more_lines {

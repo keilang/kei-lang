@@ -1,0 +1,63 @@
+// The sum of what an array holds, kept beside it (roadmap V37, ADR 0196).
+
+import "std/arrays"
+
+struct Entry { account: Int, cents: Int } where -1000 <= self.cents && self.cents <= 1000
+
+fn cents(e: Entry) -> Int {
+    return e.cents
+}
+
+struct Ledger { entries: [Entry], balance: Int }
+where len(self.entries) <= 100 && self.balance == arrays.sum_of(self.entries, len(self.entries), cents)
+
+fn book(inout l: Ledger, e: Entry) -> Bool
+    ensures result ==> l.balance == old(l).balance + e.cents
+    ensures !result ==> l == old(l)
+{
+    if len(l.entries) == 100 {
+        return false
+    }
+    arrays.sum_push(l.entries, e, cents)
+    arrays.sum_between(l.entries, len(l.entries), -1000, 1000, cents)
+    l.balance = l.balance + e.cents
+    l.entries = push(l.entries, e)
+    return true
+}
+
+// Another entry in place i.
+fn correct(inout l: Ledger, i: Int, e: Entry)
+    requires 0 <= i && i < len(l.entries)
+    ensures l.balance == old(l).balance - old(l).entries[i].cents + e.cents
+{
+    arrays.sum_set(l.entries, i, e, cents)
+    arrays.sum_between(l.entries, len(l.entries), -1000, 1000, cents)
+    l.balance = l.balance - l.entries[i].cents + e.cents
+    l.entries[i] = e
+}
+
+// The sum of the part of a loop that is done.
+fn total(es: [Entry]) -> Int
+    requires len(es) <= 1000
+    ensures result == arrays.sum_of(es, len(es), cents)
+{
+    var t = 0
+    for i, e in es
+        invariant t == arrays.sum_of(es, i, cents) && -1000 * i <= t && t <= 1000 * i
+    {
+        t = t + e.cents
+    }
+    return t
+}
+
+fn main(io: Io) {
+    var l = Ledger { entries: [], balance: 0 }
+    println(io, book(&l, Entry { account: 1, cents: 500 }))
+    println(io, book(&l, Entry { account: 2, cents: -120 }))
+    println(io, l.balance)
+    if len(l.entries) == 2 {
+        correct(&l, 0, Entry { account: 1, cents: 50 })
+    }
+    println(io, l.balance)
+    println(io, total(l.entries))
+}
