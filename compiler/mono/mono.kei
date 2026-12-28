@@ -1679,6 +1679,56 @@ pub fn inside_mark(contract: Bool) -> Str {
     return if contract { "$inside contract" } else { "$inside" }
 }
 
+// What the checker says of the name of a variant that stands for the function
+// that makes it: the variant, the types of its payloads and its enum.
+pub fn maker_mark(made: Str, payloads: [Str], ret: Str) -> Str {
+    return "$make " + made + "|" + join(payloads, ";") + "|" + ret
+}
+
+fn is_maker(mark: Str) -> Bool {
+    return len(mark) >= 6 && substr(mark, 0, 6) == "$make "
+}
+
+// Turns the name of a variant at node k of unit u into the function literal
+// `fn(x_0: P, ..) -> E { return Made(x_0, ..) }` that its mark describes.
+fn make_literal(inout units: [load.Unit], u: Int, k: Int, mark: Str)
+    requires u < len(units)
+    ensures len(units) == len(old(units))
+{
+    let xs = split_on(mark, '|')
+    if u < 0 || len(xs) != 3 || len(xs[0]) < 6 {
+        return
+    }
+    var p = take(&units, u)
+    if 0 <= k && k < len(p.nodes) {
+        let line = p.nodes[k].line
+        let col = p.nodes[k].col
+        var nodes = p.nodes
+        p.nodes = []
+        var ps: [Int] = []
+        var args: [Int] = []
+        for ty in split_on(xs[1], ';') {
+            let x = "x_" + to_str(len(ps))
+            let t = type_node(&nodes, public_type(ty), line, col)
+            let pk = add_node(&nodes, mk("param", x, line, col, [t]))
+            ps = push(ps, pk)
+            let a = add_node(&nodes, mk("var", x, line, col, []))
+            args = push(args, a)
+        }
+        let pl = add_node(&nodes, mk("params", "", line, col, ps))
+        let ret = type_node(&nodes, public_type(xs[2]), line, col)
+        let rl = add_node(&nodes, mk("requires", "", line, col, []))
+        let made = add_node(&nodes, mk("call", public_type(substr(xs[0], 6, len(xs[0]))), line, col, args))
+        let r = add_node(&nodes, mk("return", "", line, col, [made]))
+        let body = add_node(&nodes, mk("block", "", line, col, [r]))
+        if k < len(nodes) {
+            nodes[k] = mk("lambda", "", line, col, [pl, ret, rl, body])
+        }
+        p.nodes = nodes
+    }
+    units[u].p = p
+}
+
 // Notes that in node k of unit u (see `parse.looks_inside`).
 fn mark_inside(inout units: [load.Unit], u: Int, k: Int, contract: Bool)
     requires u < len(units)
@@ -1716,6 +1766,10 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
         if i < len(ann_k) && i < len(ann_t) && (ann_t[i] == inside_mark(false) || ann_t[i] == inside_mark(true)) {
             if at < len(units) {
                 mark_inside(&units, at, ann_k[i], ann_t[i] == inside_mark(true))
+            }
+        } else if i < len(ann_k) && i < len(ann_t) && is_maker(ann_t[i]) {
+            if 0 <= at && at < len(units) {
+                make_literal(&units, at, ann_k[i], ann_t[i])
             }
         } else if i < len(ann_k) && i < len(ann_t) && 0 <= at && at < len(ks) && at < len(ts) {
             ks[at] = push(ks[at], ann_k[i])

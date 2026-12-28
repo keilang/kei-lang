@@ -1,0 +1,20 @@
+import "std/arrays"
+
+pub enum Refusal { Empty, TooMany(Int), Line(Int, Str) }
+
+pub fn check(n: Int) -> Result<Int, Refusal>
+    ensures match result { Ok(k) => k == n && 0 < n && n <= 9, Err(e) => n == 0 ==> e == Empty }
+{
+    if n == 0 {
+        return Err(Empty)
+    }
+    return if 0 < n && n <= 9 { Ok(n) } else { Err(TooMany(n)) }
+}
+
+// The main package has a variant with the same name.
+pub fn each(xs: [Int]) -> [Refusal]
+    requires len(xs) < 1000
+    ensures len(result) == len(xs) && forall i in 0..len(xs): result[i] == TooMany(xs[i])
+{
+    return arrays.map(xs, TooMany)
+}

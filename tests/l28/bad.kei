@@ -1,0 +1,30 @@
+import "std/arrays"
+
+type Port = Int where 0 < self
+
+enum E { Nothing, At(Port), One(Int) }
+
+spec fn made(by: fn(Int) -> E, n: Int) -> E {
+    return by(n)
+}
+
+// The error of the `Result` is not known.
+fn count(xs: [Int]) -> Int
+    requires len(xs) < 1000
+{
+    let ys = arrays.map(xs, Ok)
+    return len(ys)
+}
+
+fn at(xs: [Int]) -> [E] {
+    return arrays.map(xs, At)
+}
+
+fn nothing(xs: [Int]) -> [E] {
+    return arrays.map(xs, Nothing)
+}
+
+fn same(n: Int)
+    ensures made(One, n) == One(n)
+{
+}
