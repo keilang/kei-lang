@@ -504,7 +504,8 @@ fn pre_of(inout units: [load.Unit], name: Str, inout st: Df) -> Str
     let ret = add_node(&nodes, mk("ty", "Bool", fnode.line, fnode.col, array(0, 0)))
     let rl = add_node(&nodes, mk("requires", "", fnode.line, fnode.col, array(0, 0)))
     let el = add_node(&nodes, mk("ensures", "", fnode.line, fnode.col, array(0, 0)))
-    var s = mk("fn", pname, fnode.line, fnode.col, [kid_of(fnode, 0), ret, rl, el, -1, body])
+    let pl = pre_params(&nodes, kid_of(fnode, 0))
+    var s = mk("fn", pname, fnode.line, fnode.col, [pl, ret, rl, el, -1, body])
     s.aux = "spec"
     // it is what the contract is
     s.num = if parse.contract_inside(fnode) { 6 } else { 0 }
@@ -513,6 +514,51 @@ fn pre_of(inout units: [load.Unit], name: Str, inout st: Df) -> Str
     p.decls = push(p.decls, sk)
     units[u].p = p
     return pname
+}
+
+// Whether t is a capability, or a set of them (`Clock+Net`).
+fn is_cap(t: Str) -> Bool {
+    if t == "" {
+        return false
+    }
+    let names = load.narrow_caps()
+    for part in split_on(t, '+') {
+        if part != "Io" && index_of(names, part) < 0 {
+            return false
+        }
+    }
+    return true
+}
+
+// The parameters of the precondition of a function with the parameters pl:
+// none for a capability, and the value of an `inout` one.
+fn pre_params(inout nodes: [parse.Node], pl: Int) -> Int {
+    if pl < 0 || pl >= len(nodes) {
+        return pl
+    }
+    let n = nodes[pl]
+    var kept: [Int] = []
+    var changed = false
+    for k in n.kids {
+        if 0 <= k && k < len(nodes) {
+            let pn = nodes[k]
+            let tk = kid_of(pn, 0)
+            if 0 <= tk && tk < len(nodes) && is_cap(nodes[tk].text) {
+                changed = true
+            } else if pn.num == 1 {
+                let v = add_node(&nodes, pn with { num = 0 })
+                kept = push(kept, v)
+                changed = true
+            } else {
+                kept = push(kept, k)
+            }
+        }
+    }
+    if !changed {
+        return pl
+    }
+    let out = add_node(&nodes, n with { kids = kept })
+    return out
 }
 
 // The function a name used as a value stands for, in a unit of package pkg: the

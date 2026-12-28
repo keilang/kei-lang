@@ -1,0 +1,95 @@
+// Contracts that are false of functions which take a capability or change an
+// argument, and are passed to other functions.
+
+fn add(inout n: Int, by: Int) -> Int
+    requires 0 <= n && n <= 1000 && 0 <= by && by <= 1000
+    ensures n == old(n) + by && result == old(n)
+{
+    let before = n
+    n = n + by
+    return before
+}
+
+fn noisy(con: Console, inout n: Int, by: Int) -> Int
+    requires 0 <= n && n <= 1000 && 0 <= by && by <= 1000
+    ensures n == old(n) + by && result == old(n)
+{
+    println(con, by)
+    let before = n
+    n = n + by
+    return before
+}
+
+// The argument changes.
+fn wrong_unchanged(n0: Int, f: fn(inout Int, Int) -> Int) -> Int
+    requires pre(f, n0, 1)
+    ensures result == n0
+{
+    var n = n0
+    let r = f(&n, 1)
+    return n
+}
+
+// It is called with a value that its precondition does not allow.
+fn wrong_twice(n0: Int, f: fn(inout Int, Int) -> Int) -> Int
+    requires pre(f, n0, 1)
+{
+    var n = n0
+    let r = f(&n, 1)
+    let s = f(&n, 1)
+    return n
+}
+
+fn wrong_false(con: Console, n0: Int, f: fn(Console, inout Int, Int) -> Int) -> Int
+    requires pre(f, n0, 1)
+    ensures 1 == 2
+{
+    var n = n0
+    return f(con, &n, 1)
+}
+
+// What the function reads from outside may differ from one call to the next.
+fn wrong_same(io: Io, f: fn(Clock) -> Int) -> Bool
+    ensures result
+{
+    let a = f(io)
+    let b = f(io)
+    return a == b
+}
+
+fn tick(c: Clock) -> Int {
+    return after(c)
+}
+
+fn after(c: Clock) -> Int {
+    scope s {
+        let ch: Chan<Int> = s.channel(1)
+        select {
+            let x = ch.recv() => {
+                return 1
+            }
+            after_millis(c, 1) => {
+                return 2
+            }
+        }
+    }
+}
+
+fn right_changed(n0: Int, f: fn(inout Int, Int) -> Int) -> Int
+    requires pre(f, n0, 1)
+{
+    var n = n0
+    return f(&n, 1)
+}
+
+fn wrong_pre(n: Int) -> Int {
+    return right_changed(n, add)
+}
+
+fn main(io: Io) {
+    println(io, wrong_unchanged(3, add))
+    println(io, wrong_twice(1000, add))
+    println(io, wrong_false(io, 3, noisy))
+    println(io, wrong_same(io, tick))
+    println(io, right_changed(3, add))
+}

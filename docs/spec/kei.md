@@ -47,7 +47,7 @@ bounds    = name { "+" name }
 has       = name ["(" name { "," name } ")"] ["+" has]
 field     = name [string] ":" type
 variant   = name [string] ["(" [type { "," type }] ")"]
-type      = "[" type "]" | "fn" "(" [type { "," type }] ")" "->" type
+type      = "[" type "]" | "fn" "(" [["inout"] type { "," ["inout"] type }] ")" ["->" type]
           | qname ["<" type { "," type } ">"]
 
 protocol  = "protocol" name "{" { state } { action | invariant } "}"
@@ -87,7 +87,7 @@ primary   = int | float | string | char | "true" | "false" | "(" expr ")"
           | ifexpr
           | "match" expr "{" { pattern "=>" (branch | block) [","] } "}"
           | ("forall" | "exists") name "in" sum ".." sum ":" expr
-          | "fn" "(" [field { "," field }] ")" "->" type { "requires" expr }
+          | "fn" "(" [param { "," param }] ")" "->" type { "requires" expr }
             "{" "return" expr "}"
 ifexpr    = "if" expr "{" branch "}" "else" ("{" branch "}" | ifexpr)
 branch    = expr | "return" [expr]
@@ -619,7 +619,7 @@ example small_amounts_are_free {
 
 ## Function values
 
-A parameter can have a function type `fn(A) -> R`. The argument is a named function (not generic, without `Io` or `inout`), a variant with payloads (`core.map_err(r, Failed)`) or a lambda `fn(x: A) -> R requires P { return e }`, with its types and a single `return`. A lambda copies the outer values it uses and is verified for all that its `requires` allows. Function values exist only as such arguments: not in `let`, fields, return values or arrays (`K0227`). Recursion through a function value is `K0228`. In specifications, `pre(f, x)` states that `f`'s `requires` holds for `x`. `std/arrays` has `map`, `filter`, `fold`, `any` and `all`.
+A parameter can have a function type: `fn(A) -> R`, or `fn(Fs, inout S, A) -> R` for one that specifications cannot call. The argument is a named function (not generic), a variant with payloads (`core.map_err(r, Failed)`) or a lambda `fn(x: A) -> R requires P { return e }`, with its types and a single `return`. A lambda copies the outer values it uses (no capabilities) and is verified for all that its `requires` allows. They go nowhere else, such as into a `let` (`K0227`), and none leads to recursion (`K0228`). In specifications, `pre(f, x)` is `f`'s `requires` for `x`, without its capabilities.
 
 ```kei
 import "std/arrays"

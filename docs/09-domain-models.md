@@ -14,23 +14,31 @@
 | ドメインイベント | `enum`。操作の戻り値にする | `order.Event` |
 | 業務上の失敗 | `enum` と `Result`。例外はないので、扱い忘れない | `order.Refusal` |
 | 状態の移り変わり | 操作の契約。「下書きのときだけ明細を足せる」を `ensures` に書く。複数のものが関わるときは `protocol` | `order.add` の `ensures` |
-| アプリケーション層 | 集約と命令を受け取り、新しい集約を返す純粋な関数 | `app.decide` |
-| リポジトリ | ケイパビリティを受け取るパッケージ。保存用の行の型は、その中に置く | `store.load`・`store.save` |
+| アプリケーション層 | 集約と命令を受け取り、新しい集約を返す純粋な関数。読み書きを含む手順は、リポジトリの関数を引数で受け取る | `app.decide`、`app.handle` |
+| リポジトリ | 読む関数と書く関数を持つパッケージ。保存用の行の型は、その中に置く | `store.load`・`store.save`、`memory.load`・`memory.save` |
 | 層の向き | `import` の向き。循環は K0221 のエラーになる。ケイパビリティを受け取らない関数は、ファイルにも時計にも触れない | `store` は `order` を知り、`order` は `store` を知らない |
 
 ## 読む・決める・書く
 
-`examples/shop` は、外の世界に触れる所を `main.kei` と `store` だけに置いています。
+`examples/shop` の `app.handle` は、注文を読み、決めて、書きます。
 
 ```kei fragment
-let found = core.map_err(store.load(io, id), Store)?
-let o = core.unwrap_or(found, order.open(id))
-let done = core.map_err(app.decide(o, command), Refused)?
-let written = core.map_err(store.save(io, done.order), Store)?
-return Ok(done.event)
+pub fn handle<S, E>(io: Fs, inout orders: S, id: order.OrderId, c: Command,
+    load: fn(Fs, S, order.OrderId) -> Result<Option<order.Order>, E>,
+    save: fn(Fs, inout S, order.Order) -> Option<E>) -> Result<order.Event, Failure<E>>
 ```
 
-決める所（`app.decide`）には I/O がないので、モックを作らずに証明と `kei test` ができます。リポジトリのインターフェースをアプリケーション層に置く代わりに、読むことと書くことを外に出す形です。
+決める所（`app.decide`）には I/O がないので、モックを作らずに証明と `kei test` ができます。まずこの形を考えてください。
+
+## リポジトリを差し替える
+
+`handle` は、注文がどこにあるかを知りません。読む関数と書く関数を引数で受け取ります。`S` はリポジトリの状態で、ファイルならディレクトリ、メモリなら注文の配列です。
+
+```kei fragment
+app.handle(io, &orders, id, c, memory.load, memory.save)
+```
+
+`./shop demo` は、ファイルを作らずに注文の一生を動かします。実行時に関数ポインタを使わず、渡した関数ごとに `handle` を作って証明します。どの資源に触れてよいかは、型（`Fs`）に出たままです。
 
 ## 保存した値を集約に戻す
 
@@ -54,7 +62,6 @@ pub struct Money: Show + Json { amount: decimal.Decimal, currency: Currency }
 
 ## 今は書きにくい所
 
-書いてみて分かった点です。どれも [ロードマップ](06-roadmap.md) にあります。
+書いてみて分かった点です。[ロードマップ](06-roadmap.md) にあります。
 
-- **リポジトリを引数で差し替えられない（L29）**: 関数の値は、ケイパビリティや `inout` を取れません。1 つの操作の途中で何度も読むときも、読む所を外に出す必要があります。
 - **明細の合計のたびに、補題を書く（V37）**: 「明細を足すと合計がその分だけ増える」ことを、集約ごとに証明しています。

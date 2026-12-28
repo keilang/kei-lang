@@ -187,6 +187,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0192](0192-locals-that-only-proofs-read.md) | 証明だけが読む `let` は、プログラムに残さない | 採用 |
 | [0193](0193-functions-for-constraints.md) | 型の宣言で、`==`・`to_str`・JSON に使う関数を指定できるようにする | 採用 |
 | [0194](0194-variants-as-function-values.md) | ペイロードのあるヴァリアントを、関数の値として渡せるようにする | 採用 |
+| [0195](0195-functions-with-effects-as-arguments.md) | ケイパビリティや `inout` を取る関数を、引数で渡せるようにする | 採用 |
 
 ## 書き方
 

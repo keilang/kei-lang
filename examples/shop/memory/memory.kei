@@ -1,0 +1,34 @@
+// Orders kept in memory, for a try without files: the same two functions as in
+// `store`. They are given the capability for files and do not use it.
+
+import "example.com/shop/order"
+
+pub struct Orders { all: [order.Order] }
+
+// There is room for 1000 orders.
+pub enum Failure: Show { Full }
+
+pub fn load(io: Fs, orders: Orders, id: order.OrderId) -> Result<Option<order.Order>, Failure> {
+    for o in orders.all {
+        if order.id(o) == id {
+            return Ok(Some(o))
+        }
+    }
+    return Ok(None)
+}
+
+pub fn save(io: Fs, inout orders: Orders, o: order.Order) -> Option<Failure> {
+    for i in 0..len(orders.all)
+        invariant orders == old(orders)
+    {
+        if order.id(orders.all[i]) == order.id(o) {
+            orders.all[i] = o
+            return None
+        }
+    }
+    if len(orders.all) >= 1000 {
+        return Some(Full)
+    }
+    orders.all = push(orders.all, o)
+    return None
+}

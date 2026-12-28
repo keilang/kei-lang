@@ -1,0 +1,105 @@
+// Functions that touch the outside world or change an argument, passed to other
+// functions (roadmap L29, ADR 0195).
+
+import "std/strmap"
+
+struct Account { id: Str, cents: Int } where self.cents >= 0
+
+enum Problem { Missing(Str), Short(Int) }
+
+// Where the accounts are is up to the two functions: they get the capability
+// and a state of their own.
+fn withdraw<S>(files: Fs, inout s: S, id: Str, cents: Int, load: fn(Fs, inout S, Str) -> Result<Account, Problem>, save: fn(Fs, inout S, Account)) -> Result<Account, Problem>
+    requires cents >= 0
+{
+    let a = load(files, &s, id)?
+    if a.cents < cents {
+        return Err(Short(a.cents))
+    }
+    let left = a with { cents = a.cents - cents }
+    save(files, &s, left)
+    return Ok(left)
+}
+
+// In memory.
+fn find(files: Fs, inout all: strmap.Map<Account>, id: Str) -> Result<Account, Problem> {
+    return match strmap.get(all, id) {
+        Some(a) => Ok(a),
+        None => Err(Missing(id)),
+    }
+}
+
+fn keep(files: Fs, inout all: strmap.Map<Account>, a: Account) {
+    strmap.put(&all, a.id, a)
+}
+
+// In a file for each account, in the directory s.
+fn read(files: Fs, inout dir: Str, id: Str) -> Result<Account, Problem> {
+    return Ok(Account { id: dir + "/" + id, cents: 7 })
+}
+
+fn write(files: Fs, inout dir: Str, a: Account) {
+    dir = dir + "!"
+}
+
+fn cents(r: Result<Account, Problem>) -> Int {
+    return match r {
+        Ok(a) => a.cents,
+        Err(Missing(_)) => -1,
+        Err(Short(n)) => -1000 - (if n < 1000 { n } else { 1000 }),
+    }
+}
+
+// The precondition of a function with an `inout` argument and a capability: it
+// speaks of the value before the call, and not of the capability.
+fn step(con: Console, inout n: Int, by: Int) -> Bool
+    requires 0 <= n && n <= 1000 && 0 <= by && by <= 1000
+    ensures n == old(n) + by && result == (by > 0)
+{
+    println(con, by)
+    n = n + by
+    return by > 0
+}
+
+fn once(io: Io, n0: Int, f: fn(Console, inout Int, Int) -> Bool) -> Int
+    requires pre(f, n0, 5)
+{
+    var n = n0
+    let ok = f(io, &n, 5)
+    return if ok { n } else { -1 }
+}
+
+// A function that needs less than it is given, and a literal with a capability.
+fn told(io: Io, x: Int, f: fn(Io, Int) -> Int) -> Int {
+    return f(io, x)
+}
+
+fn loud(con: Console, x: Int) -> Int {
+    println(con, "loud")
+    return if x < 100 { x + 1 } else { x }
+}
+
+// Its precondition reads an array, a string and what it copies from outside.
+fn picked(io: Io, xs: [Int], f: fn(Io, [Int], inout Int) -> Int) -> Int
+    requires pre(f, xs, 1)
+{
+    var i = 1
+    return f(io, xs, &i)
+}
+
+fn main(io: Io) {
+    var all: strmap.Map<Account> = strmap.new()
+    strmap.put(&all, "ann", Account { id: "ann", cents: 500 })
+    println(io, cents(withdraw(io, &all, "ann", 120, find, keep)))
+    println(io, cents(withdraw(io, &all, "ann", 400, find, keep)))
+    println(io, cents(withdraw(io, &all, "bob", 1, find, keep)))
+    var dir = "d"
+    println(io, cents(withdraw(io, &dir, "ann", 4, read, write)))
+    println(io, dir)
+    println(io, once(io, 3, step))
+    let base = 10
+    println(io, told(io, 4, loud))
+    println(io, told(io, 4, fn(con: Io, x: Int) -> Int { return loud(con, base) }))
+    let more = [base, 1]
+    println(io, picked(io, [5, 6, 7], fn(con: Console, ys: [Int], inout i: Int) -> Int requires 0 <= i && i < len(ys) && i < len(more) { return more[i] % 100 + (if ys[i] < 9 { 1 } else { 0 }) }))
+}

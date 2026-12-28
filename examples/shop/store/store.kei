@@ -1,6 +1,5 @@
-// Orders kept as one JSON file each, in the current directory. The rows are
-// types of this package: a change of the domain does not change the files by
-// accident.
+// Orders kept as one JSON file each, in the directory `dir`. The rows are types
+// of this package: a change of the domain does not change the files by accident.
 
 import "std/core"
 import "std/fs"
@@ -19,11 +18,12 @@ struct OrderRow: Json { status: StatusRow, lines: [LineRow] }
 pub enum Failure: Show { Broken(Str), Disk(Str) }
 
 // The order, or None when the store has none of this name.
-pub fn load(io: Fs, id: order.OrderId) -> Result<Option<order.Order>, Failure> {
-    if !fs.is_file(io, path(id)) {
+pub fn load(io: Fs, dir: Str, id: order.OrderId) -> Result<Option<order.Order>, Failure> {
+    let file = path(dir, id)
+    if !fs.is_file(io, file) {
         return Ok(None)
     }
-    let text = core.map_err(fs.read(io, path(id)), disk)?
+    let text = core.map_err(fs.read(io, file), disk)?
     let row: OrderRow = core.map_err(json.decode(text), broken)?
     var lines: [order.Line] = []
     for l in row.lines {
@@ -34,18 +34,20 @@ pub fn load(io: Fs, id: order.OrderId) -> Result<Option<order.Order>, Failure> {
     return Ok(Some(o))
 }
 
-pub fn save(io: Fs, o: order.Order) -> Result<Int, Failure> {
+// Writes the order, or says why it could not.
+pub fn save(io: Fs, dir: Str, o: order.Order) -> Option<Failure> {
     var rows: [LineRow] = []
     for l in order.lines(o) {
         rows = push(rows, LineRow { product: l.product.value, yen: l.price.yen, pieces: l.pieces })
     }
     let status = match order.status(o) { order.Draft => Draft, order.Placed => Placed, order.Cancelled => Cancelled }
-    let text = core.map_err(json.encode(OrderRow { status: status, lines: rows }), broken)?
-    return core.map_err(fs.write(io, path(order.id(o)), text), disk)
+    let row = OrderRow { status: status, lines: rows }
+    let text = match json.encode(row) { Ok(t) => t, Err(e) => return Some(broken(e)) }
+    return match fs.write(io, path(dir, order.id(o)), text) { Ok(_) => None, Err(e) => Some(disk(e)) }
 }
 
-fn path(id: order.OrderId) -> Str {
-    return "order-" + to_str(id.value) + ".json"
+fn path(dir: Str, id: order.OrderId) -> Str {
+    return dir + "/order-" + to_str(id.value) + ".json"
 }
 
 fn disk(e: fs.Error) -> Failure {
