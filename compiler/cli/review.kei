@@ -868,6 +868,20 @@ spec fn told_right(ch: Changed, read: [RvItem], checked: [RvItem]) -> Bool {
     return if needs_reading(ch) { told(read, ch.key) } else { told(checked, ch.key) }
 }
 
+// Puts the item of change c among those to read or the checked ones; what was
+// told there stays told.
+fn tell(changes: [Changed], c: Int, it: RvItem, inout read: [RvItem], inout checked: [RvItem])
+    requires 0 <= c && c < len(changes) && it.of == changes[c].key
+    ensures told_right(changes[c], read, checked)
+    ensures forall a in 0..len(changes): told_right(changes[a], old(read), old(checked)) ==> told_right(changes[a], read, checked)
+{
+    if needs_reading(changes[c]) {
+        read = push(read, it)
+    } else {
+        checked = push(checked, it)
+    }
+}
+
 // One item for each change, in the order in which they are best read:
 // first the types, then the definitions, then what the package does. A
 // change that a person has to read is always among the items to read,
@@ -887,12 +901,7 @@ fn change_items(pkg: Str, s: Sources) -> Found2
         {
             let ch = s.changes[c]
             if part_of(kind_of(s, ch)) == part {
-                let it = change_item(pkg, s, ch)
-                if needs_reading(ch) {
-                    read = push(read, it)
-                } else {
-                    checked = push(checked, it)
-                }
+                tell(s.changes, c, change_item(pkg, s, ch), &read, &checked)
             }
         }
     }
