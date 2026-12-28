@@ -3959,6 +3959,11 @@ fn function(inout g: Cg, fi: Int) {
     let sc = param_scope(f)
     if f.kind == "spec" {
         g.out = g.out + ret + " k_" + f.name + "(" + params + ") {\n"
+        if ret == "int64_t" || ret == "bool" {
+            // once a number did not fit, the check says nothing whatever
+            // follows: a definition that recurses need not go on
+            line(&g, 1, "if (KEI_SPEC_LOST) return 0;")
+        }
         push_scope(&g, sc)
         let body = nd(g, f.body)
         let rs = nd(g, kid(body, 0))
