@@ -36,6 +36,16 @@ return Ok(done.event)
 
 ファイルの中身は、プログラムの外で変わることがあります。`order.restore` は、`open` と `add` をもう一度行って注文を作り直し、できなければ `None` を返します。集約の `where` は、ファイルから来た注文についても成り立ちます。
 
+## 値オブジェクトの表示と JSON
+
+金額のように小数を使う値は、`std/decimal` の `Decimal` をフィールドにします。`==`・`to_str`・JSON がそのまま使えます。
+
+```kei fragment
+pub struct Money: Show + Json { amount: decimal.Decimal, currency: Currency }
+```
+
+自分で作った型は、宣言に関数を指定して、見せ方を決めます。`pub opaque struct Email: Eq + Show(text) + Json(text, read) { .. }` と書くと、JSON では文字列になり、読むときは `read` が検査します。
+
 ## 契約の書き方
 
 - 集約の契約は、`status(o)`・`lines(o)` のような、値を返す関数で書きます。フィールドはパッケージの外から見えないので、公開する関数の契約には書けません。
@@ -46,7 +56,6 @@ return Ok(done.event)
 
 書いてみて分かった点です。どれも [ロードマップ](06-roadmap.md) にあります。
 
-- **`std/decimal` の金額を、値オブジェクトとして扱いきれない（L26）**: `Decimal` をフィールドに持つ `struct` は、`==`・`to_str`・JSON を使えません。円のように整数で数える金額なら `Int` で書けます。`examples/shop` はそうしています。
 - **エラーを包むのに関数が要る（L28）**: `core.map_err(r, Refused)` と書けず、`fn(e: order.Refusal) -> Failure { return Refused(e) }` を渡します。
 - **リポジトリを引数で差し替えられない（L29）**: 関数の値は、ケイパビリティや `inout` を取れません。1 つの操作の途中で何度も読むときも、読む所を外に出す必要があります。
 - **明細の合計のたびに、補題を書く（V37）**: 「明細を足すと合計がその分だけ増える」ことを、集約ごとに証明しています。

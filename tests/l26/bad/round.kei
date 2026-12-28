@@ -1,0 +1,21 @@
+// A function that a type names cannot come back to itself through the type.
+
+struct Shown: Show(shown) { n: Int }
+
+fn shown(a: Shown) -> Str {
+    return to_str(Some(a)) + "!"
+}
+
+struct Same: Eq(same) { n: Int }
+
+fn same(a: Same, b: Same) -> Bool {
+    return apply(fn(x: Same) -> Bool { return x == b }, a)
+}
+
+fn apply<T>(f: fn(T) -> Bool, x: T) -> Bool {
+    return f(x)
+}
+
+fn main(io: Io) {
+    println(io, to_str(Shown { n: 1 }) + to_str(Same { n: 1 } == Same { n: 2 }))
+}

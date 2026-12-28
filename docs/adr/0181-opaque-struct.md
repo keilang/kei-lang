@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用。[ADR 0131](0131-where-on-structs.md) の「結果」にある `ok(m)` を残す判断を取り消す。
+採用。[ADR 0131](0131-where-on-structs.md) の「結果」にある `ok(m)` を残す判断を取り消す。`Eq`・`Hash`・`Show`・`Json` を持たないとした点は、[ADR 0193](0193-functions-for-constraints.md) で改めた。
 
 ## 背景
 

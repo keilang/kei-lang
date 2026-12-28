@@ -106,8 +106,9 @@ struct Ck {
     // whether the arguments of a generic call come before it
     want: Str,
     args_first: Bool,
-    // the types that declare `Json` but cannot have it: nothing more is said
-    // about the functions that compiler/derive wrote for them
+    // the types that declare `Json` but cannot have it, or a constraint with
+    // functions that do not fit: nothing more is said about the functions that
+    // compiler/derive wrote for them
     no_json: [Str],
     // instance names chosen for nodes: (unit, node, name), for compiler/mono
     ann_u: [Int],
@@ -4650,8 +4651,7 @@ fn is_declared_con(n: Str) -> Bool {
 // Does the "+"-joined list of constraints bs give `cons`? (`Ord` and
 // `Hash` give `Eq`.)
 fn gives(bs: Str, cons: Str) -> Bool {
-    let xs = split_plus(bs)
-    return contains(xs, cons) || (cons == "Eq" && (contains(xs, "Ord") || contains(xs, "Hash")))
+    return parse.declares(bs, cons) || (cons == "Eq" && (parse.declares(bs, "Ord") || parse.declares(bs, "Hash")))
 }
 
 fn split_plus(s: Str) -> [Str] {
@@ -4723,8 +4723,12 @@ fn has_con(c: Ck, t: Str, cons: Str, seen: [Str], fuel: Int) -> Bool
     let inner = push(seen, b)
     let s = struct_inst(c.prog, b)
     if s.name != "" {
-        if s.closed || (is_declared_con(cons) && !gives(declared(c, s.unit, s.node), cons)) {
+        let decl = declared(c, s.unit, s.node)
+        if (s.closed || is_declared_con(cons)) && !gives(decl, cons) {
             return false
+        }
+        if parse.done_by(decl, cons) != "" {
+            return true
         }
         var i = 0
         while i < len(s.fields)
@@ -4740,8 +4744,12 @@ fn has_con(c: Ck, t: Str, cons: Str, seen: [Str], fuel: Int) -> Bool
     }
     let e = enum_inst(c.prog, b)
     if e.name != "" {
-        if is_declared_con(cons) && !gives(declared(c, e.unit, e.node), cons) {
+        let decl = declared(c, e.unit, e.node)
+        if is_declared_con(cons) && !gives(decl, cons) {
             return false
+        }
+        if parse.done_by(decl, cons) != "" {
+            return true
         }
         var i = 0
         while i < len(e.variants)
@@ -4876,7 +4884,7 @@ fn lacks(inout c: Ck, k: Int, what: Str, t: Str, cons: Str) {
     let e = enum_inst(c.prog, t)
     var kind = ""
     var decl = ""
-    if s.closed {
+    if s.closed && !gives(declared(c, s.unit, s.node), cons) {
         lacks_closed(&c, k, what, t, cons)
         return
     }
@@ -4907,7 +4915,7 @@ fn lacks(inout c: Ck, k: Int, what: Str, t: Str, cons: Str) {
             "equal floats can differ in their bits (`0.0 == -0.0`); key by an `Int` or `Str` you derive from the value")
         return
     }
-    var hint = "a type has `Eq` when every field and payload has it; arrays, function values and recursive types do not (contracts compare every type with `==`)"
+    var hint = "a type has `Eq` when every field and payload has it; arrays, function values, recursive types and an `opaque struct` that does not declare it do not (contracts compare every type with `==`)"
     if cons == "Hash" {
         hint = "a type has `Hash` when every field and payload has it; `F64`, arrays, function values and recursive types do not"
     } else if cons == "Ord" || cons == "Show" {
@@ -4918,8 +4926,13 @@ fn lacks(inout c: Ck, k: Int, what: Str, t: Str, cons: Str) {
 
 // The same for t, an `opaque struct`.
 fn lacks_closed(inout c: Ck, k: Int, what: Str, t: Str, cons: Str) {
-    errh(&c, "K0238", k, what + " needs `" + cons + "`, and an `opaque struct` like " + q(show_type(t)) + " has none: it would show its fields",
-        "use what the functions of " + q(package_of(mono.head(t))) + " say of the value")
+    let own = package_of(mono.head(t))
+    let use_ = "use what the functions of " + (if own == "" { "its package" } else { q(own) }) + " say of the value"
+    if cons == "Ord" {
+        errh(&c, "K0238", k, what + " needs `Ord`, and an `opaque struct` like " + q(show_type(t)) + " has none: its order would be that of its fields", use_)
+        return
+    }
+    errh(&c, "K0238", k, what + " needs `" + cons + "`, which the `opaque struct` " + q(show_type(t)) + " does not declare", use_ + ", or declare it there")
 }
 
 // What `what` needs is `Json` for the type t of the parts of a value.
@@ -4939,7 +4952,7 @@ fn lacks_in(inout c: Ck, k: Int, what: Str, t: Str, fuel: Int)
         return
     }
     let s = struct_inst(c.prog, b)
-    if s.closed {
+    if s.closed && !gives(declared(c, s.unit, s.node), "Json") {
         lacks_closed(&c, k, what, b, "Json")
         return
     }
@@ -5081,7 +5094,7 @@ fn check_constraints(inout c: Ck) {
             tys = push(tys, s.fields[j].ty)
             j = j + 1
         }
-        check_declared(&c, s.name, s.unit, s.node, s.tps, tys)
+        check_declared(&c, s.name, s.unit, s.node, s.tps, tys, s.closed)
         i = i + 1
     }
     i = 0
@@ -5107,36 +5120,50 @@ fn check_constraints(inout c: Ck) {
             }
             j = j + 1
         }
-        check_declared(&c, e.name, e.unit, e.node, e.tps, tys)
+        check_declared(&c, e.name, e.unit, e.node, e.tps, tys, false)
         i = i + 1
     }
 }
 
 // The constraints that struct or enum `name` declares, whose parts have
 // types `tys`.
-fn check_declared(inout c: Ck, name: Str, unit: Int, node: Int, tps: [Str], tys: [Str]) {
+fn check_declared(inout c: Ck, name: Str, unit: Int, node: Int, tps: [Str], tys: [Str], closed: Bool) {
     c.cur = unit
     if unit >= 0 && unit < len(c.prog.units) && parse.generic_bounds(c.prog.units[unit].p, node) != "" && contains_plus(parse.generic_bounds(c.prog.units[unit].p, node)) {
         errh(&c, "K0239", node, "a type's parameters take no constraints",
             "declare the constraint on the type instead: `" + name + "<..>: Ord` has `Ord` for the instances whose type arguments have it")
     }
-    let cs = split_plus(declared(c, unit, node))
+    let ds = split_plus(declared(c, unit, node))
+    var cs: [Str] = []
+    for d in ds {
+        cs = push(cs, constraint_of(d))
+    }
     var i = 0
-    while i < len(cs)
+    while i < len(cs) && i < len(ds)
         invariant 0 <= i && i <= len(cs)
         decreases len(cs) - i
     {
         let x = cs[i]
         if mono.index_of(cs, x) < i {
             errh(&c, "K0239", node, q(x) + " is declared twice on " + q(name), "remove one")
-        } else if x == "Eq" {
+        } else if x != ds[i] {
+            check_named(&c, name, node, tps, x, ds[i])
+        } else if closed && x == "Ord" {
+            errh(&c, "K0239", node, "the `opaque struct` " + q(name) + " cannot declare `Ord`: its order would be that of its fields",
+                "give the package a function that compares two values")
+        } else if x == "Eq" && !closed {
             errh(&c, "K0239", node, "`Eq` is not declared: every type whose parts have `==` has it",
                 "remove `: Eq`")
-        } else if x == "Hash" {
+        } else if x == "Hash" && !closed {
             errh(&c, "K0239", node, "`Hash` is not declared: every type whose parts have a hash has it",
                 "remove `: Hash`")
-        } else if !is_declared_con(x) {
-            errh(&c, "K0239", node, "unknown constraint " + q(x) + " on " + q(name), "a struct or enum can declare `Ord`, `Show` and `Json`")
+        } else if !is_constraint(x) {
+            errh(&c, "K0239", node, "unknown constraint " + q(x) + " on " + q(name),
+                if closed {
+                    "an `opaque struct` can declare `Eq`, `Hash`, `Show` and `Json`"
+                } else {
+                    "a struct or enum can declare `Ord`, `Show` and `Json`"
+                })
         } else {
             // the parts must have it too; a type parameter stands for a
             // type that has it (an instance has it when its arguments do)
@@ -5151,7 +5178,7 @@ fn check_declared(inout c: Ck, name: Str, unit: Int, node: Int, tps: [Str], tys:
                     let bt = base(c.prog, tys[j])
                     let pt = q(show_type(tys[j]))
                     var why = "its part of type " + pt + " has no order"
-                    if x == "Show" || x == "Json" {
+                    if x != "Ord" {
                         why = "its part of type " + pt + " has no `" + x + "`"
                     }
                     let ps = struct_inst(c.prog, bt)
@@ -5164,15 +5191,19 @@ fn check_declared(inout c: Ck, name: Str, unit: Int, node: Int, tps: [Str], tys:
                     }
                     if mono.mentions_any(bt, [name]) {
                         why = "a recursive type has no order"
-                        if x == "Show" || x == "Json" {
+                        if x != "Ord" {
                             why = "a recursive type has no `" + x + "`"
                         }
-                    } else if pd != "-" && !gives(pd, x) {
+                    } else if pd != "-" && !gives(pd, x) && (is_declared_con(x) || ps.closed) {
                         why = "its part of type " + pt + " does not declare `" + x + "`"
                     }
                     var fix = "order its values by a key instead, with `arrays.sort_by_key`"
                     if x == "Show" {
-                        fix = "build the `Str` you mean from the parts in a function of your own"
+                        fix = "name a function of the package that makes the `Str` you mean: `Show(text)`"
+                    } else if x == "Eq" {
+                        fix = "name a function of the package that compares two values: `Eq(same)`"
+                    } else if x == "Hash" {
+                        fix = "remove `Hash`"
                     } else if x == "Json" {
                         fix = "declare `Json` on the type of the part too, or give the field the type `json.Json` and convert it yourself"
                         c.no_json = push(c.no_json, name)
@@ -5193,6 +5224,83 @@ fn check_declared(inout c: Ck, name: Str, unit: Int, node: Int, tps: [Str], tys:
         }
         i = i + 1
     }
+}
+
+// The constraint in a declaration of one: `Show` in `Show(text)`.
+fn constraint_of(d: Str) -> Str {
+    for i in 0..len(d) {
+        if d[i] == '(' {
+            return substr(d, 0, i)
+        }
+    }
+    return d
+}
+
+// The declaration d0, `x(..)`, of the constraint x on the type `name`, which
+// names the functions of the package that do its work (ADR 0193).
+fn check_named(inout c: Ck, name: Str, node: Int, tps: [Str], x: Str, d0: Str) {
+    let fs = mono.split_params(parse.done_by(d0, x))
+    let d = x + "(" + mono.join(fs, ", ") + ")"
+    let own = package_of(name)
+    let shown = if own == "" || len(own) >= len(name) { name } else { substr(name, len(own) + 1, len(name)) }
+    let bad = len(c.diags)
+    if x == "Ord" || x == "Hash" || !is_constraint(x) {
+        errh(&c, "K0239", node, q(x) + " on " + q(name) + " takes no function", "`Eq(same)`, `Show(text)` and `Json(write, read)` name functions")
+    } else if len(tps) > 0 {
+        errh(&c, "K0239", node, q(d) + " on " + q(name) + ": a type with parameters cannot name functions for its constraints",
+            "declare it on a type of your own that has a value of this type as its field")
+    } else if len(fs) != (if x == "Json" { 2 } else { 1 }) {
+        errh(&c, "K0239", node, q(d) + " on " + q(name) + (if x == "Json" { " needs two functions" } else { " needs one function" }), form_of(x, shown))
+    } else {
+        var row = ""
+        for i in 0..len(fs) {
+            let k = find_fn(c.prog, if own == "" { fs[i] } else { own + "." + fs[i] })
+            if k < 0 {
+                errh(&c, "K0239", node, q(name) + " declares " + q(d) + ", but its package has no function " + q(fs[i]), form_of(x, shown))
+                break
+            }
+            let f = c.prog.fns[k]
+            var tys: [Str] = []
+            var plain = f.kind == "function" && len(f.tps) == 0
+            for a in f.params {
+                tys = push(tys, a.ty)
+                plain = plain && !a.byref
+            }
+            let one = len(tys) == 1
+            var fits = false
+            if x == "Eq" {
+                fits = len(tys) == 2 && tys[0] == name && tys[1] == name && f.ret == "Bool"
+            } else if x == "Show" {
+                fits = one && tys[0] == name && f.ret == "Str"
+            } else if i == 0 {
+                fits = one && tys[0] == name
+                row = f.ret
+            } else {
+                fits = one && tys[0] == row && f.ret == "std/core.Option<" + name + ">"
+            }
+            if !plain || !fits {
+                errh(&c, "K0239", node, q(name) + " declares " + q(d) + ", but " + q(fs[i]) + " has another type", form_of(x, shown))
+                break
+            }
+        }
+        if x == "Json" && len(c.diags) == bad && !has_con(c, row, "Json", array(0, ""), con_fuel(c)) {
+            lacks(&c, node, q(d) + " on " + q(name), row, "Json")
+        }
+    }
+    if len(c.diags) > bad {
+        c.no_json = push(c.no_json, name)
+    }
+}
+
+// What the functions named for the constraint x of the type t look like.
+fn form_of(x: Str, t: Str) -> Str {
+    if x == "Eq" {
+        return "`Eq(same)` names `fn same(a: " + t + ", b: " + t + ") -> Bool`"
+    }
+    if x == "Show" {
+        return "`Show(text)` names `fn text(x: " + t + ") -> Str`"
+    }
+    return "`Json(write, read)` names `fn write(x: " + t + ") -> R` and `fn read(r: R) -> Option<" + t + ">`, for a type `R` that has `Json`"
 }
 
 // Does a type parameter list's constraints (see `bounds_of`) name any?

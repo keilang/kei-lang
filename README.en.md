@@ -530,6 +530,7 @@ The detailed plan (tracks, dependencies and completion criteria, in Japanese) is
 - [x] **S24** A `BigInt` or `Decimal` of up to 18 digits is computed without an array
 - [x] **L27** `const` names a value (`const MAX_BODY: Int = 8 * 1024`), for code and contracts alike ([ADR 0191](docs/adr/0191-constants.md))
 - [x] **D24** The rules of a business in the shape of domain-driven design: the example [`examples/shop`](examples/shop) and [how it is made](docs/09-domain-models.md) (Japanese)
+- [x] **L26** An `opaque struct` can have `==`, `to_str` and JSON, and a type can name the functions that do them (`Show(text)`)
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D18** a forgotten `import` is named in the error and `kei fix` adds it; a call written as a method, `xs.len()`, becomes `len(xs)`

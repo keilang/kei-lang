@@ -59,12 +59,13 @@ A number of digits after the point.
 ### `Decimal`
 
 ```kei
-pub opaque struct Decimal { .. }
+pub opaque struct Decimal: Eq + Show(format) + Json(format, of_text) { .. }
 ```
 
 A decimal number of any size, with at most 1000 digits after the point.
 Inside, it is `coef` in units of 0.1 to the power `places`, and `places` is
-as low as it can be.
+as low as it can be. `to_str` gives what `format` does, and so does JSON, as
+a string: many programs round a JSON number.
 
 ### `Rounding`
 

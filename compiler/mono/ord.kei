@@ -15,7 +15,8 @@
 // for contracts, and for code a function with the same body whose
 // contract says it computes the spec fn. A struct is ordered by its fields
 // in declaration order, an enum by its variants in declaration order and
-// then by their payloads (`__tag<E>` is the variant's index).
+// then by their payloads (`__tag<E>` is the variant's index). A type that names
+// a function for `==` or `to_str` has it called instead (ADR 0193).
 
 import "github.com/keilang/kei-lang/compiler/load"
 import "github.com/keilang/kei-lang/compiler/parse"
@@ -31,9 +32,9 @@ fn helper_kind(k: Str) -> Bool {
 
 // A helper's kind and type, from its name `__KIND<T>`; kind "" if the name
 // is not a helper's.
-struct Helper { kind: Str, ty: Str }
+pub struct Helper { kind: Str, ty: Str }
 
-fn helper_of(text: Str) -> Helper {
+pub fn helper_of(text: Str) -> Helper {
     let none = Helper { kind: "", ty: "" }
     if len(text) < 6 || substr(text, 0, 2) != "__" || text[len(text) - 1] != '>' {
         return none
@@ -902,7 +903,19 @@ fn gen_one(inout g: Gen2, units: [load.Unit], name: Str, inout need: [Str], inou
     var body = -1
     var ret = "Bool"
     var two = true
-    if h.kind == "showc" {
+    let by = done_by(units, h)
+    if by != "" {
+        // the function that compiler/derive wrote for the one that the type
+        // names
+        two = h.kind != "showc"
+        ret = if two { "Bool" } else { "Str" }
+        let va = var_n(&g, "a")
+        var args = [va]
+        if two {
+            args = push(args, var_n(&g, "b"))
+        }
+        body = nd(&g, "call", by, args)
+    } else if h.kind == "showc" {
         body = show_body(&g, units, h.ty, &need)
         ret = "Str"
         two = false
@@ -939,7 +952,53 @@ fn gen_one(inout g: Gen2, units: [load.Unit], name: Str, inout need: [Str], inou
     }
     let show = h.kind == "showc"
     let d = helper_decl(&g, name, h.ty, two, ret, body, sp, is_code(h.kind) || show, show)
+    if h.kind == "hashc" && is_opaque(units, h.ty) {
+        promise_hash(&g, d)
+    }
     return d
+}
+
+fn is_opaque(units: [load.Unit], t: Str) -> Bool {
+    let w = find_decl(units, t)
+    if w.unit < 0 || w.unit >= len(units) {
+        return false
+    }
+    let d = parse.node(units[w.unit].p, w.node)
+    return d.kind == "struct" && parse.looks_inside(d)
+}
+
+// Adds `0 <= result` to what the hash d of an `opaque struct` ensures: where
+// its fields are not seen, that does not follow from its definition.
+fn promise_hash(inout g: Gen2, d: Int) {
+    let z = int_n(&g, 0)
+    let r = var_n(&g, "result")
+    let e = nd(&g, "bin", "<=", [z, r])
+    if 0 <= d && d < len(g.nodes) && len(g.nodes[d].kids) == 6 {
+        let same = g.nodes[d].kids[3]
+        if 0 <= same && same < len(g.nodes) {
+            g.nodes[same].kids = push(g.nodes[same].kids, e)
+        }
+    }
+}
+
+// The function that shows or compares the values of h.ty in code, when the type
+// names one (`Show(text)`, `Eq(same)`), or "".
+fn done_by(units: [load.Unit], h: Helper) -> Str {
+    if h.kind != "showc" && h.kind != "eqc" {
+        return ""
+    }
+    let w = find_decl(units, h.ty)
+    if w.unit < 0 || w.unit >= len(units) {
+        return ""
+    }
+    let d = parse.node(units[w.unit].p, w.node)
+    if d.kind != "struct" && d.kind != "enum" {
+        return ""
+    }
+    if h.kind == "showc" {
+        return if parse.done_by(d.aux, "Show") == "" { "" } else { h.ty + "$show" }
+    }
+    return if parse.done_by(d.aux, "Eq") == "" { "" } else { h.ty + "$same" }
 }
 
 fn add_eqcs(ts: [Str], inout need: [Str]) {
@@ -958,8 +1017,10 @@ fn add_eqcs(ts: [Str], inout need: [Str]) {
 
 // Comparisons of every kind: helpers of base types become operators, then
 // the code helpers and orders are added, then the spec equalities.
+// Recursion through a function that a type names is an error.
 fn gen_cmps(inout units: [load.Unit], inout ds: [load.Diag]) {
     lower_prims(&units)
     gen_helpers(&units)
     gen_eqs(&units, &ds)
+    named_cycles(units, &ds)
 }

@@ -47,10 +47,12 @@ compares with `compare`.
 ### `BigInt`
 
 ```kei
-pub opaque struct BigInt { .. }
+pub opaque struct BigInt: Eq(equal) + Show(format) + Json(format, of_text) { .. }
 ```
 
 A whole number of any size. One of at most 18 digits needs no array.
+`to_str` gives its digits, and in JSON it is a string of them: many programs
+round a JSON number of more than 15.
 
 ### `Division`
 

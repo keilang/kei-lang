@@ -10,10 +10,13 @@
 // `div_rem` cuts toward zero, like `/` and `%` on `Int`.
 
 import "std/arrays"
+import "std/json"
 import "std/strconv"
 
 // A whole number of any size. One of at most 18 digits needs no array.
-pub opaque struct BigInt {
+// `to_str` gives its digits, and in JSON it is a string of them: many programs
+// round a JSON number of more than 15.
+pub opaque struct BigInt: Eq(equal) + Show(format) + Json(format, of_text) {
     // the number, or 0 if it is longer
     short: Int,
     // the longer number, or 0
@@ -676,6 +679,12 @@ pub fn compare(a: BigInt, b: BigInt) -> Int
         equal_long(a.long, b.long)
     }
     return c
+}
+
+fn equal(a: BigInt, b: BigInt) -> Bool
+    ensures result == (a == b)
+{
+    return compare(a, b) == 0
 }
 
 lemma fn equal_long(a: Long, b: Long)
@@ -1589,6 +1598,10 @@ pub fn parse(s: Str) -> Result<BigInt, strconv.ParseError>
     }
     let x = from_digits(s, lo, len(s))
     return Ok(if lo == 1 { neg(x) } else { x })
+}
+
+fn of_text(s: Str) -> Option<BigInt> {
+    return match parse(s) { Ok(x) => Some(x), Err(_) => None }
 }
 
 // x as an `Int`, or `None` if it does not fit in 64 bits.

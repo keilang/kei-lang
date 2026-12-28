@@ -1,0 +1,10 @@
+import "std/json"
+import "example.com/l26/mail"
+
+fn main(io: Io) {
+    let m = mail.sealed(1)
+    println(io, to_str(m))
+    println(io, to_str(m == m))
+    println(io, to_str(json.encode(m) is Ok))
+    println(io, to_str(Some(m) == None))
+}

@@ -886,6 +886,9 @@ fn counterexample(g: G, vc: Vc, name: Str, kind: Str, contradicts: Bool, vals: S
     if hint == "" && !is_ex {
         hint = definition_hint(kind, vc.kind)
     }
+    if hint == "" {
+        hint = named_hint(name, vc.kind)
+    }
     let vs = parse_values(vals)
     let sv = shown_vars(g, vc)
     var shows = ""
@@ -1093,6 +1096,20 @@ fn definition_hint(kind: Str, what: Str) -> Str {
     }
     if (kind == "spec" || kind == "opaque") && starts(what, "value of `") {
         return "the definition of a `spec fn` has to give a value of its result type " + all + "limit a parameter with a type (such as `type Nat = Int where self >= 0`), correct the definition, or return the type without the `where` and prove what holds in a `lemma fn`"
+    }
+    return ""
+}
+
+// The hint for the obligation `what` of the function that calls the one that a
+// type names for a constraint, as in `Show(text)`; "" for another function.
+fn named_hint(name: Str, what: Str) -> Str {
+    let end = len(name) - 5
+    if end > 0 && substr(name, end, len(name)) == "$same" && starts(what, "postcondition") {
+        let t = short_name(substr(name, 0, end))
+        return "the function that `" + t + "` names in `Eq(..)` computes `==`, so it has to say so in its contract: `ensures result == (a == b)`"
+    }
+    if contains(name, "$") && starts(what, "precondition") {
+        return "a function that a type names for a constraint is called with every value of the type: say what it needs in the `where` of the type"
     }
     return ""
 }

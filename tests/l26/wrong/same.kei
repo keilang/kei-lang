@@ -1,0 +1,33 @@
+// `==` in code is `==` in contracts, whatever function computes it.
+
+struct Pair: Eq(first) { n: Int, m: Int }
+
+fn first(a: Pair, b: Pair) -> Bool {
+    return a.n == b.n
+}
+
+struct Other: Eq(other) { n: Int }
+
+fn other(a: Other, b: Other) -> Bool {
+    return false
+}
+
+struct Right: Eq(right) { n: Int, m: Int }
+
+fn right(a: Right, b: Right) -> Bool {
+    return a.m == b.m && a.n == b.n
+}
+
+struct Need: Show(need) { n: Int }
+
+fn need(a: Need) -> Str
+    requires a.n > 0
+{
+    return "n"
+}
+
+fn main(io: Io) {
+    let p = Pair { n: 1, m: 2 }
+    let r = Right { n: 1, m: 2 }
+    println(io, to_str(p == p with { m = 3 }) + to_str(Other { n: 1 } == Other { n: 1 }) + to_str(r == r) + to_str(Need { n: 0 }))
+}

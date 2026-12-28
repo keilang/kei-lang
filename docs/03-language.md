@@ -239,7 +239,7 @@ pub fn step(inout c: Counter)
 - ほかのパッケージがフィールドを読む・変える、フィールドから値を作ると K0245 です。契約の中でも同じです。
 - 作ったパッケージの中でも、`pub` な関数の契約と、ほかの型の `where` には、フィールドを書けません（K0245）。`count` のように、公開の `spec fn` か、本体が 1 つの `return` の関数で書きます。
 - ほかのパッケージの証明は、契約に書いてあることだけを使います。`count` の本体が `c.n` を返すことも、`where` の中身も使いません。中身を作り替えても契約が同じなら、使う側のコードも証明もそのまま通ります。`where` は、受け取った値を渡すだけなら証明する必要がありません。
-- `Eq`・`Hash`・`Ord`・`Show`・`Json` は持てません（K0238）。`==` は契約の中でだけ使えます。反例には `box.Box { .. }` のように出ます。
+- `Eq`・`Hash`・`Show`・`Json` は、宣言したときだけ持ちます（`pub opaque struct Email: Eq + Show(text) { .. }`）。`Ord` は持てません。宣言しなければ、`==` は契約の中でだけ使えます。反例には `box.Box { .. }` のように出ます。
 - 中身を使う `opaque spec fn` を `reveal` できるのも、作ったパッケージだけです。その関数から言えることは、`lemma fn` にして公開します。
 - `std` のマップ、接続、証明書などの型は `opaque struct` です（[ADR 0181](adr/0181-opaque-struct.md)）。
 
@@ -313,7 +313,7 @@ struct Version: Ord { major: Int, minor: Int }
 let v = larger(Version { major: 1, minor: 2 }, Version { major: 1, minor: 10 })   // minor が 10 の方
 ```
 
-- 制約はユーザーが実装するものではなく、型の構造から決まります。`Int`・`F64`・`Bool`（`false < true`）・`Str`（バイト列の辞書順）・`U64`（符号なし）とその篩型は `Eq` と `Ord` を満たし、`F64` を除いて `Hash` も満たします（`F64` は、等しい値でもビット列が違うことがあるため除きます）。
+- 制約は、型の構造から決まります（関数を指定する書き方は、次の節にあります）。`Int`・`F64`・`Bool`（`false < true`）・`Str`（バイト列の辞書順）・`U64`（符号なし）とその篩型は `Eq` と `Ord` を満たし、`F64` を除いて `Hash` も満たします（`F64` は、等しい値でもビット列が違うことがあるため除きます）。
 - 構造体・列挙型は、部品がすべて `Eq` なら `Eq`、すべて `Hash` なら `Hash` です。どちらも宣言しません。`Ord` は `struct Version: Ord { .. }` のように宣言したときだけ持ち、フィールドの宣言順の辞書式順序（列挙型はバリアントの宣言順、次にペイロード）になります。部品が `Ord` でなければ宣言の誤りです（K0239）。
 - `Option<T>` は `Ord` を宣言しています。`None` が先で、`Some` は中身の順に並びます。
 - `Show` も `Ord` と同じく、`struct Point: Show { .. }` のように宣言したときだけ持ちます（秘密を持つ型が、うっかりログに出ないようにするためです）。基本型とその篩型は宣言なしで持ちます。`Show` を持たない部品があれば宣言の誤りです（K0239）。`Option` と `Result` は宣言済みで、中身が `Show` なら持ちます。
@@ -323,6 +323,27 @@ let v = larger(Version { major: 1, minor: 2 }, Version { major: 1, minor: 10 }) 
 - 配列・関数値・再帰型は、`Json` のほかはどれも持ちません（関数値と再帰型は `Json` も持ちません）。
 - 制約のない型パラメータを比べると K0237、制約を満たさない型を渡すと K0238 になります。メッセージは、宣言する `Ord` か `arrays.sort_by_key` のような代わりを示します。
 - 比較はインスタンスごとに通常の関数になり、検証器はその定義で証明します。`std/arrays` の `sort` と `sort_by_key` は、結果が整列済みで元の配列の並べ替えであることをインスタンスごとに証明します（[ADR 0052](adr/0052-built-in-constraints-eq-ord.md)、`Hash` は [ADR 0062](adr/0062-hash-and-generic-maps.md)、`Show` は [ADR 0063](adr/0063-show.md)）。
+
+### 表示や比較を自分の関数で決める
+
+部品をそのまま並べたくないときは、型の宣言で、同じパッケージの関数を指定します（[ADR 0193](adr/0193-functions-for-constraints.md)）。
+
+```kei fragment
+pub opaque struct Email: Eq + Hash + Show(text) + Json(text, read) { name: Str, host: Str }
+
+pub fn text(e: Email) -> Str {
+    return e.name + "@" + e.host
+}
+
+pub fn read(s: Str) -> Option<Email> { .. }
+```
+
+- `Show(text)` は、`to_str(e)` を `text(e)` の結果にします。`Email` をフィールドに持つ型の `to_str` でも同じです。契約で使うときは、`to_str(e)` ではなく `text(e)` と書きます。
+- `Json(write, read)` は、`write(x)` の値を JSON に書き、読むときは `read` に渡します。`write` が返す型は、`Json` を持つものなら何でもかまいません。`read` が `None` を返せば、`json.decode` は `Err` になります。
+- `Eq(same)` は、コードの中の `==` を `same(a, b)` にします。部品に配列があって `Eq` を持たない型に使います。`same` が契約の `==` と同じ答えを返すことが証明できなければ、エラーです。同じ値を違うと言う関数や、違う値を同じと言う関数は使えません。
+- `opaque struct` は、`Eq`・`Hash`・`Show`・`Json` を、宣言したときだけ持ちます。関数を指定しなければ、部品から決まります。
+- `Ord` と `Hash` には、関数を指定できません。型パラメータのある型も、関数を指定できません。
+- 指定した関数が、`to_str` や `==` を通って自分を呼ぶとエラーです（K0215）。
 
 ### JSON との変換
 
