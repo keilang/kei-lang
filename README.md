@@ -301,33 +301,36 @@ Kei を順を追って学ぶには、証明と実行を CI で確かめている
 <!-- spec-strength:begin -->
 | package | functions | 1.0 | 0.75-0.99 | 0.5-0.74 | 0-0.49 | undecided | no mutants |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `std/arrays` | 3 | 2 | 0 | 0 | 0 | 0 | 1 |
+| `std/arrays` | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `std/cli` | 36 | 2 | 0 | 0 | 0 | 0 | 34 |
 | `std/encoding` | 28 | 8 | 3 | 1 | 3 | 0 | 13 |
 | `std/fmt` | 4 | 0 | 1 | 1 | 0 | 0 | 2 |
 | `std/hashmap` | 5 | 4 | 0 | 0 | 0 | 0 | 1 |
-| `std/http` | 154 | 8 | 5 | 5 | 45 | 0 | 91 |
-| `std/intmap` | 27 | 6 | 1 | 2 | 6 | 3 | 9 |
-| `std/json` | 39 | 2 | 1 | 0 | 12 | 0 | 24 |
-| `std/math` | 6 | 1 | 0 | 1 | 4 | 0 | 0 |
+| `std/http` | 156 | 8 | 4 | 6 | 46 | 0 | 92 |
+| `std/intmap` | 30 | 6 | 2 | 1 | 7 | 3 | 11 |
+| `std/json` | 73 | 2 | 1 | 1 | 12 | 0 | 57 |
+| `std/log` | 25 | 0 | 0 | 0 | 1 | 0 | 24 |
+| `std/math` | 13 | 2 | 1 | 3 | 4 | 0 | 3 |
 | `std/path` | 18 | 7 | 3 | 1 | 1 | 0 | 6 |
-| `std/strconv` | 10 | 1 | 0 | 2 | 1 | 0 | 6 |
-| `std/strings` | 25 | 11 | 1 | 2 | 0 | 4 | 7 |
-| `std/strmap` | 30 | 6 | 0 | 1 | 7 | 4 | 12 |
-| `std/tls` | 112 | 4 | 3 | 5 | 46 | 0 | 54 |
-| `std/x509` | 48 | 1 | 0 | 4 | 4 | 0 | 39 |
-| `compiler/check` | 253 | 1 | 4 | 5 | 5 | 0 | 238 |
-| `compiler/cli` | 1048 | 1 | 5 | 20 | 58 | 0 | 964 |
-| `compiler/doc` | 46 | 0 | 1 | 0 | 1 | 0 | 44 |
+| `std/strconv` | 22 | 2 | 1 | 3 | 3 | 0 | 13 |
+| `std/strings` | 25 | 12 | 1 | 2 | 0 | 3 | 7 |
+| `std/strmap` | 33 | 6 | 0 | 1 | 7 | 5 | 14 |
+| `std/tls` | 113 | 5 | 3 | 3 | 46 | 1 | 55 |
+| `std/x509` | 53 | 1 | 0 | 4 | 4 | 0 | 44 |
+| `compiler/check` | 320 | 0 | 2 | 3 | 5 | 1 | 309 |
+| `compiler/cli` | 1210 | 1 | 5 | 18 | 70 | 0 | 1116 |
+| `compiler/decls` | 33 | 2 | 2 | 2 | 5 | 3 | 19 |
+| `compiler/doc` | 50 | 0 | 1 | 0 | 1 | 0 | 48 |
 | `compiler/fmt` | 22 | 0 | 0 | 1 | 6 | 0 | 15 |
-| `compiler/gen` | 255 | 0 | 4 | 3 | 12 | 0 | 236 |
-| `compiler/lex` | 19 | 1 | 0 | 2 | 7 | 0 | 9 |
-| `compiler/load` | 56 | 0 | 1 | 4 | 3 | 0 | 48 |
+| `compiler/gen` | 361 | 1 | 1 | 5 | 26 | 0 | 328 |
+| `compiler/lex` | 19 | 1 | 0 | 1 | 8 | 0 | 9 |
+| `compiler/load` | 65 | 0 | 1 | 3 | 4 | 0 | 57 |
 | `compiler/migrate` | 18 | 0 | 0 | 1 | 0 | 0 | 17 |
-| `compiler/mono` | 169 | 0 | 3 | 3 | 11 | 0 | 152 |
-| `compiler/parse` | 127 | 8 | 3 | 17 | 55 | 0 | 44 |
-| `compiler/verify` | 408 | 1 | 1 | 8 | 16 | 0 | 382 |
-| `compiler/testrun` | 19 | 0 | 0 | 1 | 1 | 0 | 17 |
-| all | 2949 | 73 | 40 | 90 | 304 | 11 | 2431 |
+| `compiler/mono` | 228 | 0 | 2 | 4 | 24 | 0 | 198 |
+| `compiler/parse` | 159 | 8 | 1 | 23 | 65 | 0 | 62 |
+| `compiler/verify` | 651 | 3 | 2 | 9 | 25 | 0 | 612 |
+| `compiler/testrun` | 35 | 0 | 1 | 5 | 4 | 0 | 25 |
+| all | 3805 | 81 | 38 | 102 | 377 | 16 | 3191 |
 <!-- spec-strength:end -->
 
 ## Web サーバー
