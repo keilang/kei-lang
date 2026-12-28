@@ -522,6 +522,7 @@ The detailed plan (tracks, dependencies and completion criteria, in Japanese) is
 - [x] **L25** `return` and `?` in the branches of a `match` that gives a value (`let v = match r { Ok(v) => v, Err(_) => return 0 }`)
 - [x] **S22** Integers of any size in `std/bigint` (arithmetic, powers, comparison and text, proved equal to the same computation on mathematical integers)
 - [x] **S23** Decimal arithmetic in `std/decimal` (no digits lost, rounding always written out; [ADR 0190](docs/adr/0190-decimal-numbers.md))
+- [x] **V36** A function that looks inside an `opaque struct` is always proved again when its body changes (a remembered proof could be reused)
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D18** a forgotten `import` is named in the error and `kei fix` adds it; a call written as a method, `xs.len()`, becomes `len(xs)`

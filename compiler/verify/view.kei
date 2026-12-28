@@ -19,8 +19,8 @@ import "github.com/keilang/kei-lang/compiler/load"
 import "github.com/keilang/kei-lang/compiler/mono"
 import "github.com/keilang/kei-lang/compiler/parse"
 
-// The program as it is seen where the structs of the packages `closed`,
-// joined with tabs, are opaque.
+// The program as it is seen where the structs of the packages `closed`
+// (joined_tabs) are opaque.
 struct View { closed: Str, prog: Prog }
 
 // The type of `$inside`.
@@ -152,10 +152,12 @@ fn seen_in(inout views: [View], prog: Prog, fi: Int) -> Prog {
     return v
 }
 
+// A tab after each: the package that `kei` is run on has the name "", and to
+// be closed to it alone is not to be closed to none.
 fn joined_tabs(xs: [Str]) -> Str {
     var o = ""
-    for i in 0..len(xs) {
-        o = if i == 0 { xs[i] } else { o + "\t" + xs[i] }
+    for x in xs {
+        o = o + x + "\t"
     }
     return o
 }
