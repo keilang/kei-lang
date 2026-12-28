@@ -1,0 +1,153 @@
+// The aggregate `Order`. Its fields are seen in this package only: the rest of
+// the program changes an order with the functions below, so the rules in its
+// `where` hold of every order there is.
+
+import "example.com/shop/money"
+
+pub const MOST_LINES: Int = 100
+pub const MOST_PIECES: Int = 999
+
+// Each has a type of its own, so that one is not taken for the other.
+pub struct OrderId: Show { value: Int }
+pub struct ProductId: Show { value: Int }
+
+pub type Pieces = Int where 1 <= self && self <= MOST_PIECES
+
+pub struct Line { product: ProductId, price: money.Money, pieces: Pieces }
+
+pub enum Status: Show { Draft, Placed, Cancelled }
+
+// What happened to an order.
+pub enum Event: Show { Added(OrderId, ProductId, Pieces), OrderPlaced(OrderId, money.Money), OrderCancelled(OrderId) }
+
+// Why nothing happened.
+pub enum Refusal: Show { NotDraft, NotPlaced, NoLines, TooManyLines, TooExpensive }
+
+pub opaque struct Order { id: OrderId, status: Status, lines: [Line], total: money.Money }
+where len(self.lines) <= MOST_LINES
+    && self.total.yen == price_of(self.lines, len(self.lines))
+    && (self.status is Placed ==> len(self.lines) > 0)
+
+// The price of the first n lines.
+spec fn price_of(lines: [Line], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(lines) { 0 } else { price_of(lines, n - 1) + lines[n - 1].price.yen * lines[n - 1].pieces }
+}
+
+pub fn id(o: Order) -> OrderId {
+    return o.id
+}
+
+pub fn status(o: Order) -> Status {
+    return o.status
+}
+
+pub fn lines(o: Order) -> [Line] {
+    return o.lines
+}
+
+pub fn total(o: Order) -> money.Money {
+    return o.total
+}
+
+pub fn open(id: OrderId) -> Order
+    ensures id(result) == id && status(result) is Draft && len(lines(result)) == 0
+{
+    return Order { id: id, status: Draft, lines: [], total: money.zero() }
+}
+
+pub fn add(inout o: Order, line: Line) -> Result<Event, Refusal>
+    ensures id(o) == id(old(o)) && status(o) == status(old(o))
+    ensures match result {
+        Ok(e) => status(o) is Draft && lines(o) == push(lines(old(o)), line) && e == Added(id(o), line.product, line.pieces),
+        Err(_) => o == old(o),
+    }
+    ensures !(status(old(o)) is Draft) ==> result == Err(NotDraft)
+{
+    if !(o.status is Draft) {
+        return Err(NotDraft)
+    }
+    if len(o.lines) == MOST_LINES {
+        return Err(TooManyLines)
+    }
+    let price = match money.times(line.price, line.pieces) { Some(p) => p, None => return Err(TooExpensive) }
+    let total = match money.add(o.total, price) { Some(t) => t, None => return Err(TooExpensive) }
+    o.lines = push(o.lines, line)
+    o.total = total
+    same_price(old(o).lines, o.lines, len(old(o).lines))
+    return Ok(Added(o.id, line.product, line.pieces))
+}
+
+pub fn place(inout o: Order) -> Result<Event, Refusal>
+    ensures id(o) == id(old(o)) && lines(o) == lines(old(o))
+    ensures match result {
+        Ok(e) => status(old(o)) is Draft && status(o) is Placed && e == OrderPlaced(id(o), total(o)),
+        Err(_) => o == old(o),
+    }
+{
+    if !(o.status is Draft) {
+        return Err(NotDraft)
+    }
+    if len(o.lines) == 0 {
+        return Err(NoLines)
+    }
+    o.status = Placed
+    return Ok(OrderPlaced(o.id, o.total))
+}
+
+pub fn cancel(inout o: Order) -> Result<Event, Refusal>
+    ensures id(o) == id(old(o)) && lines(o) == lines(old(o))
+    ensures match result {
+        Ok(e) => status(old(o)) is Placed && status(o) is Cancelled && e == OrderCancelled(id(o)),
+        Err(_) => o == old(o),
+    }
+{
+    if !(o.status is Placed) {
+        return Err(NotPlaced)
+    }
+    o.status = Cancelled
+    return Ok(OrderCancelled(o.id))
+}
+
+// The order that a store remembers, or None when no such order can be.
+pub fn restore(id: OrderId, status: Status, lines: [Line]) -> Option<Order>
+    ensures match result {
+        Some(o) => id(o) == id && status(o) == status && lines(o) == lines,
+        None => true,
+    }
+{
+    var o = open(id)
+    for i, l in lines
+        invariant id(o) == id && status(o) is Draft
+        invariant len(lines(o)) == i && forall k in 0..i: lines(o)[k] == lines[k]
+    {
+        if add(&o, l) is Err {
+            return None
+        }
+    }
+    if status is Placed && len(lines) == 0 {
+        return None
+    }
+    o.status = status
+    return Some(o)
+}
+
+lemma fn same_price(xs: [Line], ys: [Line], n: Int)
+    requires 0 <= n && n <= len(xs) && n <= len(ys) && forall i in 0..n: xs[i] == ys[i]
+    ensures price_of(xs, n) == price_of(ys, n)
+    decreases n
+{
+    if n > 0 {
+        same_price(xs, ys, n - 1)
+    }
+}
+
+example a_placed_order_takes_no_more_lines {
+    var o = open(OrderId { value: 1 })
+    let tea = Line { product: ProductId { value: 7 }, price: money.Money { yen: 500 }, pieces: 2 }
+    let added = add(&o, tea)
+    let placed = place(&o)
+    let more = add(&o, tea)
+    assert placed is Ok ==> more == Err(NotDraft)
+}

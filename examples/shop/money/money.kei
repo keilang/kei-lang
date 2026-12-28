@@ -1,0 +1,30 @@
+// An amount of yen: never negative, and never too large to count.
+
+pub const MOST: Int = 1000000000000
+
+pub struct Money: Ord + Show { yen: Int } where 0 <= self.yen && self.yen <= MOST
+
+pub fn zero() -> Money {
+    return Money { yen: 0 }
+}
+
+// The sum, or None when it is more than MOST.
+pub fn add(a: Money, b: Money) -> Option<Money>
+    ensures match result { Some(m) => m.yen == a.yen + b.yen, None => a.yen + b.yen > MOST }
+{
+    if a.yen + b.yen > MOST {
+        return None
+    }
+    return Some(Money { yen: a.yen + b.yen })
+}
+
+// The price of n pieces, or None when it is more than MOST.
+pub fn times(a: Money, n: Int) -> Option<Money>
+    requires 0 <= n && n <= 1000
+    ensures match result { Some(m) => m.yen == a.yen * n, None => a.yen * n > MOST }
+{
+    if a.yen * n > MOST {
+        return None
+    }
+    return Some(Money { yen: a.yen * n })
+}

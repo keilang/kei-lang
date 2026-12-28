@@ -1,0 +1,20 @@
+// What a user can do with an order. It decides and does nothing else: what to
+// read before and what to write after is for the caller.
+
+import "example.com/shop/order"
+
+pub enum Command { Add(order.Line), Place, Cancel }
+
+pub struct Done { order: order.Order, event: order.Event }
+
+pub fn decide(o: order.Order, c: Command) -> Result<Done, order.Refusal>
+    ensures match result { Ok(d) => order.id(d.order) == order.id(o), Err(_) => true }
+{
+    var next = o
+    let event = match c {
+        Add(line) => order.add(&next, line)?,
+        Place => order.place(&next)?,
+        Cancel => order.cancel(&next)?,
+    }
+    return Ok(Done { order: next, event: event })
+}
