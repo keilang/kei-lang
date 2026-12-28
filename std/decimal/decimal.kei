@@ -196,8 +196,7 @@ pub lemma fn finer(x: Decimal, m: Int, n: Int)
     regroup(bigint.value(x.coef), ten(m - x.places), ten(n - m), units(x, m), ten(n - x.places))
 }
 
-fn power_of_ten(k: Int) -> bigint.BigInt
-    requires k >= 0
+fn power_of_ten(k: Places) -> bigint.BigInt
     ensures bigint.value(result) == ten(k) && bigint.value(result) >= 1
 {
     reveal ten
@@ -206,7 +205,7 @@ fn power_of_ten(k: Int) -> bigint.BigInt
 }
 
 // x in units of 0.1 to the power n.
-fn count(x: Decimal, n: Int) -> bigint.BigInt
+fn count(x: Decimal, n: Places) -> bigint.BigInt
     requires scale(x) <= n
     ensures bigint.value(result) == units(x, n)
 {

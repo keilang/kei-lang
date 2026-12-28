@@ -3959,6 +3959,11 @@ fn function(inout g: Cg, fi: Int) {
     let sc = param_scope(f)
     if f.kind == "spec" {
         g.out = g.out + ret + " k_" + f.name + "(" + params + ") {\n"
+        if ret == "int64_t" || ret == "bool" {
+            // once a number did not fit, the check says nothing whatever
+            // follows: a definition that recurses need not go on
+            line(&g, 1, "if (KEI_SPEC_LOST) return 0;")
+        }
         push_scope(&g, sc)
         let body = nd(g, f.body)
         let rs = nd(g, kid(body, 0))
@@ -4953,10 +4958,11 @@ fn library_decl(g: Cg, f: FDecl) -> Str {
     return cty(g.prog, f.ret) + " kei_x_" + extern_name(f.name) + "(" + params + ");\n"
 }
 
-fn emit_reached(prog: Prog, how: Emit, reach: [Bool]) -> CProgram
-    requires len(reach) == len(prog.fns)
+fn emit_reached(all: Prog, how: Emit, reach: [Bool]) -> CProgram
+    requires len(reach) == len(all.fns)
 {
     let checked = how.checked
+    let prog = if checked { all } else { without_ghosts(all) }
     let prune = how.prune
     let simulate = how.simulate
     let trace = how.trace

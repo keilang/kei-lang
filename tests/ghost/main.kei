@@ -1,0 +1,75 @@
+// Locals that only proofs read are not in the program: nothing keeps a second
+// reference to the array, so its writes stay in place.
+
+struct Shop { stock: [Int], sold: Int }
+
+lemma fn same_front(xs: [Int], ys: [Int], n: Int)
+    requires 0 <= n && n <= len(xs) && n <= len(ys) && forall i in 0..n: xs[i] == ys[i]
+    ensures forall i in 0..n: xs[i] == ys[i]
+{
+}
+
+// `before` is read by a lemma, `first` by an `assert`, `room` and `start` by
+// invariants.
+fn fill(inout xs: [Int], v: Int)
+    ensures len(xs) == len(old(xs)) && forall i in 0..len(xs): xs[i] == v
+{
+    let start = xs
+    let room = len(xs)
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs) && len(xs) == len(start) && room == len(start)
+        invariant forall k in 0..i: xs[k] == v
+        decreases room - i
+    {
+        let before = xs
+        let first = before[i]
+        xs[i] = v
+        same_front(before, xs, i)
+        assert before[i] == first
+        i = i + 1
+    }
+}
+
+// `shelf` is read by the local `copy`, which only the `assert` reads.
+fn sell(inout s: Shop, i: Int)
+    requires 0 <= i && i < len(s.stock) && s.stock[i] > 0 && s.sold < 1000000
+    ensures s.stock == old(s).stock with { [i] = old(s).stock[i] - 1 } && s.sold == old(s).sold + 1
+{
+    let shelf = s.stock
+    let copy = shelf
+    s.stock[i] = s.stock[i] - 1
+    s.sold = s.sold + 1
+    assert len(copy) == len(s.stock)
+}
+
+// The program reads these: they stay, and keep the values from before.
+fn swap_ends(inout xs: [Int]) -> [Int]
+    requires len(xs) > 0
+    ensures result == old(xs) && len(xs) == len(old(xs))
+{
+    let whole = xs
+    let last = xs[len(xs) - 1]
+    let at = whole
+    xs[len(xs) - 1] = xs[0]
+    xs[0] = last
+    assert at[0] == whole[0]
+    return whole
+}
+
+fn main(io: Io) {
+    var xs = [1, 2, 3]
+    let kept = swap_ends(&xs)
+    println(io, xs)
+    println(io, kept)
+    fill(&xs, 7)
+    println(io, xs)
+    println(io, kept)
+    var s = Shop { stock: [4, 5], sold: 0 }
+    let opened = s
+    if s.stock[1] > 0 && s.sold < 1000000 {
+        sell(&s, 1)
+    }
+    println(io, s.stock)
+    println(io, opened.stock)
+}

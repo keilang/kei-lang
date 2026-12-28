@@ -1,0 +1,4 @@
+[
+  {"name": "a local that only proofs read is not in the program", "sh": "$KEI build tests/ghost/main.kei --strict --emit-c -o $T/g >/dev/null || exit 1\n$T/g\nfor n in before first start shelf copy at whole opened; do\n    grep -q \" v_$n = \" $T/g.c && echo $n\ndone\ntrue", "exit": 0, "stdout": "[3, 2, 1]\n[1, 2, 3]\n[7, 7, 7]\n[1, 2, 3]\n[4, 4]\n[4, 5]\nwhole\nopened\n"},
+  {"name": "it is there when the proofs run", "args": ["run", "tests/ghost/main.kei", "--no-verify"], "exit": 0, "stdout": "[3, 2, 1]\n[1, 2, 3]\n[7, 7, 7]\n[1, 2, 3]\n[4, 4]\n[4, 5]\n"}
+]

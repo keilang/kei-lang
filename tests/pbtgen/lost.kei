@@ -1,0 +1,15 @@
+// A contract whose value stops fitting in 64 bits long before all of it is
+// computed: the check says nothing then, and must not go on.
+
+spec fn doubled(n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 9000000000000000000 } else { doubled(n - 1) + doubled(n - 1) }
+}
+
+fn half(n: Int) -> Int
+    requires 0 <= n && n <= 60
+    ensures result <= doubled(n)
+{
+    return n / 2
+}
