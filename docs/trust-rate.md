@@ -2,27 +2,29 @@
 
 Generated weekly by `tools/trust_rate.py`. See [ADR 0096](adr/0096-trust-rate.md).
 
-Excluded 24 of 163 merged PRs because they lacked a matching CI review.
+Excluded 24 of 269 merged PRs because they lacked a matching CI review.
 Each remaining PR contributes its latest GitHub Actions review. Eligibility measures
 whether the change could skip human review, regardless of who approved it.
 
 | Merged PRs with a CI review | Trust eligible |
 |---|---:|
-| Recorded (review-level) | 0/1 (0.0%) |
+| Recorded (review-level) | 2/107 (1.9%) |
 | Estimated (no review-level) | 26/138 (18.8%) |
 
 | Blocker (PRs, may overlap) | Recorded level | Estimated level |
 |---|---:|---:|
-| `contract_added` | 0 | 91 |
-| `behavior_open` | 1 | 47 |
-| `helper_open` | 0 | 43 |
-| `read_item` | 0 | 37 |
-| `extern` | 1 | 31 |
-| `io_changed` | 0 | 25 |
-| `contract_changed` | 0 | 17 |
-| `trusted_base` | 1 | 4 |
-| `ci` | 1 | 2 |
-| `unproved_obligation` | 0 | 1 |
+| `contract_added` | 80 | 91 |
+| `helper_open` | 84 | 43 |
+| `uncovered_file` | 100 | 0 |
+| `behavior_open` | 50 | 47 |
+| `read_item` | 24 | 37 |
+| `trusted_base` | 57 | 4 |
+| `io_changed` | 34 | 25 |
+| `unproved_obligation` | 53 | 1 |
+| `contract_changed` | 34 | 17 |
+| `extern` | 12 | 31 |
+| `ci` | 27 | 2 |
+| `capability_added` | 1 | 0 |
 
 Recorded rates use the CI review level. Older reviews count as eligible only if
 both `needs-approval` and the Read these section are absent. This can overestimate
@@ -37,8 +39,114 @@ item titles and level explanations. `read_item` covers other items to read.
 
 | PR | Level | Blockers |
 |---:|---|---|
+| [#270](https://github.com/keilang/kei-lang/pull/270) | normal | `behavior_open`, `contract_added`, `helper_open`, `io_changed`, `read_item`, `uncovered_file` |
+| [#269](https://github.com/keilang/kei-lang/pull/269) | normal | `behavior_open`, `ci`, `contract_added`, `contract_changed`, `helper_open`, `read_item`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#268](https://github.com/keilang/kei-lang/pull/268) | normal | `contract_added`, `read_item`, `uncovered_file` |
+| [#267](https://github.com/keilang/kei-lang/pull/267) | normal | `behavior_open`, `contract_added`, `contract_changed`, `helper_open` |
+| [#266](https://github.com/keilang/kei-lang/pull/266) | normal | `behavior_open`, `contract_added`, `helper_open`, `read_item`, `uncovered_file` |
+| [#265](https://github.com/keilang/kei-lang/pull/265) | normal | `contract_added`, `helper_open`, `uncovered_file` |
+| [#264](https://github.com/keilang/kei-lang/pull/264) | normal | `behavior_open`, `ci`, `contract_added`, `contract_changed`, `helper_open`, `io_changed`, `read_item`, `uncovered_file` |
+| [#263](https://github.com/keilang/kei-lang/pull/263) | normal | `contract_added`, `helper_open`, `read_item`, `trusted_base`, `uncovered_file` |
+| [#262](https://github.com/keilang/kei-lang/pull/262) | normal | `contract_added`, `helper_open`, `uncovered_file` |
+| [#261](https://github.com/keilang/kei-lang/pull/261) | normal | `contract_added`, `helper_open`, `uncovered_file` |
+| [#260](https://github.com/keilang/kei-lang/pull/260) | normal | `contract_added`, `helper_open`, `uncovered_file` |
+| [#259](https://github.com/keilang/kei-lang/pull/259) | normal | `uncovered_file` |
+| [#258](https://github.com/keilang/kei-lang/pull/258) | normal | `behavior_open`, `contract_added`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#257](https://github.com/keilang/kei-lang/pull/257) | normal | `contract_added`, `uncovered_file` |
+| [#256](https://github.com/keilang/kei-lang/pull/256) | normal | `behavior_open`, `contract_added`, `helper_open`, `io_changed`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#255](https://github.com/keilang/kei-lang/pull/255) | normal | `contract_added`, `read_item`, `uncovered_file` |
+| [#254](https://github.com/keilang/kei-lang/pull/254) | normal | `uncovered_file` |
+| [#253](https://github.com/keilang/kei-lang/pull/253) | normal | `contract_added`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#252](https://github.com/keilang/kei-lang/pull/252) | normal | `behavior_open`, `helper_open`, `uncovered_file` |
+| [#251](https://github.com/keilang/kei-lang/pull/251) | normal | `io_changed`, `uncovered_file` |
+| [#250](https://github.com/keilang/kei-lang/pull/250) | normal | `uncovered_file` |
+| [#249](https://github.com/keilang/kei-lang/pull/249) | normal | `behavior_open`, `contract_added`, `helper_open`, `uncovered_file` |
+| [#248](https://github.com/keilang/kei-lang/pull/248) | normal | `contract_added`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#247](https://github.com/keilang/kei-lang/pull/247) | normal | `behavior_open`, `ci`, `contract_added`, `contract_changed`, `extern`, `helper_open`, `io_changed`, `read_item`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#246](https://github.com/keilang/kei-lang/pull/246) | normal | `extern`, `helper_open`, `io_changed`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#245](https://github.com/keilang/kei-lang/pull/245) | normal | `uncovered_file` |
+| [#244](https://github.com/keilang/kei-lang/pull/244) | normal | `helper_open`, `uncovered_file` |
+| [#243](https://github.com/keilang/kei-lang/pull/243) | normal | `behavior_open`, `helper_open`, `trusted_base` |
+| [#242](https://github.com/keilang/kei-lang/pull/242) | normal | `uncovered_file` |
+| [#241](https://github.com/keilang/kei-lang/pull/241) | normal | `helper_open`, `uncovered_file` |
+| [#240](https://github.com/keilang/kei-lang/pull/240) | normal | `contract_added`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#239](https://github.com/keilang/kei-lang/pull/239) | normal | `contract_added`, `extern`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#238](https://github.com/keilang/kei-lang/pull/238) | normal | `behavior_open`, `contract_added`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#237](https://github.com/keilang/kei-lang/pull/237) | normal | `behavior_open`, `contract_added`, `contract_changed`, `extern`, `helper_open`, `io_changed`, `read_item`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#236](https://github.com/keilang/kei-lang/pull/236) | normal | `contract_added`, `helper_open`, `io_changed`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#235](https://github.com/keilang/kei-lang/pull/235) | normal | `behavior_open`, `contract_added`, `helper_open`, `read_item`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#234](https://github.com/keilang/kei-lang/pull/234) | normal | `contract_added`, `helper_open`, `io_changed`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#233](https://github.com/keilang/kei-lang/pull/233) | normal | `behavior_open`, `ci`, `contract_added`, `contract_changed`, `extern`, `helper_open`, `io_changed`, `read_item`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#232](https://github.com/keilang/kei-lang/pull/232) | normal | `contract_added`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#231](https://github.com/keilang/kei-lang/pull/231) | normal | `behavior_open`, `contract_added`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#230](https://github.com/keilang/kei-lang/pull/230) | normal | `behavior_open`, `contract_added`, `contract_changed`, `extern`, `helper_open`, `read_item`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#229](https://github.com/keilang/kei-lang/pull/229) | normal | `behavior_open`, `contract_added`, `helper_open`, `uncovered_file`, `unproved_obligation` |
+| [#228](https://github.com/keilang/kei-lang/pull/228) | normal | `behavior_open`, `contract_added`, `contract_changed`, `helper_open`, `io_changed`, `trusted_base`, `uncovered_file` |
+| [#227](https://github.com/keilang/kei-lang/pull/227) | normal | `behavior_open`, `contract_added`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#226](https://github.com/keilang/kei-lang/pull/226) | normal | `io_changed` |
+| [#225](https://github.com/keilang/kei-lang/pull/225) | normal | `behavior_open`, `contract_added`, `contract_changed`, `helper_open`, `read_item`, `uncovered_file` |
+| [#224](https://github.com/keilang/kei-lang/pull/224) | normal | `behavior_open`, `contract_added`, `contract_changed`, `helper_open`, `io_changed`, `uncovered_file`, `unproved_obligation` |
+| [#223](https://github.com/keilang/kei-lang/pull/223) | normal | `contract_added`, `helper_open`, `uncovered_file` |
+| [#222](https://github.com/keilang/kei-lang/pull/222) | normal | `behavior_open`, `contract_added`, `contract_changed`, `helper_open`, `uncovered_file` |
+| [#221](https://github.com/keilang/kei-lang/pull/221) | normal | `contract_added`, `helper_open`, `io_changed`, `uncovered_file`, `unproved_obligation` |
+| [#220](https://github.com/keilang/kei-lang/pull/220) | normal | `contract_added`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#219](https://github.com/keilang/kei-lang/pull/219) | normal | `uncovered_file` |
+| [#218](https://github.com/keilang/kei-lang/pull/218) | normal | `uncovered_file` |
+| [#217](https://github.com/keilang/kei-lang/pull/217) | normal | `uncovered_file` |
+| [#216](https://github.com/keilang/kei-lang/pull/216) | normal | `contract_added`, `helper_open`, `trusted_base`, `uncovered_file` |
+| [#215](https://github.com/keilang/kei-lang/pull/215) | normal | `behavior_open`, `ci`, `contract_added`, `contract_changed`, `helper_open`, `io_changed`, `trusted_base`, `uncovered_file` |
+| [#214](https://github.com/keilang/kei-lang/pull/214) | normal | `capability_added`, `contract_added`, `contract_changed`, `helper_open`, `io_changed`, `read_item`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#213](https://github.com/keilang/kei-lang/pull/213) | normal | `ci`, `contract_added`, `extern`, `helper_open`, `read_item`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#212](https://github.com/keilang/kei-lang/pull/212) | normal | `behavior_open`, `ci`, `contract_added`, `contract_changed`, `helper_open`, `uncovered_file`, `unproved_obligation` |
+| [#211](https://github.com/keilang/kei-lang/pull/211) | trust | — |
+| [#210](https://github.com/keilang/kei-lang/pull/210) | trust | — |
+| [#209](https://github.com/keilang/kei-lang/pull/209) | normal | `behavior_open`, `contract_added`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#208](https://github.com/keilang/kei-lang/pull/208) | normal | `behavior_open`, `contract_added`, `contract_changed`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#207](https://github.com/keilang/kei-lang/pull/207) | normal | `contract_added`, `uncovered_file` |
+| [#206](https://github.com/keilang/kei-lang/pull/206) | normal | `contract_added`, `helper_open`, `read_item`, `trusted_base`, `uncovered_file` |
+| [#205](https://github.com/keilang/kei-lang/pull/205) | normal | `contract_added`, `contract_changed`, `helper_open`, `uncovered_file` |
+| [#204](https://github.com/keilang/kei-lang/pull/204) | normal | `contract_added`, `uncovered_file` |
+| [#203](https://github.com/keilang/kei-lang/pull/203) | normal | `behavior_open`, `contract_added`, `contract_changed`, `helper_open`, `io_changed`, `read_item`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#202](https://github.com/keilang/kei-lang/pull/202) | normal | `behavior_open`, `extern`, `helper_open`, `uncovered_file` |
+| [#201](https://github.com/keilang/kei-lang/pull/201) | normal | `contract_added`, `extern`, `read_item`, `trusted_base`, `uncovered_file` |
+| [#200](https://github.com/keilang/kei-lang/pull/200) | normal | `ci`, `contract_added`, `helper_open`, `uncovered_file`, `unproved_obligation` |
+| [#199](https://github.com/keilang/kei-lang/pull/199) | normal | `ci`, `contract_added`, `helper_open`, `io_changed`, `uncovered_file`, `unproved_obligation` |
+| [#198](https://github.com/keilang/kei-lang/pull/198) | normal | `contract_added`, `contract_changed`, `helper_open`, `uncovered_file`, `unproved_obligation` |
+| [#197](https://github.com/keilang/kei-lang/pull/197) | normal | `behavior_open`, `ci`, `contract_added`, `contract_changed`, `helper_open`, `io_changed`, `read_item`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#196](https://github.com/keilang/kei-lang/pull/196) | normal | `contract_added`, `uncovered_file` |
+| [#195](https://github.com/keilang/kei-lang/pull/195) | normal | `contract_added`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#194](https://github.com/keilang/kei-lang/pull/194) | normal | `behavior_open`, `ci`, `contract_added`, `contract_changed`, `helper_open`, `io_changed`, `read_item`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#193](https://github.com/keilang/kei-lang/pull/193) | normal | `behavior_open`, `contract_added`, `contract_changed`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#192](https://github.com/keilang/kei-lang/pull/192) | normal | `contract_added`, `helper_open`, `io_changed`, `uncovered_file` |
+| [#191](https://github.com/keilang/kei-lang/pull/191) | normal | `behavior_open`, `contract_added`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#190](https://github.com/keilang/kei-lang/pull/190) | normal | `behavior_open`, `ci`, `contract_added`, `contract_changed`, `helper_open`, `io_changed`, `trusted_base`, `uncovered_file` |
+| [#189](https://github.com/keilang/kei-lang/pull/189) | normal | `ci`, `uncovered_file` |
+| [#188](https://github.com/keilang/kei-lang/pull/188) | normal | `contract_added`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#187](https://github.com/keilang/kei-lang/pull/187) | normal | `behavior_open`, `contract_added`, `contract_changed`, `helper_open`, `io_changed`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#186](https://github.com/keilang/kei-lang/pull/186) | normal | `behavior_open`, `contract_added`, `contract_changed`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#185](https://github.com/keilang/kei-lang/pull/185) | normal | `behavior_open`, `ci`, `contract_added`, `contract_changed`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#184](https://github.com/keilang/kei-lang/pull/184) | normal | `contract_added`, `contract_changed`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#183](https://github.com/keilang/kei-lang/pull/183) | normal | `contract_added`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#182](https://github.com/keilang/kei-lang/pull/182) | normal | `behavior_open`, `contract_added`, `contract_changed`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#181](https://github.com/keilang/kei-lang/pull/181) | normal | `contract_added`, `helper_open`, `read_item`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#180](https://github.com/keilang/kei-lang/pull/180) | normal | `ci`, `uncovered_file` |
+| [#179](https://github.com/keilang/kei-lang/pull/179) | normal | `behavior_open`, `ci`, `contract_added`, `helper_open`, `io_changed`, `read_item`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#178](https://github.com/keilang/kei-lang/pull/178) | normal | `behavior_open`, `contract_added`, `contract_changed`, `helper_open`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#177](https://github.com/keilang/kei-lang/pull/177) | normal | `uncovered_file` |
+| [#176](https://github.com/keilang/kei-lang/pull/176) | normal | `behavior_open`, `ci`, `contract_added`, `contract_changed`, `helper_open`, `io_changed`, `read_item`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#175](https://github.com/keilang/kei-lang/pull/175) | normal | `behavior_open`, `ci`, `helper_open`, `io_changed`, `uncovered_file` |
+| [#174](https://github.com/keilang/kei-lang/pull/174) | normal | `behavior_open`, `ci`, `contract_added`, `contract_changed`, `helper_open`, `io_changed`, `trusted_base`, `uncovered_file` |
+| [#173](https://github.com/keilang/kei-lang/pull/173) | normal | `behavior_open`, `contract_added`, `contract_changed`, `helper_open`, `io_changed`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#172](https://github.com/keilang/kei-lang/pull/172) | normal | `behavior_open`, `contract_added`, `contract_changed`, `helper_open`, `io_changed`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#171](https://github.com/keilang/kei-lang/pull/171) | normal | `behavior_open`, `ci`, `contract_added`, `contract_changed`, `helper_open`, `io_changed`, `read_item`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#170](https://github.com/keilang/kei-lang/pull/170) | normal | `ci`, `contract_added`, `helper_open`, `io_changed`, `uncovered_file`, `unproved_obligation` |
+| [#169](https://github.com/keilang/kei-lang/pull/169) | normal | `behavior_open`, `ci`, `helper_open`, `uncovered_file` |
+| [#168](https://github.com/keilang/kei-lang/pull/168) | normal | `ci`, `helper_open`, `io_changed`, `uncovered_file` |
+| [#167](https://github.com/keilang/kei-lang/pull/167) | normal | `behavior_open`, `ci`, `contract_added`, `contract_changed`, `helper_open`, `io_changed`, `trusted_base`, `uncovered_file`, `unproved_obligation` |
+| [#166](https://github.com/keilang/kei-lang/pull/166) | normal | `ci`, `extern`, `helper_open`, `trusted_base`, `uncovered_file` |
 | [#165](https://github.com/keilang/kei-lang/pull/165) | normal | `behavior_open`, `ci`, `extern`, `trusted_base` |
 | [#164](https://github.com/keilang/kei-lang/pull/164) | Estimated non-trust | `trusted_base` |
+| [#163](https://github.com/keilang/kei-lang/pull/163) | normal | `behavior_open`, `ci`, `extern`, `helper_open`, `io_changed`, `trusted_base` |
 | [#162](https://github.com/keilang/kei-lang/pull/162) | Estimated non-trust | `behavior_open`, `ci`, `extern`, `trusted_base` |
 | [#161](https://github.com/keilang/kei-lang/pull/161) | Estimated non-trust | `behavior_open`, `contract_added`, `contract_changed`, `extern`, `helper_open`, `read_item`, `trusted_base` |
 | [#160](https://github.com/keilang/kei-lang/pull/160) | Estimated non-trust | `behavior_open`, `ci`, `contract_added`, `extern`, `trusted_base` |

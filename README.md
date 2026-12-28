@@ -561,21 +561,23 @@ Kei は主に AI（Claude）が開発しています。コード・証明・テ�
 <!-- trust-rate:begin -->
 | Merged PRs with a CI review | Trust eligible |
 |---|---:|
-| Recorded (review-level) | 0/1 (0.0%) |
+| Recorded (review-level) | 2/107 (1.9%) |
 | Estimated (no review-level) | 26/138 (18.8%) |
 
 | Blocker (PRs, may overlap) | Recorded level | Estimated level |
 |---|---:|---:|
-| `contract_added` | 0 | 91 |
-| `behavior_open` | 1 | 47 |
-| `helper_open` | 0 | 43 |
-| `read_item` | 0 | 37 |
-| `extern` | 1 | 31 |
-| `io_changed` | 0 | 25 |
-| `contract_changed` | 0 | 17 |
-| `trusted_base` | 1 | 4 |
-| `ci` | 1 | 2 |
-| `unproved_obligation` | 0 | 1 |
+| `contract_added` | 80 | 91 |
+| `helper_open` | 84 | 43 |
+| `uncovered_file` | 100 | 0 |
+| `behavior_open` | 50 | 47 |
+| `read_item` | 24 | 37 |
+| `trusted_base` | 57 | 4 |
+| `io_changed` | 34 | 25 |
+| `unproved_obligation` | 53 | 1 |
+| `contract_changed` | 34 | 17 |
+| `extern` | 12 | 31 |
+| `ci` | 27 | 2 |
+| `capability_added` | 1 | 0 |
 <!-- trust-rate:end -->
 
 ```bash
