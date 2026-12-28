@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用
+採用。`Io` や `inout` を取る関数を渡せないとした点は、[ADR 0195](0195-functions-with-effects-as-arguments.md) で改めた。
 
 ## 背景
 

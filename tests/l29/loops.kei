@@ -1,0 +1,13 @@
+fn a(io: Io, n: Int, f: fn(Io, Int) -> Int) -> Int {
+    return f(io, n)
+}
+
+fn b(io: Io, n: Int) -> Int
+    ensures 1 == 2
+{
+    return a(io, n, b)
+}
+
+fn main(io: Io) {
+    println(io, b(io, 1))
+}

@@ -653,7 +653,7 @@ fn name_kind(kind: Str, text: Str) -> Str {
     if kind == "type" || kind == "struct" || kind == "enum" || kind == "lit" || kind == "capability" {
         return "type"
     }
-    if kind == "ty" && !is_builtin_type(text) {
+    if kind == "ty" && text != "inout" && !is_builtin_type(text) {
         return "type"
     }
     if kind == "variant" || kind == "is" || (kind == "pat" && text != "true" && text != "false") {

@@ -5,54 +5,79 @@
 //   ./shop 1 add 7 500 2      (order 1: 2 pieces of product 7 at 500 yen)
 //   ./shop 1 place
 //   ./shop 1 cancel
+//   ./shop demo               (an order in memory, without files)
 //
 // What stands where:
 // - `money`: a value object. A wrong amount cannot be made.
 // - `order`: the aggregate. Its fields are seen in its package only, and its
 //   rules are its `where`, proved of every function that makes or changes it.
-// - `app`: what a user can do. It takes an order and a command, and returns
-//   the new order and what happened, or why not.
+// - `app`: what a user can do: `decide` returns the new order and what happened,
+//   or why not, and `handle` reads and writes around it.
 // - `store`: orders as JSON files. The rows it writes are types of its own, so
 //   the domain does not know how it is stored.
-// - this file: the shell, which reads and writes, and decides nothing.
+// - `memory`: orders in memory, with the same two functions.
+// - this file: the shell, which reads the arguments and says where the orders
+//   are.
 //
-// `money`, `order` and `app` take no capability, so they cannot touch a file
-// or the clock. The imports point inwards: `store` knows `order`, not the
-// other way round.
+// `money` and `order` take no capability, so they cannot touch a file or the
+// clock, and `handle` can touch files only. The imports point inwards: `store`
+// knows `order`, not the other way round.
 
 import "std/core"
 import "std/os"
 import "std/strconv"
 import "example.com/shop/app"
+import "example.com/shop/memory"
 import "example.com/shop/money"
 import "example.com/shop/order"
 import "example.com/shop/store"
 
-enum Failure: Show { Usage(Str), Refused(order.Refusal), Store(store.Failure) }
+struct Request { id: order.OrderId, command: app.Command }
 
 fn main(io: Io) {
-    match run(io, os.args(io)) {
-        Ok(event) => { println(io, to_str(event)) }
-        Err(e) => {
-            println(io, to_str(e))
-            os.exit(io, 1)
+    let args = os.args(io)
+    if len(args) == 1 && args[0] == "demo" {
+        demo(io)
+        return
+    }
+    match request_of(args) {
+        Some(r) => {
+            var dir = "."
+            let done = app.handle(io, &dir, r.id, r.command, store.load, fn(files: Fs, inout d: Str, o: order.Order) -> Option<store.Failure> { return store.save(files, d, o) })
+            match done {
+                Ok(event) => { println(io, to_str(event)) }
+                Err(e) => { fail(io, to_str(e)) }
+            }
+        }
+        None => { fail(io, "usage: shop ORDER (add PRODUCT YEN PIECES | place | cancel), or shop demo") }
+    }
+}
+
+fn fail(io: Io, why: Str) -> Never {
+    println(io, why)
+    os.exit(io, 1)
+}
+
+// The life of an order that is kept in memory.
+fn demo(io: Io) {
+    var orders = memory.Orders { all: [] }
+    let id = order.OrderId { value: 1 }
+    let line = order.Line { product: order.ProductId { value: 7 }, price: money.Money { yen: 500 }, pieces: 2 }
+    let commands = [app.Place, app.Add(line), app.Place, app.Add(line), app.Cancel]
+    for c in commands {
+        match app.handle(io, &orders, id, c, memory.load, memory.save) {
+            Ok(event) => { println(io, to_str(event)) }
+            Err(e) => { println(io, to_str(e)) }
         }
     }
 }
 
-// One command: read the order, decide, write the order.
-fn run(io: Fs, args: [Str]) -> Result<order.Event, Failure> {
-    let usage = Usage("shop ORDER (add PRODUCT YEN PIECES | place | cancel)")
+fn request_of(args: [Str]) -> Option<Request> {
     if len(args) == 0 {
-        return Err(usage)
+        return None
     }
-    let id = order.OrderId { value: core.ok_or(number(args[0]), usage)? }
-    let command = core.ok_or(command_of(args), usage)?
-    let found = core.map_err(store.load(io, id), Store)?
-    let o = core.unwrap_or(found, order.open(id))
-    let done = core.map_err(app.decide(o, command), Refused)?
-    let written = core.map_err(store.save(io, done.order), Store)?
-    return Ok(done.event)
+    let id = order.OrderId { value: number(args[0])? }
+    return Some(Request { id: id, command: command_of(args)? })
 }
 
 fn command_of(args: [Str]) -> Option<app.Command> {

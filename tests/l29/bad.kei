@@ -1,0 +1,69 @@
+type Small = Int where 0 <= self && self < 10
+
+fn add(inout n: Int, by: Int) -> Int {
+    n = by
+    return by
+}
+
+fn addsmall(inout n: Small, by: Int) -> Int {
+    return by
+}
+
+fn show(io: Io, n: Int) -> Int {
+    println(io, n)
+    return n
+}
+
+fn change(f: fn(inout Int, Int) -> Int) -> Int {
+    var n = 1
+    let a = f(n, 1)
+    let b = f(&n, n)
+    let c = f(&n, &n)
+    let d = f(2, 1)
+    return a + b
+}
+
+fn tell(con: Console, f: fn(Console, Int) -> Int) -> Int {
+    return f(con, 1)
+}
+
+fn quiet(f: fn(Console, Int) -> Int) -> Int {
+    return f(1, 1)
+}
+
+fn nothing(f: fn(Int)) {
+    f(1)
+}
+
+spec fn said(f: fn(Console, Int) -> Int, n: Int) -> Int {
+    return n
+}
+
+fn stated(con: Console, f: fn(Console, Int) -> Int) -> Int
+    ensures result == f(con, 1)
+{
+    return f(con, 1)
+}
+
+fn valued(f: fn(inout Int, Int) -> Int, n: Int) -> Int
+    requires f(n, 1) == 1 && pre(f, &n, 1)
+{
+    return n
+}
+
+fn main(io: Io) {
+    println(io, change(addsmall))
+    println(io, tell(io, show))
+    println(io, tell(io, fn(n: Int) -> Int { return n }))
+    println(io, tell(io, fn(con: Console, n: Int) -> Int { return show(io, n) }))
+}
+
+fn task(f: fn(inout Int, Int) -> Int) -> Int {
+    var n = 1
+    var r = 0
+    scope s {
+        let t = s.spawn(f, n, 1)
+        r = t.await
+    }
+    return r
+}

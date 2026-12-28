@@ -873,6 +873,9 @@ fn compatible(c: Ck, want: Str, got: Str) -> Bool {
         }
         return base(c.prog, secret_inner(want)) == base(c.prog, g)
     }
+    if is_fn_type(want) && is_fn_type(got) {
+        return fits_type(want, got)
+    }
     return base(c.prog, want) == base(c.prog, got)
 }
 
@@ -887,7 +890,8 @@ fn starts_with(s: Str, prefix: Str) -> Bool {
 //
 // `fn(A, B) -> R` is the type string "fn<A,B,R>": the parameter types and
 // then the result type, so that substitution of type parameters treats it
-// like any other type with arguments.
+// like any other type with arguments. A parameter `inout B` is "inout<B>", and
+// the result of a function that returns nothing is "()" (roadmap L29).
 
 fn is_fn_type(t: Str) -> Bool {
     return mono.has_args(t) && mono.head(t) == "fn"
@@ -927,7 +931,64 @@ fn show_type(t: Str) -> Str {
     if !is_fn_type(t) {
         return t
     }
-    return "fn(" + mono.join(fn_params(t), ", ") + ") -> " + fn_result(t)
+    var ps = fn_params(t)
+    for i in 0..len(ps) {
+        if by_ref(ps[i]) {
+            ps[i] = "inout " + of_ref(ps[i])
+        }
+    }
+    let r = fn_result(t)
+    return "fn(" + mono.join(ps, ", ") + ")" + (if r == "()" { "" } else { " -> " + r })
+}
+
+// Whether the parameter type t of a function type is `inout`.
+fn by_ref(t: Str) -> Bool {
+    return mono.has_args(t) && mono.head(t) == "inout"
+}
+
+// The type of the values of a parameter of a function type: `B` for `inout B`.
+fn of_ref(t: Str) -> Str {
+    let xs = mono.targs(t)
+    return if by_ref(t) && len(xs) == 1 { xs[0] } else { t }
+}
+
+fn changes_args(t: Str) -> Bool {
+    for p in fn_params(t) {
+        if by_ref(p) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether a function of the type t only computes a result: it takes no
+// capability and changes no `inout` argument.
+fn is_pure_type(t: Str) -> Bool {
+    for p in fn_params(t) {
+        if is_cap(p) {
+            return false
+        }
+    }
+    return !changes_args(t)
+}
+
+// Whether a function of the type got can be passed for a parameter of the
+// function type want: they are the same, but for capabilities it needs no more
+// than it is given.
+fn fits_type(want: Str, got: Str) -> Bool {
+    let ws = fn_params(want)
+    let gs = fn_params(got)
+    if len(ws) != len(gs) || fn_result(want) != fn_result(got) {
+        return false
+    }
+    for i in 0..len(ws)
+        invariant len(ws) == len(gs)
+    {
+        if ws[i] != gs[i] && !(is_cap(ws[i]) && narrow_cap(gs[i]) && cap_covers(ws[i], gs[i])) {
+            return false
+        }
+    }
+    return true
 }
 
 // The package part of a qualified name: "std/arrays" for "std/arrays.map",
@@ -2267,10 +2328,21 @@ fn fn_param(inout c: Ck, f: FDecl, p: Param) {
         invariant 0 <= i && i <= len(ps)
         decreases len(ps) - i
     {
-        check_value_type(&c, ps[i], p.node)
+        if !is_cap(ps[i]) || is_chan_end(ps[i]) {
+            check_value_type(&c, of_ref(ps[i]), p.node)
+        }
         i = i + 1
     }
-    check_value_type(&c, fn_result(p.ty), p.node)
+    let pure = is_pure_type(p.ty)
+    if fn_result(p.ty) != "()" {
+        check_value_type(&c, fn_result(p.ty), p.node)
+    } else if pure {
+        errh(&c, "K0227", p.node, "a function that takes no capability and no `inout` argument has to return something", "write the type of the result: `fn(A) -> B`")
+    }
+    if !pure && f.kind == "spec" {
+        errh(&c, "K0227", p.node, "a `spec fn` cannot take a function that takes a capability or an `inout` argument",
+            "a specification can only use what a function returns: take the result, or a function without them")
+    }
     if fn_value(c, p.name) >= 0 {
         errh(&c, "K0205", p.node, "parameter " + q(p.name) + " has the name of a function",
             "choose another name, so that `" + p.name + "(...)` cannot mean both")
@@ -3197,6 +3269,11 @@ fn expr_spawn(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
     let lv = lookup(c, f0.text)
     if lv.found && !is_fn_type(lv.ty) {
         errq(&c, "K0229", "task_function", fk, q(f0.text) + " is not a function")
+        return ""
+    }
+    if lv.found && changes_args(lv.ty) {
+        errr(&c, "K0229", "task_function", fk, q(f0.text) + " cannot run as a task: tasks run functions without `inout` parameters",
+            "pass the values to the task and use its result, or send them on a channel")
         return ""
     }
     var fname = f0.text
@@ -4297,7 +4374,7 @@ fn capture(inout c: Ck, k: Int, name: Str, t: Str) {
     c.lam_caps = caps
     if used && is_cap(t) {
         errh(&c, "K0209", k, "a function literal cannot use the capability " + q(name),
-            "function literals are pure; do the I/O in the enclosing function")
+            "a function literal copies values only: give the literal a parameter for the capability, `fn(" + name + ": " + t + ", ..) -> ..`, and pass it where the function is called")
     } else if used && is_fn_type(t) {
         errh(&c, "K0227", k, "a function literal cannot use the function " + q(name),
             "pass " + q(name) + " directly, or write a named function that takes it as a parameter")
@@ -4329,9 +4406,9 @@ fn split_caps(s: Str) -> [Str] {
 // A global function used as a value: its type, if it can be one.
 fn named_fn_value(inout c: Ck, k: Int, f: FDecl) -> Str {
     let name = f.name
-    if f.kind != "function" || len(f.tps) > 0 || has_inout(f) || !is_pure(f) || name == "main" {
+    if f.kind != "function" || len(f.tps) > 0 || name == "main" {
         errh(&c, "K0227", k, q(name) + " cannot be passed as a function value",
-            "only ordinary, non-generic functions without `inout` or capability parameters can; wrap the call in a function literal")
+            "only ordinary, non-generic functions can; wrap the call in a function literal")
         return ""
     }
     var ps = array(0, "")
@@ -4345,11 +4422,14 @@ fn named_fn_value(inout c: Ck, k: Int, f: FDecl) -> Str {
                 "wrap the call in a function literal")
             return ""
         }
-        ps = push(ps, f.params[i].ty)
+        ps = push(ps, if f.params[i].byref { "inout<" + f.params[i].ty + ">" } else { f.params[i].ty })
         i = i + 1
     }
-    c.pure_uses = push(c.pure_uses, PureUse { unit: c.cur, node: k, name: name, in_spec: false })
-    return fn_type(ps, f.ret)
+    let t = fn_type(ps, f.ret)
+    if is_pure(f) {
+        c.pure_uses = push(c.pure_uses, PureUse { unit: c.cur, node: k, name: name, in_spec: false })
+    }
+    return t
 }
 
 // A variant used as a value, as in `core.map_err(r, Refused)`: the function that
@@ -4480,9 +4560,13 @@ fn expr_lambda(inout c: Ck, k: Int, n: parse.Node, fn_ok: Bool, md: Int, g: Int)
         let pk = pl.kids[i]
         let pn = parse.node(p, pk)
         let t = tstr(p, kid(pn, 0))
-        check_value_type(&c, t, pk)
+        if !is_cap(t) || is_chan_end(t) {
+            check_value_type(&c, t, pk)
+        } else if pn.num == 1 {
+            err(&c, "K0217", pk, "only ordinary functions can take `inout` value parameters")
+        }
         declare(&c, pn.text, t, false, pk)
-        ps = push(ps, t)
+        ps = push(ps, if pn.num == 1 { "inout<" + t + ">" } else { t })
         i = i + 1
     }
     let ret = tstr(p, kid(n, 1))
@@ -6042,8 +6126,17 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
     let lv = lookup(c, name)
     if lv.found && is_fn_type(lv.ty) {
         capture(&c, k, name, lv.ty)
-        let t = call_value(&c, k, name, lv.ty, args, 0, md, g)
-        return t
+        if is_pure_type(lv.ty) {
+            let t = call_value(&c, k, name, lv.ty, args, 0, md, g)
+            return t
+        }
+        if md != 0 {
+            errq(&c, "K0208", "impure_in_spec", k, q(name) + " takes a capability or changes its `inout` arguments, and cannot be used in a specification")
+            return fn_result(lv.ty)
+        }
+        let f = value_fn(name, lv.ty)
+        call_fn(&c, k, f, args, md, ok_inout, ok_step, g)
+        return f.ret
     }
     if builtin_fn(name) && last_fn(c.prog, name) >= 0 {
         // a function of the package has the built-in's name: its K0205 says
@@ -6164,13 +6257,41 @@ fn call(inout c: Ck, k: Int, name: Str, args: [Int], md: Int, g: Int) -> Str
     return f.ret
 }
 
+// The function that a parameter of the function type t stands for, as far as
+// a call of it needs to know: any function that takes a capability or an
+// `inout` argument.
+fn value_fn(name: Str, t: Str) -> FDecl {
+    var f = empty_fn()
+    f.name = name
+    f.kind = "function"
+    f.ret = fn_result(t)
+    let ps = fn_params(t)
+    for i in 0..len(ps) {
+        f.params = push(f.params, Param { name: to_str(i + 1), ty: of_ref(ps[i]), byref: by_ref(ps[i]), node: -1 })
+    }
+    return f
+}
+
+// The types of the arguments that `pre(f, ...)` takes for a function of type
+// t: a precondition says nothing of a capability, and reads the value that an
+// `inout` argument has before the call.
+fn pre_params(t: Str) -> [Str] {
+    var out: [Str] = []
+    for p in fn_params(t) {
+        if !is_cap(p) {
+            out = push(out, of_ref(p))
+        }
+    }
+    return out
+}
+
 // A call of a function value f of type t, or `pre(f, ...)` (skip = 1: the
 // arguments after the first are f's).
 fn call_value(inout c: Ck, k: Int, name: Str, t: Str, args: [Int], skip: Int, md: Int, g: Int) -> Str
     requires g >= 0 && 0 <= skip && skip <= 1
     decreases g * 8 + 10
 {
-    let ps = fn_params(t)
+    let ps = if skip == 1 { pre_params(t) } else { fn_params(t) }
     if len(args) - skip != len(ps) {
         err(&c, "K0204", k, q(name) + " expects " + to_str(len(ps)) + " arguments, got " + to_str(len(args) - skip))
     }
@@ -6181,7 +6302,7 @@ fn call_value(inout c: Ck, k: Int, name: Str, t: Str, args: [Int], skip: Int, md
     {
         let a = args[i + skip]
         if nd(c, a).kind == "inout" {
-            err(&c, "K0217", a, "a function value takes no `inout` arguments")
+            err(&c, "K0217", a, if skip == 1 { "`pre` takes the values of the arguments: write them without `&`" } else { "no parameter of " + q(name) + " is `inout`; pass the value without `&`" })
         } else {
             c.want = ps[i]
             let at = expr(&c, a, md, g)

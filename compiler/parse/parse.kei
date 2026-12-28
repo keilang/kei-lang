@@ -448,7 +448,9 @@ fn type_ref(toks: [lex.Token], inout p: P) -> Int
     }
     if is_sym(toks, p.pos, "fn") {
         // a function type `fn(A, B) -> R`: a `ty` node named `fn` whose
-        // children are the parameter types and then the result type
+        // children are the parameter types and then the result type. An
+        // `inout B` is a `ty` node named `inout`, and a function that returns
+        // nothing has the result `()` (roadmap L29)
         let n0 = len(p.nodes)
         bump(toks, &p)
         expect(toks, &p, "(", "`(` after `fn` in a function type")
@@ -464,9 +466,14 @@ fn type_ref(toks: [lex.Token], inout p: P) -> Int
                 invariant good(toks, p) && !p.failed && s2 <= p.pos
                 decreases len(toks) - p.pos
             {
-                let a = type_ref(toks, &p)
+                let at = toks[p.pos]
+                let by = eat(toks, &p, "inout")
+                var a = type_ref(toks, &p)
                 if p.failed {
                     return -1
+                }
+                if by {
+                    a = add(&p, mk("ty", "inout", at.line, at.col, [a]))
                 }
                 kids = push(kids, a)
                 more = eat(toks, &p, ",")
@@ -476,15 +483,16 @@ fn type_ref(toks: [lex.Token], inout p: P) -> Int
         if p.failed {
             return -1
         }
-        expect(toks, &p, "->", "`->` and the result type (a function type always has one)")
-        if p.failed {
-            return -1
+        if eat(toks, &p, "->") {
+            let r = type_ref(toks, &p)
+            if p.failed {
+                return -1
+            }
+            kids = push(kids, r)
+        } else {
+            let r = add(&p, mk("ty", "()", t.line, t.col, none()))
+            kids = push(kids, r)
         }
-        let r = type_ref(toks, &p)
-        if p.failed {
-            return -1
-        }
-        kids = push(kids, r)
         let k = add(&p, mk("ty", "fn", t.line, t.col, kids))
         return k
     }
@@ -1853,6 +1861,7 @@ fn lambda_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
             invariant good(toks, p) && !p.failed && start <= p.pos
             decreases len(toks) - p.pos
         {
+            let inout_kw = eat(toks, &p, "inout")
             let pt = toks[p.pos]
             let pname = ident(toks, &p, "parameter name")
             if p.failed {
@@ -1866,7 +1875,11 @@ fn lambda_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
             if p.failed {
                 return -1
             }
-            let pk = add(&p, mk("param", pname, pt.line, pt.col, [ty]))
+            var pn = mk("param", pname, pt.line, pt.col, [ty])
+            if inout_kw {
+                pn.num = 1
+            }
+            let pk = add(&p, pn)
             params = push(params, pk)
             more = eat(toks, &p, ",")
         }

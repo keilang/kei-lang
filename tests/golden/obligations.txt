@@ -416,15 +416,19 @@ fn main
   precondition of `binary_search` 90:11
   precondition of `max_of` 94:17
 == examples/shop
+fn __eqc<example.com/shop/order.OrderId>
+  postcondition 0:0
 fn __showc<example.com/shop/order.Event>
   argument `a` of `__showc<example.com/shop/money.Money>` satisfies its type (part 1 of its `where`) 0:0
   argument `a` of `__showc<example.com/shop/money.Money>` satisfies its type (part 2 of its `where`) 0:0
-fn __showc<Failure>
+fn __showc<example.com/shop/app.Failure<example.com/shop/store.Failure>>
+fn __showc<example.com/shop/app.Failure<example.com/shop/memory.Failure>>
 fn __showc<example.com/shop/order.OrderId>
 fn __showc<example.com/shop/order.ProductId>
 fn __showc<example.com/shop/money.Money>
 fn __showc<example.com/shop/order.Refusal>
 fn __showc<example.com/shop/store.Failure>
+fn __showc<example.com/shop/memory.Failure>
 fn example.com/shop/money.MOST
 fn example.com/shop/money.zero
   return value satisfies its type (part 1 of its `where`) 8:5
@@ -779,84 +783,188 @@ fn example.com/shop/order.a_placed_order_takes_no_more_lines
   field `pieces` satisfies its type 148:96
   assertion 152:25
 fn example.com/shop/app.decide
-  return value satisfies its type 15:44
-  return value satisfies its type 15:44
-  return value satisfies its type 15:44
-  return value satisfies its type 15:44
-  return value satisfies its type 15:44
-  return value satisfies its type 15:44
-  return value satisfies its type 15:44
-  return value satisfies its type 15:44
-  return value satisfies its type 15:44
-  return value satisfies its type 15:44
-  return value satisfies its type 15:44
-  specification reads within bounds 11:13
-  postcondition 11:13
-  return value satisfies its type 16:36
-  return value satisfies its type 16:36
-  return value satisfies its type 16:36
-  return value satisfies its type 16:36
-  return value satisfies its type 16:36
-  return value satisfies its type 16:36
-  return value satisfies its type 16:36
-  return value satisfies its type 16:36
-  return value satisfies its type 16:36
-  return value satisfies its type 16:36
-  return value satisfies its type 16:36
-  specification reads within bounds 11:13
-  postcondition 11:13
-  return value satisfies its type 17:38
-  return value satisfies its type 17:38
-  return value satisfies its type 17:38
-  return value satisfies its type 17:38
-  return value satisfies its type 17:38
-  return value satisfies its type 17:38
-  return value satisfies its type 17:38
-  return value satisfies its type 17:38
-  return value satisfies its type 17:38
-  return value satisfies its type 17:38
-  return value satisfies its type 17:38
-  specification reads within bounds 11:13
-  postcondition 11:13
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  specification reads within bounds 11:13
-  postcondition 11:13
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  specification reads within bounds 11:13
-  postcondition 11:13
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
-  specification reads within bounds 11:13
-  postcondition 11:13
+  return value satisfies its type 19:44
+  return value satisfies its type 19:44
+  return value satisfies its type 19:44
+  return value satisfies its type 19:44
+  return value satisfies its type 19:44
+  return value satisfies its type 19:44
+  return value satisfies its type 19:44
+  return value satisfies its type 19:44
+  return value satisfies its type 19:44
+  return value satisfies its type 19:44
+  return value satisfies its type 19:44
+  specification reads within bounds 15:13
+  postcondition 15:13
+  return value satisfies its type 20:36
+  return value satisfies its type 20:36
+  return value satisfies its type 20:36
+  return value satisfies its type 20:36
+  return value satisfies its type 20:36
+  return value satisfies its type 20:36
+  return value satisfies its type 20:36
+  return value satisfies its type 20:36
+  return value satisfies its type 20:36
+  return value satisfies its type 20:36
+  return value satisfies its type 20:36
+  specification reads within bounds 15:13
+  postcondition 15:13
+  return value satisfies its type 21:38
+  return value satisfies its type 21:38
+  return value satisfies its type 21:38
+  return value satisfies its type 21:38
+  return value satisfies its type 21:38
+  return value satisfies its type 21:38
+  return value satisfies its type 21:38
+  return value satisfies its type 21:38
+  return value satisfies its type 21:38
+  return value satisfies its type 21:38
+  return value satisfies its type 21:38
+  specification reads within bounds 15:13
+  postcondition 15:13
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  specification reads within bounds 15:13
+  postcondition 15:13
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  specification reads within bounds 15:13
+  postcondition 15:13
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  return value satisfies its type 23:5
+  specification reads within bounds 15:13
+  postcondition 15:13
+fn example.com/shop/app.handle<Str,example.com/shop/store.Failure>@load,lambda_46_74
+  precondition of `std/core.map_err<std/core.Option<example.com/shop/order.Order>,example.com/shop/store.Failure,example.com/shop/app.Failure<example.com/shop/store.Failure>>@lambda_31_52` 31:17
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+fn lambda_31_52
+fn example.com/shop/app.handle<example.com/shop/memory.Orders,example.com/shop/memory.Failure>@load,save
+  precondition of `std/core.map_err<std/core.Option<example.com/shop/order.Order>,example.com/shop/memory.Failure,example.com/shop/app.Failure<example.com/shop/memory.Failure>>@lambda_31_52_2` 31:17
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 34:21
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 36:5
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+  return value satisfies its type 31:58
+fn lambda_31_52_2
+fn example.com/shop/memory.load
+  loop invariant on entry 12:5
+  loop measure (decreases) is non-negative 12:5
+  array index in bounds 12:5
+  argument of `std/core.Ok<std/core.Option<example.com/shop/order.Order>,example.com/shop/memory.Failure>` satisfies its type 14:23
+  argument of `std/core.Ok<std/core.Option<example.com/shop/order.Order>,example.com/shop/memory.Failure>` satisfies its type 14:23
+  return value satisfies its type 14:13
+  return value satisfies its type 14:13
+  integer overflow 12:5
+  loop invariant preserved 12:5
+  loop measure (decreases) strictly decreases 12:5
+  argument of `std/core.Ok<std/core.Option<example.com/shop/order.Order>,example.com/shop/memory.Failure>` satisfies its type 17:15
+  argument of `std/core.Ok<std/core.Option<example.com/shop/order.Order>,example.com/shop/memory.Failure>` satisfies its type 17:15
+  return value satisfies its type 17:5
+  return value satisfies its type 17:5
+fn example.com/shop/memory.save
+  loop invariant on entry 21:5
+  loop invariant on entry 22:26
+  specification reads within bounds 22:26
+  loop measure (decreases) is non-negative 21:5
+  array index in bounds 24:31
+  array index in bounds 25:13
+  integer overflow 21:5
+  loop invariant preserved 21:5
+  loop invariant preserved 22:26
+  loop measure (decreases) strictly decreases 21:5
+  field `all` satisfies its type 32:5
+  field `all` satisfies its type 32:5
+  field `all` satisfies its type 32:5
+  field `all` satisfies its type 32:5
+  field `all` satisfies its type 32:5
+  field `all` satisfies its type 32:5
 fn example.com/shop/store.load
   argument of `std/core.Ok<std/core.Option<example.com/shop/order.Order>,example.com/shop/store.Failure>` satisfies its type 24:19
   argument of `std/core.Ok<std/core.Option<example.com/shop/order.Order>,example.com/shop/store.Failure>` satisfies its type 24:19
@@ -941,424 +1049,371 @@ fn example.com/shop/store.load
   return value satisfies its type 27:64
   return value satisfies its type 27:64
   return value satisfies its type 27:64
-  return value satisfies its type 26:57
-  return value satisfies its type 26:57
-  return value satisfies its type 26:57
-  return value satisfies its type 26:57
-  return value satisfies its type 26:57
-  return value satisfies its type 26:57
+  return value satisfies its type 26:53
+  return value satisfies its type 26:53
+  return value satisfies its type 26:53
+  return value satisfies its type 26:53
+  return value satisfies its type 26:53
+  return value satisfies its type 26:53
 fn example.com/shop/store.save
-  array length is non-negative 38:27
-  `rows` satisfies its type 38:5
-  `rows` satisfies its type 38:5
-  `rows` satisfies its type 38:5
-  `rows` satisfies its type 38:5
-  `rows` satisfies its type 38:5
-  `rows` satisfies its type 38:5
-  loop invariant on entry 39:5
-  loop measure (decreases) is non-negative 39:5
-  array index in bounds 39:5
-  field `yen` satisfies its type 40:75
-  field `yen` satisfies its type 40:75
-  field `pieces` satisfies its type 40:90
-  field `pieces` satisfies its type 40:90
-  pushed element satisfies its type 40:27
-  pushed element satisfies its type 40:27
-  pushed element satisfies its type 40:27
-  pushed element satisfies its type 40:27
-  pushed element satisfies its type 40:27
-  `rows` satisfies its type 40:9
-  `rows` satisfies its type 40:9
-  `rows` satisfies its type 40:9
-  `rows` satisfies its type 40:9
-  `rows` satisfies its type 40:9
-  `rows` satisfies its type 40:9
-  integer overflow 39:5
-  loop invariant preserved 39:5
-  loop measure (decreases) strictly decreases 39:5
-  field `lines` satisfies its type 43:75
-  field `lines` satisfies its type 43:75
-  field `lines` satisfies its type 43:75
-  field `lines` satisfies its type 43:75
-  field `lines` satisfies its type 43:75
-  field `lines` satisfies its type 43:75
-  argument `x` of `std/json.encode<example.com/shop/store.OrderRow>` satisfies its type 43:29
-  argument `x` of `std/json.encode<example.com/shop/store.OrderRow>` satisfies its type 43:29
-  argument `x` of `std/json.encode<example.com/shop/store.OrderRow>` satisfies its type 43:29
-  argument `x` of `std/json.encode<example.com/shop/store.OrderRow>` satisfies its type 43:29
-  argument `x` of `std/json.encode<example.com/shop/store.OrderRow>` satisfies its type 43:29
-  argument `x` of `std/json.encode<example.com/shop/store.OrderRow>` satisfies its type 43:29
-  precondition of `std/core.map_err<Str,std/json.Error,example.com/shop/store.Failure>@broken` 43:16
-  precondition of `std/core.map_err<Int,std/fs.Error,example.com/shop/store.Failure>@disk` 44:12
+  array length is non-negative 39:27
+  `rows` satisfies its type 39:5
+  `rows` satisfies its type 39:5
+  `rows` satisfies its type 39:5
+  `rows` satisfies its type 39:5
+  `rows` satisfies its type 39:5
+  `rows` satisfies its type 39:5
+  loop invariant on entry 40:5
+  loop measure (decreases) is non-negative 40:5
+  array index in bounds 40:5
+  field `yen` satisfies its type 41:75
+  field `yen` satisfies its type 41:75
+  field `pieces` satisfies its type 41:90
+  field `pieces` satisfies its type 41:90
+  pushed element satisfies its type 41:27
+  pushed element satisfies its type 41:27
+  pushed element satisfies its type 41:27
+  pushed element satisfies its type 41:27
+  pushed element satisfies its type 41:27
+  `rows` satisfies its type 41:9
+  `rows` satisfies its type 41:9
+  `rows` satisfies its type 41:9
+  `rows` satisfies its type 41:9
+  `rows` satisfies its type 41:9
+  `rows` satisfies its type 41:9
+  integer overflow 40:5
+  loop invariant preserved 40:5
+  loop measure (decreases) strictly decreases 40:5
+  field `lines` satisfies its type 44:49
+  field `lines` satisfies its type 44:49
+  field `lines` satisfies its type 44:49
+  field `lines` satisfies its type 44:49
+  field `lines` satisfies its type 44:49
+  field `lines` satisfies its type 44:49
+  `row` satisfies its type 44:5
+  `row` satisfies its type 44:5
+  `row` satisfies its type 44:5
+  `row` satisfies its type 44:5
+  `row` satisfies its type 44:5
+  `row` satisfies its type 44:5
+  argument `x` of `std/json.encode<example.com/shop/store.OrderRow>` satisfies its type 45:22
+  argument `x` of `std/json.encode<example.com/shop/store.OrderRow>` satisfies its type 45:22
+  argument `x` of `std/json.encode<example.com/shop/store.OrderRow>` satisfies its type 45:22
+  argument `x` of `std/json.encode<example.com/shop/store.OrderRow>` satisfies its type 45:22
+  argument `x` of `std/json.encode<example.com/shop/store.OrderRow>` satisfies its type 45:22
+  argument `x` of `std/json.encode<example.com/shop/store.OrderRow>` satisfies its type 45:22
 fn example.com/shop/store.path
 fn example.com/shop/store.disk
 fn example.com/shop/store.broken
 fn example.com/shop/store.LineRow$json
-  array length is non-negative 13:1
-  argument `x` of `std/json.with_field<example.com/shop/store.Yen>` satisfies its type 13:1
-  argument `x` of `std/json.with_field<example.com/shop/store.Yen>` satisfies its type 13:1
-  argument `x` of `std/json.with_field<example.com/shop/order.Pieces>` satisfies its type 13:1
-  argument `x` of `std/json.with_field<example.com/shop/order.Pieces>` satisfies its type 13:1
+  array length is non-negative 12:1
+  argument `x` of `std/json.with_field<example.com/shop/store.Yen>` satisfies its type 12:1
+  argument `x` of `std/json.with_field<example.com/shop/store.Yen>` satisfies its type 12:1
+  argument `x` of `std/json.with_field<example.com/shop/order.Pieces>` satisfies its type 12:1
+  argument `x` of `std/json.with_field<example.com/shop/order.Pieces>` satisfies its type 12:1
 fn example.com/shop/store.LineRow$of_json
-  `$f_yen` satisfies its type 13:1
-  `$f_yen` satisfies its type 13:1
-  `$f_pieces` satisfies its type 13:1
-  `$f_pieces` satisfies its type 13:1
-  field `yen` satisfies its type 13:1
-  field `yen` satisfies its type 13:1
-  field `pieces` satisfies its type 13:1
-  field `pieces` satisfies its type 13:1
-  argument of `std/core.Ok<example.com/shop/store.LineRow,std/json.Error>` satisfies its type 13:1
-  argument of `std/core.Ok<example.com/shop/store.LineRow,std/json.Error>` satisfies its type 13:1
-  argument of `std/core.Ok<example.com/shop/store.LineRow,std/json.Error>` satisfies its type 13:1
-  argument of `std/core.Ok<example.com/shop/store.LineRow,std/json.Error>` satisfies its type 13:1
-  argument of `std/core.Ok<example.com/shop/store.LineRow,std/json.Error>` satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
-  return value satisfies its type 13:1
+  `$f_yen` satisfies its type 12:1
+  `$f_yen` satisfies its type 12:1
+  `$f_pieces` satisfies its type 12:1
+  `$f_pieces` satisfies its type 12:1
+  field `yen` satisfies its type 12:1
+  field `yen` satisfies its type 12:1
+  field `pieces` satisfies its type 12:1
+  field `pieces` satisfies its type 12:1
+  argument of `std/core.Ok<example.com/shop/store.LineRow,std/json.Error>` satisfies its type 12:1
+  argument of `std/core.Ok<example.com/shop/store.LineRow,std/json.Error>` satisfies its type 12:1
+  argument of `std/core.Ok<example.com/shop/store.LineRow,std/json.Error>` satisfies its type 12:1
+  argument of `std/core.Ok<example.com/shop/store.LineRow,std/json.Error>` satisfies its type 12:1
+  argument of `std/core.Ok<example.com/shop/store.LineRow,std/json.Error>` satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
+  return value satisfies its type 12:1
 fn example.com/shop/store.LineRow$schema
-  array length is non-negative 13:1
+  array length is non-negative 12:1
 fn example.com/shop/store.StatusRow$json
 fn example.com/shop/store.StatusRow$of_json
 fn example.com/shop/store.StatusRow$schema
-  array length is non-negative 15:1
-  array length is non-negative 15:1
-  array length is non-negative 15:1
-  array length is non-negative 15:1
+  array length is non-negative 14:1
+  array length is non-negative 14:1
+  array length is non-negative 14:1
+  array length is non-negative 14:1
 fn example.com/shop/store.OrderRow$json
-  array length is non-negative 17:1
-  argument `x` of `std/json.with_field<[example.com/shop/store.LineRow]>` satisfies its type 17:1
-  argument `x` of `std/json.with_field<[example.com/shop/store.LineRow]>` satisfies its type 17:1
-  argument `x` of `std/json.with_field<[example.com/shop/store.LineRow]>` satisfies its type 17:1
-  argument `x` of `std/json.with_field<[example.com/shop/store.LineRow]>` satisfies its type 17:1
-  argument `x` of `std/json.with_field<[example.com/shop/store.LineRow]>` satisfies its type 17:1
-  argument `x` of `std/json.with_field<[example.com/shop/store.LineRow]>` satisfies its type 17:1
+  array length is non-negative 16:1
+  argument `x` of `std/json.with_field<[example.com/shop/store.LineRow]>` satisfies its type 16:1
+  argument `x` of `std/json.with_field<[example.com/shop/store.LineRow]>` satisfies its type 16:1
+  argument `x` of `std/json.with_field<[example.com/shop/store.LineRow]>` satisfies its type 16:1
+  argument `x` of `std/json.with_field<[example.com/shop/store.LineRow]>` satisfies its type 16:1
+  argument `x` of `std/json.with_field<[example.com/shop/store.LineRow]>` satisfies its type 16:1
+  argument `x` of `std/json.with_field<[example.com/shop/store.LineRow]>` satisfies its type 16:1
 fn example.com/shop/store.OrderRow$of_json
-  `$f_lines` satisfies its type 17:1
-  `$f_lines` satisfies its type 17:1
-  `$f_lines` satisfies its type 17:1
-  `$f_lines` satisfies its type 17:1
-  `$f_lines` satisfies its type 17:1
-  `$f_lines` satisfies its type 17:1
-  field `lines` satisfies its type 17:1
-  field `lines` satisfies its type 17:1
-  field `lines` satisfies its type 17:1
-  field `lines` satisfies its type 17:1
-  field `lines` satisfies its type 17:1
-  field `lines` satisfies its type 17:1
-  argument of `std/core.Ok<example.com/shop/store.OrderRow,std/json.Error>` satisfies its type 17:1
-  argument of `std/core.Ok<example.com/shop/store.OrderRow,std/json.Error>` satisfies its type 17:1
-  argument of `std/core.Ok<example.com/shop/store.OrderRow,std/json.Error>` satisfies its type 17:1
-  argument of `std/core.Ok<example.com/shop/store.OrderRow,std/json.Error>` satisfies its type 17:1
-  argument of `std/core.Ok<example.com/shop/store.OrderRow,std/json.Error>` satisfies its type 17:1
-  argument of `std/core.Ok<example.com/shop/store.OrderRow,std/json.Error>` satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
-  return value satisfies its type 17:1
+  `$f_lines` satisfies its type 16:1
+  `$f_lines` satisfies its type 16:1
+  `$f_lines` satisfies its type 16:1
+  `$f_lines` satisfies its type 16:1
+  `$f_lines` satisfies its type 16:1
+  `$f_lines` satisfies its type 16:1
+  field `lines` satisfies its type 16:1
+  field `lines` satisfies its type 16:1
+  field `lines` satisfies its type 16:1
+  field `lines` satisfies its type 16:1
+  field `lines` satisfies its type 16:1
+  field `lines` satisfies its type 16:1
+  argument of `std/core.Ok<example.com/shop/store.OrderRow,std/json.Error>` satisfies its type 16:1
+  argument of `std/core.Ok<example.com/shop/store.OrderRow,std/json.Error>` satisfies its type 16:1
+  argument of `std/core.Ok<example.com/shop/store.OrderRow,std/json.Error>` satisfies its type 16:1
+  argument of `std/core.Ok<example.com/shop/store.OrderRow,std/json.Error>` satisfies its type 16:1
+  argument of `std/core.Ok<example.com/shop/store.OrderRow,std/json.Error>` satisfies its type 16:1
+  argument of `std/core.Ok<example.com/shop/store.OrderRow,std/json.Error>` satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
+  return value satisfies its type 16:1
 fn example.com/shop/store.OrderRow$schema
-  array length is non-negative 17:1
+  array length is non-negative 16:1
 fn main
-  precondition of `std/os.exit` 38:13
-fn run
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  return value satisfies its type 47:9
-  array index in bounds 49:59
-  precondition of `std/core.map_err<std/core.Option<example.com/shop/order.Order>,example.com/shop/store.Failure,Failure>@lambda_51_50` 51:17
-  precondition of `std/core.map_err<example.com/shop/app.Done,example.com/shop/order.Refusal,Failure>@lambda_53_53` 53:16
-  precondition of `std/core.map_err<Int,example.com/shop/store.Failure,Failure>@lambda_54_60` 54:19
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 54:66
-  return value satisfies its type 54:66
-  return value satisfies its type 54:66
-  return value satisfies its type 54:66
-  return value satisfies its type 54:66
-  return value satisfies its type 54:66
-  return value satisfies its type 54:66
-  return value satisfies its type 54:66
-  return value satisfies its type 54:66
-  return value satisfies its type 54:66
-  return value satisfies its type 54:66
-  return value satisfies its type 54:66
-  return value satisfies its type 54:66
-  return value satisfies its type 54:66
-  return value satisfies its type 54:66
-  return value satisfies its type 53:61
-  return value satisfies its type 53:61
-  return value satisfies its type 53:61
-  return value satisfies its type 53:61
-  return value satisfies its type 53:61
-  return value satisfies its type 53:61
-  return value satisfies its type 53:61
-  return value satisfies its type 53:61
-  return value satisfies its type 53:61
-  return value satisfies its type 53:61
-  return value satisfies its type 53:61
-  return value satisfies its type 53:61
-  return value satisfies its type 53:61
-  return value satisfies its type 53:61
-  return value satisfies its type 53:61
-  return value satisfies its type 51:56
-  return value satisfies its type 51:56
-  return value satisfies its type 51:56
-  return value satisfies its type 51:56
-  return value satisfies its type 51:56
-  return value satisfies its type 51:56
-  return value satisfies its type 51:56
-  return value satisfies its type 51:56
-  return value satisfies its type 51:56
-  return value satisfies its type 51:56
-  return value satisfies its type 51:56
-  return value satisfies its type 51:56
-  return value satisfies its type 51:56
-  return value satisfies its type 51:56
-  return value satisfies its type 51:56
-  return value satisfies its type 50:54
-  return value satisfies its type 50:54
-  return value satisfies its type 50:54
-  return value satisfies its type 50:54
-  return value satisfies its type 50:54
-  return value satisfies its type 50:54
-  return value satisfies its type 50:54
-  return value satisfies its type 50:54
-  return value satisfies its type 50:54
-  return value satisfies its type 50:54
-  return value satisfies its type 50:54
-  return value satisfies its type 50:54
-  return value satisfies its type 50:54
-  return value satisfies its type 50:54
-  return value satisfies its type 50:54
-  return value satisfies its type 49:71
-  return value satisfies its type 49:71
-  return value satisfies its type 49:71
-  return value satisfies its type 49:71
-  return value satisfies its type 49:71
-  return value satisfies its type 49:71
-  return value satisfies its type 49:71
-  return value satisfies its type 49:71
-  return value satisfies its type 49:71
-  return value satisfies its type 49:71
-  return value satisfies its type 49:71
-  return value satisfies its type 49:71
-  return value satisfies its type 49:71
-  return value satisfies its type 49:71
-  return value satisfies its type 49:71
+  array index in bounds 39:30
+fn fail
+  precondition of `std/os.exit` 58:5
+  postcondition 56:30
+fn demo
+  array length is non-negative 63:39
+  field `all` satisfies its type 63:39
+  field `all` satisfies its type 63:39
+  field `all` satisfies its type 63:39
+  field `price` satisfies its type (part 1 of its `where`) 65:75
+  field `price` satisfies its type (part 2 of its `where`) 65:75
+  field `pieces` satisfies its type 65:109
+  field `pieces` satisfies its type 65:109
+  `commands` satisfies its type 66:5
+  `commands` satisfies its type 66:5
+  `commands` satisfies its type 66:5
+  `commands` satisfies its type 66:5
+  `commands` satisfies its type 66:5
+  `commands` satisfies its type 66:5
+  `commands` satisfies its type 66:5
+  loop invariant on entry 67:5
+  loop measure (decreases) is non-negative 67:5
+  array index in bounds 67:5
+  integer overflow 67:5
+  loop invariant preserved 67:5
+  loop measure (decreases) strictly decreases 67:5
+fn request_of
+  return value satisfies its type 77:9
+  return value satisfies its type 77:9
+  return value satisfies its type 77:9
+  return value satisfies its type 77:9
+  return value satisfies its type 77:9
+  return value satisfies its type 77:9
+  return value satisfies its type 77:9
+  array index in bounds 79:48
+  return value satisfies its type 80:5
+  return value satisfies its type 80:5
+  return value satisfies its type 80:5
+  return value satisfies its type 80:5
+  return value satisfies its type 80:5
+  return value satisfies its type 80:5
+  return value satisfies its type 80:5
+  return value satisfies its type 80:60
+  return value satisfies its type 80:60
+  return value satisfies its type 80:60
+  return value satisfies its type 80:60
+  return value satisfies its type 80:60
+  return value satisfies its type 80:60
+  return value satisfies its type 80:60
+  return value satisfies its type 79:52
+  return value satisfies its type 79:52
+  return value satisfies its type 79:52
+  return value satisfies its type 79:52
+  return value satisfies its type 79:52
+  return value satisfies its type 79:52
+  return value satisfies its type 79:52
 fn command_of
-  array index in bounds 59:30
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 60:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 60:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 60:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 60:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 60:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 60:21
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  return value satisfies its type 60:9
-  array index in bounds 62:30
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 63:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 63:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 63:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 63:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 63:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 63:21
-  return value satisfies its type 63:9
-  return value satisfies its type 63:9
-  return value satisfies its type 63:9
-  return value satisfies its type 63:9
-  return value satisfies its type 63:9
-  return value satisfies its type 63:9
-  array index in bounds 65:30
-  return value satisfies its type 66:9
-  return value satisfies its type 66:9
-  return value satisfies its type 66:9
-  return value satisfies its type 66:9
-  return value satisfies its type 66:9
-  return value satisfies its type 66:9
-  array index in bounds 68:30
-  array index in bounds 69:26
-  array index in bounds 70:29
-  return value satisfies its type 72:9
-  return value satisfies its type 72:9
-  return value satisfies its type 72:9
-  return value satisfies its type 72:9
-  return value satisfies its type 72:9
-  return value satisfies its type 72:9
-  field `price` satisfies its type (part 1 of its `where`) 74:90
-  field `price` satisfies its type (part 2 of its `where`) 74:90
-  field `pieces` satisfies its type 74:124
-  field `pieces` satisfies its type 74:124
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 74:17
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 74:17
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 74:17
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 74:17
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 74:17
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 74:17
-  return value satisfies its type 74:5
-  return value satisfies its type 74:5
-  return value satisfies its type 74:5
-  return value satisfies its type 74:5
-  return value satisfies its type 74:5
-  return value satisfies its type 74:5
-  return value satisfies its type 70:33
-  return value satisfies its type 70:33
-  return value satisfies its type 70:33
-  return value satisfies its type 70:33
-  return value satisfies its type 70:33
-  return value satisfies its type 70:33
-  return value satisfies its type 69:30
-  return value satisfies its type 69:30
-  return value satisfies its type 69:30
-  return value satisfies its type 69:30
-  return value satisfies its type 69:30
-  return value satisfies its type 69:30
-  return value satisfies its type 68:34
-  return value satisfies its type 68:34
-  return value satisfies its type 68:34
-  return value satisfies its type 68:34
-  return value satisfies its type 68:34
-  return value satisfies its type 68:34
+  array index in bounds 84:30
+  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 85:21
+  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 85:21
+  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 85:21
+  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 85:21
+  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 85:21
+  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 85:21
+  return value satisfies its type 85:9
+  return value satisfies its type 85:9
+  return value satisfies its type 85:9
+  return value satisfies its type 85:9
+  return value satisfies its type 85:9
+  return value satisfies its type 85:9
+  array index in bounds 87:30
+  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 88:21
+  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 88:21
+  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 88:21
+  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 88:21
+  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 88:21
+  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 88:21
+  return value satisfies its type 88:9
+  return value satisfies its type 88:9
+  return value satisfies its type 88:9
+  return value satisfies its type 88:9
+  return value satisfies its type 88:9
+  return value satisfies its type 88:9
+  array index in bounds 90:30
+  return value satisfies its type 91:9
+  return value satisfies its type 91:9
+  return value satisfies its type 91:9
+  return value satisfies its type 91:9
+  return value satisfies its type 91:9
+  return value satisfies its type 91:9
+  array index in bounds 93:30
+  array index in bounds 94:26
+  array index in bounds 95:29
+  return value satisfies its type 97:9
+  return value satisfies its type 97:9
+  return value satisfies its type 97:9
+  return value satisfies its type 97:9
+  return value satisfies its type 97:9
+  return value satisfies its type 97:9
+  field `price` satisfies its type (part 1 of its `where`) 99:90
+  field `price` satisfies its type (part 2 of its `where`) 99:90
+  field `pieces` satisfies its type 99:124
+  field `pieces` satisfies its type 99:124
+  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 99:17
+  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 99:17
+  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 99:17
+  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 99:17
+  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 99:17
+  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 99:17
+  return value satisfies its type 99:5
+  return value satisfies its type 99:5
+  return value satisfies its type 99:5
+  return value satisfies its type 99:5
+  return value satisfies its type 99:5
+  return value satisfies its type 99:5
+  return value satisfies its type 95:33
+  return value satisfies its type 95:33
+  return value satisfies its type 95:33
+  return value satisfies its type 95:33
+  return value satisfies its type 95:33
+  return value satisfies its type 95:33
+  return value satisfies its type 94:30
+  return value satisfies its type 94:30
+  return value satisfies its type 94:30
+  return value satisfies its type 94:30
+  return value satisfies its type 94:30
+  return value satisfies its type 94:30
+  return value satisfies its type 93:34
+  return value satisfies its type 93:34
+  return value satisfies its type 93:34
+  return value satisfies its type 93:34
+  return value satisfies its type 93:34
+  return value satisfies its type 93:34
 fn number
-fn lambda_51_50
-fn lambda_53_53
-fn lambda_54_60
+fn lambda_46_74
 == examples/strings.kei
 fn is_digit
 fn count_digits

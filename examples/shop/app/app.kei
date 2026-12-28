@@ -1,6 +1,10 @@
-// What a user can do with an order. It decides and does nothing else: what to
-// read before and what to write after is for the caller.
+// What a user can do with an order.
+//
+// `decide` takes an order and a command and does nothing else. `handle` reads
+// the order, decides and writes. Where the orders are is up to the two
+// functions that it is given: files (`store`) or memory (`memory`).
 
+import "std/core"
 import "example.com/shop/order"
 
 pub enum Command { Add(order.Line), Place, Cancel }
@@ -17,4 +21,20 @@ pub fn decide(o: order.Order, c: Command) -> Result<Done, order.Refusal>
         Cancel => order.cancel(&next)?,
     }
     return Ok(Done { order: next, event: event })
+}
+
+// Why a command was not done: the rules of orders say no, or the orders cannot
+// be read or written, for the reason E.
+pub enum Failure<E>: Show { Refused(order.Refusal), Store(E) }
+
+pub fn handle<S, E>(io: Fs, inout orders: S, id: order.OrderId, c: Command, load: fn(Fs, S, order.OrderId) -> Result<Option<order.Order>, E>, save: fn(Fs, inout S, order.Order) -> Option<E>) -> Result<order.Event, Failure<E>> {
+    let found = core.map_err(load(io, orders, id), Store)?
+    let done = match decide(core.unwrap_or(found, order.open(id)), c) {
+        Ok(d) => d,
+        Err(why) => return Err(Refused(why)),
+    }
+    return match save(io, &orders, done.order) {
+        Some(e) => Err(Store(e)),
+        None => Ok(done.event),
+    }
 }
