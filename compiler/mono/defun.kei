@@ -515,16 +515,12 @@ fn pre_of(inout units: [load.Unit], name: Str, inout st: Df) -> Str
     return pname
 }
 
-// The function a name used as a value stands for, in a unit of package pkg.
+// The function a name used as a value stands for, in a unit of package pkg: the
+// package's own function before one of the program that `kei` is run on, whose
+// names have no package.
 fn fn_named(st: Df, name: Str, pkg: Str) -> Str {
-    if index_of(st.names, name) >= 0 {
-        return name
-    }
     let qn = qualified(pkg, name)
-    if index_of(st.names, qn) >= 0 {
-        return qn
-    }
-    return name
+    return if index_of(st.names, qn) >= 0 { qn } else { name }
 }
 
 // New `var` nodes in unit u for the names.
