@@ -23,3 +23,9 @@ fn h_read(h: Int) -> Option<H> { return None }
 fn i_write(h: I) -> U64 { return h.n }
 
 fn i_read(h: U64) -> Option<I> { return None }
+
+pub opaque struct N: Json(n_write, n_read) { n: Option<Int> }
+
+fn n_write(h: N) -> Option<Int> { return h.n }
+
+fn n_read(h: Option<Int>) -> Option<N> { return None }

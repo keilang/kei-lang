@@ -75,6 +75,22 @@ fn say(io: Io, r: Result<Str, json.Error>) {
     }
 }
 
+// A function that reads JSON can call itself by its name.
+struct Low: Json(low, lowered) { n: Int }
+
+fn low(l: Low) -> Int {
+    return l.n
+}
+
+fn lowered(n: Int) -> Option<Low>
+    decreases if n > 0 { n } else { 0 }
+{
+    if n > 9 {
+        return lowered(n / 10)
+    }
+    return Some(Low { n: n })
+}
+
 fn main(io: Io) {
     let e = match mail.read("bob@") { Some(e) => e, None => return }
     let u = User { id: 1, email: e, note: None }
@@ -93,4 +109,7 @@ fn main(io: Io) {
     say_celsius(io, "[36,60]")
     let s: json.Schema<User> = json.schema()
     say(io, json.encode(s.value))
+    let l: Result<Low, json.Error> = json.decode("734")
+    let digit = match l { Ok(x) => x.n, Err(_) => return }
+    println(io, digit)
 }

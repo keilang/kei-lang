@@ -57,6 +57,20 @@ fn swap_ends(inout xs: [Int]) -> [Int]
     return whole
 }
 
+// The text of a string and the name of a field are no variables.
+struct Named { quoted: Int }
+
+fn reset(io: Io, inout xs: [Int]) -> Named
+    requires len(xs) > 0
+    ensures len(xs) == len(old(xs))
+{
+    let quoted = xs
+    xs[0] = 0
+    assert len(quoted) == len(xs)
+    println(io, "quoted")
+    return Named { quoted: 1 }
+}
+
 fn main(io: Io) {
     var xs = [1, 2, 3]
     let kept = swap_ends(&xs)
@@ -72,4 +86,6 @@ fn main(io: Io) {
     }
     println(io, s.stock)
     println(io, opened.stock)
+    println(io, reset(io, &xs).quoted)
+    println(io, xs)
 }

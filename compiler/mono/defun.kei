@@ -944,8 +944,8 @@ fn edges_of(g: [Edge], name: Str) -> [Str] {
     return array(0, "")
 }
 
-// Does `name` call itself through other functions?
-fn calls_itself(g: [Edge], name: Str) -> Bool {
+// The functions that `name` calls, and those that these call, and so on.
+fn reached(g: [Edge], name: Str) -> [Str] {
     var seen = array(0, "")
     var stack = edges_of(g, name)
     let bound = small(len(g)) + 1
@@ -957,20 +957,23 @@ fn calls_itself(g: [Edge], name: Str) -> Bool {
         steps = steps + 1
         let t = stack[len(stack) - 1]
         stack = pop_str(stack)
-        if t == name {
-            return true
-        }
         if index_of(seen, t) < 0 {
             seen = push(seen, t)
-            let more = edges_of(g, t)
-            var j = 0
-            while j < len(more)
-                invariant 0 <= j && j <= len(more)
-                decreases len(more) - j
-            {
-                stack = push(stack, more[j])
-                j = j + 1
+            for to in edges_of(g, t) {
+                stack = push(stack, to)
             }
+        }
+    }
+    return seen
+}
+
+// Does `name` call itself through a function that takes functions? (`insts`
+// are the copies of these.) A function that calls itself by its name has a
+// `decreases` of its own.
+fn calls_itself(g: [Edge], insts: [Str], name: Str) -> Bool {
+    for t in reached(g, name) {
+        if index_of(insts, t) >= 0 && index_of(reached(g, t), name) >= 0 {
+            return true
         }
     }
     return false
@@ -1073,7 +1076,7 @@ pub fn defun(units0: [load.Unit]) -> Defun {
         decreases len(st.vals) - i
     {
         let vu = st.val_u[i]
-        if calls_itself(g, st.vals[i]) && 0 <= vu && vu < len(units) {
+        if calls_itself(g, st.insts, st.vals[i]) && 0 <= vu && vu < len(units) {
             let n = parse.node(units[vu].p, st.val_k[i])
             st.diags = push(st.diags, load.Diag { code: "K0228", file: units[vu].file, line: n.line, col: n.col,
                 msg: q(short_name(st.vals[i])) + " is passed as a function value and calls itself through it",
