@@ -47,25 +47,17 @@ import "github.com/keilang/kei-lang/compiler/doc"
 import "github.com/keilang/kei-lang/compiler/lex"
 import "github.com/keilang/kei-lang/compiler/parse"
 
-// p, whose source is src, with the functions of its types that declare `Json`
-// or name functions of their own (roadmap L26, ADR 0193), or with `failed` and
-// an error: two names are the same in JSON, or a `where` cannot be checked.
-pub fn with_functions(p: parse.P, src: Str) -> parse.P {
+// p, whose source is src, with the functions of its types that declare `Json`,
+// or with `failed` and an error: two names are the same in JSON, or a `where`
+// cannot be checked.
+pub fn with_json(p: parse.P, src: Str) -> parse.P {
     var out = p
     let head = imports(p)
-    let all = doc.lines(src)
-    let ls = if len(all) <= 1000000000 { all } else { [] }
+    let ls = lines_of(src)
     for i in 0..len(p.decls) {
         let k = p.decls[i]
         let d = parse.node(p, k)
-        if d.kind != "struct" && d.kind != "enum" {
-            continue
-        }
-        let by = if parse.generic_params(p, k) == "" { named(d, ls) } else { "" }
-        if by != "" {
-            out = grafted(out, head + by, d, -1)
-        }
-        if parse.declares(d.aux, "Json") && parse.done_by(d.aux, "Json") == "" {
+        if (d.kind == "struct" || d.kind == "enum") && parse.declares(d.aux, "Json") && parse.done_by(d.aux, "Json") == "" {
             let w = where_of(p, d)
             let why = if w >= 0 { unreadable(p, w, 10000) } else { "" }
             let again = repeated(p, d)
@@ -81,6 +73,32 @@ pub fn with_functions(p: parse.P, src: Str) -> parse.P {
         }
     }
     return out
+}
+
+// p, whose source is src, with the functions of its types that name functions
+// of the package in their declaration (roadmap L26, ADR 0193).
+pub fn with_named(p: parse.P, src: Str) -> parse.P {
+    var out = p
+    let head = imports(p)
+    let ls = lines_of(src)
+    for i in 0..len(p.decls) {
+        let d = parse.node(p, p.decls[i])
+        if (d.kind == "struct" || d.kind == "enum") && parse.generic_params(p, p.decls[i]) == "" {
+            let text = named(d, ls)
+            if text != "" {
+                out = grafted(out, head + text, d, -1)
+            }
+        }
+    }
+    return out
+}
+
+// The lines of src that comments are looked up in.
+fn lines_of(src: Str) -> [Str]
+    ensures doc.fits(result)
+{
+    let ls = doc.lines(src)
+    return if len(ls) <= 1000000000 { ls } else { [] }
 }
 
 // The functions of the type d for the constraints that name functions of the
