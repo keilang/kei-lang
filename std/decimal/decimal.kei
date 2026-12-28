@@ -709,8 +709,58 @@ pub fn fixed(x: Decimal, digits: Int) -> Str
     requires scale(x) <= digits && digits <= 1000
     ensures is_decimal(result) && after(result) == digits && number(result) == units(x, digits)
 {
-    let c = count(x, digits)
-    return signed_text(padded(magnitude(c), digits + 1), digits, bigint.sign(c) < 0)
+    return signed_text(padded(size(x, digits), digits + 1), digits, bigint.sign(x.coef) < 0)
+}
+
+// The digits of x in units of 0.1 to the power n, without its sign.
+fn size(x: Decimal, n: Places) -> Str
+    requires scale(x) <= n
+    ensures len(result) > 0 && all_digits(result, 0, len(result)) && (result[0] == '0' ==> len(result) == 1)
+    ensures bigint.digits(result, 0, len(result)) == (if bigint.value(x.coef) < 0 { -units(x, n) } else { units(x, n) })
+{
+    reveal units
+    let t = magnitude(x.coef)
+    let out = with_zeros(t, n - x.places)
+    size_times(bigint.value(x.coef), ten(n - x.places), bigint.digits(t, 0, len(t)), bigint.digits(out, 0, len(out)))
+    return out
+}
+
+lemma fn size_times(v: Int, p: Int, size: Int, all: Int)
+    requires size == (if v < 0 { -v } else { v }) && all == size * p
+    ensures all == (if v < 0 { -(v * p) } else { v * p })
+{
+}
+
+// s with n zeros after it: the digits of the number times 10 to the power n.
+fn with_zeros(s: Str, n: Places) -> Str
+    requires len(s) >= 1 && all_digits(s, 0, len(s)) && (s[0] == '0' ==> len(s) == 1)
+    ensures len(result) >= 1 && all_digits(result, 0, len(result)) && (result[0] == '0' ==> len(result) == 1)
+    ensures bigint.digits(result, 0, len(result)) == bigint.digits(s, 0, len(s)) * ten(n)
+{
+    reveal ten
+    if s[0] == '0' {
+        zero_digits(s, 0, 1)
+        return s
+    }
+    let out = s + zeros(n)
+    bigint.digits_same(s, out, 0, len(s))
+    bigint.digits_split(out, 0, len(s), len(out))
+    zero_digits(out, len(s), len(out))
+    return out
+}
+
+fn zeros(n: Int) -> Str
+    requires 0 <= n && n <= 1001
+    ensures len(result) == n && forall i in 0..n: result[i] == '0'
+{
+    var out = ""
+    while len(out) < n
+        invariant len(out) <= n && forall i in 0..len(out): out[i] == '0'
+        decreases n - len(out)
+    {
+        out = out + "0"
+    }
+    return out
 }
 
 // The digits of x without its sign.
@@ -779,28 +829,22 @@ fn padded(s: Str, n: Int) -> Str
     if len(s) >= n {
         return s
     }
-    var zeros = ""
-    while len(zeros) < n - len(s)
-        invariant len(zeros) <= n - len(s) && forall i in 0..len(zeros): zeros[i] == '0'
-        decreases n - len(zeros)
-    {
-        zeros = zeros + "0"
-    }
-    let out = zeros + s
-    zero_digits(out, len(zeros))
-    bigint.digits_split(out, 0, len(zeros), len(out))
-    shifted(s, out, len(zeros), 0, len(s))
+    let front = n - len(s)
+    let out = zeros(front) + s
+    zero_digits(out, 0, front)
+    bigint.digits_split(out, 0, front, len(out))
+    shifted(s, out, front, 0, len(s))
     return out
 }
 
-lemma fn zero_digits(s: Str, n: Int)
-    requires 0 <= n && n <= len(s) && forall i in 0..n: s[i] == '0'
-    ensures bigint.digits(s, 0, n) == 0
-    decreases n
+lemma fn zero_digits(s: Str, lo: Int, hi: Int)
+    requires 0 <= lo && lo <= hi && hi <= len(s) && forall i in lo..hi: s[i] == '0'
+    ensures bigint.digits(s, lo, hi) == 0
+    decreases hi - lo
 {
-    if n > 0 {
-        zero_digits(s, n - 1)
-        bigint.digits_next(s, 0, n - 1)
+    if hi > lo {
+        zero_digits(s, lo, hi - 1)
+        bigint.digits_next(s, lo, hi - 1)
     }
 }
 
