@@ -1,0 +1,119 @@
+// ---- functions that a type names for its constraints (ADR 0193)
+//
+// `struct A: Show(text)` makes `to_str(a)` a call of `text`. If `text` itself
+// calls `to_str` on a value with an A in it, it calls itself, and the call does
+// not show: neither the checker nor the reader sees the recursion. It would need
+// a `decreases` that there is no place to write, so it is an error. Here every
+// call is one of a plain function, whatever it was written as.
+
+import "std/strmap"
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/parse"
+
+// Adds an error for each function that a type names and that calls itself
+// through the constraint.
+fn named_cycles(units: [load.Unit], inout ds: [load.Diag]) {
+    let roots = named_fns(units)
+    if len(roots) == 0 {
+        return
+    }
+    var at: strmap.Map<Where> = strmap.new()
+    for u in 0..len(units) {
+        for k in units[u].p.decls {
+            let n = parse.node(units[u].p, k)
+            if n.kind == "fn" {
+                strmap.put(&at, n.text, Where { unit: u, node: k })
+            }
+        }
+    }
+    for r in roots {
+        if comes_back(units, at, r.name) {
+            let w = strmap.get_or(at, r.name, Where { unit: -1, node: -1 })
+            if 0 <= w.unit && w.unit < len(units) {
+                let n = parse.node(units[w.unit].p, w.node)
+                ds = push(ds, load.Diag { code: "K0215", file: units[w.unit].file, line: n.line, col: n.col,
+                    msg: "`" + r.by + "`, which `" + r.ty + "` names for `" + r.con + "`, calls itself through " + r.what,
+                    hint: "make the parts into what they should be there, or call the function itself, with a `decreases`", reason: "" })
+            }
+        }
+    }
+}
+
+// A function that compiler/derive wrote for the type ty, which names the
+// functions `by` for its constraint con.
+struct Named { name: Str, ty: Str, con: Str, by: Str, what: Str }
+
+fn named_fns(units: [load.Unit]) -> [Named] {
+    var out: [Named] = []
+    for un in units {
+        for k in un.p.decls {
+            let n = parse.node(un.p, k)
+            if n.kind == "struct" || n.kind == "enum" {
+                let t = n.text
+                let show = parse.done_by(n.aux, "Show")
+                let same = parse.done_by(n.aux, "Eq")
+                let json = parse.done_by(n.aux, "Json")
+                if show != "" {
+                    out = push(out, Named { name: t + "$show", ty: t, con: "Show", by: show, what: "`to_str`" })
+                }
+                if same != "" {
+                    out = push(out, Named { name: t + "$same", ty: t, con: "Eq", by: same, what: "`==`" })
+                }
+                if json != "" {
+                    let xs = split_params(json)
+                    let write = if len(xs) == 2 { xs[0] } else { json }
+                    let read = if len(xs) == 2 { xs[1] } else { json }
+                    out = push(out, Named { name: t + "$json", ty: t, con: "Json", by: write, what: "`json.to_json`" })
+                    out = push(out, Named { name: t + "$of_json", ty: t, con: "Json", by: read, what: "`json.from_json`" })
+                }
+            }
+        }
+    }
+    return out
+}
+
+// Whether calls lead from the function called name back to it.
+fn comes_back(units: [load.Unit], at: strmap.Map<Where>, name: Str) -> Bool {
+    var seen = strmap.new_set()
+    var todo = [name]
+    for i in 0..1000000 {
+        if i >= len(todo) {
+            return false
+        }
+        let w = strmap.get_or(at, todo[i], Where { unit: -1, node: -1 })
+        if 0 <= w.unit && w.unit < len(units) {
+            for c in called(units[w.unit].p.nodes, w.node) {
+                if c == name {
+                    return true
+                }
+                let first = strmap.set_add(&seen, c)
+                if first {
+                    todo = push(todo, c)
+                }
+            }
+        }
+    }
+    return true
+}
+
+// The names of the functions that the tree at k calls.
+fn called(nodes: [parse.Node], k: Int) -> [Str] {
+    var out: [Str] = []
+    var stack = [k]
+    for steps in 0..1000000000 {
+        if len(stack) == 0 {
+            return out
+        }
+        let c = stack[len(stack) - 1]
+        stack = pop(stack)
+        if 0 <= c && c < len(nodes) {
+            if nodes[c].kind == "call" {
+                out = push(out, nodes[c].text)
+            }
+            for j in nodes[c].kids {
+                stack = push(stack, j)
+            }
+        }
+    }
+    return out
+}

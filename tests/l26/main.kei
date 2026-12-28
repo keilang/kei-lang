@@ -1,0 +1,96 @@
+import "std/hashmap"
+import "std/json"
+import "example.com/l26/mail"
+
+struct User: Show + Json { id: Int, email: mail.Email, note: Option<mail.Email> }
+
+struct Deep: Show { p: mail.Path, q: mail.Plain }
+
+// a type of the program itself: the tree is written as a text
+enum Tree: Show(tree) { Leaf(Int), Node(Tree, Tree) }
+
+fn tree(t: Tree) -> Str
+    decreases t
+{
+    return match t { Leaf(n) => to_str(n), Node(a, b) => "(" + tree(a) + " " + tree(b) + ")" }
+}
+
+struct Celsius: Json(degrees, celsius) { tenths: Int }
+
+fn degrees(c: Celsius) -> [Int] {
+    return [c.tenths / 10, c.tenths % 10]
+}
+
+fn celsius(d: [Int]) -> Option<Celsius> {
+    if len(d) != 2 || d[0] < 0 || d[0] > 1000 || d[1] < 0 || d[1] > 9 {
+        return None
+    }
+    return Some(Celsius { tenths: d[0] * 10 + d[1] })
+}
+
+fn same_user(a: User, b: User) -> Bool
+    ensures result == (a == b)
+{
+    return a == b
+}
+
+fn both(a: mail.Path, b: mail.Path) -> Int
+    ensures a == b ==> result == 1
+{
+    if a == b {
+        assert mail.parts(a) == mail.parts(b)
+        return 1
+    }
+    return 0
+}
+
+fn put_then_get(e: mail.Email) -> Option<Int>
+    ensures result == Some(5)
+{
+    var m: hashmap.Map<mail.Email, Int> = hashmap.new()
+    hashmap.put(&m, e, 5)
+    return hashmap.get(m, e)
+}
+
+fn say_user(io: Io, text: Str) {
+    let r: Result<User, json.Error> = json.decode(text)
+    match r {
+        Ok(v) => { println(io, to_str(v)) }
+        Err(x) => { println(io, json.describe(x)) }
+    }
+}
+
+fn say_celsius(io: Io, text: Str) {
+    let r: Result<Celsius, json.Error> = json.decode(text)
+    match r {
+        Ok(v) => { println(io, to_str(v.tenths)) }
+        Err(x) => { println(io, json.describe(x)) }
+    }
+}
+
+fn say(io: Io, r: Result<Str, json.Error>) {
+    match r {
+        Ok(s) => { println(io, s) }
+        Err(x) => { println(io, json.describe(x)) }
+    }
+}
+
+fn main(io: Io) {
+    let e = match mail.read("bob@") { Some(e) => e, None => return }
+    let u = User { id: 1, email: e, note: None }
+    println(io, to_str(u))
+    println(io, to_str(same_user(u, u)) + " " + to_str(same_user(u, u with { note = Some(e) })))
+    println(io, to_str(put_then_get(e)))
+    println(io, to_str(both(mail.path([1, 2]), mail.path([1, 2]))) + to_str(both(mail.path([1, 2]), mail.path([1, 3]))))
+    println(io, to_str(Deep { p: mail.path([1]), q: mail.plain(4) }))
+    println(io, to_str(Node(Leaf(1), Node(Leaf(2), Leaf(3)))))
+    say(io, json.encode(u))
+    say(io, json.encode(mail.plain(3)))
+    say(io, json.encode([Celsius { tenths: 215 }]))
+    say_user(io, "{\"id\":2,\"email\":\"al@\",\"note\":\"x@\"}")
+    say_user(io, "{\"id\":2,\"email\":\"al\"}")
+    say_celsius(io, "[36,6]")
+    say_celsius(io, "[36,60]")
+    let s: json.Schema<User> = json.schema()
+    say(io, json.encode(s.value))
+}

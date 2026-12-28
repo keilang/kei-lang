@@ -1,0 +1,64 @@
+import "std/json"
+
+// Types that keep their fields to this package and declare what others can do with them.
+
+pub opaque struct Email: Eq + Hash + Show(text) + Json(text, read) { name: Str }
+where len(self.name) > 0
+
+pub fn text(e: Email) -> Str {
+    return e.name + "@"
+}
+
+pub fn read(s: Str) -> Option<Email> {
+    if len(s) < 2 || s[len(s) - 1] != '@' {
+        return None
+    }
+    return Some(Email { name: substr(s, 0, len(s) - 1) })
+}
+
+// an array has no `==` in code
+pub opaque struct Path: Eq(same) + Show(shown) { parts: [Int] }
+
+pub fn path(xs: [Int]) -> Path
+    ensures parts(result) == xs
+{
+    return Path { parts: xs }
+}
+
+pub fn parts(p: Path) -> [Int] {
+    return p.parts
+}
+
+fn same(a: Path, b: Path) -> Bool
+    ensures result == (a == b)
+{
+    if len(a.parts) != len(b.parts) {
+        return false
+    }
+    for i in 0..len(a.parts)
+        invariant forall j in 0..i: a.parts[j] == b.parts[j]
+    {
+        if a.parts[i] != b.parts[i] {
+            return false
+        }
+    }
+    return true
+}
+
+fn shown(p: Path) -> Str {
+    return "a path of " + to_str(len(p.parts))
+}
+
+// the parts say it all
+pub opaque struct Plain: Eq + Show + Json { n: Int, s: Str }
+
+pub fn plain(n: Int) -> Plain {
+    return Plain { n: n, s: "x" }
+}
+
+// nothing is declared
+pub opaque struct Sealed { n: Int }
+
+pub fn sealed(n: Int) -> Sealed {
+    return Sealed { n: n }
+}

@@ -1193,6 +1193,13 @@ fn refused(what: Str) -> Error {
     return unfit("the value is not a valid `" + what + "`")
 }
 
+// The value that `read` makes of what v holds, for a type T that declares
+// `Json(write, read)`.
+fn read_by<R: Json, T>(v: Json, o: Options, name: Str, read: fn(R) -> Option<T>) -> Result<T, Error> {
+    let row: R = from_json(v, o)?
+    return match read(row) { Some(x) => Ok(x), None => Err(refused(name)) }
+}
+
 // ---- schemas
 
 fn member(key: Str, v: Json) -> Member {
@@ -1284,6 +1291,12 @@ fn with_property<T>(ps: [Property], key: Str, about: Str, required: Bool, s: Sch
 // The start of a schema: the name of the type and what it is for.
 fn titled(name: Str, about: Str) -> Json {
     return described(Obj([member("title", Text(name))]), about)
+}
+
+// The schema of a type T that is read from an R.
+fn schema_by<R: Json, T>(name: Str, about: Str, read: fn(R) -> Option<T>) -> Schema<T> {
+    let s: Schema<R> = schema()
+    return Schema { value: described(with_member(s.value, "title", Text(name)), about) }
 }
 
 fn object_schema<T>(name: Str, about: Str, ps: [Property]) -> Schema<T> {

@@ -567,8 +567,7 @@ fn tparams(toks: [lex.Token], inout p: P) -> TParams
     return TParams { names: ps, bounds: join(bs, ",") }
 }
 
-// Constraint names after `:`, as in `T: Ord + Hash` or `struct V: Ord`,
-// joined by "+".
+// Constraint names after `:`, as in `T: Ord + Hash`, joined by "+".
 fn constraints(toks: [lex.Token], inout p: P) -> Str
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
@@ -594,6 +593,62 @@ fn constraints(toks: [lex.Token], inout p: P) -> Str
         more = eat(toks, &p, "+")
     }
     return o
+}
+
+// The constraints that a type declares, joined by "+": `Ord`, or with the
+// functions of the package that do the work, `Show(format)+Json(write,read)`.
+fn declarations(toks: [lex.Token], inout p: P) -> Str
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures len(p.nodes) == len(old(p).nodes)
+{
+    var o = declaration(toks, &p)
+    if p.failed {
+        return o
+    }
+    let start = p.pos
+    var more = eat(toks, &p, "+")
+    while more
+        invariant good(toks, p) && !p.failed && start <= p.pos
+        invariant len(p.nodes) == len(old(p).nodes)
+        decreases len(toks) - p.pos
+    {
+        let c = declaration(toks, &p)
+        if p.failed {
+            return o
+        }
+        o = o + "+" + c
+        more = eat(toks, &p, "+")
+    }
+    return o
+}
+
+fn declaration(toks: [lex.Token], inout p: P) -> Str
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos && (p.failed || old(p).pos < p.pos)
+    ensures len(p.nodes) == len(old(p).nodes)
+{
+    let c = ident(toks, &p, "constraint name")
+    if p.failed || !is_sym(toks, p.pos, "(") {
+        return c
+    }
+    let start = p.pos
+    var by = ""
+    var more = eat(toks, &p, "(")
+    while more
+        invariant good(toks, p) && !p.failed && start <= p.pos
+        invariant len(p.nodes) == len(old(p).nodes)
+        decreases len(toks) - p.pos
+    {
+        let f = ident(toks, &p, "function name")
+        if p.failed {
+            return c
+        }
+        by = by + (if by == "" { "" } else { "," }) + f
+        more = eat(toks, &p, ",")
+    }
+    expect(toks, &p, ")", "`)`")
+    return c + "(" + by + ")"
 }
 
 fn join(xs: [Str], sep: Str) -> Str {
@@ -3182,20 +3237,35 @@ fn json_name(toks: [lex.Token], inout p: P, derives: Str) -> Str
     }
 }
 
-// Whether the list of constraints cs, joined by "+", has c.
+// Whether the declared constraints cs, joined by "+", have c.
 pub fn declares(cs: Str, c: Str) -> Bool {
+    return found(cs, c) is Some
+}
+
+// The functions that a type names for its constraint c: "write,read" for
+// `Json(write, read)`, and "" when it names none.
+pub fn done_by(cs: Str, c: Str) -> Str {
+    return match found(cs, c) { Some(by) => by, None => "" }
+}
+
+fn found(cs: Str, c: Str) -> Option<Str> {
     var from = 0
-    for i in 0..len(cs)
+    for i in 0..len(cs) + 1
         invariant 0 <= from && from <= i
     {
-        if cs[i] == '+' {
-            if substr(cs, from, i) == c {
-                return true
+        if i == len(cs) || cs[i] == '+' {
+            let one = substr(cs, from, i)
+            if one == c {
+                return Some("")
+            }
+            let n = len(c)
+            if len(one) > n + 1 && substr(one, 0, n) == c && one[n] == '(' {
+                return Some(substr(one, n + 1, len(one) - 1))
             }
             from = i + 1
         }
     }
-    return substr(cs, from, len(cs)) == c
+    return None
 }
 
 fn struct_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
@@ -3223,13 +3293,9 @@ fn struct_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     p.tvars = tps
     // `struct V: Ord { .. }`: the constraints the type declares
     var derives = ""
-    if public == 3 && is_sym(toks, p.pos, ":") {
-        fail(toks, &p, "an `opaque struct` declares no `Eq`, `Ord`, `Hash`, `Show` or `Json`: they would show its fields")
-        return -1
-    }
     let colon = eat(toks, &p, ":")
     if colon {
-        derives = constraints(toks, &p)
+        derives = declarations(toks, &p)
         if p.failed {
             return -1
         }
@@ -3327,7 +3393,7 @@ fn enum_decl(toks: [lex.Token], inout p: P, public: Int) -> Int
     var derives = ""
     let colon = eat(toks, &p, ":")
     if colon {
-        derives = constraints(toks, &p)
+        derives = declarations(toks, &p)
         if p.failed {
             return -1
         }

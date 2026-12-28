@@ -1,4 +1,5 @@
-// The functions that read and write a type as JSON (roadmap L13, ADR 0133).
+// The functions that the constraints of a type stand for: those that read and
+// write it as JSON (roadmap L13, ADR 0133), and those named in its declaration.
 //
 // A struct or an enum that declares `Json` gets three functions, which are Kei
 // like any other: they are checked, proved and tested with the package. For
@@ -52,12 +53,11 @@ import "github.com/keilang/kei-lang/compiler/parse"
 pub fn with_json(p: parse.P, src: Str) -> parse.P {
     var out = p
     let head = imports(p)
-    let all = doc.lines(src)
-    let ls = if len(all) <= 1000000000 { all } else { [] }
+    let ls = lines_of(src)
     for i in 0..len(p.decls) {
         let k = p.decls[i]
         let d = parse.node(p, k)
-        if (d.kind == "struct" || d.kind == "enum") && parse.declares(d.aux, "Json") {
+        if (d.kind == "struct" || d.kind == "enum") && parse.declares(d.aux, "Json") && parse.done_by(d.aux, "Json") == "" {
             let w = where_of(p, d)
             let why = if w >= 0 { unreadable(p, w, 10000) } else { "" }
             let again = repeated(p, d)
@@ -73,6 +73,81 @@ pub fn with_json(p: parse.P, src: Str) -> parse.P {
         }
     }
     return out
+}
+
+// p, whose source is src, with the functions of its types that name functions
+// of the package in their declaration (roadmap L26, ADR 0193).
+pub fn with_named(p: parse.P, src: Str) -> parse.P {
+    var out = p
+    let head = imports(p)
+    let ls = lines_of(src)
+    for i in 0..len(p.decls) {
+        let d = parse.node(p, p.decls[i])
+        if (d.kind == "struct" || d.kind == "enum") && parse.generic_params(p, p.decls[i]) == "" {
+            let text = named(d, ls)
+            if text != "" {
+                out = grafted(out, head + text, d, -1)
+            }
+        }
+    }
+    return out
+}
+
+// The lines of src that comments are looked up in.
+fn lines_of(src: Str) -> [Str]
+    ensures doc.fits(result)
+{
+    let ls = doc.lines(src)
+    return if len(ls) <= 1000000000 { ls } else { [] }
+}
+
+// The functions of the type d for the constraints that name functions of the
+// package. For
+//
+//     struct Email: Eq(same) + Show(text) + Json(text, read) { .. }
+//
+// they are
+//
+//     fn Email$same(a: Email, b: Email) -> Bool ensures result == (a == b) { return same(a, b) }
+//     fn Email$show(x: Email) -> Str { return text(x) }
+//     fn Email$json(x: Email) -> json.Json { return json.to_json(text(x)) }
+//     fn Email$of_json(v: json.Json, o: json.Options) -> Result<Email, json.Error> { return json.read_by(v, o, "Email", read) }
+//     fn Email$schema() -> json.Schema<Email> { return json.schema_by("Email", "", read) }
+fn named(d: parse.Node, ls: [Str]) -> Str
+    requires doc.fits(ls)
+{
+    let t = d.text
+    let same = parse.done_by(d.aux, "Eq")
+    let show = parse.done_by(d.aux, "Show")
+    let json = parse.done_by(d.aux, "Json")
+    var out = ""
+    if same != "" && comma(same) == len(same) {
+        out = out + "fn zz_4" + t + "(zz_a: " + t + ", zz_b: " + t + ") -> Bool\nensures result == (zz_a == zz_b)\n{\nreturn " + same + "(zz_a, zz_b)\n}\n"
+    }
+    if show != "" && comma(show) == len(show) {
+        out = out + "fn zz_5" + t + "(zz_x: " + t + ") -> Str {\nreturn " + show + "(zz_x)\n}\n"
+    }
+    let cut = comma(json)
+    if cut < len(json) && comma(substr(json, cut + 1, len(json))) == len(json) - cut - 1 {
+        let read = substr(json, cut + 1, len(json))
+        let name = parse.quote(t)
+        out = out + "fn zz_1" + t + "(zz_x: " + t + ") -> zz_Json {\nreturn zz_to_json(" + substr(json, 0, cut) + "(zz_x))\n}\n"
+        out = out + "fn zz_2" + t + "(zz_v: zz_Json, zz_o: zz_Options) -> zz_Result<" + t + ", zz_Error> {\nreturn zz_read_by(zz_v, zz_o, " + name + ", " + read + ")\n}\n"
+        out = out + "fn zz_3" + t + "() -> zz_Schema<" + t + "> {\nreturn zz_schema_by(" + name + ", " + parse.quote(one_line(doc.doc_above(ls, d.line))) + ", " + read + ")\n}\n"
+    }
+    return out
+}
+
+// Where the first comma of s is, or its length.
+fn comma(s: Str) -> Int
+    ensures 0 <= result && result <= len(s) && (result < len(s) ==> s[result] == ',')
+{
+    for i in 0..len(s) {
+        if s[i] == ',' {
+            return i
+        }
+    }
+    return len(s)
 }
 
 // The imports of p as text: the parser reads `a.B` by the names they give.
@@ -273,8 +348,8 @@ fn one_line(s: Str) -> Str {
     return out
 }
 
-// The name that `n` stands for in the text above. `zz_1T`, `zz_2T` and `zz_3T`
-// are the functions of T.
+// The name that `n` stands for in the text above. `zz_1T` to `zz_5T` are the
+// functions of T.
 fn name_of(n: Str) -> Str {
     if len(n) < 4 || substr(n, 0, 3) != "zz_" {
         return n
@@ -288,6 +363,12 @@ fn name_of(n: Str) -> Str {
     }
     if m[0] == '3' {
         return substr(m, 1, len(m)) + "$schema"
+    }
+    if m[0] == '4' {
+        return substr(m, 1, len(m)) + "$same"
+    }
+    if m[0] == '5' {
+        return substr(m, 1, len(m)) + "$show"
     }
     if m == "Result" || m == "Ok" || m == "Err" {
         return "std/core." + m
@@ -303,7 +384,7 @@ fn name_of(n: Str) -> Str {
 fn is_part(m: Str) -> Bool {
     return m == "members_of" || m == "with_field" || m == "with_option" || m == "field_into" || m == "option_field" || m == "only_keys" || m == "is_name" || m == "is_case"
         || m == "payload" || m == "payload_at" || m == "case_from" || m == "no_case" || m == "refused" || m == "to_json"
-        || m == "schema" || m == "with_property" || m == "object_schema" || m == "with_case" || m == "choice_schema"
+        || m == "schema" || m == "with_property" || m == "object_schema" || m == "with_case" || m == "choice_schema" || m == "read_by" || m == "schema_by"
 }
 
 // p with the declarations in text, which belong to the declaration d: that is
@@ -330,7 +411,7 @@ fn grafted(p: parse.P, text: Str, d: parse.Node, w: Int) -> parse.P {
 }
 
 fn broken(p: parse.P, d: parse.Node, msg: Str) -> parse.P {
-    return wrong(p, "K0101", d, "a bug in kei: the functions for `" + d.text + ": Json` cannot be read: " + msg)
+    return wrong(p, "K0101", d, "a bug in kei: the functions for `" + d.text + "` cannot be read: " + msg)
 }
 
 // p with an error at n.

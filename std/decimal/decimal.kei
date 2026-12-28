@@ -11,6 +11,7 @@
 // `units(x, 2)` is 125 and `units(x, 3)` is 1250.
 
 import "std/bigint"
+import "std/json"
 import "std/strconv"
 
 // A number of digits after the point.
@@ -18,8 +19,9 @@ pub type Places = Int where 0 <= self && self <= 1000
 
 // A decimal number of any size, with at most 1000 digits after the point.
 // Inside, it is `coef` in units of 0.1 to the power `places`, and `places` is
-// as low as it can be.
-pub opaque struct Decimal {
+// as low as it can be. `to_str` gives what `format` does, and so does JSON, as
+// a string: many programs round a JSON number.
+pub opaque struct Decimal: Eq + Show(format) + Json(format, of_text) {
     coef: bigint.BigInt,
     places: Places,
 } where self.places == 0 || bigint.value(self.coef) % 10 != 0
@@ -627,6 +629,10 @@ pub fn parse(s: Str) -> Result<Decimal, strconv.ParseError>
 {
     let p = find_point(s)?
     return Ok(read(s, p))
+}
+
+fn of_text(s: Str) -> Option<Decimal> {
+    return match parse(s) { Ok(x) => Some(x), Err(_) => None }
 }
 
 fn read(s: Str, p: Int) -> Decimal

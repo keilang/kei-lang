@@ -36,14 +36,15 @@ decl      = ["spec" | "opaque" "spec" | "lemma"] "fn" sig block | "extern" "fn" 
           | "property" sig block | "example" name block
           | "const" name ":" type "=" expr
           | "type" name "=" type "where" expr | "capability" name "=" qname { "+" qname }
-          | ["opaque"] "struct" name [tparams] [":" bounds] "{" [field { "," field } [","]] "}" ["where" expr]
-          | "enum" name [tparams] [":" bounds] "{" [variant { "," variant } [","]] "}"
+          | ["opaque"] "struct" name [tparams] [":" has] "{" [field { "," field } [","]] "}" ["where" expr]
+          | "enum" name [tparams] [":" has] "{" [variant { "," variant } [","]] "}"
           | protocol | actor
 sig       = name [tparams] "(" [param { "," param }] ")" ["->" type] { contract }
 param     = ["inout"] name ":" type
 contract  = ("requires" | "ensures" | "decreases") expr
 tparams   = "<" name [":" bounds] { "," name [":" bounds] } ">"
 bounds    = name { "+" name }
+has       = name ["(" name { "," name } ")"] ["+" has]
 field     = name [string] ":" type
 variant   = name [string] ["(" [type { "," type }] ")"]
 type      = "[" type "]" | "fn" "(" [type { "," type }] ")" "->" type
@@ -247,17 +248,17 @@ fn main(io: Io) {
 
 ### Constraints
 
-`Eq` (`==` and `!=` in code), `Ord` (`<`, `<=`, `>`, `>=`, and `Eq`), `Hash` (`hash_of(x)`, and `Eq`), `Show` (`to_str(x)`) and `Json` are the only constraints, and types have them by their structure; no code implements them. A type parameter states what it needs: `fn larger<T: Ord>(a: T, b: T) -> T`, `<K: Hash, V>`. Without a constraint, comparing values of a type parameter is `K0237`; a type argument that lacks a constraint its parameter asks for is `K0238`.
+`Eq` (`==` and `!=` in code), `Ord` (`<`, `<=`, `>`, `>=`, and `Eq`), `Hash` (`hash_of(x)`, and `Eq`), `Show` (`to_str(x)`) and `Json` are the only constraints, and types have them by their structure. A type parameter states what it needs: `fn larger<T: Ord>(a: T, b: T) -> T`. Without one, comparing values of a type parameter is `K0237`; a type argument without what its parameter asks for is `K0238`.
 
 - `Int`, `F64`, `Bool` (`false < true`), `Str` (bytewise), `U64` (unsigned) and their refinements have `Eq` and `Ord`. All but `F64` have `Hash`.
-- A struct or enum has `Eq` (and `Hash`) when every field and payload has it; neither is declared. It has `Ord` only when it declares it, `struct Version: Ord { .. }`: values are ordered by the fields in declaration order, an enum's by its variants in declaration order and then their payloads. Every part must be ordered (`K0239`). A generic type that declares `Ord` has it for the instances whose type arguments have it.
-- `Option<T>` declares `Ord`: `None` comes first.
-- Like `Ord`, `Show` is declared (`struct Point: Show { .. }`), so a type that holds a secret never prints by accident; base types and their refinements have it undeclared. Every part must have `Show` (`K0239`). `Option` and `Result` declare it.
-- `to_str(x)` writes the value as a Kei literal: `Point { x: 1, y: 2 }`, `Some("a")`, `None`, `1.5`; strings are quoted and escaped. It runs in code only; in a specification it takes an `Int`, and proofs know only that the result is a string.
-- `hash_of(x)` is an `Int` in `0..2^31`, the same for equal values. No proof can depend on its value.
+- A struct or enum has `Eq` (and `Hash`) when every field and payload has it; neither is declared. It has `Ord` only when it declares it: values are ordered by the fields, or the variants and then their payloads, in declaration order. Every part must be ordered (`K0239`). A generic type has it for the instances whose type arguments do (`Option`: `None` comes first).
+- `Show` is declared too (`struct Point: Show { .. }`); base types, `Option` and `Result` have it.
+- A declaration can name functions of its package: `Eq(same)` (it must compute `==`), `Show(text)` and `Json(write, read)`, with `write(x: T) -> R` and `read(r: R) -> Option<T>` for an `R` that has `Json`. An `opaque struct` has only what it declares, never `Ord`.
+- `to_str(x)` writes the value as a Kei literal: `Point { x: 1, y: 2 }`, `Some("a")`; strings are quoted and escaped. In a specification it takes only an `Int`; proofs know only that the result is a string.
+- `hash_of(x)` is an `Int` in `0..2^31`, the same for equal values; no proof knows more.
 - `Json` is declared, in a file that imports `std/json`: `struct Config: Json { port: Port, note: Option<Str>, kind "type": Str }` (a string after a name is its name in JSON). `json.encode(c)` writes a value and `let c: Config = json.decode(text)?` reads one: a missing key, a value of another kind or one that breaks a `where` is an `Err`, and `json.describe(e)` says where (`db.port: missing`). An `Option` field may be missing or null. Unknown keys are ignored unless `json.Options` says `unknown_keys: false`. Variants are `"Dot"`, `{"Circle": v}` and `{"Rect": [a, b]}`. Parts may be `Int`, `F64`, `Bool`, `Str`, `json.Json`, arrays, `Option`, `strmap.Map` and types that declare `Json`, but no recursive type and no `where` with `forall` or a `spec fn`. `let s: json.Schema<Config> = json.schema()` gives its JSON Schema, `s.value`; comments above a type and its fields are the descriptions.
-- Arrays, function values and recursive types have none of the others in code.
-- Each type has one order. For another order, sort by a key: `arrays.sort_by_key(people, fn(p: Person) -> Int { return p.age })`; for several keys, use a key struct that declares `Ord`.
+- Arrays, function values and, unless they name functions, recursive types have none of the others in code.
+- `arrays.sort_by_key(people, fn(p: Person) -> Int { return p.age })` sorts in another order; for several keys, a struct that declares `Ord`.
 
 ```kei
 import "std/arrays"

@@ -395,6 +395,9 @@ fn declaration(file: Str, toks: [lex.Token], lo: Int, hi: Int, im: Imports, ls: 
         kind = "function"
     } else if kind == "spec" || kind == "lemma" || kind == "extern" {
         name_at = at + 2
+    } else if kind == "opaque" && sym(toks, at + 1) == "struct" {
+        kind = "struct"
+        name_at = at + 2
     } else if kind == "opaque" {
         name_at = at + 3
     }

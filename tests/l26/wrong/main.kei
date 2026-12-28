@@ -1,0 +1,57 @@
+import "std/json"
+import "example.com/l26/mail"
+
+// What a type declares tells other packages nothing about its fields.
+
+fn wrong_text(e: mail.Email) -> Str
+    ensures len(result) > 1
+{
+    return to_str(e)
+}
+
+fn wrong_other(a: mail.Email, b: mail.Email) -> Bool
+    ensures result
+{
+    return a == b
+}
+
+fn wrong_differ(a: mail.Email, b: mail.Email) -> Bool
+    ensures !result
+{
+    return a == b
+}
+
+fn wrong_parts(a: mail.Path, b: mail.Path) -> Bool
+    ensures len(mail.parts(a)) == len(mail.parts(b)) ==> result
+{
+    return a == b
+}
+
+fn wrong_plain(n: Int) -> Str
+    ensures result == "Plain { n: " + to_str(n) + ", s: \"x\" }"
+{
+    return to_str(mail.plain(n))
+}
+
+fn wrong_read(s: Str) -> Bool
+    ensures result
+{
+    let r: Result<mail.Email, json.Error> = json.decode(s)
+    return r is Ok
+}
+
+fn wrong_false(a: mail.Email, b: mail.Path) -> Int
+    ensures 1 == 2
+{
+    let s = to_str(a) + to_str(b)
+    if a == a && b == b && json.encode(a) is Ok {
+        return len(s)
+    }
+    return 0
+}
+
+fn right_same(a: mail.Email, b: mail.Email) -> Bool
+    ensures result ==> mail.text(a) == mail.text(b)
+{
+    return a == b
+}

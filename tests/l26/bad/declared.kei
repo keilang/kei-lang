@@ -1,0 +1,25 @@
+import "std/json"
+
+pub opaque struct A: Ord { n: Int }
+pub opaque struct B: Show(nothing) { n: Int }
+pub opaque struct C: Show(text, text) { n: Int }
+pub opaque struct D: Show(bad) { n: Int }
+pub opaque struct E: Eq { xs: [Int] }
+pub opaque struct F: Hash(h) { n: Int }
+pub opaque struct G<T>: Show(g) { n: T }
+pub opaque struct H: Json(h_write, h_read) { n: Int }
+pub opaque struct I: Json(i_write, i_read) { n: U64 }
+pub opaque struct J: Hash { f: F64 }
+struct K: Eq { n: Int }
+pub opaque struct L: Shwo { n: Int }
+pub opaque struct M { n: Int }
+
+fn bad(d: D) -> Int { return d.n }
+
+fn h_write(h: H) -> Str { return "" }
+
+fn h_read(h: Int) -> Option<H> { return None }
+
+fn i_write(h: I) -> U64 { return h.n }
+
+fn i_read(h: U64) -> Option<I> { return None }

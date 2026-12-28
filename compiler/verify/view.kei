@@ -88,13 +88,19 @@ fn closing(units: [load.Unit]) -> [Str] {
 }
 
 // The packages whose structs are opaque where function fi is verified: all
-// but its own and those of the functions that it calls though only their
-// packages can: it was made from a function that takes functions, for them.
+// but its own, that of the type which it compares, hashes or shows for the
+// compiler (compiler/mono/ord.kei), and those of the functions that it calls
+// though only their packages can: it was made from a function that takes
+// functions, for them.
 fn closed_to(prog: Prog, fi: Int) -> [Str] {
     if fi < 0 || fi >= len(prog.fns) {
         return array(0, "")
     }
     var open = [package_at(prog, prog.fns[fi].unit)]
+    let made = mono.helper_of(prog.fns[fi].name)
+    if made.kind != "" {
+        open = push(open, name_package(made.ty))
+    }
     let to = if fi < len(prog.calls) { prog.calls[fi].to } else { array(0, 0) }
     for i in 0..len(to) {
         let c = to[i]
@@ -287,7 +293,7 @@ fn view(prog: Prog, closed: [Str]) -> Prog {
     var fns: [FDecl] = []
     let declared = g.fns
     for i in 0..len(declared) {
-        let f = of_whole(g, seen_fn(g, declared[i], prog, closed, i), add.shut)
+        let f = of_whole(g, seen_fn(g, declared[i], prog, closed, i, add.shut), add.shut)
         fns = push(fns, f)
         let known = i < len(prog.fns) && f.kind == prog.fns[i].kind
         g.calls = push(g.calls, if i < len(prog.calls) { prog.calls[i] } else { Adj { to: array(0, 0) } })
@@ -301,7 +307,7 @@ fn view(prog: Prog, closed: [Str]) -> Prog {
 }
 
 // Function i, f0 in g, a view of prog that is being made.
-fn seen_fn(g: Prog, f0: FDecl, prog: Prog, closed: [Str], i: Int) -> FDecl
+fn seen_fn(g: Prog, f0: FDecl, prog: Prog, closed: [Str], i: Int, shut: [Str]) -> FDecl
     requires 0 <= i
 {
     if i >= len(prog.fns) {
@@ -314,7 +320,7 @@ fn seen_fn(g: Prog, f0: FDecl, prog: Prog, closed: [Str], i: Int) -> FDecl
     }
     let n = parse.node(unit_p(g, f.unit), f.node)
     let foreign = has(closed, package_at(prog, f.unit))
-    if foreign && parse.looks_inside(n) {
+    if reads_inside(prog, f.name, shut) || (foreign && parse.looks_inside(n)) {
         f.closed = is_spec(f) || expr_body(prog, prog.fns[i]) >= 0
         return f
     }
@@ -349,12 +355,28 @@ fn of_whole(g: Prog, f: FDecl, shut: [Str]) -> FDecl {
     return f with { params = params }
 }
 
-// The nodes of p where, if declaration k is the `==` of specifications for one
-// of the structs `shut` (compiler/mono/eq.kei), it compares their `$inside`:
-// functions cannot tell equal values apart. They can if there is an F64 in
-// them, for 0.0 == -0.0: then two values with another `$inside` may be equal.
+// Whether f is what the compiler wrote to hash, show or (in code) compare the
+// fields of one of the structs `shut`.
+fn reads_inside(prog: Prog, f: Str, shut: [Str]) -> Bool {
+    let h = mono.helper_of(f)
+    return (h.kind == "hash" || h.kind == "hashc" || h.kind == "showc" || h.kind == "eqc") && has(shut, tbase(prog, h.ty))
+}
+
+// The nodes of p without the body of declaration k if it reads the fields of
+// one of the structs `shut`; and where, if it is the `==` of specifications for
+// one of them (compiler/mono/eq.kei), it compares their `$inside`: functions
+// cannot tell equal values apart. They can if there is an F64 in them, for
+// 0.0 == -0.0: then two values with another `$inside` may be equal.
 fn same_inside(p: parse.P, k: Int, prog: Prog, shut: [Str]) -> [parse.Node] {
     let n = parse.node(p, k)
+    if n.kind == "fn" && reads_inside(prog, n.text, shut) && len(n.kids) == 6 && 0 <= k && k < len(p.nodes) {
+        var ns = p.nodes
+        if n.aux == "spec" {
+            ns[k].aux = "opaque"
+        }
+        set_kids(&ns, k, n.kids with { [5] = -1 })
+        return ns
+    }
     if n.kind != "fn" || !starts(n.text, "__eq<") || len(n.kids) != 6 {
         return p.nodes
     }

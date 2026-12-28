@@ -223,7 +223,7 @@ AI が扱いやすく、事故が起こりにくいことを、すべての判�
 | S24 | `std/bigint` と `std/decimal` を速くする | S | P11 | v1.1 | ✅ |
 | L27 | 値に名前を付ける（`const`） | L | L25 | v1.1 | ✅ |
 | D24 | 業務の決まりを DDD の形で書いた例と、書き方の説明を置く | D | L27 | v1.1 | ✅ |
-| L26 | `opaque struct` が `==`・`Hash`・`to_str`・JSON を使えると宣言できるようにする | L | S23, D24 | v1.x | ⬜ |
+| L26 | `opaque struct` が `==`・`Hash`・`to_str`・JSON を使えると宣言できるようにする | L | S23, D24 | v1.1 | ✅ |
 | L28 | ヴァリアントを関数の値として渡せるようにする（`core.map_err(r, Refused)`） | L | D24 | v1.x | ⬜ |
 | L29 | ケイパビリティや `inout` を取る関数を、引数で渡せるようにする | L | L28 | v1.x | ⬜ |
 | V37 | 配列の合計についての補題を std に置き、集約ごとに書かなくてよいようにする | V | L29 | v1.x | ⬜ |
@@ -1079,6 +1079,7 @@ v0.4.0 で、アクセスログの集計・Markdown の変換・キーと値を�
 **L26 `opaque struct` の `==`・`Hash`・`to_str`・JSON**
 - 背景: `opaque struct` は中身を隠すので、これらをどれも持たない（[ADR 0181](adr/0181-opaque-struct.md)）。そのため、`Decimal` をフィールドに持つ金額の型も、`==` で比べられず、`to_str` で表示できず、JSON に書けない。
 - 完了条件: 作ったパッケージが、見せてよいものを宣言できる。`std/decimal` の `Decimal` をフィールドに持つ `struct` を、`==` で比べ、表示し、JSON で読み書きできる。宣言していないものは、今までどおりエラーになる。
+- 結果: 完了条件を満たした（[ADR 0193](adr/0193-functions-for-constraints.md)）。宣言に、同じパッケージの関数を指定できる（`Show(format)`、`Json(format, of_text)`、`Eq(same)`）。`struct` と `enum` でも使える。
 
 **L28 ヴァリアントを関数の値として渡す**
 - 背景: 層をまたぐたびに、下の層のエラーを上の層のエラーで包む。`core.map_err(r, Refused)` と書けないので、包むだけの関数を層の数だけ書いている。
