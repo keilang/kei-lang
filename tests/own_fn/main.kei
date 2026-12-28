@@ -1,0 +1,14 @@
+import "example.com/own/steps"
+
+fn half(n: Int) -> Int {
+    return n - n / 2
+}
+
+fn apply(f: fn(Int) -> Int, n: Int) -> Int {
+    return f(n)
+}
+
+fn main(io: Io) {
+    println(io, to_str(steps.quarter(101)))
+    println(io, to_str(apply(half, 101)))
+}

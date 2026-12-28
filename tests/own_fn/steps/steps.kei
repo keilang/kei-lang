@@ -1,0 +1,14 @@
+// `half` is passed as a value: it is this one, also in a program that has a
+// `half` of its own.
+
+fn twice(f: fn(Int) -> Int, n: Int) -> Int {
+    return f(f(n))
+}
+
+fn half(n: Int) -> Int {
+    return n / 2
+}
+
+pub fn quarter(n: Int) -> Int {
+    return twice(half, n)
+}
