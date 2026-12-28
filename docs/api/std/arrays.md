@@ -8,6 +8,7 @@ std/arrays: verified helpers for arrays.
 - [`contains_spec`](#contains_spec)
 - [`count_where`](#count_where)
 - [`folded`](#folded)
+- [`sum_of`](#sum_of)
 - [`sum_to`](#sum_to)
 - [`occurrences`](#occurrences)
 - [`is_permutation`](#is_permutation)
@@ -27,6 +28,10 @@ std/arrays: verified helpers for arrays.
 - [`par_map`](#par_map)
 - [`sort`](#sort)
 - [`sort_by_key`](#sort_by_key)
+- [`sum_same`](#sum_same)
+- [`sum_push`](#sum_push)
+- [`sum_set`](#sum_set)
+- [`sum_between`](#sum_between)
 - [`sum_to_with`](#sum_to_with)
 
 ## Specifications
@@ -72,6 +77,19 @@ pub spec fn folded<T, A>(xs: [T], n: Int, init: A, f: fn(A, T) -> A) -> A
 ```
 
 init combined with the first n elements from the left: f(...f(f(init, xs[0]), xs[1])..., xs[n - 1]).
+
+### `sum_of`
+
+```kei
+pub spec fn sum_of<T>(xs: [T], n: Int, value: fn(T) -> Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 0 } else { sum_of(xs, n - 1, value) + value(xs[n - 1]) }
+}
+```
+
+The sum of value(x) for the first n elements of xs: what a `where` says of a
+total. The lemmas below say how it changes with the array.
 
 ### `sum_to`
 
@@ -303,6 +321,47 @@ Several keys are one key of a struct type that declares `Ord`. (Merge sort:
 keep their order, though the contract does not promise it.)
 
 ## Lemmas
+
+### `sum_same`
+
+```kei
+pub lemma fn sum_same<T>(xs: [T], ys: [T], n: Int, value: fn(T) -> Int)
+    requires 0 <= n && n <= len(xs) && n <= len(ys) && forall i in 0..n: xs[i] == ys[i]
+    ensures sum_of(xs, n, value) == sum_of(ys, n, value)
+    decreases n
+```
+
+Arrays that start with the same n elements have the same sum of them.
+
+### `sum_push`
+
+```kei
+pub lemma fn sum_push<T>(xs: [T], x: T, value: fn(T) -> Int)
+    ensures sum_of(push(xs, x), len(xs) + 1, value) == sum_of(xs, len(xs), value) + value(x)
+```
+
+One more element adds its value.
+
+### `sum_set`
+
+```kei
+pub lemma fn sum_set<T>(xs: [T], i: Int, x: T, value: fn(T) -> Int)
+    requires 0 <= i && i < len(xs)
+    ensures sum_of(xs with { [i] = x }, len(xs), value) == sum_of(xs, len(xs), value) - value(xs[i]) + value(x)
+```
+
+Another element in place i takes the old value away and adds its own.
+
+### `sum_between`
+
+```kei
+pub lemma fn sum_between<T>(xs: [T], n: Int, lo: Int, hi: Int, value: fn(T) -> Int)
+    requires 0 <= n && n <= len(xs) && forall i in 0..n: lo <= value(xs[i]) && value(xs[i]) <= hi
+    ensures n * lo <= sum_of(xs, n, value) && sum_of(xs, n, value) <= n * hi
+    decreases n
+```
+
+Values between lo and hi have a sum between n * lo and n * hi.
 
 ### `sum_to_with`
 

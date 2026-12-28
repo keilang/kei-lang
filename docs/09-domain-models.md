@@ -1,6 +1,6 @@
 # 業務の決まりを Kei で書く
 
-ドメイン駆動設計（DDD）の形のプログラムを Kei で書くときの、部品の対応と、今できないことをまとめます。例は [`examples/shop`](../examples/shop) です。注文を JSON ファイルに保存する小さなプログラムで、全部の関数が証明済みです。
+ドメイン駆動設計（DDD）の形のプログラムを Kei で書くときの、部品の対応と、書き方をまとめます。例は [`examples/shop`](../examples/shop) です。注文を JSON ファイルに保存する小さなプログラムで、全部の関数が証明済みです。
 
 ## 部品の対応
 
@@ -54,14 +54,22 @@ pub struct Money: Show + Json { amount: decimal.Decimal, currency: Currency }
 
 自分で作った型は、宣言に関数を指定して、見せ方を決めます。`pub opaque struct Email: Eq + Show(text) + Json(text, read) { .. }` と書くと、JSON では文字列になり、読むときは `read` が検査します。
 
+## 合計を持つ集約
+
+「合計は、明細の金額の和に等しい」は、`std/arrays` の `sum_of` で `where` に書きます。明細を足す関数では、補題 `sum_push` を呼びます。明細を替えるときは `sum_set` を使います。
+
+```kei fragment
+pub opaque struct Order { id: OrderId, status: Status, lines: [Line], total: money.Money }
+where self.total.yen == arrays.sum_of(self.lines, len(self.lines), cost)
+
+// 明細を足すとき
+arrays.sum_push(old(o).lines, line, cost)
+```
+
+`cost` は、明細 1 行の金額を返す普通の関数です。
+
 ## 契約の書き方
 
 - 集約の契約は、`status(o)`・`lines(o)` のような、値を返す関数で書きます。フィールドはパッケージの外から見えないので、公開する関数の契約には書けません。
 - 変わらない部分も書きます（`id(o) == id(old(o))`）。書き忘れると、使う側がそれを証明できません。`example` を 1 つ置くと、多くの書き忘れが見つかります。
 - 断ったときは `Err(_) => o == old(o)` と書きます。途中まで変わった集約が残らないことを証明できます。
-
-## 今は書きにくい所
-
-書いてみて分かった点です。[ロードマップ](06-roadmap.md) にあります。
-
-- **明細の合計のたびに、補題を書く（V37）**: 「明細を足すと合計がその分だけ増える」ことを、集約ごとに証明しています。

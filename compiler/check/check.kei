@@ -2314,11 +2314,11 @@ fn check_params(inout c: Ck, f: FDecl) -> Frame {
     return scope
 }
 
-// A parameter of function type: only ordinary functions and spec fns take
+// A parameter of function type: only ordinary functions, spec fns and lemmas take
 // one, its parts are value types, and its name is not a function's name.
 fn fn_param(inout c: Ck, f: FDecl, p: Param) {
-    if !(f.kind == "function" || f.kind == "spec") || p.byref || f.name == "main" {
-        errh(&c, "K0227", p.node, "only ordinary functions and spec fns can take a parameter of function type",
+    if !(f.kind == "function" || f.kind == "spec" || f.kind == "lemma") || p.byref || f.name == "main" {
+        errh(&c, "K0227", p.node, "only ordinary functions, spec fns and lemmas can take a parameter of function type",
             "properties, `extern` functions and `main` take data; an `inout` parameter cannot be a function")
         return
     }
@@ -2339,8 +2339,8 @@ fn fn_param(inout c: Ck, f: FDecl, p: Param) {
     } else if pure {
         errh(&c, "K0227", p.node, "a function that takes no capability and no `inout` argument has to return something", "write the type of the result: `fn(A) -> B`")
     }
-    if !pure && f.kind == "spec" {
-        errh(&c, "K0227", p.node, "a `spec fn` cannot take a function that takes a capability or an `inout` argument",
+    if !pure && f.kind != "function" {
+        errh(&c, "K0227", p.node, "a `" + f.kind + " fn` cannot take a function that takes a capability or an `inout` argument",
             "a specification can only use what a function returns: take the result, or a function without them")
     }
     if fn_value(c, p.name) >= 0 {

@@ -45,6 +45,18 @@ fn later(a: Int, p: Place) -> Int {
 
 // ---- std/arrays, std/core, std/rand
 
+// The lemmas about sums: what the lines of the places add up to.
+pub fn sums(ps: [Place], p: Place)
+    requires 0 < len(ps) && forall i in 0..len(ps): 0 <= ps[i].line && ps[i].line <= 9
+    ensures 0 <= arrays.sum_of(ps, len(ps), line_of) && arrays.sum_of(ps, len(ps), line_of) <= 9 * len(ps)
+    ensures arrays.sum_of(push(ps, p), len(ps) + 1, line_of) == arrays.sum_of(ps, len(ps), line_of) + p.line
+    ensures arrays.sum_of(ps with { [0] = p }, len(ps), line_of) == arrays.sum_of(ps, len(ps), line_of) - ps[0].line + p.line
+{
+    arrays.sum_between(ps, len(ps), 0, 9, line_of)
+    arrays.sum_push(ps, p, line_of)
+    arrays.sum_set(ps, 0, p, line_of)
+}
+
 pub fn lists(ps: [Place], names: [Str]) -> Bool {
     let both = arrays.concat(ps, arrays.filter(ps, near))
     let lines = arrays.par_map(arrays.slice(ps, 0, len(ps)), line_of, 8)
