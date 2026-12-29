@@ -2485,7 +2485,7 @@ fn check_constant(inout c: Ck, f: FDecl) {
         return
     }
     let b = base(c.prog, f.ret)
-    if !(b == "Int" || b == "Bool" || b == "Str" || b == "F64" || find_enum(c.prog, b) >= 0) {
+    if !(b == "Int" || b == "Bool" || b == "Str" || b == "F64" || enum_inst(c.prog, b).name != "") {
         errh(&c, "K0202", f.node, "the constant " + q(f.name) + " cannot have the type " + q(show_type(f.ret)),
             "a constant is a number, a `Bool`, a `Str`, a refinement of one of them, or an enum's variant without fields; write a function for other values")
         return
@@ -4438,7 +4438,7 @@ fn named_fn_value(inout c: Ck, k: Int, f: FDecl) -> Str {
 // literal that it stands for.
 fn variant_fn_value(inout c: Ck, k: Int, e: EDecl, v: VDecl, want: Str, md: Int) -> Str {
     if md != 0 {
-        errh(&c, "K0227", k, "in a specification, the variant " + q(v.name) + " cannot be passed as a function value", "pass a `spec fn` that returns it")
+        errh(&c, "K0227", k, "in a specification, the variant " + q(v.name) + " cannot be passed as a function value", "write a function that returns it, and pass its name")
         return ""
     }
     var ps = v.fields
@@ -5413,7 +5413,10 @@ fn check_named(inout c: Ck, name: Str, node: Int, tps: [Str], x: Str, d0: Str) {
                 break
             }
         }
-        if x == "Json" && len(c.diags) == bad && !has_con(c, row, "Json", array(0, ""), con_fuel(c)) {
+        if x == "Json" && len(c.diags) == bad && mono.head(base(c.prog, row)) == "std/core.Option" {
+            errh(&c, "K0239", node, q(d) + " on " + q(name) + ": " + q(fs[0]) + " cannot return an `Option`, because `None` is `null` in JSON, and so is a missing " + q(name),
+                "return a struct that has the `Option` as a field, or an array")
+        } else if x == "Json" && len(c.diags) == bad && !has_con(c, row, "Json", array(0, ""), con_fuel(c)) {
             lacks(&c, node, q(d) + " on " + q(name), row, "Json")
         }
     }
@@ -5864,6 +5867,17 @@ fn infer(inout c: Ck, tps: [Str], ptys: [Str], args: [Int], ret: Str, want: Str,
     if want != "" && args_first {
         unify(ret, base(c.prog, want), tps, &binds, small(len(ret)) + 1)
     }
+    // what a later argument tells of a parameter can be what a variant that is
+    // passed as a function before it needs: `apply(Some, 1)`
+    for j, pt in ptys {
+        if j < len(args) && nd(c, args[j]).kind == "var" && is_fn_type(pt) && mono.mentions_any(pt, unbound(tps, binds)) {
+            c.fn_ok = true
+            c.want = so_far(pt, tps, binds)
+            let t = probe(&c, args[j], md, g)
+            c.fn_ok = false
+            unify(pt, t, tps, &binds, small(len(pt)) + 1)
+        }
+    }
     return binds
 }
 
@@ -5938,6 +5952,11 @@ fn all_bound(inout c: Ck, k: Int, tps: [Str], binds: [Str], what: Str) -> Bool {
             if is_cap(binds[i]) || is_chan(binds[i]) {
                 errh(&c, "K0209", k, q(show_type(binds[i])) + " cannot be a type argument of " + what,
                     "pass capabilities and channel ends as parameters of their own type")
+                return false
+            }
+            if binds[i] == "()" || by_ref(binds[i]) {
+                errh(&c, "K0227", k, if binds[i] == "()" { "a function that returns nothing cannot be passed to " + what + ", which uses what the function returns" } else { "a function with an `inout` parameter cannot be passed to " + what + ", which gives it a value" },
+                    "pass a function literal or a named function with the type that " + what + " takes")
                 return false
             }
             i = i + 1

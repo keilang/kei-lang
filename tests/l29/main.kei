@@ -87,6 +87,25 @@ fn picked(io: Io, xs: [Int], f: fn(Io, [Int], inout Int) -> Int) -> Int
     return f(io, xs, &i)
 }
 
+// A function that calls itself by its name can be passed: it has a `decreases`.
+fn down(n: Int) -> Int
+    requires n >= 0
+    ensures result == 0
+    decreases n
+{
+    if n == 0 {
+        return 0
+    }
+    return down(n - 1)
+}
+
+fn of_int(f: fn(Int) -> Int, n: Int) -> Int
+    requires pre(f, n)
+    ensures result == f(n)
+{
+    return f(n)
+}
+
 fn main(io: Io) {
     var all: strmap.Map<Account> = strmap.new()
     strmap.put(&all, "ann", Account { id: "ann", cents: 500 })
@@ -102,4 +121,5 @@ fn main(io: Io) {
     println(io, told(io, 4, fn(con: Io, x: Int) -> Int { return loud(con, base) }))
     let more = [base, 1]
     println(io, picked(io, [5, 6, 7], fn(con: Console, ys: [Int], inout i: Int) -> Int requires 0 <= i && i < len(ys) && i < len(more) { return more[i] % 100 + (if ys[i] < 9 { 1 } else { 0 }) }))
+    println(io, of_int(down, 5))
 }

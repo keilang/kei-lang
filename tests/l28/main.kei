@@ -61,6 +61,13 @@ fn show(r: Result<Int, Failure>) -> Str {
     }
 }
 
+// The parameter that tells the type of a variant can come after it.
+fn apply<A, B>(f: fn(A) -> B, x: A) -> B
+    requires pre(f, x)
+{
+    return f(x)
+}
+
 fn main(io: Io) {
     for r in order.each([7]) {
         println(io, show(Err(Refused(r))))
@@ -77,4 +84,6 @@ fn main(io: Io) {
     for e in lefts([5, 6]) {
         println(io, text(e))
     }
+    let some = apply(Some, 1)
+    println(io, some == Some(1))
 }

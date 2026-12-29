@@ -9,6 +9,7 @@ const LOW: Int = -MAX
 const NAME: Str = "kei" + "!"
 const THIRD: F64 = 1.0 / 4.0
 const MODE: Mode = Slow
+const NOTHING: Option<Int> = None
 const LINE_FEED: Int = '\n'
 const BOTH: Bool = MAX > 10 && !false
 
@@ -60,4 +61,5 @@ fn main(io: Io) {
     println(io, known())
     println(io, NAME)
     println(io, ports())
+    println(io, NOTHING is None)
 }

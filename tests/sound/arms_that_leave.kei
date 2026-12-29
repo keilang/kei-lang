@@ -122,3 +122,40 @@ lemma fn wrong_lemma(a: Option<Int>)
 {
     let v: Empty = match a { Some(_) => return, None => 1 }
 }
+
+// `return if c { 1 } else { return 2 }` gives one or the other, and a contract
+// knows which.
+fn pick(b: Bool) -> Int {
+    return if b { 1 } else { return 2 }
+}
+
+fn wrong_pick()
+    ensures pick(false) == 1
+{
+}
+
+fn right_pick()
+    ensures pick(true) == 1 && pick(false) == 2
+{
+}
+
+fn deep(a: Option<Option<Int>>) -> Int {
+    return match a {
+        Some(x) => match x { Some(n) => return n, None => 1 },
+        None => return 2,
+    }
+}
+
+fn wrong_deep(n: Int)
+    ensures deep(Some(Some(n))) == 1
+{
+}
+
+fn right_deep(n: Int)
+    ensures deep(Some(Some(n))) == n && deep(Some(None)) == 1 && deep(None) == 2
+{
+}
+
+fn wrong_picked_nat(b: Bool) -> Nat {
+    return if b { 1 } else { return -1 }
+}

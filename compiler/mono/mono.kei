@@ -473,6 +473,43 @@ fn lower_arms(inout p: parse.P) {
     p.temps = temps
 }
 
+// In `return match e { P => a, Q => return b }` the arm Q gives b, as P gives a.
+// Written so, the function is one expression, as the type checker reads it: a
+// contract knows what a call of it returns. Match v is what is returned.
+fn returned_arms(inout nodes: [parse.Node], v: Int, fuel: Int)
+    requires 0 <= fuel
+    ensures len(nodes) == len(old(nodes))
+    decreases fuel
+{
+    if fuel == 0 || v < 0 || v >= len(nodes) || nodes[v].kind != "match" {
+        return
+    }
+    let kids = nodes[v].kids
+    var gives = false
+    for i in 1..len(kids) {
+        let body = if 0 <= kids[i] && kids[i] < len(nodes) { kid_of(nodes[kids[i]], 1) } else { -1 }
+        gives = gives || (0 <= body && body < len(nodes) && !parse.leaves(nodes[body]))
+    }
+    if !gives {
+        return
+    }
+    for i in 1..len(kids)
+        invariant len(nodes) == len(old(nodes))
+    {
+        let a = kids[i]
+        if 0 <= a && a < len(nodes) && len(nodes[a].kids) == 2 {
+            let body = nodes[a].kids[1]
+            if 0 <= body && body < len(nodes) && nodes[body].kind == "return" && len(nodes[body].kids) == 1 {
+                var arm = nodes[a]
+                arm.text = ""
+                arm.kids = [arm.kids[0], nodes[body].kids[0]]
+                nodes[a] = arm
+            }
+            returned_arms(&nodes, kid_of(nodes[a], 1), fuel - 1)
+        }
+    }
+}
+
 // lower_arms for statement s: what it becomes goes to `out`, and the blocks of
 // its arms to `queue`.
 fn lower_arms_of(inout nodes: [parse.Node], s: Int, inout temps: Int, inout out: [Int], inout queue: [Int], fuel: Int)
@@ -485,6 +522,12 @@ fn lower_arms_of(inout nodes: [parse.Node], s: Int, inout temps: Int, inout out:
         return
     }
     let n = nodes[s]
+    if n.kind == "return" {
+        returned_arms(&nodes, v, fuel)
+    }
+    if v >= len(nodes) {
+        return
+    }
     let m = nodes[v]
     let binds = n.kind == "let" || n.kind == "var"
     if n.kind != "expr" && !((binds || n.kind == "assign" || n.kind == "return") && parse.arms_step(nodes, v, fuel)) {

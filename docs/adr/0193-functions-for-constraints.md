@@ -26,9 +26,11 @@ pub opaque struct Decimal: Eq + Show(format) + Json(format, of_text) { .. }
 |---|---|---|
 | `Eq(same)` | `fn same(a: T, b: T) -> Bool` | コードの中の `a == b` |
 | `Show(text)` | `fn text(x: T) -> Str` | `to_str(x)` |
-| `Json(write, read)` | `fn write(x: T) -> R`、`fn read(r: R) -> Option<T>` | JSON では `R` の形になる。`R` は `Json` を持つ型なら何でもよい |
+| `Json(write, read)` | `fn write(x: T) -> R`、`fn read(r: R) -> Option<T>` | JSON では `R` の形になる。`R` は、`Option` のほかは、`Json` を持つ型なら何でもよい |
 
 `opaque struct` は、`Eq`・`Hash`・`Show`・`Json` を、宣言したときだけ持つ。関数を付けなければ、部品から決まる。作ったパッケージが宣言するので、何を見せるかを決めるのは、そのパッケージである。
+
+`R` に `Option` を使えないのは、`T` をフィールドに持つ型の JSON で、「`T` がない」と「`T` はあるが `write` が `None` を返した」が、どちらも `null` になるからである。書いた値と読んだ値が違ってしまう。`Option` をフィールドに持つ構造体なら使える。`write` が `json.Json` を返すときは、`null` を返さないことを書く人が守る。
 
 ### `==` の意味は変えられない
 

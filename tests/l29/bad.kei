@@ -67,3 +67,30 @@ fn task(f: fn(inout Int, Int) -> Int) -> Int {
     }
     return r
 }
+
+fn emit(io: Console) {
+    println(io, "hello")
+}
+
+fn answer<T>(io: Console, f: fn(Console) -> T) {
+    let x = f(io)
+}
+
+fn twice<T>(f: fn(T) -> Int, x: T) -> Int {
+    return f(x) + f(x)
+}
+
+fn put(inout n: Int) -> Int {
+    return n
+}
+
+spec fn takes<T>(f: fn(T) -> Int) -> Bool {
+    return true
+}
+
+fn generic(io: Console) -> Int
+    ensures takes(put)
+{
+    answer(io, emit)
+    return twice(put, 1)
+}

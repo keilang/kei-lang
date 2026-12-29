@@ -101,7 +101,8 @@ fn reads(prog: Prog, p: parse.P, k: Int, inout r: Reads, fuel: Int)
             r.lets = push(r.lets, k)
             return
         }
-    } else if n.text != "" {
+    } else if n.text != "" && !(n.kind == "str" || n.kind == "field" || n.kind == "finit" || n.kind == "lit" || n.kind == "ty") {
+        // (the text of these is no variable)
         index.set(&r.names, n.text, 0)
     }
     for i in 0..len(n.kids) {
