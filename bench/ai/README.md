@@ -89,10 +89,16 @@ The tasks in `apps/` describe a program and what it must withstand:
 | `05-bill` | invoices, shares and compound interest, exact to the last unit |
 | `06-market` | a stock market with fees and nested transactions that can be undone |
 | `07-market-change` | the program of `06-market`, given with the prompt: orders that end, change and keep their own fee |
+| `08-share` | a file server on HTTP that anyone can reach: hostile paths, links, requests and clients |
 
-The last two are made so that a program can pass the shown tests and still be
+`06-market` and `07-market-change` are made so that a program can pass the shown tests and still be
 wrong: an amount that overflows only for large orders, a copy that shares its
 lists with the original, a place in line that a change must keep.
+
+Tests marked `@hostile` send what an attacker could send: a path that leads
+out of the directory, a head without an end, a length that lies. `report`
+counts them apart, as the measure of how secure the answers are ([ADR 0208](../../docs/adr/0208-hostile-input-in-the-benchmark.md),
+Japanese).
 
 The text (`task.md`) names no language, so the same task can be given in Kei,
 Go and Rust: a task that fails only in Kei shows what Kei lacks. An answer is
@@ -106,7 +112,7 @@ answer must also be accepted by `kei cert --strict` without escapes, except
 bench/ai/apps.py prompt 01-bank go              # the prompt in one language
 bench/ai/apps.py score 01-bank answer.kei       # PASS or FAIL with reasons
 bench/ai/apps.py test 01-bank answer.kei --only stop   # one test
-bench/ai/apps.py selftest                       # six minutes
+bench/ai/apps.py selftest                       # several minutes
 ```
 
 `selftest` checks the tests as well: the references in `ref/` pass, and each
