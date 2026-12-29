@@ -19,7 +19,7 @@ Never weaken a contract to make a proof pass (say the contract is wrong and stop
 
 - Source files are UTF-8 text with the extension `.kei`. Comments run from `//` to the end of the line.
 - Names are ASCII letters, digits and `_`, starting with a letter or `_`. Names never shadow: a function declares each one once, parameters included. `_` marks a local that is not needed, any number of times: `let _ = f(x)`, `Node(_, v, _)`.
-- Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma example protocol action actor implements refines capability`. The names `for`, `scope`, `cancels`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `select`, `after_millis`, `const`, `result`, `self` and `old` have meaning only in their positions.
+- Keywords: `fn let var if else while return requires ensures invariant decreases assert true false forall exists in type where property struct enum match spec is pub import extern inout opaque reveal lemma example protocol action actor implements refines capability`. The names `for`, `scope`, `cancels`, `spawn`, `await`, `cancel`, `channel`, `send`, `recv`, `shared`, `apply`, `select`, `after_millis`, `const`, `result`, `self` and `old` have meaning only in their positions.
 - Integer literals are decimal (`42`, `1_000_000`), never hex, octal or binary. A literal outside the 64-bit range is `K0102`.
 - `F64` literals have digits on both sides of the point and an optional exponent: `0.5`, `1.0e-9`; `1e5`, `.5` and `2.` are not literals. A literal that rounds to infinity is `K0102`.
 - String literals use double quotes; character literals use single quotes and denote the byte value as an `Int` (`'a'` is 97). The only escapes are `\n \t \r \0 \\ \' \"` (`K0101`).
@@ -99,7 +99,7 @@ pat       = "_" | "true" | "false" | ["-"] int | char | string
           | qname ["(" [pattern { "," pattern }] ")"]
 ```
 
-A struct literal's type name starts with an uppercase letter, and a `return` without a value ends its block. Dot calls are `spawn`, `cancel` and `channel` on a scope, and `send` and `recv` on a channel end; `t.await` is the result of a task. A `select` arm is `after_millis`, or a `send` or `recv` that may be bound with `let`. An `actor` has exactly one `refines`.
+A struct literal's type name starts with an uppercase letter, and a `return` without a value ends its block. Dot calls are `spawn`, `cancel`, `channel` and `shared` on a scope, `apply` on a shared value, and `send` and `recv` on a channel end; `t.await` is the result of a task. A `select` arm is `after_millis`, or a `send` or `recv` that may be bound with `let`. An `actor` has exactly one `refines`.
 
 ## Programs, packages and modules
 
@@ -151,7 +151,7 @@ replace github.com/alice/vec => ../vec
 | `Option<T>`, `Result<T, E>` | From `std/core`, available without import: `Some(x)`, `None`, `Ok(x)`, `Err(e)`. |
 | `fn(A, B) -> R` | Function type, only for parameters. |
 | `Io`, `Fs`, `Net`, `Clock`, `Rand`, `Env`, `Proc`, `Console` | Capabilities, only as parameters (and named sets of them, `capability T = Net + Clock`). |
-| `Chan<T>`, `Send<T>`, `Recv<T>` | Channel and its ends, inside a `scope`. |
+| `Chan<T>`, `Send<T>`, `Recv<T>`, `Shared<T>` | Channel, its ends, and a shared value, inside a `scope`. |
 | `Secret<T>` | A secret `Int`, `Bool` or `Str` (or a refinement of one): code cannot branch on it, index with it, compare or print it (see Secrets). |
 
 `Int`, `F64` and `U64` never mix or convert by themselves (`K0202`).
@@ -170,20 +170,6 @@ type Amount = Int where 0 < self && self <= 1000000000000
 
 struct Account { id: Int, owner: Name, balance: Int }
 enum Tx { Deposit(Amount), Withdraw(Amount), Freeze }
-
-fn port_of(n: Int) -> Port
-    requires 1024 <= n && n <= 49151
-{
-    return n
-}
-
-fn amount(t: Tx) -> Int {
-    return match t {
-        Deposit(x) => x,
-        Withdraw(x) => -x,
-        Freeze => 0,
-    }
-}
 ```
 
 ### Structs and enums
@@ -195,7 +181,7 @@ fn amount(t: Tx) -> Int {
 
 ### Recursive types
 
-Recursion must go through an enum variant. A type with no finite value (`struct Dir { kids: [Dir] }`, `enum Loop { More(Loop) }`) is `K0212`; an empty array does not end the recursion, so end it with `Option` or a variant that does not recurse. Values stay value types.
+Recursion must go through an enum variant. A type with no finite value (`struct Dir { kids: [Dir] }`, `enum Loop { More(Loop) }`) is `K0212`; an empty array does not end the recursion, so end it with `Option` or a variant that does not recurse.
 
 ```kei
 enum Tree { Leaf, Node(Tree, Int, Tree) }
@@ -232,17 +218,12 @@ In a specification, `a == b` gives `f(a) == f(b)` if the type holds only `Int`, 
 struct Pair<A, B> { a: A, b: B }
 
 fn first_or<T>(xs: [T], d: T) -> T {
-    if len(xs) > 0 {
-        return xs[0]
-    }
-    return d
+    return if len(xs) > 0 { xs[0] } else { d }
 }
 
 fn main(io: Io) {
     let p = Pair { a: 1, b: "x" }
-    let e: Option<Str> = None
     println(io, first_or([3, 4], p.a))
-    println(io, e is None)
 }
 ```
 
@@ -250,7 +231,7 @@ fn main(io: Io) {
 
 `Eq` (`==` and `!=` in code), `Ord` (`<`, `<=`, `>`, `>=`, and `Eq`), `Hash` (`hash_of(x)`, and `Eq`), `Show` (`to_str(x)`) and `Json` are the only constraints, and types have them by their structure. A type parameter states what it needs: `fn larger<T: Ord>(a: T, b: T) -> T`. Without one, comparing values of a type parameter is `K0237`; a type argument without what its parameter asks for is `K0238`.
 
-- `Int`, `F64`, `Bool` (`false < true`), `Str` (bytewise), `U64` (unsigned) and their refinements have `Eq` and `Ord`. All but `F64` have `Hash`.
+- `Int`, `F64`, `Bool`, `Str` (bytewise), `U64` (unsigned) and their refinements have `Eq` and `Ord`. All but `F64` have `Hash`.
 - A struct or enum has `Eq` (and `Hash`) when every field and payload has it; neither is declared. It has `Ord` only when it declares it: values are ordered by the fields, or the variants and then their payloads, in declaration order. Every part must be ordered (`K0239`). A generic type has it for the instances whose type arguments do (`Option`: `None` comes first).
 - `Show` is declared too (`struct Point: Show { .. }`); base types, `Option` and `Result` have it.
 - A declaration can name functions of its package: `Eq(same)` (it must compute `==`), `Show(text)` and `Json(write, read)`: `write(x: T) -> R` and `read(r: R) -> Option<T>` for an `R` with `Json`, no `Option`. An `opaque struct` has only what it declares, never `Ord`.
@@ -268,10 +249,7 @@ struct Version: Ord { major: Int, minor: Int }
 fn larger<T: Ord>(a: T, b: T) -> T
     ensures a <= result && b <= result
 {
-    if a < b {
-        return b
-    }
-    return a
+    return if a < b { b } else { a }
 }
 
 fn main(io: Io) {
@@ -309,10 +287,6 @@ fn main(io: Io) {
 fn big0(x: U32) -> U32 {
     return bit_xor(bit_xor(rotr(x, 2), rotr(x, 13)), rotr(x, 22))
 }
-
-fn add_k(x: U64) -> U64 {
-    return wrapping_add(x, u64_of(1116352408, 3609767458))
-}
 ```
 
 ### Floating point
@@ -322,8 +296,7 @@ fn add_k(x: U64) -> U64 {
 ```kei
 type Unit = F64 where 0.0 <= self && self <= 1.0
 
-fn lerp(a: F64, b: F64, t: Unit) -> F64
-    requires -1.0e300 <= a && a <= 1.0e300 && -1.0e300 <= b && b <= 1.0e300
+fn lerp(a: Unit, b: Unit, t: Unit) -> F64
     ensures t == 0.0 ==> result == a
 {
     return a + (b - a) * t
@@ -348,9 +321,7 @@ fn digit(c: Int) -> Result<Int, Str>
 fn two(s: Str) -> Result<Int, Str>
     requires len(s) == 2
 {
-    let a = digit(s[0])?
-    let b = digit(s[1])?
-    return Ok(a * 10 + b)
+    return Ok(digit(s[0])? * 10 + digit(s[1])?)
 }
 ```
 
@@ -373,21 +344,6 @@ fn main(io: Io) {
 ```
 
 A function without capability parameters is pure. Take the narrowest capability: `kei cert` lists each function's capabilities and `kei review` flags functions that gain one.
-
-```kei
-import "std/os"
-
-fn greet(con: Console, name: Str) {
-    os.print(con, "hello, " + name + "\n")
-}
-
-fn main(io: Io) {
-    let args = os.args(io)
-    if len(args) > 0 {
-        greet(io, args[0])
-    }
-}
-```
 
 ### Secrets
 
@@ -415,7 +371,7 @@ The check covers the Kei source: what the C compiler and the processor make of i
 ## Expressions
 
 - Precedence from lowest: `==>` (right associative, specifications only), `||`, `&&`, comparisons `== != < <= > >=` (they do not chain: `a < b < c` is an error), `+ -`, `* / %`, unary `- !`, then calls, indexing `a[i]`, fields `a.f`, `?` and `with`.
-- `/` and `%` truncate toward zero, as in C; a zero divisor and `MIN / -1` are obligations.
+- `/` and `%` truncate toward zero; a zero divisor and `MIN / -1` are obligations.
 - `&&`, `||` and `==>` short-circuit, so `i < len(xs) && xs[i] > 0` is safe. Everything else is computed from left to right.
 - `if c { a } else { b }` is an expression (the `else` is required; `else if` chains), and so is a `match` with arms `Pattern => expression,`. As the whole value of a `let`, a `return` or an assignment to a variable, they may have `?`, `f(&x)` and `return` in a branch: `let v = match r { Ok(v) => v, Err(_) => return 0 }`. An arm may then be a block that ends in `return`, `break`, `continue` or a call that never returns.
 - In code, `==` and `!=` work on types with `Eq`, and `<` `<=` `>` `>=` on `Int`, `F64` and types with `Ord` (see Constraints). In specifications `==` and `!=` compare any two values of the same type structurally (fields, elements, variants).
@@ -642,12 +598,13 @@ fn main(io: Io) {
 
 ## Structured concurrency
 
-Inside `scope s { ... }`, `let t = s.spawn(f, x, ...)` runs `f(x, ...)` as a task and `t.await` gives its result; `f` must return a value. The statement `s.spawn(f, x)` starts a task without a handle; `f` must not return a value. All tasks end with the block. A task function has no `inout` parameters; it may take capabilities (the spawner must hold them), and such tasks are light, while pure tasks run on a thread pool. Arguments are moved into the task (copied if shared), so tasks share nothing. The prover treats `s.spawn(f, x)` as the call `f(x)`; for a task without a handle it proves the `requires` at the spawn and assumes nothing after it. A channel given to a task without a handle must be made directly in the scope's body or outside it. Tasks and scopes cannot be stored, returned, passed, captured or used in specifications (`K0229`). In `scope s cancels { ... }`, `s.cancel()` or a task returning `Err` stops the tasks that have not started; there `t.await` is an `Option<R>` (`None` if it never ran). A function that awaits such a task depends on timing, so it and its callers cannot be used in a specification (`K0208`) or as a function value (`K0227`). `std/arrays.par_map(xs, f, grain)` is a parallel `map`.
+Inside `scope s { ... }`, `let t = s.spawn(f, x, ...)` runs `f(x, ...)` as a task and `t.await` gives its result; `f` must return a value. The statement `s.spawn(f, x)` starts a task without a handle; `f` must not return a value. All tasks end with the block. A task function has no `inout` parameters; it may take capabilities (the spawner must hold them), and such tasks are light, while pure tasks run on a thread pool. Arguments are moved into the task (copied if shared), so they share nothing but a `Shared` value. The prover treats `s.spawn(f, x)` as the call `f(x)`; for a task without a handle it proves the `requires` at the spawn and assumes nothing after it. A channel given to a task without a handle must be made directly in the scope's body or outside it. Tasks and scopes cannot be stored, returned, passed, captured or used in specifications (`K0229`). In `scope s cancels { ... }`, `s.cancel()` or a task returning `Err` stops the tasks that have not started; there `t.await` is an `Option<R>` (`None` if it never ran). A function that awaits such a task depends on timing, so it and its callers cannot be used in a specification (`K0208`) or as a function value (`K0227`). `std/arrays.par_map(xs, f, grain)` is a parallel `map`.
 
 ```kei
-fn sum(xs: [Int], lo: Int, hi: Int) -> Int
+type Small = Int where 0 <= self && self <= 1000
+
+fn sum(xs: [Small], lo: Int, hi: Int) -> Int
     requires 0 <= lo && lo <= hi && hi <= len(xs) && len(xs) <= 1000000
-    requires forall i in 0..len(xs): 0 <= xs[i] && xs[i] <= 1000
     ensures 0 <= result && result <= (hi - lo) * 1000
 {
     var t = 0
@@ -659,9 +616,8 @@ fn sum(xs: [Int], lo: Int, hi: Int) -> Int
     return t
 }
 
-fn total(xs: [Int]) -> Int
+fn total(xs: [Small]) -> Int
     requires len(xs) <= 1000000
-    requires forall i in 0..len(xs): 0 <= xs[i] && xs[i] <= 1000
 {
     let mid = len(xs) / 2
     scope s {
@@ -679,64 +635,91 @@ fn total(xs: [Int]) -> Int
 ```kei
 type Small = Int where 0 <= self && self < 1000000
 
-fn produce(tx: Send<Small>, from: Int, n: Int) -> Int
-    requires 0 <= from && 0 <= n && from + n <= 1000000
+fn produce(tx: Send<Small>, n: Int)
+    requires n <= 1000000
 {
     for i in 0..n {
-        let ok = tx.send(from + i)
+        tx.send(i)
     }
-    return n
 }
 
 fn drain(rx: Recv<Small>) -> Int {
     var sum = 0
-    var go = true
-    while go
-        invariant 0 <= sum && sum < 1000000007
+    while true
+        invariant 0 <= sum && sum < 1000000
         decreases *
     {
         match rx.recv() {
-            Some(x) => { sum = (sum + x) % 1000000007 }
-            None => { go = false }
+            Some(x) => { sum = (sum + x) % 1000000 }
+            None => { return sum }
         }
     }
-    return sum
 }
 
 fn main(io: Io) {
     scope s {
         let ch: Chan<Small> = s.channel(4)
-        let a = s.spawn(produce, ch, 0, 1000)
+        s.spawn(produce, ch, 1000)
         let t = s.spawn(drain, ch)
         println(io, t.await)
     }
 }
 ```
 
-`select { ... }` waits until one of its arms can proceed and runs it; when several can, one is chosen at random. Each arm is a receive, `let v = rx.recv() => { ... }` (`v` is an `Option<T>`), or a send, `tx.send(x) => { ... }` or `let ok = tx.send(x) => { ... }`; at least one is needed. One more arm, `after_millis(clock, ms) => { ... }`, runs if no other can proceed within `ms` milliseconds (`ms >= 0` is an obligation). An arm's names exist only in it. Values to send are computed before waiting, so they cannot use channels or tasks (`K0229`).
+### Shared values
+
+`let b: Shared<T> = s.shared(v)` makes a value that the tasks of `s` share, as a `Shared<T>` parameter. `b.apply(f, x)` calls the named function `f(inout v: T, x)` or `f(v: T, x)` on it while no other task uses it. `f` gets no channel or `Shared` (`K0229`), so this cannot deadlock. The prover knows only that the value satisfies `T`: put what always holds in a `where`, and look and change in one `f`, not in two `apply`s.
 
 ```kei
-fn merge(a: Recv<Int>, b: Recv<Int>, out: Send<Int>) -> Int {
-    var open = true
-    while open
+struct Stock { left: Int } where 0 <= self.left
+
+fn buy(inout s: Stock, n: Int) -> Bool
+    requires 0 <= n
+{
+    if s.left < n {
+        return false
+    }
+    s.left = s.left - n
+    return true
+}
+
+fn client(io: Io, stock: Shared<Stock>) {
+    println(io, stock.apply(buy, 2))
+}
+
+fn main(io: Io) {
+    scope s {
+        let stock: Shared<Stock> = s.shared(Stock { left: 5 })
+        s.spawn(client, io, stock)
+        s.spawn(client, io, stock)
+    }
+}
+```
+
+### Select
+
+`select { ... }` waits until one of its arms can proceed and runs it; when several can, one is chosen at random. Each arm is a receive, `let v = rx.recv() => { ... }` (`v` is an `Option<T>`), or a send, `tx.send(x) => { ... }` or `let ok = tx.send(x) => { ... }`. One more arm, `after_millis(clock, ms) => { ... }`, runs if no other can proceed within `ms` milliseconds (`ms >= 0` is an obligation). Values to send are computed before waiting, so they cannot use channels or tasks (`K0229`).
+
+```kei
+fn merge(a: Recv<Int>, b: Recv<Int>, out: Send<Int>) {
+    while true
         decreases *
     {
         select {
             let x = a.recv() => {
                 match x {
-                    Some(v) => { let ok = out.send(v) }
-                    None => { open = false }
+                    Some(v) => { out.send(v) }
+                    None => { return }
                 }
             }
             let y = b.recv() => {
                 match y {
-                    Some(v) => { let ok = out.send(v) }
-                    None => { open = false }
+                    Some(v) => { out.send(v) }
+                    None => { return }
                 }
             }
         }
     }
-    return 0
 }
 ```
 
@@ -934,7 +917,7 @@ Bundled with the compiler; everything is proved except the calls of the OS and t
 | `K0215` | recursion without `decreases`, or a recursive opaque spec fn |
 | `K0216` | `extern fn` outside the standard library |
 | `K0217` | invalid `inout` use or aliasing |
-| `K0218` | `decreases *` or a channel in a function without capabilities |
+| `K0218` | `decreases *`, a channel or a shared value in a function without capabilities |
 | `K0219` | generics misuse (type arguments not inferable) |
 | `K0220` | too many generic instances |
 | `K0221` | import cycle |
@@ -945,7 +928,7 @@ Bundled with the compiler; everything is proved except the calls of the OS and t
 | `K0226` | structural `==` that recurses through an array |
 | `K0227` | misused function value |
 | `K0228` | recursion through a function value |
-| `K0229` | misused scope, task or channel end |
+| `K0229` | misused scope, task, channel end or shared value |
 | `K0230` | an `example` without a call or an `assert` |
 | `K0231` | a protocol without an action, or an action parameter whose values cannot be tried one by one |
 | `K0232` | a protocol reaches a state that breaks an invariant or makes an action fail (with the shortest trace) |

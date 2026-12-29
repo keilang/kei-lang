@@ -1,0 +1,24 @@
+// Two `apply`s where there has to be one: another task can buy the last piece
+// in between. `kei test --simulate` finds an order of the tasks that shows it.
+import "std/os"
+
+struct Stock { left: Int } where -100 <= self.left && self.left <= 5
+
+fn left(s: Stock) -> Int { return s.left }
+
+fn take(inout s: Stock) { if s.left > -100 { s.left = s.left - 1 } }
+
+fn client(io: Io, stock: Shared<Stock>) {
+    if stock.apply(left) > 0 { stock.apply(take) }
+}
+
+fn main(io: Io) {
+    scope s {
+        let stock: Shared<Stock> = s.shared(Stock { left: 1 })
+        scope t {
+            t.spawn(client, io, stock)
+            t.spawn(client, io, stock)
+        }
+        if stock.apply(left) < 0 { os.exit(io, 1) }
+    }
+}

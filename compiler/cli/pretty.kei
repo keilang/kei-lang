@@ -355,6 +355,15 @@ fn at(c: Core, k: Int, p: Int, fuel: Int) -> Str
     if h == "send" {
         return short(sx_word(c, x, 1)) + ".send(" + at(c, sx_kid(c, k, 2), 0, f) + ")"
     }
+    if h == "shared" {
+        return short(sx_word(c, x, 1)) + ".shared(" + at(c, sx_kid(c, k, 2), 0, f) + ")"
+    }
+    if h == "take" {
+        return "take " + short(sx_word(c, x, 1))
+    }
+    if h == "give" {
+        return "give " + short(sx_word(c, x, 1)) + " back"
+    }
     if h == "recv" {
         return short(sx_word(c, x, 1)) + ".recv()"
     }

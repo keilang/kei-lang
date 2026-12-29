@@ -1,0 +1,26 @@
+// Tasks that use a shared value all the time do not keep it from others.
+import "std/time"
+struct C { n: Int, xs: [Str] }
+fn bump(inout c: C, s: Str) -> Int {
+    c.n = if c.n < 1000000000 { c.n + 1 } else { 0 }
+    c.xs = if len(c.xs) > 3 { [s] } else { push(c.xs, s) }
+    return c.n
+}
+fn slow(inout c: C, io: Io) { time.sleep_millis(io, 2) c.xs = [] }
+fn hog(io: Io, c: Shared<C>, k: Int) {
+    for i in 0..60000 { c.apply(bump, "x" + to_str(k)) }
+}
+fn sleeper(io: Io, c: Shared<C>) {
+    for i in 0..20 { c.apply(slow, io) }
+}
+fn count(c: C) -> Int { return c.n }
+fn main(io: Io) {
+    scope s {
+        let c: Shared<C> = s.shared(C { n: 0, xs: [] })
+        scope t {
+            for k in 0..8 { t.spawn(hog, io, c, k) }
+            for k in 0..4 { t.spawn(sleeper, io, c) }
+        }
+        println(io, c.apply(count))
+    }
+}

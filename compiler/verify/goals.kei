@@ -151,7 +151,8 @@ fn put_variant(g: Prog, inout r: Reading, s: Str, h: Int) {
     }
 }
 
-// A type as it is written: `[T]`, `Chan<T>` (or `Send`, `Recv`), or a name.
+// A type as it is written: `[T]`, `Chan<T>` (or `Send`, `Recv`), `Shared<T>`,
+// or a name.
 fn put_type(g: Prog, inout r: Reading, t: Str)
     decreases len(t)
 {
@@ -162,6 +163,9 @@ fn put_type(g: Prog, inout r: Reading, t: Str)
     } else if n >= 6 && t[4] == '<' && t[n - 1] == '>' && (starts(t, "Chan") || starts(t, "Send") || starts(t, "Recv")) {
         r.out = r.out + substr(t, 0, 5)
         put_type(g, &r, substr(t, 5, n - 1))
+    } else if is_shared(t) {
+        r.out = r.out + "std/core.Shared<"
+        put_type(g, &r, substr(t, 16, n - 1))
     } else {
         put_name(g, &r, t)
     }

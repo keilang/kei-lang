@@ -1,0 +1,83 @@
+// Every wrong use of `s.shared(v)` and `b.apply(f, x)`.
+struct Bank { n: Int, names: [Str] }
+
+struct Holder { b: Shared<Int> }
+
+fn bump(inout b: Bank, by: Int) {
+    if b.n < 1000 && 0 <= by && by < 10 { b.n = b.n + by }
+}
+
+fn see(b: Bank) -> Int { return b.n }
+
+fn other(inout n: Int) -> Int { return n }
+
+fn nested(inout b: Bank, c: Shared<Int>) {}
+
+fn chans(inout b: Bank, c: Send<Int>) {}
+
+fn gen<T>(inout b: T) {}
+
+fn stop(inout b: Bank, io: Io) -> Never { while true decreases * {} }
+
+fn nothing() {}
+
+fn pure(b: Shared<Bank>) -> Int { return b.apply(see) }
+
+fn give(b: Shared<Bank>) -> Shared<Bank> { return b }
+
+fn spec_use(b: Shared<Bank>)
+    requires b.apply(see) == 3
+{}
+
+fn no_cap() {
+    scope s { let b: Shared<Int> = s.shared(3) }
+}
+
+fn w(io: Io, b: Shared<Bank>) { b.apply(bump, 1) }
+
+fn uses(io: Io, tx: Send<Int>) {
+    scope s {
+        let b: Shared<Bank> = s.shared(Bank { n: 0, names: [] })
+        var v: Shared<Int> = s.shared(1)
+        let u = s.shared(1)
+        let i: Shared<Int> = s.shared("a")
+        let j: Shared<Int> = s.shared()
+        let wrong: Int = s.shared(1)
+        b.apply(other)
+        b.apply(nested, i)
+        b.apply(chans, tx)
+        b.apply(gen)
+        b.apply(stop, io)
+        b.apply(nothing)
+        b.apply(3)
+        b.apply()
+        b.apply(bump)
+        b.apply(bump, "a")
+        b.apply(bump, 1, 2)
+        b.apply(nope, 1)
+        io.apply(bump, 1)
+        println(io, b)
+        let c = b
+        let xs = [b]
+        if b.apply(see) > 3 && b.apply(see) > 4 {}
+        while b.apply(see) > 3 {}
+        let f = fn(x: Int) -> Int { return b.apply(see) }
+        var k = 0
+        b.apply(bump, 1)
+        b.see()
+        b.n
+        s.shared(3)
+        scope t {
+            let d: Shared<Bank> = t.shared(Bank { n: 0, names: [] })
+            t.spawn(w, io, b)
+            s.spawn(w, io, d)
+            let x = b.apply(see) + b.apply(see)
+        }
+        if k == 0 {
+            let d: Shared<Bank> = s.shared(Bank { n: 0, names: [] })
+            s.spawn(w, io, d)
+        }
+    }
+}
+
+fn main(io: Io) {}

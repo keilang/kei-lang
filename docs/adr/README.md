@@ -189,6 +189,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0194](0194-variants-as-function-values.md) | ペイロードのあるヴァリアントを、関数の値として渡せるようにする | 採用 |
 | [0195](0195-functions-with-effects-as-arguments.md) | ケイパビリティや `inout` を取る関数を、引数で渡せるようにする | 採用 |
 | [0196](0196-sums-of-arrays.md) | 配列の合計と、その補題を std に置く。補題は関数を受け取れるようにする | 採用 |
+| [0197](0197-shared-values-behind-a-lock.md) | タスクが分け合う値を `Shared<T>` に入れ、関数を 1 つずつ順に当てる | 採用 |
 
 ## 書き方
 

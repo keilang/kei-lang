@@ -1,0 +1,23 @@
+// Where the type `Shared<T>` cannot be written, and what cannot be done with it.
+fn see(n: Int) -> Int { return n }
+fn rd(b: Shared<Int>) -> Int { return b.apply(see) }
+fn a1(b: Shared<Int>) requires rd(b) == 3 {}
+spec fn a2(b: Shared<Int>) -> Int { return 3 }
+lemma fn a3(b: Shared<Int>) {}
+fn a4(io: Io, f: fn(Shared<Int>) -> Int) {}
+fn a5(io: Io, inout b: Shared<Int>) {}
+fn a6(io: Io, b: Shared<Shared<Int>>) {}
+fn a7(io: Io, b: Shared<fn(Int) -> Int>) {}
+fn a8(io: Io, b: Shared<Int, Int>) {}
+fn a9(io: Io, b: Shared) {}
+
+enum E { V(Shared<Int>) }
+fn b1(io: Io, b: Shared<Io>) {}
+fn b2(io: Io, b: Shared<Chan<Int>>) {}
+fn b3<T>(io: Io, t: T) {}
+fn b4(io: Io, b: Shared<Int>) { b3(io, b) let x: Option<Shared<Int>> = Some(b) match b { _ => {} } if b == b {} }
+fn b5(io: Io, b: Shared<Int>) { assert b.apply(see) == 3 let q = fn(n: Int) -> Int { return n } }
+fn b6(io: Io, b: Shared<Int>) { while true invariant b.apply(see) == 3 decreases * {} }
+fn b7(io: Io, b: Shared<Int>) { for x in b {} b = b }
+fn b9(io: Io, b: Shared<Secret<Str>>) {}
+fn main(io: Io) {}

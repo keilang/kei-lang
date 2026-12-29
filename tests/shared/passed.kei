@@ -1,0 +1,50 @@
+// Functions of std, and functions that a caller passes on, on a shared value.
+import "std/strmap"
+
+type Small = Int where 0 <= self && self < 100
+
+struct S { n: Small, m: strmap.Map<Int> }
+
+fn update<T, R>(io: Io, b: Shared<T>, f: fn(inout T) -> R) -> R {
+    return b.apply(f)
+}
+
+fn view<T, R>(io: Io, b: Shared<T>, f: fn(T) -> R) -> R {
+    return b.apply(f)
+}
+
+fn bump(inout s: S) -> Int {
+    if s.n < 99 { s.n = s.n + 1 }
+    return s.n
+}
+
+fn size(s: S) -> Int { return s.n }
+
+fn worker(io: Io, m: Shared<strmap.Map<Int>>, k: Int) {
+    for i in 0..100 { m.apply(strmap.put, "k" + to_str(k) + to_str(i), i) }
+}
+
+fn set(inout s: S, n: Int) -> Bool
+    requires 0 <= n
+{
+    if n < 100 { s.n = n }
+    return n < 100
+}
+
+fn set2(inout s: S, n: Small) -> Bool { s.n = n return true }
+
+fn main(io: Io) {
+    scope s {
+        let b: Shared<S> = s.shared(S { n: 97, m: strmap.new() })
+        println(io, update(io, b, bump))
+        println(io, update(io, b, bump))
+        println(io, update(io, b, bump))
+        println(io, view(io, b, size))
+        println(io, b.apply(set, 5))
+        println(io, b.apply(set2, 6))
+        let m: Shared<strmap.Map<Int>> = s.shared(strmap.new())
+        scope t { for k in 0..4 { t.spawn(worker, io, m, k) } }
+        println(io, m.apply(strmap.size))
+        println(io, match m.apply(strmap.get, "k342") { Some(v) => v, None => -1 })
+    }
+}

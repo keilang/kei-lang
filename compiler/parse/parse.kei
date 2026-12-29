@@ -338,9 +338,9 @@ fn goes_on(toks: [lex.Token], p: P) -> Bool
         || (is_upper_start(m) && sym_ahead(toks, p.pos, 2, "{") && ident_at(toks, ahead(toks, p.pos, 3)) != "" && sym_ahead(toks, p.pos, 4, ":"))
 }
 
-// What a scope and a channel can be asked to do.
+// What a scope, a channel and a shared value can be asked to do.
 fn is_scope_word(f: Str) -> Bool {
-    return f == "spawn" || f == "cancel" || f == "channel" || f == "send" || f == "recv"
+    return f == "spawn" || f == "cancel" || f == "channel" || f == "send" || f == "recv" || f == "shared" || f == "apply"
 }
 
 // A name that may be qualified by a package: `pkg.name`. Where a value cannot
@@ -1064,7 +1064,8 @@ fn postfix(toks: [lex.Token], inout p: P) -> Int
             }
             if is_scope_word(f) && is_sym(toks, p.pos, "(") {
                 // `s.spawn(f, x)`, `s.cancel()` and `s.channel(n)` on a scope
-                // (roadmap C1, C2); `c.send(v)` and `c.recv()` on a channel end
+                // (roadmap C1, C2); `c.send(v)` and `c.recv()` on a channel end;
+                // `s.shared(v)` on a scope and `b.apply(f, x)` on a shared value (C6)
                 bump(toks, &p)
                 let args = call_args(toks, &p)
                 if p.failed {
@@ -1434,12 +1435,16 @@ pub fn always(n: Node) -> Int
     }
     let all = n.kind == "call" || n.kind == "bin" || n.kind == "neg" || n.kind == "not" || n.kind == "field" || n.kind == "index"
         || n.kind == "array" || n.kind == "lit" || n.kind == "finit" || n.kind == "with" || n.kind == "set" || n.kind == "istep"
-        || n.kind == "is" || n.kind == "try" || n.kind == "inout"
+        || n.kind == "is" || n.kind == "try" || n.kind == "inout" || n.kind == "apply"
     return if all { len(n.kids) } else { 0 }
 }
 
-// Whether node k is a call that passes `&x`.
+// Whether node k is a call that passes `&x`, or `b.apply(f, x)`, which changes
+// what is in b.
 pub fn passes_inout(nodes: [Node], k: Int) -> Bool {
+    if 0 <= k && k < len(nodes) && nodes[k].kind == "apply" {
+        return true
+    }
     if k < 0 || k >= len(nodes) || nodes[k].kind != "call" {
         return false
     }
@@ -5063,7 +5068,7 @@ pub fn show_expr(p: P, k: Int, fuel: Int) -> Str
     if n.kind == "field" {
         return "(field " + show_expr(p, x, f) + " " + n.text + " " + a + ")"
     }
-    if n.kind == "spawn" || n.kind == "channel" || n.kind == "send" {
+    if n.kind == "spawn" || n.kind == "channel" || n.kind == "send" || n.kind == "shared" || n.kind == "take" || n.kind == "give" {
         return "(" + n.kind + show_kids(p, n, 0, f) + " " + a + ")"
     }
     if n.kind == "recv" {

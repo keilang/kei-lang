@@ -656,7 +656,7 @@ fn replay(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n: Int
 fn why_no_test(info: verify.FnInfo) -> Str {
     let name = "`" + info.name + "`"
     for t in info.types {
-        if check.is_cap(t) || check.is_chan(t) || check.is_chan_end(t) {
+        if check.is_cap(t) || check.is_chan(t) || check.is_chan_end(t) || check.is_shared(t) {
             return name + " takes a capability or a channel, so it cannot be run as a test"
         }
     }
