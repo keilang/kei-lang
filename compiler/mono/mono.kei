@@ -46,7 +46,7 @@ fn open_at(t: Str) -> Int
 
 // Does t carry type arguments (`Name<...>`)?
 pub fn has_args(t: Str) -> Bool {
-    return !is_array(t) && open_at(t) > 0 && t[len(t) - 1] == '>'
+    return len(t) >= 3 && t[len(t) - 1] == '>' && open_at(t) > 0
 }
 
 // The name of a type without its type arguments: `Option` for `Option<Int>`.
@@ -427,6 +427,10 @@ pub fn no_value_mark() -> Str {
     return "$never"
 }
 
+fn is_live(live: [Bool], k: Int) -> Bool {
+    return k >= len(live) || (0 <= k && live[k])
+}
+
 // Writes each `match` that gives a value and has an arm that leaves, or a `?`
 // or a call that passes `&x` in an arm, as the statement:
 //   let v = match e { P => a, Q => return b }
@@ -436,14 +440,13 @@ pub fn no_value_mark() -> Str {
 // and `x = match ..` and `return match ..` have `x = a` and `return a` in the
 // arms. `unset` is a value of T of which nothing is known: every arm that goes
 // on gives the variable another.
-fn lower_arms(inout p: parse.P) {
-    let live = subtrees(p, p.decls)
+fn lower_arms(inout p: parse.P, live: [Bool]) {
     var nodes = p.nodes
     p.nodes = []
     var temps = small(p.temps)
     var queue: [Int] = []
     for k in 0..len(nodes) {
-        if nodes[k].kind == "block" && k < len(live) && live[k] {
+        if nodes[k].kind == "block" && is_live(live, k) {
             queue = push(queue, k)
         }
     }
@@ -751,8 +754,7 @@ fn find_bar(s: Str) -> Int
 // The passes that follow know such a call only as a statement, a `let` or an
 // assignment. They know `&x` only for a variable, too, so that the place in
 // `&x.a[i]` is read before the call and written after it (see `lend_places`).
-fn lower_inouts(inout p: parse.P) {
-    let live = subtrees(p, p.decls)
+fn lower_inouts(inout p: parse.P, live: [Bool]) {
     var nodes = p.nodes
     p.nodes = []
     var temps = small(p.temps)
@@ -760,7 +762,7 @@ fn lower_inouts(inout p: parse.P) {
     for k in 0..n0
         invariant n0 <= len(nodes) && 0 <= temps
     {
-        if nodes[k].kind == "block" && k < len(live) && live[k] {
+        if nodes[k].kind == "block" && is_live(live, k) {
             let kids = nodes[k].kids
             var out = array(0, 0)
             for i in 0..len(kids)
@@ -1072,8 +1074,7 @@ fn reads_place(nodes: [parse.Node], k: Int) -> Bool {
 // a `return`, an `if`, a `match` or a call statement, and a call that passes
 // `&x` nowhere else either: what else a statement computes in the middle of
 // an expression, or for a place, becomes a `let` before it.
-fn lift_tries(inout p: parse.P) {
-    let live = subtrees(p, p.decls)
+fn lift_tries(inout p: parse.P, live: [Bool]) {
     var nodes = p.nodes
     p.nodes = []
     var temps = small(p.temps)
@@ -1081,7 +1082,7 @@ fn lift_tries(inout p: parse.P) {
     for k in 0..n0
         invariant n0 <= len(nodes) && 0 <= temps
     {
-        if nodes[k].kind == "block" && k < len(live) && live[k] {
+        if nodes[k].kind == "block" && is_live(live, k) {
             let kids = nodes[k].kids
             var out = array(0, 0)
             // the statements that read the places of a nested assignment:
@@ -1204,11 +1205,10 @@ fn lend(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int], i
 }
 
 // Lower every `e?` of a unit into `match`.
-fn lower_tries(inout p: parse.P) {
+fn lower_tries(inout p: parse.P, live: [Bool]) {
     // The parser leaves nodes behind that are part of no declaration, such as
     // the body of a `for` loop before it became that of a `while` loop. They
     // share statements with the real ones, whose `?` it is.
-    let live = subtrees(p, p.decls)
     var nodes = p.nodes
     p.nodes = []
     var temps = p.temps
@@ -1218,7 +1218,7 @@ fn lower_tries(inout p: parse.P) {
         invariant 0 <= k
         decreases len(nodes) - k
     {
-        if nodes[k].kind == "block" && k < len(live) && live[k] {
+        if nodes[k].kind == "block" && is_live(live, k) {
             queue = push(queue, k)
         }
         k = k + 1
@@ -1283,9 +1283,12 @@ fn names_instance(kind: Str) -> Bool {
     return kind == "ty" || kind == "call" || kind == "var" || kind == "pat" || kind == "is" || kind == "lit" || kind == "await" || kind == "recv"
 }
 
+// Which lowering passes a unit needs (seen during `flatten`).
+struct Has { spawn: Bool, match_: Bool, try_: Bool, inout_: Bool }
+
 // Write `ty` nodes with type arguments as one name (`Option<Int>`) and
 // apply the instance names that the checker chose (`Some` -> `Some<Int>`).
-fn flatten(inout p: parse.P, ks: [Int], texts: [Str]) {
+fn flatten(inout p: parse.P, ks: [Int], texts: [Str]) -> Has {
     var nodes = p.nodes
     p.nodes = []
     var i = 0
@@ -1306,11 +1309,21 @@ fn flatten(inout p: parse.P, ks: [Int], texts: [Str]) {
         i = i + 1
     }
     // children come before their parents, so arguments are already flat
+    var has = Has { spawn: false, match_: false, try_: false, inout_: false }
     var k = 0
     while k < len(nodes)
         invariant 0 <= k
         decreases len(nodes) - k
     {
+        if nodes[k].kind != "ty" || len(nodes[k].kids) == 0 {
+            let kind = nodes[k].kind
+            has.spawn = has.spawn || kind == "spawn"
+            has.match_ = has.match_ || kind == "match"
+            has.try_ = has.try_ || kind == "try"
+            has.inout_ = has.inout_ || kind == "inout"
+            k = k + 1
+            continue
+        }
         let n = nodes[k]
         if n.kind == "ty" && len(n.kids) > 0 {
             var o = n.text + "<"
@@ -1336,6 +1349,7 @@ fn flatten(inout p: parse.P, ks: [Int], texts: [Str]) {
         k = k + 1
     }
     p.nodes = nodes
+    return has
 }
 
 // The type a flattened type node stands for.
@@ -1442,6 +1456,18 @@ fn pop(xs: [Int]) -> [Int] {
     return out
 }
 
+// Whether t can hold a generic instance name (`Name<...>` or `[Name<...>]`).
+fn may_name_inst(t: Str) -> Bool {
+    var i = len(t) - 1
+    while i >= 0 && t[i] == ']'
+        invariant -1 <= i && i < len(t)
+        decreases i + 1
+    {
+        i = i - 1
+    }
+    return i >= 2 && t[i] == '>'
+}
+
 // The instances named by the nodes of p from `from` on that `skip` does not
 // mark.
 fn scan(p: parse.P, from: Int, skip: [Bool], gs: [Gen], inout seen: [Str], inout work: [Str]) {
@@ -1453,10 +1479,9 @@ fn scan(p: parse.P, from: Int, skip: [Bool], gs: [Gen], inout seen: [Str], inout
         invariant 0 <= k
         decreases len(p.nodes) - k
     {
-        let n = p.nodes[k]
         let skipped = k < len(skip) && skip[k]
-        if !skipped && (names_instance(n.kind) || n.kind == "array") {
-            note(gs, n.text, &seen, &work)
+        if !skipped && may_name_inst(p.nodes[k].text) && (names_instance(p.nodes[k].kind) || p.nodes[k].kind == "array") {
+            note(gs, p.nodes[k].text, &seen, &work)
         }
         k = k + 1
     }
@@ -1464,6 +1489,9 @@ fn scan(p: parse.P, from: Int, skip: [Bool], gs: [Gen], inout seen: [Str], inout
 
 // Queue the instance a type or name refers to, and those inside its arguments.
 fn note(gs: [Gen], t: Str, inout seen: [Str], inout work: [Str]) {
+    if !may_name_inst(t) {
+        return
+    }
     let ns = inner(t)
     var i = 0
     while i < len(ns)
@@ -1826,13 +1854,26 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
     {
         var p = take(&units, u)
         erase_secrets(&p)
-        flatten(&p, ks[u], ts[u])
+        let has = flatten(&p, ks[u], ts[u])
         lower_nevers(&p)
-        lower_spawns(&p)
-        lower_arms(&p)
-        lift_tries(&p)
-        lower_inouts(&p)
-        lower_tries(&p)
+        if has.spawn {
+            lower_spawns(&p)
+        }
+        if has.match_ || has.try_ || has.inout_ {
+            let live = subtrees(p, p.decls)
+            if has.match_ {
+                lower_arms(&p, live)
+            }
+            if has.try_ || has.inout_ {
+                lift_tries(&p, live)
+            }
+            if has.inout_ {
+                lower_inouts(&p, live)
+            }
+            if has.try_ {
+                lower_tries(&p, live)
+            }
+        }
         units[u].p = p
         u = u + 1
     }
@@ -1857,7 +1898,16 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
         decreases len(units) - u
     {
         let p = units[u].p
-        scan(p, 0, not_ordinary(p), gs, &seen, &work)
+        var any = false
+        for k in 0..len(p.nodes) {
+            if may_name_inst(p.nodes[k].text) {
+                any = true
+                break
+            }
+        }
+        if any {
+            scan(p, 0, not_ordinary(p), gs, &seen, &work)
+        }
         u = u + 1
     }
     var qi = 0

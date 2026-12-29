@@ -326,16 +326,23 @@ fn eq_uses(units: [load.Unit], inout eqs: [Str], inout nes: [Str], inout at: [lo
     {
         let nodes = units[u].p.nodes
         // only the declarations that remain (generic ones are dropped by now)
-        let live = subtrees(units[u].p, units[u].p.decls)
+        var live = array(0, false)
         var k = 0
         while k < len(nodes)
             invariant 0 <= k && k <= len(nodes)
             decreases len(nodes) - k
         {
+            if nodes[k].kind != "call" || len(nodes[k].text) <= 6 || nodes[k].text[0] != '_' || nodes[k].text[1] != '_' {
+                k = k + 1
+                continue
+            }
             let n = nodes[k]
-            if n.kind == "call" && k < len(live) && live[k] {
-                let t = eq_type(n.text)
-                if t != "" {
+            let t = eq_type(n.text)
+            if t != "" {
+                if len(live) == 0 {
+                    live = subtrees(units[u].p, units[u].p.decls)
+                }
+                if k < len(live) && live[k] {
                     if is_ne(n.text) {
                         if index_of(nes, t) < 0 {
                             nes = push(nes, t)

@@ -411,7 +411,7 @@ fn packages(io: Io, paths: [Str], st: Setup, cores: Int) -> [Pkg] {
 
 // One process for each package this task has worked on; the answers of
 // the jobs it takes, until there are none.
-fn prover(io: Proc, jobs: Recv<Job>, done: Send<Got>, cmds: [Pkg]) {
+fn prover(io: Proc, jobs: Recv<Job>, done: Send<Got>, cmds: [[Str]]) {
     var kids = array(0, Server { pkg: 0, child: os.no_child() })
     kids = []
     var go = true
@@ -434,7 +434,7 @@ fn prover(io: Proc, jobs: Recv<Job>, done: Send<Got>, cmds: [Pkg]) {
                     i = i + 1
                 }
                 if at < 0 && 0 <= j.pkg && j.pkg < len(cmds) {
-                    let c = os.start(io, cmds[j.pkg].argv)
+                    let c = os.start(io, cmds[j.pkg])
                     if os.started(c) {
                         kids = push(kids, Server { pkg: j.pkg, child: c })
                         at = len(kids) - 1
@@ -522,6 +522,10 @@ fn run_jobs(io: Io, pkgs: [Pkg], jobs: [Job], cores: Int) -> [Got] {
     if n > 256 {
         n = 256
     }
+    var cmds: [[Str]] = []
+    for p in pkgs {
+        cmds = push(cmds, p.argv)
+    }
     scope s {
         let todo: Chan<Job> = s.channel(capacity(len(jobs)))
         let answers: Chan<Got> = s.channel(capacity(len(jobs)))
@@ -530,7 +534,7 @@ fn run_jobs(io: Io, pkgs: [Pkg], jobs: [Job], cores: Int) -> [Got] {
             invariant 0 <= w
             decreases n - w
         {
-            s.spawn(prover, io, todo, answers, pkgs)
+            s.spawn(prover, io, todo, answers, cmds)
             w = w + 1
         }
         s.spawn(feed, todo, jobs)

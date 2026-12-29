@@ -1426,8 +1426,11 @@ fn place_after(toks: [lex.Token], inout p: P, v: Str) -> Int
 pub fn always(n: Node) -> Int
     ensures 0 <= result && result <= len(n.kids)
 {
+    if len(n.kids) == 0 {
+        return 0
+    }
     if n.kind == "match" || n.kind == "bin" && (n.text == "&&" || n.text == "||" || n.text == "==>") {
-        return if len(n.kids) > 0 { 1 } else { 0 }
+        return 1
     }
     let all = n.kind == "call" || n.kind == "bin" || n.kind == "neg" || n.kind == "not" || n.kind == "field" || n.kind == "index"
         || n.kind == "array" || n.kind == "lit" || n.kind == "finit" || n.kind == "with" || n.kind == "set" || n.kind == "istep"
@@ -1460,7 +1463,7 @@ pub fn has_step(nodes: [Node], k: Int, fuel: Int) -> Bool
     requires 0 <= fuel
     decreases fuel
 {
-    if k < 0 || k >= len(nodes) || fuel == 0 {
+    if k < 0 || k >= len(nodes) || fuel == 0 || (len(nodes[k].kids) == 0 && nodes[k].kind != "try") {
         return false
     }
     let n = nodes[k]
