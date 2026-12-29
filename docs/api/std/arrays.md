@@ -23,6 +23,8 @@ std/arrays: verified helpers for arrays.
 - [`fold`](#fold)
 - [`pop`](#pop)
 - [`truncate`](#truncate)
+- [`insert`](#insert)
+- [`remove`](#remove)
 - [`slice`](#slice)
 - [`concat`](#concat)
 - [`par_map`](#par_map)
@@ -251,6 +253,32 @@ pub fn truncate<T>(inout xs: [T], n: Int)
 ```
 
 Keeps the first n elements of xs and drops the others, in place.
+
+### `insert`
+
+```kei
+pub fn insert<T>(inout xs: [T], i: Int, x: T)
+    requires 0 <= i && i <= len(xs)
+    ensures len(xs) == len(old(xs)) + 1
+    ensures xs[i] == x
+    ensures forall j in 0..i: xs[j] == old(xs)[j]
+    ensures forall j in i + 1..len(xs): xs[j] == old(xs)[j - 1]
+```
+
+Puts x in front of xs[i], or at the end when i is len(xs).
+
+### `remove`
+
+```kei
+pub fn remove<T>(inout xs: [T], i: Int) -> T
+    requires 0 <= i && i < len(xs)
+    ensures len(xs) == len(old(xs)) - 1
+    ensures result == old(xs)[i]
+    ensures forall j in 0..i: xs[j] == old(xs)[j]
+    ensures forall j in i..len(xs): xs[j] == old(xs)[j + 1]
+```
+
+Takes xs[i] out; what follows it moves up.
 
 ### `slice`
 

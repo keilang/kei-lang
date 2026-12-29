@@ -1,0 +1,3 @@
+[
+  {"name": "arrays.insert and arrays.remove agree with a model, and keep an array sorted", "sh": "$KEI build --strict tests/insert/use.kei -o $T/use 2> $T/b || cat $T/b\n$T/use", "stdout": "0 differences 1 1 5 7 9\n"}
+]

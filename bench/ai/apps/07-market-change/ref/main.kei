@@ -165,16 +165,14 @@ fn trades(inout other: [Order], buy: Bool, o: Order) -> [Trade] {
 
 // Puts an order behind those that are not worse.
 fn wait(inout side: [Order], buy: Bool, o: Order) {
-    side = push(side, o)
-    var i = len(side) - 1
+    var i = len(side)
     while i > 0 && (if buy { side[i - 1].price >= o.price } else { side[i - 1].price <= o.price })
-        invariant 0 <= i && i < len(side)
+        invariant i <= len(side)
         decreases i
     {
-        side[i] = side[i - 1]
         i = i - 1
     }
-    side[i] = o
+    arrays.insert(&side, i, o)
 }
 
 fn order(inout m: Market, buy: Bool, share: Str, o: Order) -> Str {
@@ -230,17 +228,6 @@ fn settle(inout m: Market, share: Str, t: Trade, seller: Str, price: Size)
     move(&m, o.who, share, t.qty, 0)
 }
 
-fn removed(inout side: [Order], i: Int)
-    requires 0 <= i && i < len(side)
-{
-    for j in i + 1..len(side)
-        invariant len(side) == len(old(side))
-    {
-        side[j - 1] = side[j]
-    }
-    let _ = arrays.pop(&side)
-}
-
 fn index_of(side: [Order], number: Int) -> Option<Int>
     ensures match result { Some(i) => 0 <= i && i < len(side), None => true }
 {
@@ -283,9 +270,9 @@ fn take(inout m: Market, p: Place)
     let o = side(m, p.book, p.buy)[p.at]
     let share = m.books[p.book].share
     if p.buy {
-        removed(&m.books[p.book].buys, p.at)
+        let _ = arrays.remove(&m.books[p.book].buys, p.at)
     } else {
-        removed(&m.books[p.book].sells, p.at)
+        let _ = arrays.remove(&m.books[p.book].sells, p.at)
     }
     hold(&m, p.buy, o.who, share, -holds(o, p.buy, o.rest))
 }

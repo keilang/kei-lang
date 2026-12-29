@@ -131,16 +131,14 @@ fn trades(inout other: [Order], buy: Bool, qty: Size, price: Size) -> [Trade] {
 
 // Puts an order behind those that are not worse.
 fn wait(inout side: [Order], buy: Bool, o: Order) {
-    side = push(side, o)
-    var i = len(side) - 1
+    var i = len(side)
     while i > 0 && (if buy { side[i - 1].price >= o.price } else { side[i - 1].price <= o.price })
-        invariant 0 <= i && i < len(side)
+        invariant i <= len(side)
         decreases i
     {
-        side[i] = side[i - 1]
         i = i - 1
     }
-    side[i] = o
+    arrays.insert(&side, i, o)
 }
 
 fn order(inout m: Market, buy: Bool, who: Str, share: Str, qty: Size, price: Size) -> Str {
@@ -200,15 +198,8 @@ fn taken(inout side: [Order], number: Int) -> Option<Order> {
     for i in 0..len(side)
         invariant len(side) == len(old(side))
     {
-        let o = side[i]
-        if o.number == number {
-            for j in i + 1..len(side)
-                invariant len(side) == len(old(side))
-            {
-                side[j - 1] = side[j]
-            }
-            let _ = arrays.pop(&side)
-            return Some(o)
+        if side[i].number == number {
+            return Some(arrays.remove(&side, i))
         }
     }
     return None

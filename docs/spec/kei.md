@@ -841,7 +841,7 @@ Everything is proved except calls of the OS and the bundled verified C cryptogra
 |---|---|
 | `std/core` | `Option`, `Result` (prelude), `unwrap_or`, `ok`, `ok_or`, `map_err`; `Byte`, `U16`, `U32`, `I32`, `U64` (prelude) |
 | `std/math` | `Nat`, `abs`, `min`, `max`, `clamp`, `checked_add`, `checked_add_f64` (also `sub`, `mul`, and `div` of floats; `None`: too large), `saturating_add`, `gcd` |
-| `std/arrays` | `sorted`, `sorted_by`, `is_permutation`, `occurrences` (spec), `sort`, `sort_by_key`, `contains_spec`, `contains`, `index_of` (`Option<Int>`), `fill`, `slice`, `concat`, `pop(&xs)` (takes the last), `truncate(&xs, n)`, `map`, `filter`, `fold`, `any`, `all`, `par_map`, `count_where`, `folded`, `sum_of(xs, n, f)` (spec), lemmas `sum_same`, `sum_push`, `sum_set`, `sum_between` |
+| `std/arrays` | `sorted`, `sorted_by`, `is_permutation`, `occurrences` (spec), `sort`, `sort_by_key`, `contains_spec`, `contains`, `index_of` (`Option<Int>`), `fill`, `slice`, `concat`, `pop(&xs)` (the last), `insert(&xs, i, x)`, `remove(&xs, i)`, `truncate(&xs, n)`, `map`, `filter`, `fold`, `any`, `all`, `par_map`, `count_where`, `folded`, `sum_of(xs, n, f)` (spec), lemmas `sum_same`, `sum_push`, `sum_set`, `sum_between` |
 | `std/strings` | `has_prefix`, `index` (`Option<Int>`), `contains`, `count`, `split`, `cut`, `join`, `trim_space`, `trim_prefix`, `fields`, `replace_all`, `to_lower`, `to_upper`, `equal_fold`, `repeat` |
 | `std/strconv` | `parse_int`, `parse_float` (strict, `Result`), `format_int`, `parse_bool`, `quote`, `unquote` |
 | `std/bigint` | `BigInt`, integers of any size: `from_int`, `to_int` (`Option<Int>`), `parse`, `format`, `add`, `sub`, `mul`, `div_rem`, `pow`, `compare`; contracts use `bigint.value(x)` |
@@ -861,7 +861,7 @@ Everything is proved except calls of the OS and the bundled verified C cryptogra
 | `std/os` | `read_stdin`, `print`, `eprint`, `args` (no program name), `exit`, `real_path`, `run`, `env` (an `Option<Str>`), `environ` |
 | `std/net` | non-blocking TCP (`listen`, `accept`, `recv`, `send`, `close`, `dial`), `watch`, `wait`, `workers`, `stopping` |
 | `std/http` | HTTP/1.1 server (`serve`, `next`, `reply`, `with_tls` for HTTPS), parser, responses (`text`, `html`, `json`, `with_header`), `SafePath`, `static_file`, `query_get`, `route_match`, router (`route`, `match_route` returning `Matched`/`NoRoute`/`NotAllowed`), `security_headers`, `allow_origin`, `access_line`, client (`get`, `fetch`, also `https://`); `open`, then `read(io, &a.body)` for large bodies, typed failures |
-| `std/crypto` | SHA-2, SHA3-256, HMAC, HKDF, ChaCha20-Poly1305 (`seal`, `open`), X25519, Ed25519, ML-KEM-768/1024, ML-DSA-44/65/87 (`MlDsa`, `mldsa_sign`, `mldsa_verify`), certificate signatures, constant-time `equal`, `random` (`Rand`); keys, shared secrets, plaintexts and random bytes are `Secret<Str>` |
+| `std/crypto` | SHA-2, SHA3-256, HMAC, HKDF, ChaCha20-Poly1305 (`seal`, `open`), X25519, Ed25519, ML-KEM-768/1024, ML-DSA (`mldsa_sign`), certificate signatures, constant-time `equal`, `random`; keys, shared secrets, plaintexts and random bytes are `Secret<Str>` |
 | `std/tls` | TLS 1.3 only, X25519MLKEM768 preferred; client `dial`, `dial_pinned`, server `identity`, `accept` |
 | `std/x509` | DER, PEM, private keys, `verify(chain, roots, host, now)` |
 
