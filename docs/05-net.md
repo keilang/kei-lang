@@ -164,7 +164,8 @@ fn send_file(io: Io, inout c: http.Conn, f: fs.File, size: Int)
             match fs.read_open(io, f, at, 65536) {
                 Ok(p) => {
                     let part = if len(p) > size - at { substr(p, 0, size - at) } else { p }
-                    if part == "" || !http.send_part(io, &c, part) { break }
+                    if part == "" { break }
+                    if !http.send_part(io, &c, part) { break }
                     at = at + len(part)
                 }
                 Err(_) => { break }
