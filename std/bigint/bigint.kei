@@ -241,6 +241,18 @@ fn trim(xs: [Int]) -> [Int]
     requires limbs_of(xs)
     ensures limbs_of(result) && trimmed(result) && all(result) == all(xs)
 {
+    if len(xs) == 0 || xs[len(xs) - 1] != 0 {
+        return xs
+    }
+    var out = xs
+    trim_in_place(&out)
+    return out
+}
+
+fn trim_in_place(inout xs: [Int])
+    requires limbs_of(xs)
+    ensures limbs_of(xs) && trimmed(xs) && len(xs) <= len(old(xs)) && all(xs) == all(old(xs))
+{
     var n = len(xs)
     while n > 0 && xs[n - 1] == 0
         invariant 0 <= n && n <= len(xs) && forall i in n..len(xs): at(xs, i) == 0
@@ -248,11 +260,12 @@ fn trim(xs: [Int]) -> [Int]
     {
         n = n - 1
     }
-    var out = xs
-    arrays.truncate(&out, n)
-    low_same(xs, out, n)
-    low_zeros(xs, n, len(xs))
-    return out
+    if n < len(xs) {
+        let before = xs
+        arrays.truncate(&xs, n)
+        low_same(before, xs, n)
+        low_zeros(before, n, len(before))
+    }
 }
 
 // Negative, zero or positive as x is less than, equal to or greater than y.
@@ -818,7 +831,7 @@ lemma fn mul_step(w: Int, a: Int, b: Int, x: Int, u: Int, a2: Int)
 
 fn mul_limbs(x: [Int], y: [Int]) -> [Int]
     requires limbs_of(x) && limbs_of(y)
-    ensures limbs_of(result) && trimmed(result) && all(result) == all(x) * all(y)
+    ensures limbs_of(result) && trimmed(result) && len(result) <= len(x) + len(y) && all(result) == all(x) * all(y)
 {
     var out = array(len(x) + len(y), 0)
     low_none(out)
@@ -832,7 +845,8 @@ fn mul_limbs(x: [Int], y: [Int]) -> [Int]
         mul_step(all(out), low(x, j), all(y), x[j], unit(j), low(x, j + 1))
         add_row(&out, y, x[j], j)
     }
-    return trim(out)
+    trim_in_place(&out)
+    return out
 }
 
 spec fn signed(neg: Bool, x: Int) -> Int {
@@ -915,26 +929,9 @@ fn mul_long(a: Long, b: Long) -> Long
     return Long { neg: a.neg != b.neg && len(out) > 0, limbs: out }
 }
 
-// Division. Limbs of the quotient come from the top, one at a time.
-
-lemma fn estimate(e: Int, r: Int, b: Int, rt: Int, bt: Int, u: Int)
-    requires u >= 1 && rt * u <= r && 0 <= b && b < (bt + 1) * u && bt >= 0 && 0 <= e && e * (bt + 1) <= rt
-    ensures e * b <= r
-{
-    assert e * b <= e * ((bt + 1) * u)
-    assert e * ((bt + 1) * u) == (e * (bt + 1)) * u
-    assert (e * (bt + 1)) * u <= rt * u
-}
-
-lemma fn high_grows(xs: [Int], j: Int)
-    requires limbs_of(xs) && 0 <= j
-    ensures high(xs, j) >= 0 && high(xs, j) >= at(xs, j) + 1000000000 * at(xs, j + 1)
-    decreases if j < len(xs) { len(xs) - j } else { 0 }
-{
-    if j < len(xs) {
-        high_grows(xs, j + 1)
-    }
-}
+// Division. Knuth's Algorithm D in place: scale so the top limb of the divisor
+// is at least half the base, guess each quotient limb from the top limbs, and
+// subtract the product in place in one remainder array.
 
 lemma fn more_times(a: Int, b: Int, u: Int)
     requires a <= b && u >= 0
@@ -942,132 +939,324 @@ lemma fn more_times(a: Int, b: Int, u: Int)
 {
 }
 
-// The limbs j and j + 1 alone count no more than all of them.
-lemma fn two_limbs(xs: [Int], j: Int)
-    requires limbs_of(xs) && 0 <= j && j < len(xs)
-    ensures (at(xs, j) + 1000000000 * at(xs, j + 1)) * unit(j) <= all(xs)
+lemma fn scaled_len(xs: [Int], ys: [Int], f: Int)
+    requires limbs_of(xs) && trimmed(xs) && limbs_of(ys) && trimmed(ys) && len(xs) > 0 && 1 <= f && all(ys) == f * all(xs)
+    ensures len(ys) >= len(xs) && (all(ys) < unit(len(xs)) ==> len(ys) == len(xs))
 {
-    split(xs, j)
-    bounded(xs, j)
-    high_grows(xs, j)
-    more_times(at(xs, j) + 1000000000 * at(xs, j + 1), high(xs, j), unit(j))
-}
-
-struct Digit { q: Int, r: [Int] }
-
-lemma fn once_more(r0: Int, d: Int, b: Int, r: Int, e: Int)
-    requires r0 == d * b + r
-    ensures r0 == (d + e) * b + (r - e * b)
-{
-}
-
-lemma fn small_digit(d: Int, b: Int, r: Int, r0: Int)
-    requires r0 == d * b + r && r >= 0 && b > 0 && r0 < 1000000000 * b
-    ensures d < 1000000000
-{
-    if d >= 1000000000 {
-        assert (d - 1000000000) * b >= 0
-        assert (d - 1000000000) * b == d * b - 1000000000 * b
+    at_least(xs)
+    more_times(1, f, all(xs))
+    if len(ys) < len(xs) {
+        bounded(ys, len(ys))
+        unit_grows(len(ys), len(xs) - 1)
+    }
+    if len(ys) > len(xs) && all(ys) < unit(len(xs)) {
+        at_least(ys)
+        unit_grows(len(xs), len(ys) - 1)
     }
 }
 
-// How often y goes into r0, and what is left: one limb of a long division.
-// Every round takes off what the two highest limbs of r and the highest limb
-// of y allow for sure.
-fn digit(r0: [Int], y: [Int]) -> Digit
-    requires limbs_of(r0) && trimmed(r0) && limbs_of(y) && trimmed(y) && len(y) > 0
-    requires all(r0) < 1000000000 * all(y)
-    ensures 0 <= result.q && result.q < 1000000000 && limbs_of(result.r) && trimmed(result.r)
-    ensures all(r0) == result.q * all(y) + all(result.r)
-    ensures all(result.r) < all(y)
+// When f = 10^9 / (top + 1), f * y fits in len(y) limbs, and f * x < (f * y) * p.
+lemma fn scale_bounds(x: Int, y: [Int], f: Int, p: Int)
+    requires limbs_of(y) && trimmed(y) && len(y) > 0 && 1 <= f && f * (y[len(y) - 1] + 1) <= 1000000000
+    requires p >= 1 && x < unit(len(y) - 1) * p
+    ensures f * all(y) < unit(len(y)) && f * x < (f * all(y)) * p
 {
-    let m = len(y) - 1
-    let yt = y[m]
+    let n = len(y) - 1
+    low_next(y, n)
+    bounded(y, n)
+    let u = unit(n)
+    more_times(all(y) + 1, (y[n] + 1) * u, f)
+    assert f * ((y[n] + 1) * u) == (f * (y[n] + 1)) * u
+    more_times(f * (y[n] + 1), 1000000000, u)
     at_least(y)
-    low_next(y, m)
-    bounded(y, m)
-    bounded(r0, len(r0))
-    var q = 0
-    var r = r0
-    while compare_limbs(r, y) >= 0
-        invariant 0 <= q && q < 1000000000 && limbs_of(r) && trimmed(r) && all(r) >= 0
-        invariant all(r0) == q * all(y) + all(r)
-        decreases all(r)
-    {
-        var e = 1
-        if m < len(r) {
-            let rt = limb(r, m) + 1000000000 * limb(r, m + 1)
-            let g = rt / (yt + 1)
-            if g > 1 && g < 1000000000 {
-                two_limbs(r, m)
-                assert g * (yt + 1) <= rt
-                estimate(g, all(r), all(y), rt, yt, unit(m))
-                e = g
-            }
-        }
-        positive(e, all(y))
-        once_more(all(r0), q, all(y), all(r), e)
-        let left = take_limbs(r, y, e)
-        bounded(left, len(left))
-        small_digit(q + e, all(y), all(left), all(r0))
-        q = q + e
-        r = left
-    }
-    return Digit { q: q, r: r }
+    more_times(u, all(y), p)
+    more_times(x + 1, all(y) * p, f)
+    assert (all(y) * p) * f == (f * all(y)) * p
 }
 
-// 1000000000 * xs + a
-fn move_up(xs: [Int], a: Int) -> [Int]
-    requires limbs_of(xs) && trimmed(xs) && 0 <= a && a < 1000000000
-    ensures limbs_of(result) && trimmed(result) && all(result) == 1000000000 * all(xs) + a
+lemma fn part_neg(m: Int, y: Int, p: Int)
+    ensures part(-m, y, p) == -part(m, y, p)
 {
-    var out = [a]
-    var i = 0
-    low_none(xs)
-    low_none(out)
-    low_next(out, 0)
-    while i < len(xs)
-        invariant 0 <= i && i <= len(xs) && len(out) == i + 1 && limbs_of(out)
-        invariant low(out, i + 1) == 1000000000 * low(xs, i) + a
-        invariant i > 0 ==> out[i] == xs[i - 1]
-        decreases len(xs) - i
+    reveal part
+}
+
+// Trial quotient digit from the top three limbs of u and top two of v.
+fn guess(u0: Int, u1: Int, u2: Int, v1: Int, v2: Int) -> Int
+    requires 0 <= u0 && u0 < 1000000000 && 0 <= u1 && u1 < 1000000000 && 0 <= u2 && u2 < 1000000000
+    requires 1 <= v1 && v1 < 1000000000 && 0 <= v2 && v2 < 1000000000
+    ensures 0 <= result && result < 1000000000
+    ensures result * (v1 * 1000000000 + v2) <= (u0 * 1000000000 + u1) * 1000000000 + u2
+    ensures result == 999999999 || (result + 1) * (v1 * 1000000000 + v2) > (u0 * 1000000000 + u1) * 1000000000 + u2
+{
+    if u0 > v1 {
+        return 999999999
+    }
+    let a = u0 * 1000000000 + u1
+    var q = 999999999
+    var r = u1 + v1
+    if u0 < v1 {
+        q = a / v1
+        r = a % v1
+        if q >= 1000000000 {
+            assert (q - 1000000000) * v1 >= 0
+        }
+        assert (q + 1) * (v1 * 1000000000 + v2) == (q + 1) * v1 * 1000000000 + (q + 1) * v2 && (q + 1) * v2 >= 0
+    }
+    product(q, v2)
+    while r < 1000000000 && q * v2 > r * 1000000000 + u2
+        invariant 0 <= q && q < 1000000000 && 0 <= r && r < 2000000000 && q * v1 + r == a
+        invariant q * v2 <= 999999998000000001
+        invariant q == 999999999 || (q + 1) * (v1 * 1000000000 + v2) > a * 1000000000 + u2
+        decreases q
     {
-        let before = out
-        out = push(out, xs[i])
-        low_same(before, out, i + 1)
-        low_next(out, i + 1)
-        low_next(xs, i)
-        up_step(low(xs, i), xs[i], unit(i), unit(i + 1), a)
+        assert q * (v1 * 1000000000 + v2) == (q * v1) * 1000000000 + q * v2
+        q = q - 1
+        r = r + v1
+        product(q, v2)
+    }
+    assert q * (v1 * 1000000000 + v2) == (q * v1) * 1000000000 + q * v2
+    return q
+}
+
+lemma fn top_three(xs: [Int], p: Int)
+    requires limbs_of(xs) && 0 <= p && p + 1 < len(xs) && forall k in p + 3..len(xs): at(xs, k) == 0
+    ensures ((at(xs, p + 2) * 1000000000 + at(xs, p + 1)) * 1000000000 + at(xs, p)) * unit(p) <= all(xs)
+    ensures all(xs) < ((at(xs, p + 2) * 1000000000 + at(xs, p + 1)) * 1000000000 + at(xs, p) + 1) * unit(p)
+{
+    low_next(xs, p)
+    low_next(xs, p + 1)
+    low_next(xs, p + 2)
+    bounded(xs, p)
+    if p + 3 <= len(xs) {
+        low_zeros(xs, p + 3, len(xs))
+    }
+    assert all(xs) == low(xs, p) + ((at(xs, p + 2) * 1000000000 + at(xs, p + 1)) * 1000000000 + at(xs, p)) * unit(p)
+}
+
+// The trial digit is at most one above the true quotient digit and never below it.
+lemma fn guess_bounds(w: Int, v: Int, s: Int, p: Int, k: Int, q: Int, tu: Int, tv: Int)
+    requires k >= 1 && p >= 1 && k == p * s && v >= 1 && 0 <= w && w < 1000000000 * (v * p)
+    requires 0 <= q && q < 1000000000 && tv >= 1000000000
+    requires tu * k <= w && w < (tu + 1) * k && tv * s <= v && v < (tv + 1) * s
+    requires q * tv <= tu && (q == 999999999 || (q + 1) * tv > tu)
+    ensures (q - 1) * (v * p) < w && w < (q + 1) * (v * p)
+{
+    let vp = v * p
+    more_times(tv * s, v, p)
+    more_times(v + 1, (tv + 1) * s, p)
+    assert (tv * s) * p == tv * (p * s) && ((tv + 1) * s) * p == (tv + 1) * (p * s)
+    if q < 999999999 {
+        more_times(tu + 1, (q + 1) * tv, k)
+        more_times(tv * k, vp, q + 1)
+        assert (q + 1) * (tv * k) == ((q + 1) * tv) * k
+    }
+    if q > 0 {
+        assert (q - 1) * (tv + 1) == q * tv + (q - 1) - tv
+        more_times(vp, (tv + 1) * k, q - 1)
+        more_times((q - 1) * (tv + 1), tu - 1, k)
+        assert (q - 1) * ((tv + 1) * k) == ((q - 1) * (tv + 1)) * k
+    }
+}
+
+// Subtracts m * v, moved up by j limbs, from u in place, returning any borrow
+// out of limb j + len(v). Carrying the high half of b * m apart from the small
+// borrow c keeps only c on the loop-carried dependency chain.
+fn sub_row(inout u: [Int], v: [Int], m: Int, j: Int) -> Int
+    requires limbs_of(u) && limbs_of(v) && 0 <= m && m < 1000000000
+    requires 0 <= j && j + len(v) < len(u) && forall k in j + len(v) + 1..len(u): u[k] == 0
+    ensures limbs_of(u) && len(u) == len(old(u)) && 0 <= result && result <= 1000000000 && (result > 0 ==> u[j + len(v)] == 0)
+    ensures forall k in j + len(v) + 1..len(u): u[k] == 0
+    ensures all(u) - result * unit(j + len(v)) == all(old(u)) - part(m, all(v), unit(j))
+{
+    let n = len(v)
+    var prev_ph = 0
+    var c = 0
+    low_none(v)
+    nothing(-m, unit(j))
+    var i = 0
+    while i < n
+        invariant 0 <= i && i <= n && len(u) == len(old(u)) && limbs_of(u)
+        invariant 0 <= prev_ph && prev_ph <= 999999998 && 0 <= c && c <= 2
+        invariant forall k in j + i..len(u): u[k] == old(u)[k]
+        invariant low(u, j + i) + (-(prev_ph + c)) * unit(j + i) == low(old(u), j + i) + part(-m, low(v, i), unit(j))
+        decreases n - i
+    {
+        let a = u[j + i]
+        let b = v[i]
+        product(b, m)
+        let prod = b * m
+        let ph = prod / 1000000000
+        let pl = prod - ph * 1000000000
+        let t0 = a - pl - prev_ph
+        let tb = (if t0 < 0 { 1 } else { 0 }) + (if t0 < -1000000000 { 1 } else { 0 })
+        let t = t0 + tb * 1000000000
+        let r = t - c + (if t < c { 1000000000 } else { 0 })
+        let next_c = tb + (if t < c { 1 } else { 0 })
+        assert a + b * (-m) + (-(prev_ph + c)) == r + (-(ph + next_c)) * 1000000000
+        let before = u
+        low_next(old(u), j + i)
+        low_next(v, i)
+        unit_add(i, j)
+        row_step(low(u, j + i), low(old(u), j + i), low(v, i), a, b, -m, -(prev_ph + c), r, -(ph + next_c), unit(j + i), unit(j + i + 1), unit(j), unit(i), low(v, i + 1))
+        u[j + i] = r
+        low_same(before, u, j + i)
+        low_next(u, j + i)
+        prev_ph = ph
+        c = next_c
         i = i + 1
     }
-    if len(xs) == 0 {
-        return trim(out)
-    }
-    return out
+    let top = u[j + n] - prev_ph - c
+    part_neg(m, all(v), unit(j))
+    assert (u[j + n] - prev_ph - c) * unit(j + n) == u[j + n] * unit(j + n) + (-(prev_ph + c)) * unit(j + n)
+    let before = u
+    low_next(old(u), j + n)
+    low_zeros(old(u), j + n + 1, len(u))
+    u[j + n] = if top >= 0 { top } else { 0 }
+    low_same(before, u, j + n)
+    low_next(u, j + n)
+    low_zeros(u, j + n + 1, len(u))
+    return if top >= 0 { 0 } else { -top }
 }
 
-lemma fn up_step(x: Int, l: Int, u: Int, v: Int, a: Int)
-    requires v == u * 1000000000
-    ensures (1000000000 * x + a) + l * v == 1000000000 * (x + l * u) + a
+lemma fn low_set_zero(a: [Int], b: [Int], j: Int, d: Int, n: Int)
+    requires 0 <= j && j < n && n <= len(a) && len(b) == len(a) && a[j] == 0 && b[j] == d && forall i in 0..n: i == j || a[i] == b[i]
+    ensures low(b, n) == low(a, n) + d * unit(j)
+    decreases n - j
 {
+    if n == j + 1 {
+        low_same(a, b, j)
+    } else {
+        low_set_zero(a, b, j, d, n - 1)
+    }
+    low_next(a, n - 1)
+    low_next(b, n - 1)
+}
+
+lemma fn div_step(u0: Int, u1: Int, q0: Int, q1: Int, v: Int, d: Int, p: Int, x: Int)
+    requires u0 + q0 * v == x && u1 == u0 - part(d, v, p) && q1 == q0 + d * p
+    ensures u1 + q1 * v == x
+{
+    reveal part
+    assert (d * v) * p == (d * p) * v
+}
+
+lemma fn fix_ok(u0: Int, u1: Int, v: Int, d: Int, p: Int, vn: Int, un: Int)
+    requires u1 == u0 - part(d, v, p) && u0 < (d + 1) * (v * p) && 0 <= v && v < vn && p >= 1 && un == p * vn
+    ensures u1 < v * p && u1 < un
+{
+    reveal part
+    more_times(v + 1, vn, p)
+    assert (d + 1) * (v * p) == (d * v) * p + v * p && vn * p == p * vn
+}
+
+lemma fn fix_underflow(u0: Int, u1: Int, u2: Int, v: Int, d: Int, p: Int, b: Int, c: Int, vn: Int, un: Int)
+    requires b >= 1 && un >= 1 && p >= 1 && 0 <= v && v < vn && un == p * vn
+    requires 0 <= u1 && u1 < un && 0 <= u2 && u2 < un && (d - 1) * (v * p) < u0
+    requires u1 - b * un == u0 - part(d, v, p) && u2 + c * un == u1 + part(1, v, p)
+    ensures u2 == u0 - part(d - 1, v, p) && u2 < v * p
+{
+    reveal part
+    positive(b, un)
+    more_times(v + 1, vn, p)
+    assert (d - 1) * (v * p) == (d * v) * p - v * p && u2 + (c - b) * un == u0 - ((d - 1) * v) * p && vn * p == p * vn
+    if c > b {
+        positive(c - b, un)
+    }
+    if b > c {
+        positive(b - c, un)
+    }
+}
+
+lemma fn top_zero(u: [Int], k: Int)
+    requires limbs_of(u) && 0 <= k && k < len(u) && all(u) < unit(k) && forall i in k + 1..len(u): u[i] == 0
+    ensures u[k] == 0
+{
+    low_zeros(u, k + 1, len(u))
+    low_next(u, k)
+    bounded(u, k)
+    if u[k] > 0 {
+        positive(u[k], unit(k))
+    }
+}
+
+// Divides u by v in place, leaving the remainder in u and returning the quotient.
+fn divide_knuth(inout u: [Int], v: [Int]) -> [Int]
+    requires limbs_of(u) && limbs_of(v) && trimmed(v) && len(v) >= 2 && len(u) > len(v)
+    requires all(u) < all(v) * unit(len(u) - len(v))
+    ensures limbs_of(u) && limbs_of(result) && trimmed(result)
+    ensures all(old(u)) == all(result) * all(v) + all(u) && 0 <= all(u) && all(u) < all(v)
+{
+    let n = len(v)
+    let k = len(u) - n
+    let v1 = v[n - 1]
+    let v2 = v[n - 2]
+    let tv = v1 * 1000000000 + v2
+    top_three(v, n - 2)
+    bounded(v, n)
+    bounded(u, len(u))
+    at_least(v)
+    var q = array(k, 0)
+    low_none(q)
+    low_zeros(q, 0, k)
+    var j = k
+    while j > 0
+        invariant 0 <= j && j <= k && len(u) == k + n && limbs_of(u) && len(q) == k && limbs_of(q)
+        invariant forall i in 0..j: q[i] == 0
+        invariant forall i in j + n..k + n: u[i] == 0
+        invariant all(u) + all(q) * all(v) == all(old(u)) && 0 <= all(u) && all(u) < all(v) * unit(j)
+        decreases j
+    {
+        j = j - 1
+        let u0 = u[j + n]
+        let u1 = u[j + n - 1]
+        let u2 = u[j + n - 2]
+        low_next([], j)
+        unit_add(j, n - 2)
+        unit_add(j, n)
+        top_three(u, j + n - 2)
+        var d = guess(u0, u1, u2, v1, v2)
+        guess_bounds(all(u), all(v), unit(n - 2), unit(j), unit(j + n - 2), d, (u0 * 1000000000 + u1) * 1000000000 + u2, tv)
+        if d > 0 {
+            let u_before = u
+            let b = sub_row(&u, v, d, j)
+            if b > 0 {
+                let u_mid = u
+                low_zeros(u_mid, j + n, len(u))
+                bounded(u_mid, j + n)
+                add_row(&u, v, 1, j)
+                let u_added = u
+                let c = u[j + n]
+                u[j + n] = 0
+                low_set_zero(u, u_added, j + n, c, len(u))
+                low_zeros(u, j + n, len(u))
+                bounded(u, j + n)
+                fix_underflow(all(u_before), all(u_mid), all(u), all(v), d, unit(j), b, c, unit(n), unit(j + n))
+                d = d - 1
+            } else {
+                bounded(u, len(u))
+                fix_ok(all(u_before), all(u), all(v), d, unit(j), unit(n), unit(j + n))
+                top_zero(u, j + n)
+            }
+            let q_before = q
+            q[j] = d
+            low_set_zero(q_before, q, j, d, k)
+            div_step(all(u_before), all(u), all(q_before), all(q), all(v), d, unit(j), all(old(u)))
+        } else {
+            more_times(all(v) + 1, unit(n), unit(j))
+            assert unit(n) * unit(j) == unit(j) * unit(n)
+            top_zero(u, j + n)
+        }
+    }
+    let u_end = u
+    arrays.truncate(&u, n)
+    low_same(u_end, u, n)
+    low_zeros(u_end, n, len(u_end))
+    low_none([])
+    trim_in_place(&q)
+    return q
 }
 
 struct Halves { q: [Int], r: [Int] }
-
-lemma fn long_step(t: Int, q: Int, b: Int, r: Int, a: Int, d: Int, r2: Int)
-    requires t == q * b + r && 1000000000 * r + a == d * b + r2
-    ensures a + 1000000000 * t == (1000000000 * q + d) * b + r2
-{
-}
-
-lemma fn single(a: Int)
-    ensures all([a]) == a
-{
-    low_none([a])
-    low_next([a], 0)
-}
-
-struct Short { q: [Int], r: Int }
 
 lemma fn short_step(h: Int, a: Int, d: Int, k: Int, r: Int, q: Int, r2: Int)
     requires h == d * k + r && r * 1000000000 + a == q * d + r2
@@ -1096,66 +1285,100 @@ lemma fn high_same(xs: [Int], ys: [Int], j: Int)
     }
 }
 
-// The division by a single limb, from the highest limb down.
-fn divide_short(x: [Int], d: Int) -> Short
-    requires limbs_of(x) && 0 < d && d < 1000000000
-    ensures limbs_of(result.q) && trimmed(result.q) && 0 <= result.r && result.r < d
-    ensures all(x) == all(result.q) * d + result.r
+// The division by a single limb, in place, from the highest limb down.
+fn divide_short_in_place(inout q: [Int], d: Int) -> Int
+    requires limbs_of(q) && 0 < d && d < 1000000000
+    ensures limbs_of(q) && trimmed(q) && 0 <= result && result < d
+    ensures all(old(q)) == all(q) * d + result
 {
-    var q = x
     var r = 0
-    var j = len(x)
+    var j = len(q)
     while j > 0
-        invariant 0 <= j && j <= len(x) && len(q) == len(x) && limbs_of(q) && 0 <= r && r < d
-        invariant forall i in 0..j: q[i] == x[i]
-        invariant high(x, j) == d * high(q, j) + r
+        invariant 0 <= j && j <= len(q) && len(q) == len(old(q)) && limbs_of(q) && 0 <= r && r < d
+        invariant forall i in 0..j: q[i] == old(q)[i]
+        invariant high(old(q), j) == d * high(q, j) + r
         decreases j
     {
         j = j - 1
-        let t = r * 1000000000 + x[j]
-        short_digit(r, x[j], d)
+        let t = r * 1000000000 + q[j]
+        short_digit(r, q[j], d)
         let before = q
         q[j] = t / d
         high_same(before, q, j + 1)
-        short_step(high(x, j + 1), x[j], d, high(q, j + 1), r, q[j], t % d)
+        short_step(high(old(q), j + 1), old(q)[j], d, high(q, j + 1), r, q[j], t % d)
         r = t % d
     }
-    split(x, 0)
+    split(old(q), 0)
     split(q, 0)
-    low_none(x)
+    low_none(old(q))
     low_none(q)
-    return Short { q: trim(q), r: r }
+    trim_in_place(&q)
+    return r
 }
 
-fn divide_limbs(x: [Int], y: [Int]) -> Halves
-    requires limbs_of(x) && limbs_of(y) && trimmed(y) && len(y) > 0
+fn divide_limbs(x0: [Int], y: [Int]) -> Halves
+    requires limbs_of(x0) && limbs_of(y) && trimmed(y) && len(y) > 0
     ensures limbs_of(result.q) && trimmed(result.q) && limbs_of(result.r) && trimmed(result.r)
-    ensures all(x) == all(result.q) * all(y) + all(result.r)
+    ensures all(x0) == all(result.q) * all(y) + all(result.r)
     ensures 0 <= all(result.r) && all(result.r) < all(y)
 {
     at_least(y)
     if len(y) == 1 {
         low_none(y)
         low_next(y, 0)
-        let v = divide_short(x, y[0])
-        let r = trim([v.r])
-        single(v.r)
-        return Halves { q: v.q, r: r }
+        var q = x0
+        let rem = divide_short_in_place(&q, y[0])
+        let r: [Int] = if rem == 0 { [] } else { [rem] }
+        low_none(r)
+        low_next(r, 0)
+        return Halves { q: q, r: r }
     }
-    // each round of `digit` takes off nearly all there is when the highest
-    // limb of y is large: with both numbers f times as large it is
-    let f = 1000000000 / (y[len(y) - 1] + 1)
-    if f <= 1 {
-        return divide_top_down(x, y)
+    let x = trim(x0)
+    if len(x) < len(y) {
+        bounded(x, len(x))
+        unit_grows(len(x), len(y) - 1)
+        low_none([])
+        return Halves { q: [], r: x }
     }
-    single(f)
-    let more = mul_limbs([f], y)
-    positive(f, all(y))
-    low_none(more)
-    let h = divide_top_down(mul_limbs([f], x), more)
-    let v = divide_short(h.r, f)
-    scaled_back(f, all(x), all(y), all(h.q), all(h.r), all(v.q), v.r)
-    return Halves { q: h.q, r: v.q }
+    // Scale both numbers by f so the top limb of v is at least half the base,
+    // which keeps the trial quotient loop to at most two steps.
+    let n = len(y)
+    let m = len(x)
+    let f = 1000000000 / (y[n - 1] + 1)
+    bounded(x, m)
+    unit_add(n - 1, m - n + 1)
+    bounded([], m - n + 1)
+    scale_bounds(all(x), y, f, unit(m - n + 1))
+    var v = y
+    var u: [Int] = []
+    if f > 1 {
+        let fs = [f]
+        low_none(fs)
+        low_next(fs, 0)
+        v = mul_limbs(fs, y)
+        scaled_len(y, v, f)
+        u = mul_limbs(fs, x)
+        scaled_len(x, u, f)
+        if len(u) == m {
+            let u0 = u
+            u = push(u, 0)
+            low_same(u0, u, m)
+            low_next(u, m)
+        }
+    } else {
+        u = push(x, 0)
+        low_same(x, u, m)
+        low_next(u, m)
+    }
+    let q = divide_knuth(&u, v)
+    if f > 1 {
+        let u_scaled = u
+        let rem = divide_short_in_place(&u, f)
+        scaled_back(f, all(x), all(y), all(q), all(u_scaled), all(u), rem)
+        return Halves { q: q, r: u }
+    }
+    trim_in_place(&u)
+    return Halves { q: q, r: u }
 }
 
 lemma fn scaled_back(f: Int, x: Int, y: Int, q: Int, r: Int, r2: Int, e: Int)
@@ -1178,35 +1401,6 @@ lemma fn scaled_back(f: Int, x: Int, y: Int, q: Int, r: Int, r2: Int, e: Int)
     if r2 >= y {
         assert (r2 - y) * f >= 0
     }
-}
-
-fn divide_top_down(x: [Int], y: [Int]) -> Halves
-    requires limbs_of(x) && limbs_of(y) && trimmed(y) && len(y) > 0
-    ensures limbs_of(result.q) && trimmed(result.q) && limbs_of(result.r) && trimmed(result.r)
-    ensures all(x) == all(result.q) * all(y) + all(result.r)
-    ensures 0 <= all(result.r) && all(result.r) < all(y)
-{
-    at_least(y)
-    var q: [Int] = []
-    var r: [Int] = []
-    var j = len(x)
-    low_none(q)
-    low_none(x)
-    while j > 0
-        invariant 0 <= j && j <= len(x) && limbs_of(q) && trimmed(q) && limbs_of(r) && trimmed(r)
-        invariant high(x, j) == all(q) * all(y) + all(r)
-        invariant 0 <= all(r) && all(r) < all(y)
-        decreases j
-    {
-        let d = digit(move_up(r, x[j - 1]), y)
-        long_step(high(x, j), all(q), all(y), all(r), x[j - 1], d.q, all(d.r))
-        bounded(d.r, len(d.r))
-        q = move_up(q, d.q)
-        r = d.r
-        j = j - 1
-    }
-    split(x, 0)
-    return Halves { q: q, r: r }
 }
 
 pub struct Division { quotient: BigInt, remainder: BigInt }
