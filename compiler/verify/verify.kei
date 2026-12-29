@@ -948,9 +948,9 @@ fn has_int(xs: [Int], x: Int) -> Bool {
 // Nothing ends a specification that applies the function, and there it need
 // not have a value that meets its `ensures`.
 //
-// timed: it awaits a task that may be cancelled before it starts. Its value
-// depends on what the other tasks did in time, so two calls with the same
-// arguments need not return the same.
+// timed: it awaits a task that may be cancelled before it starts, or takes the
+// end of a channel. Its value depends on what the other tasks did in time, so
+// two calls with the same arguments need not return the same.
 struct Runs { calls: [Int], grows: Bool, timed: Bool }
 
 fn no_runs() -> Runs {
@@ -970,6 +970,7 @@ fn running(g: Prog) -> [Runs] {
             var names = array(0, Bind { name: "", t: "", ty: "" })
             for j in 0..len(f.params) {
                 names = push(names, Bind { name: f.params[j].name, t: "", ty: f.params[j].ty })
+                runs.timed = runs.timed || chan_elem(tbase(g, f.params[j].ty)) != ""
             }
             let t = value_type(g, p, f.body, &names, &runs, len(p.nodes))
         }

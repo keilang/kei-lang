@@ -593,6 +593,11 @@ pub fn arm_name() -> Str {
     return "$arm"
 }
 
+// How the names of the values that `?` gives start.
+pub fn try_name() -> Str {
+    return "$ok"
+}
+
 // ---- `?`
 
 // The value expression of a statement, where `?` may stand: -1 if none.
@@ -629,7 +634,12 @@ fn variant_of(inst: Str, v: Str) -> Str {
 // Turn the first statement of block b whose value is `e?` into
 //   match e { Ok(t) => { <the statement with t for e?>; <the rest> }, Err(x) => { return Err(x) } }
 // (Some/None for Option). Returns the new block of the rest, or -1.
-fn lower_block(inout nodes: [parse.Node], b: Int, inout temps: Int) -> Int {
+//
+// The body of a `scope` (`whole`) stays one block, since the channels that it
+// makes must outlive its tasks, which end with the scope:
+//   var t; match e { Ok(v) => { t = v }, Err(x) => { return Err(x) } }; <the statement with t for e?>; <the rest>
+// It returns b then, where more `?` may follow.
+fn lower_block(inout nodes: [parse.Node], b: Int, whole: Bool, inout temps: Int) -> Int {
     if b < 0 || b >= len(nodes) {
         return -1
     }
@@ -671,7 +681,7 @@ fn lower_block(inout nodes: [parse.Node], b: Int, inout temps: Int) -> Int {
     if temps < 1000000000 {
         temps = temps + 1
     }
-    let v = "$ok" + to_str(temps)
+    let v = try_name() + to_str(temps)
     let e = "$err" + to_str(temps)
     let scrut = t.kids[0]
     // e? becomes the bound value
@@ -689,8 +699,28 @@ fn lower_block(inout nodes: [parse.Node], b: Int, inout temps: Int) -> Int {
         rest = push(rest, bn.kids[j])
         j = j + 1
     }
-    let rest_b = add_node(&nodes, mk("block", "", t.line, t.col, rest))
-    let bind_v = add_node(&nodes, mk("bind", v, t.line, t.col, array(0, 0)))
+    var kept = array(0, 0)
+    var q = 0
+    while q < at && q < len(bn.kids)
+        invariant 0 <= q
+        decreases at - q
+    {
+        kept = push(kept, bn.kids[q])
+        q = q + 1
+    }
+    var inner = v
+    var taken = rest
+    if whole {
+        inner = "$got" + to_str(temps)
+        let ts = targs(operand)
+        let ty = add_node(&nodes, mk("ty", if len(ts) > 0 { ts[0] } else { "" }, t.line, t.col, []))
+        let none = add_node(&nodes, mk("unset", "", t.line, t.col, []))
+        kept = push(kept, add_node(&nodes, mk("var", v, t.line, t.col, [ty, none])))
+        let got = add_node(&nodes, mk("var", inner, t.line, t.col, []))
+        taken = [add_node(&nodes, mk("assign", v, t.line, t.col, [got]))]
+    }
+    let rest_b = add_node(&nodes, mk("block", "", t.line, t.col, taken))
+    let bind_v = add_node(&nodes, mk("bind", inner, t.line, t.col, array(0, 0)))
     var ok_name = "Ok"
     var err_name = "Err"
     if opt {
@@ -714,22 +744,18 @@ fn lower_block(inout nodes: [parse.Node], b: Int, inout temps: Int) -> Int {
     let ok_arm = add_node(&nodes, mk("arm", "", t.line, t.col, [ok_pat, rest_b]))
     let err_arm = add_node(&nodes, mk("arm", "", t.line, t.col, [err_pat, err_b]))
     let m = add_node(&nodes, mk("smatch", "", t.line, t.col, [scrut, ok_arm, err_arm]))
-    var kept = array(0, 0)
-    var q = 0
-    while q < at && q < len(bn.kids)
-        invariant 0 <= q
-        decreases at - q
-    {
-        kept = push(kept, bn.kids[q])
-        q = q + 1
-    }
     kept = push(kept, m)
+    if whole {
+        for x in rest {
+            kept = push(kept, x)
+        }
+    }
     if b < len(nodes) {
         var nb = nodes[b]
         nb.kids = kept
         nodes[b] = nb
     }
-    return rest_b
+    return if whole { b } else { rest_b }
 }
 
 fn find_bar(s: Str) -> Int
@@ -1213,6 +1239,7 @@ fn lower_tries(inout p: parse.P, live: [Bool]) {
     p.nodes = []
     var temps = p.temps
     var queue = array(0, 0)
+    var scopes = array(len(nodes), false)
     var k = 0
     while k < len(nodes)
         invariant 0 <= k
@@ -1220,6 +1247,12 @@ fn lower_tries(inout p: parse.P, live: [Bool]) {
     {
         if nodes[k].kind == "block" && is_live(live, k) {
             queue = push(queue, k)
+        }
+        if nodes[k].kind == "scope" && len(nodes[k].kids) == 1 {
+            let b = nodes[k].kids[0]
+            if 0 <= b && b < len(scopes) {
+                scopes[b] = true
+            }
         }
         k = k + 1
     }
@@ -1231,7 +1264,7 @@ fn lower_tries(inout p: parse.P, live: [Bool]) {
         decreases bound - qi
     {
         let b = queue[qi]
-        let rest = lower_block(&nodes, b, &temps)
+        let rest = lower_block(&nodes, b, 0 <= b && b < len(scopes) && scopes[b], &temps)
         if rest >= 0 {
             // the rest (a new block) may hold more `?`
             queue = push(queue, rest)
