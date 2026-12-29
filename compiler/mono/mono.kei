@@ -1856,6 +1856,8 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
         erase_secrets(&p)
         let has = flatten(&p, ks[u], ts[u])
         lower_nevers(&p)
+        // (the passes below do so too, but not every unit needs one)
+        p.temps = small(p.temps)
         if has.spawn {
             lower_spawns(&p)
         }
