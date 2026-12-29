@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-29
+
+**チャネルの不具合を 2 つ直した版なので、チャネルを使うプログラムには更新をお勧めします。** どちらも v1.1.0 までの版にあります。1 つは、証明の通ったプログラムが、消えたメモリを読み書きするものです。今までのプログラムは直さずに使えます。ただし、チャネルから 2 回読んだ値が同じだという誤った証明に頼っていた契約は、証明できなくなります。
+
 ### 変更
 - `kei check` と、何も変えていないときの `kei verify` を速くした。大きなパッケージ（`compiler/cli`）で、`kei check` は約 25%、`kei verify` は約 17% 短い。コンパイラの前半で同じものを何度も探し直すのをやめた。診断も、作る C も、証明の内容も変わらない
 
@@ -520,6 +524,7 @@ v0.4.0 の例・ベンチ・AI ベンチのプログラムのうち、もとも�
 - 標準ライブラリ `std/math`、`std/arrays`
 - `zig cc` による静的単一バイナリとクロスコンパイル
 
+[1.1.1]: https://github.com/keilang/kei-lang/releases/tag/v1.1.1
 [1.1.0]: https://github.com/keilang/kei-lang/releases/tag/v1.1.0
 [1.0.1]: https://github.com/keilang/kei-lang/releases/tag/v1.0.1
 [1.0.0]: https://github.com/keilang/kei-lang/releases/tag/v1.0.0
