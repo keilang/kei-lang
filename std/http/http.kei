@@ -3642,12 +3642,12 @@ fn send_request(io: tls.Transport, inout s: Stream, data: Str) -> Result<Int, Fa
 // Waits for more bytes and holds them; false when the server has closed the
 // connection.
 fn receive_more(io: tls.Transport, inout s: Stream) -> Result<Bool, Failure>
-    ensures len(old(s).held) <= len(s.held)
+    ensures match result { Ok(more) => more ==> len(old(s).held) < len(s.held), Err(_) => true }
 {
     match s.wire {
         Plain(c) => {
             while true
-                invariant len(old(s).held) <= len(s.held)
+                invariant s.held == old(s).held
                 decreases *
             {
                 let t = left(io, s.deadline)
@@ -3702,18 +3702,22 @@ fn hang_up(io: tls.Transport, inout s: Stream) {
 
 struct ResponseHead { status: Int, headers: [Header] }
 
-// Reads the head (after any 1xx interim responses), and what kind of body
-// follows it.
+// Reads the head, and what kind of body follows it. Interim responses (1xx)
+// before it are passed over; they count towards the size of the head, so that
+// a server cannot send them without an end.
 fn response_head(io: tls.Transport, inout s: Stream, head_only: Bool, lim: Limits, max_body: Int) -> Result<ResponseHead, Failure>
     requires limits_ok(lim) && 0 <= max_body
 {
     var from = 0
+    // what is left for the head after the interim responses
+    var room = lim.max_head
     while true
-        invariant 0 <= from && from <= len(s.held)
-        decreases *
+        invariant 0 <= from && from <= len(s.held) && 0 <= room && room <= lim.max_head
+        // (an interim response takes some of the room, and what comes fills it)
+        decreases room * (lim.max_head + 1) + (if len(s.held) < room { room - len(s.held) } else { 0 })
     {
         let end = if small(s.held) { head_end(s.held, from) } else { -1 }
-        if end > lim.max_head || end == -1 && len(s.held) >= lim.max_head {
+        if end > room || end == -1 && len(s.held) >= room {
             return failed(NotHttp, "response head too large")
         }
         if end >= 0 {
@@ -3735,6 +3739,7 @@ fn response_head(io: tls.Transport, inout s: Stream, head_only: Bool, lim: Limit
                 return Ok(ResponseHead { status: line.status, headers: f.headers })
             }
             s.held = substr(s.held, end, len(s.held))
+            room = room - end
             from = 0
         } else {
             from = if len(s.held) > 3 { len(s.held) - 3 } else { 0 }
@@ -3856,7 +3861,7 @@ pub fn fetch(io: Client, method: Str, url: Str, headers: [Header], body: Str, op
     var size = 0
     while true
         invariant 0 <= size && size <= max
-        decreases *
+        decreases max - size
     {
         match core.map_err(read(io, &a.body), message_of)? {
             Some(d) => {
