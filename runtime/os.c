@@ -481,6 +481,8 @@ static int64_t kei_x_sys_child_stop(int64_t id) {
 #include <time.h>
 #ifdef _WIN32
 #include <direct.h>
+#include <fcntl.h>
+#include <io.h>
 #include <windows.h>
 errno_t rand_s(unsigned int *r);
 #else
@@ -608,6 +610,44 @@ static int64_t kei_x_fs_rename(kei_arr *from, kei_arr *to) {
     free(a);
     free(b);
     return r == 0 ? 0 : e;
+}
+static int64_t kei_x_fs_truncate(kei_arr *path, int64_t size) {
+    char *p = kei_name(path);
+#ifdef _WIN32
+    int f = _open(p, _O_WRONLY | _O_BINARY);
+    int e = f < 0 ? errno : _chsize_s(f, size);
+    if (f >= 0) _close(f);
+#else
+    int e = (int64_t)(off_t)size != size ? EFBIG : truncate(p, (off_t)size) == 0 ? 0 : errno;
+#endif
+    free(p);
+    return e;
+}
+/* Writes what the system still holds of a file or a directory to the disk.
+   Opening it again is enough: fsync is about the file, not the descriptor. On
+   macOS only F_FULLFSYNC also empties the cache of the disk itself; file
+   systems without it get fsync. */
+static int64_t kei_x_fs_sync(kei_arr *path) {
+    char *p = kei_name(path);
+#ifdef _WIN32
+    int f = _open(p, _O_WRONLY | _O_BINARY);
+    int e = f < 0 ? errno : _commit(f) == 0 ? 0 : errno;
+    if (f >= 0) _close(f);
+#else
+    int f = open(p, O_RDONLY | O_CLOEXEC);
+    int e = f < 0 ? errno : 0;
+    if (f >= 0) {
+#ifdef F_FULLFSYNC
+        int r = fcntl(f, F_FULLFSYNC) == 0 ? 0 : fsync(f);
+#else
+        int r = fsync(f);
+#endif
+        if (r != 0) e = errno;
+        close(f);
+    }
+#endif
+    free(p);
+    return e;
 }
 static kei_arr *kei_x_fs_list(kei_arr *path) {
     kei_arr *a = kei_list_dir(path);

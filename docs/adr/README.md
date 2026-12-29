@@ -192,6 +192,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0197](0197-shared-values-behind-a-lock.md) | タスクが分け合う値を `Shared<T>` に入れ、関数を 1 つずつ順に当てる | 採用 |
 | [0198](0198-measured-against-go.md) | 「Go より書きやすいか」を並べて測り、差の大きいところから直す | 採用 |
 | [0199](0199-checksums-and-numbers-in-bytes.md) | チェックサムは `std/hash`、数とバイト列の変換は `std/encoding` に置く | 採用 |
+| [0200](0200-files-in-pieces-and-on-the-disk.md) | ファイルを少しずつ読む型は開いたままにせず、同期は名前で頼む | 採用 |
 
 ## 書き方
 
