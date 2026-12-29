@@ -71,6 +71,57 @@ fn divided(io: Io, a: Str, b: Str) {
     }
 }
 
+fn all_nines(limbs: Int) -> bigint.BigInt
+    requires 0 <= limbs && limbs <= 1000
+{
+    return bigint.sub(bigint.power_of_ten(9 * limbs), bigint.from_int(1))
+}
+
+fn check_nines(io: Io, a: Int, b: Int)
+    requires 1 <= a && a <= 500 && 1 <= b && b <= 500
+{
+    let x = all_nines(a)
+    let y = all_nines(b)
+    let want = bigint.add(bigint.sub(bigint.sub(bigint.power_of_ten(9 * (a + b)), bigint.power_of_ten(9 * a)), bigint.power_of_ten(9 * b)), bigint.from_int(1))
+    let pp = bigint.mul(x, y)
+    let pn = bigint.mul(x, bigint.neg(y))
+    let np = bigint.mul(bigint.neg(x), y)
+    let nn = bigint.mul(bigint.neg(x), bigint.neg(y))
+    let ok = bigint.compare(pp, want) == 0 && bigint.compare(pn, bigint.neg(want)) == 0 && bigint.compare(np, bigint.neg(want)) == 0 && bigint.compare(nn, want) == 0
+    println(io, to_str(a) + "x" + to_str(b) + " " + to_str(ok))
+}
+
+fn mixed_limbs(limbs: Int, seed: Int) -> bigint.BigInt
+    requires 1 <= limbs && limbs <= 500 && 1 <= seed && seed <= 1000
+    ensures bigint.value(result) > 0
+{
+    var x = bigint.from_int(999999999)
+    let base = bigint.from_int(1000000000)
+    for i in 1..limbs
+        invariant bigint.value(x) > 0
+    {
+        let pick = (i + seed) % 4
+        let d = if pick == 0 { 0 } else if pick == 1 { 1 } else if pick == 2 { 999999999 } else { (i * 1234567 + seed * 89) % 1000000000 }
+        x = bigint.add(bigint.mul(x, base), bigint.from_int(d))
+    }
+    return x
+}
+
+fn check_mixed(io: Io, a: Int, b: Int)
+    requires 1 <= a && a <= 500 && 1 <= b && b <= 500
+{
+    let x = mixed_limbs(a, 1)
+    let y = mixed_limbs(b, 2)
+    let p = bigint.mul(x, y)
+    let q = bigint.mul(y, x)
+    let d = bigint.div_rem(p, y)
+    let ok = bigint.compare(p, q) == 0 && bigint.compare(d.quotient, x) == 0 && bigint.sign(d.remainder) == 0
+    let s = bigint.format(p)
+    let head = if len(s) >= 18 { substr(s, 0, 18) } else { s }
+    let tail = if len(s) >= 18 { substr(s, len(s) - 18, len(s)) } else { s }
+    println(io, to_str(a) + "x" + to_str(b) + " " + to_str(ok) + " " + to_str(len(s)) + " " + head + " " + tail)
+}
+
 fn main(io: Io) {
     println(io, bigint.format(factorial(30)))
     println(io, average(9223372036854775807, 9223372036854775807, 9223372036854775804))
@@ -117,4 +168,28 @@ fn main(io: Io) {
     divided(io, "500000000000000000000000000", "500000000000000001")
     divided(io, "1000000002000000000500000000999999998500000004", "500000000999999999499999999")
     divided(io, "-4500000004500000001000000001000000040", "1500000000999999999")
+    // multiplication: 1-limb, 9-row schoolbook batch, Karatsuba limit (63/64/65), twice (128/129), unequal lengths, all 4 signs
+    let m1 = big("999999999000000000000000001999999999000000001000000000999999999000000001999999999000000000")
+    let m2 = big("-999999999000000001000000000999999999000000000000000001999999999000000001000000000999999999")
+    println(io, bigint.format(bigint.mul(m1, bigint.from_int(999999999))))
+    println(io, bigint.format(bigint.mul(m1, m2)))
+    println(io, bigint.format(bigint.mul(bigint.neg(m1), m2)))
+    check_nines(io, 9, 9)
+    check_nines(io, 9, 10)
+    check_nines(io, 10, 10)
+    check_nines(io, 63, 63)
+    check_nines(io, 64, 64)
+    check_nines(io, 65, 65)
+    check_nines(io, 64, 128)
+    check_nines(io, 64, 129)
+    check_nines(io, 128, 129)
+    check_mixed(io, 10, 10)
+    check_mixed(io, 63, 63)
+    check_mixed(io, 64, 64)
+    check_mixed(io, 65, 65)
+    check_mixed(io, 64, 127)
+    check_mixed(io, 64, 128)
+    check_mixed(io, 64, 129)
+    check_mixed(io, 65, 200)
+    check_mixed(io, 200, 65)
 }

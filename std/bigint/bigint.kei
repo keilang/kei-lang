@@ -239,7 +239,7 @@ fn limb(xs: [Int], i: Int) -> Int
 // xs without the zeros on top.
 fn trim(xs: [Int]) -> [Int]
     requires limbs_of(xs)
-    ensures limbs_of(result) && trimmed(result) && all(result) == all(xs)
+    ensures limbs_of(result) && trimmed(result) && len(result) <= len(xs) && all(result) == all(xs)
 {
     if len(xs) == 0 || xs[len(xs) - 1] != 0 {
         return xs
@@ -445,20 +445,20 @@ lemma fn add_step(o: Int, x: Int, y: Int, a: Int, b: Int, c: Int, r: Int, h: Int
 
 fn add_limbs(x: [Int], y: [Int]) -> [Int]
     requires limbs_of(x) && limbs_of(y)
-    ensures limbs_of(result) && trimmed(result) && all(result) == all(x) + all(y)
+    ensures limbs_of(result) && trimmed(result) && len(result) <= (if len(x) > len(y) { len(x) } else { len(y) }) + 1 && all(result) == all(x) + all(y)
 {
     let n = if len(x) > len(y) { len(x) } else { len(y) }
-    var out: [Int] = []
+    var out = array(n + 1, 0)
     var carry = 0
     low_none(out)
     low_none(x)
     low_none(y)
     for i in 0..n
-        invariant len(out) == i && limbs_of(out) && 0 <= carry && carry <= 1
+        invariant len(out) == n + 1 && limbs_of(out) && 0 <= carry && carry <= 1
         invariant low(out, i) + carry * unit(i) == low(x, i) + low(y, i)
     {
-        let a = limb(x, i)
-        let b = limb(y, i)
+        let a = if i < len(x) { x[i] } else { 0 }
+        let b = if i < len(y) { y[i] } else { 0 }
         let s = a + b + carry
         let h = if s >= 1000000000 { 1 } else { 0 }
         let r = s - h * 1000000000
@@ -466,7 +466,7 @@ fn add_limbs(x: [Int], y: [Int]) -> [Int]
         low_next(x, i)
         low_next(y, i)
         add_step(low(out, i), low(x, i), low(y, i), a, b, carry, r, h, unit(i), unit(i + 1))
-        out = push(out, r)
+        out[i] = r
         low_same(before, out, i)
         low_next(out, i)
         carry = h
@@ -474,10 +474,11 @@ fn add_limbs(x: [Int], y: [Int]) -> [Int]
     low_zeros(x, len(x), n)
     low_zeros(y, len(y), n)
     let before = out
-    out = push(out, carry)
+    out[n] = carry
     low_same(before, out, n)
     low_next(out, n)
-    return trim(out)
+    trim_in_place(&out)
+    return out
 }
 
 lemma fn product(b: Int, m: Int)
@@ -486,13 +487,12 @@ lemma fn product(b: Int, m: Int)
 {
 }
 
-lemma fn take_step(o: Int, x: Int, y: Int, a: Int, b: Int, m: Int, c: Int, r: Int, h: Int, u: Int, v: Int)
-    requires o - c * u == x - m * y && a - b * m - c == r - h * 1000000000 && v == u * 1000000000
-    ensures (o + r * u) - h * v == (x + a * u) - m * (y + b * u)
+lemma fn take_step(o: Int, x: Int, y: Int, a: Int, b: Int, c: Int, r: Int, h: Int, u: Int, v: Int)
+    requires o - c * u == x - y && a - b - c == r - h * 1000000000 && v == u * 1000000000
+    ensures (o + r * u) - h * v == (x + a * u) - (y + b * u)
 {
-    assert (a - b * m - c) * u == a * u - (b * m) * u - c * u
+    assert (a - b - c) * u == a * u - b * u - c * u
     assert (r - h * 1000000000) * u == r * u - h * v
-    assert m * (y + b * u) == m * y + (b * m) * u
 }
 
 lemma fn no_borrow(o: Int, c: Int, u: Int)
@@ -505,43 +505,41 @@ lemma fn no_borrow(o: Int, c: Int, u: Int)
     }
 }
 
-// x - m * y
-fn take_limbs(x: [Int], y: [Int], m: Int) -> [Int]
-    requires limbs_of(x) && limbs_of(y) && 0 <= m && m < 1000000000 && m * all(y) <= all(x)
-    ensures limbs_of(result) && trimmed(result) && all(result) == all(x) - m * all(y)
+// x - y
+fn take_limbs(x: [Int], y: [Int]) -> [Int]
+    requires limbs_of(x) && limbs_of(y) && all(y) <= all(x)
+    ensures limbs_of(result) && trimmed(result) && all(result) == all(x) - all(y)
 {
     let n = if len(x) > len(y) { len(x) } else { len(y) }
-    var out: [Int] = []
+    var out = array(n, 0)
     var borrow = 0
     low_none(out)
     low_none(x)
     low_none(y)
     for i in 0..n
-        invariant len(out) == i && limbs_of(out) && 0 <= borrow && borrow < 1000000000
-        invariant low(out, i) - borrow * unit(i) == low(x, i) - m * low(y, i)
+        invariant len(out) == n && limbs_of(out) && 0 <= borrow && borrow <= 1
+        invariant low(out, i) - borrow * unit(i) == low(x, i) - low(y, i)
     {
-        let a = limb(x, i)
-        let b = limb(y, i)
-        product(b, m)
-        let s = a - b * m - borrow + 1000000000000000000
-        let h = 1000000000 - s / 1000000000
-        let r = s % 1000000000
+        let a = if i < len(x) { x[i] } else { 0 }
+        let b = if i < len(y) { y[i] } else { 0 }
+        let s = a - b - borrow
+        let h = if s < 0 { 1 } else { 0 }
+        let r = s + h * 1000000000
         let before = out
         low_next(x, i)
         low_next(y, i)
-        assert a - b * m - borrow == r - h * 1000000000
-        take_step(low(out, i), low(x, i), low(y, i), a, b, m, borrow, r, h, unit(i), unit(i + 1))
-        out = push(out, r)
+        take_step(low(out, i), low(x, i), low(y, i), a, b, borrow, r, h, unit(i), unit(i + 1))
+        out[i] = r
         low_same(before, out, i)
         low_next(out, i)
-        assert low(out, i + 1) == low(before, i) + r * unit(i)
         borrow = h
     }
     low_zeros(x, len(x), n)
     low_zeros(y, len(y), n)
     bounded(out, n)
     no_borrow(low(out, n), borrow, unit(n))
-    return trim(out)
+    trim_in_place(&out)
+    return out
 }
 
 // The numbers.
@@ -665,7 +663,7 @@ fn add_long(a: Long, b: Long) -> Long
         low_none([])
         return Long { neg: false, limbs: [] }
     }
-    let rest = if c > 0 { take_limbs(a.limbs, b.limbs, 1) } else { take_limbs(b.limbs, a.limbs, 1) }
+    let rest = if c > 0 { take_limbs(a.limbs, b.limbs) } else { take_limbs(b.limbs, a.limbs) }
     low_none(rest)
     return Long { neg: if c > 0 { a.neg } else { b.neg }, limbs: rest }
 }
@@ -746,7 +744,7 @@ lemma fn regroup(x: Int, k: Int, y: Int, xk: Int, xy: Int)
 {
 }
 
-// m * y moved up by the unit p. It is kept whole in the proof of `add_row`.
+// m * y moved up by the unit p. It is kept whole while accumulating a row.
 opaque spec fn part(m: Int, y: Int, p: Int) -> Int {
     return (m * y) * p
 }
@@ -769,56 +767,66 @@ lemma fn nothing(m: Int, p: Int)
     reveal part
 }
 
-// Adds m * y, moved up by j limbs, to out, whose limbs from j + len(y) on are
-// zero.
-fn add_row(inout out: [Int], y: [Int], m: Int, j: Int)
-    requires limbs_of(out) && limbs_of(y) && 0 <= m && m < 1000000000
-    requires 0 <= j && j + len(y) < len(out) && forall k in j + len(y)..len(out): out[k] == 0
-    ensures limbs_of(out) && len(out) == len(old(out))
-    ensures all(out) == all(old(out)) + part(m, all(y), unit(j))
-    ensures forall k in j + len(y) + 1..len(out): out[k] == 0
+lemma fn mul_bound(a: Int, u: Int, b: Int, v: Int)
+    requires 0 <= a && a < u && 0 <= b && b < v
+    ensures a * b < u * v
 {
-    let n = len(y)
+    more_times(a, u - 1, b)
+    more_times(b, v - 1, u)
+}
+
+// Adds y * unit(off) to out in place, when the sum fits in len(out) limbs.
+fn add_shifted(inout out: [Int], y: [Int], off: Int)
+    requires limbs_of(out) && limbs_of(y) && trimmed(y) && 0 <= off && off <= len(out) && all(out) + all(y) * unit(off) < unit(len(out))
+    ensures limbs_of(out) && len(out) == len(old(out)) && all(out) == all(old(out)) + all(y) * unit(off)
+    ensures (forall k in off + len(y)..len(old(out)): old(out)[k] == 0) ==> forall k in off + len(y) + 1..len(out): out[k] == 0
+{
+    if len(y) > 0 && off + len(y) > len(out) {
+        at_least(y)
+        bounded(out, len(out))
+        bounded([], off)
+        unit_add(off, len(y) - 1)
+        more_times(unit(len(y) - 1), all(y), unit(off))
+        assert unit(len(y) - 1) * unit(off) == unit(off) * unit(len(y) - 1)
+        unit_grows(len(out), off + len(y) - 1)
+    }
+    var i = 0
     var carry = 0
     low_none(y)
-    nothing(m, unit(j))
-    var i = 0
-    while i < n
-        invariant 0 <= i && i <= n && len(out) == len(old(out)) && limbs_of(out) && 0 <= carry && carry < 1000000000
-        invariant forall k in j + i..len(out): out[k] == old(out)[k]
-        invariant low(out, j + i) + carry * unit(j + i) == low(old(out), j + i) + part(m, low(y, i), unit(j))
-        decreases n - i
+    nothing(1, unit(off))
+    while i < len(y) || (carry > 0 && off + i < len(out))
+        invariant 0 <= i && off + i <= len(out) && len(out) == len(old(out)) && limbs_of(out) && 0 <= carry && carry <= 1
+        invariant forall k in off + i..len(out): out[k] == old(out)[k]
+        invariant (forall k in off + len(y)..len(old(out)): old(out)[k] == 0) ==> (i <= len(y) || (i == len(y) + 1 && carry == 0))
+        invariant low(out, off + i) + carry * unit(off + i) == low(old(out), off + i) + part(1, low(y, i), unit(off))
+        decreases len(out) - off - i
     {
-        let a = out[j + i]
-        let b = y[i]
-        product(b, m)
-        let s = a + b * m + carry
-        let h = s / 1000000000
-        let r = s % 1000000000
+        let a = out[off + i]
+        let b = if i < len(y) { y[i] } else { 0 }
+        let s = a + b + carry
+        let h = if s >= 1000000000 { 1 } else { 0 }
+        let r = s - h * 1000000000
         let before = out
-        low_next(old(out), j + i)
+        low_next(old(out), off + i)
         low_next(y, i)
-        unit_add(i, j)
-        row_step(low(out, j + i), low(old(out), j + i), low(y, i), a, b, m, carry, r, h, unit(j + i), unit(j + i + 1), unit(j), unit(i), low(y, i + 1))
-        out[j + i] = r
-        low_same(before, out, j + i)
-        low_next(out, j + i)
-        assert low(out, j + i + 1) == low(before, j + i) + r * unit(j + i)
+        unit_add(i, off)
+        row_step(low(out, off + i), low(old(out), off + i), low(y, i), a, b, 1, carry, r, h, unit(off + i), unit(off + i + 1), unit(off), unit(i), low(y, i + 1))
+        out[off + i] = r
+        low_same(before, out, off + i)
+        low_next(out, off + i)
+        assert low(out, off + i + 1) == low(before, off + i) + r * unit(off + i)
         carry = h
         i = i + 1
     }
-    assert low(y, i) == all(y)
-    let before = out
-    low_next(old(out), j + i)
-    low_zeros(old(out), j + i + 1, len(out))
-    assert at(old(out), j + i) * unit(j + i) == 0
-    assert all(old(out)) == low(old(out), j + i)
-    out[j + i] = carry
-    low_same(before, out, j + i)
-    low_next(out, j + i)
-    assert low(out, j + i + 1) == low(before, j + i) + carry * unit(j + i)
-    low_zeros(out, j + i + 1, len(out))
-    assert all(out) == low(out, j + i + 1)
+    low_zeros(y, len(y), i)
+    reveal part
+    high_same(out, old(out), off + i)
+    split(out, off + i)
+    split(old(out), off + i)
+    if carry > 0 {
+        bounded(out, len(out))
+        positive(carry, unit(len(out)))
+    }
 }
 
 lemma fn mul_step(w: Int, a: Int, b: Int, x: Int, u: Int, a2: Int)
@@ -829,24 +837,253 @@ lemma fn mul_step(w: Int, a: Int, b: Int, x: Int, u: Int, a2: Int)
     assert (x * b) * u == (x * u) * b
 }
 
-fn mul_limbs(x: [Int], y: [Int]) -> [Int]
-    requires limbs_of(x) && limbs_of(y)
+// Multiplies y by one limb m, keeping the high half of y[i] * m off the carry chain.
+fn mul_limb(y: [Int], m: Int) -> [Int]
+    requires limbs_of(y) && 0 <= m && m < 1000000000
+    ensures limbs_of(result) && trimmed(result) && len(result) <= len(y) + 1 && all(result) == m * all(y)
+{
+    let n = len(y)
+    var out = array(n + 1, 0)
+    var prev_ph = 0
+    var c = 0
+    low_none(out)
+    low_none(y)
+    nothing(m, 1)
+    for i in 0..n
+        invariant len(out) == n + 1 && limbs_of(out) && 0 <= prev_ph && prev_ph <= 999999998 && 0 <= c && c <= 1 && low(out, i) + (prev_ph + c) * unit(i) == part(m, low(y, i), 1)
+    {
+        let b = y[i]
+        product(b, m)
+        let prod = b * m
+        let ph = prod / 1000000000
+        let s = prod - ph * 1000000000 + prev_ph + c
+        let next_c = if s >= 1000000000 { 1 } else { 0 }
+        let r = s - next_c * 1000000000
+        let before = out
+        low_next(y, i)
+        assert b * m + (prev_ph + c) == r + (ph + next_c) * 1000000000
+        row_step(low(out, i), 0, low(y, i), 0, b, m, prev_ph + c, r, ph + next_c, unit(i), unit(i + 1), 1, unit(i), low(y, i + 1))
+        out[i] = r
+        low_same(before, out, i)
+        low_next(out, i)
+        assert low(out, i + 1) == low(before, i) + r * unit(i)
+        prev_ph = ph
+        c = next_c
+    }
+    let before = out
+    out[n] = prev_ph + c
+    low_same(before, out, n)
+    low_next(out, n)
+    reveal part
+    trim_in_place(&out)
+    return out
+}
+
+// Adds m * y, shifted by j limbs, into out without carrying. Up to nine rows
+// fit in an Int before one carry pass.
+fn add_raw(inout out: [Int], y: [Int], m: Int, j: Int, k: Int)
+    requires limbs_of(y) && 0 <= m && m < 1000000000 && 0 <= k && k < 9 && 0 <= j && j + len(y) <= len(out) && forall t in 0..len(out): 0 <= out[t] && out[t] <= k * 999999998000000001 + 999999999
+    ensures len(out) == len(old(out)) && all(out) == all(old(out)) + part(m, all(y), unit(j))
+    ensures (forall t in 0..len(out): 0 <= out[t] && out[t] <= (k + 1) * 999999998000000001 + 999999999) && (forall t in 0..j: out[t] == old(out)[t]) && (forall t in j + len(y)..len(out): out[t] == old(out)[t])
+{
+    low_none(y)
+    nothing(m, unit(j))
+    for i in 0..len(y)
+        invariant len(out) == len(old(out)) && all(out) == all(old(out)) + part(m, low(y, i), unit(j))
+        invariant (forall t in 0..len(out): 0 <= out[t] && out[t] <= (if j <= t && t < j + i { k + 1 } else { k }) * 999999998000000001 + 999999999) && (forall t in 0..j: out[t] == old(out)[t]) && (forall t in j + i..len(out): out[t] == old(out)[t])
+    {
+        let b = y[i]
+        product(b, m)
+        let d = b * m
+        let before = out
+        out[j + i] = out[j + i] + d
+        low_set_zero(before, out, j + i, d, len(out))
+        low_next(y, i)
+        unit_add(i, j)
+        row_step(all(before), all(old(out)), low(y, i), 0, b, m, 0, d, 0, unit(j + i), unit(j + i) * 1000000000, unit(j), unit(i), low(y, i + 1))
+    }
+}
+
+// Carries out[lo..end] into limbs, placing the last carry at out[end].
+fn carry_pass(inout out: [Int], lo: Int, end: Int)
+    requires 0 <= lo && lo <= end && end < len(out) && all(out) < unit(end + 1)
+    requires (forall t in 0..lo: 0 <= out[t] && out[t] < 1000000000) && (forall t in lo..end: 0 <= out[t] && out[t] <= 8999999983000000008) && (forall t in end..len(out): out[t] == 0)
+    ensures limbs_of(out) && len(out) == len(old(out)) && all(out) == all(old(out)) && forall t in end + 1..len(out): out[t] == 0
+{
+    var carry = 0
+    for i in lo..end
+        invariant len(out) == len(old(out)) && 0 <= carry && carry < 9000000000 && low(out, i) + carry * unit(i) == low(old(out), i)
+        invariant (forall t in 0..i: 0 <= out[t] && out[t] < 1000000000) && (forall t in i..len(out): out[t] == old(out)[t])
+    {
+        let a = out[i]
+        let s = a + carry
+        let h = s / 1000000000
+        let r = s - h * 1000000000
+        let before = out
+        low_next(old(out), i)
+        add_step(low(out, i), low(old(out), i), 0, a, 0, carry, r, h, unit(i), unit(i + 1))
+        out[i] = r
+        low_same(before, out, i)
+        low_next(out, i)
+        assert low(out, i + 1) == low(before, i) + r * unit(i)
+        carry = h
+    }
+    low_zeros(old(out), end, len(out))
+    bounded(out, end)
+    low_next(out, end)
+    if carry >= 1000000000 {
+        more_times(1000000000, carry, unit(end))
+    }
+    let before = out
+    out[end] = carry
+    low_same(before, out, end)
+    low_next(out, end)
+    assert low(out, end + 1) == low(before, end) + carry * unit(end)
+    low_zeros(out, end + 1, len(out))
+}
+
+fn mul_schoolbook(x: [Int], y: [Int]) -> [Int]
+    requires limbs_of(x) && limbs_of(y) && len(x) > 0 && len(y) > 0
     ensures limbs_of(result) && trimmed(result) && len(result) <= len(x) + len(y) && all(result) == all(x) * all(y)
 {
     var out = array(len(x) + len(y), 0)
     low_none(out)
     low_none(x)
     low_zeros(out, 0, len(out))
-    for j in 0..len(x)
-        invariant len(out) == len(x) + len(y) && limbs_of(out) && all(out) == low(x, j) * all(y)
-        invariant forall k in j + len(y)..len(out): out[k] == 0
+    var j = 0
+    while j < len(x)
+        invariant 0 <= j && j <= len(x) && len(out) == len(x) + len(y) && limbs_of(out)
+        invariant all(out) == low(x, j) * all(y) && forall k in j + len(y)..len(out): out[k] == 0
+        decreases len(x) - j
     {
-        low_next(x, j)
-        mul_step(all(out), low(x, j), all(y), x[j], unit(j), low(x, j + 1))
-        add_row(&out, y, x[j], j)
+        let r = if len(x) - j >= 9 { 9 } else { len(x) - j }
+        for t in 0..r
+            invariant len(out) == len(x) + len(y) && all(out) == low(x, j + t) * all(y)
+            invariant (forall k in 0..j: 0 <= out[k] && out[k] < 1000000000) && (forall k in 0..len(out): 0 <= out[k] && out[k] <= t * 999999998000000001 + 999999999)
+            invariant forall k in (if t == 0 { j + len(y) } else { j + t - 1 + len(y) })..len(out): out[k] == 0
+        {
+            low_next(x, j + t)
+            mul_step(all(out), low(x, j + t), all(y), x[j + t], unit(j + t), low(x, j + t + 1))
+            add_raw(&out, y, x[j + t], j + t, t)
+        }
+        bounded(x, j + r)
+        bounded(y, len(y))
+        unit_add(j + r, len(y))
+        mul_bound(low(x, j + r), unit(j + r), all(y), unit(len(y)))
+        carry_pass(&out, j, j + r - 1 + len(y))
+        j = j + r
     }
     trim_in_place(&out)
     return out
+}
+
+fn slice_limbs(xs: [Int], lo: Int, hi: Int) -> [Int]
+    requires limbs_of(xs) && 0 <= lo && lo <= hi && hi <= len(xs)
+    ensures limbs_of(result) && len(result) == hi - lo && low(xs, hi) == low(xs, lo) + all(result) * unit(lo)
+{
+    var out = array(hi - lo, 0)
+    low_none(out)
+    for i in 0..hi - lo
+        invariant len(out) == hi - lo && limbs_of(out) && low(xs, lo + i) == low(xs, lo) + low(out, i) * unit(lo)
+    {
+        let before = out
+        let v = xs[lo + i]
+        out[i] = v
+        low_same(before, out, i)
+        low_next(out, i)
+        low_next(xs, lo + i)
+        unit_add(i, lo)
+        assert (low(before, i) + v * unit(i)) * unit(lo) == low(before, i) * unit(lo) + v * unit(lo + i)
+    }
+    return out
+}
+
+lemma fn karatsuba_id(x0: Int, x1: Int, y0: Int, y1: Int, u: Int, u2: Int)
+    requires x0 >= 0 && x1 >= 0 && y0 >= 0 && y1 >= 0 && u >= 1 && u2 == u * u
+    ensures x0 * y0 <= (x0 + x1) * (y0 + y1) && x0 * y0 + x1 * y1 <= (x0 + x1) * (y0 + y1)
+    ensures (x0 + x1 * u) * (y0 + y1 * u) == x0 * y0 + ((x0 + x1) * (y0 + y1) - x0 * y0 - x1 * y1) * u + (x1 * y1) * u2
+{
+    assert (x0 + x1) * (y0 + y1) == x0 * y0 + x1 * y1 + (x0 * y1 + x1 * y0) && x0 * y1 + x1 * y0 >= 0
+    assert (x0 + x1 * u) * (y0 + y1 * u) == x0 * y0 + (x0 * y1 + x1 * y0) * u + (x1 * y1) * u2
+}
+
+fn assemble(n: Int, z0: [Int], z1: [Int], z2: [Int], m: Int) -> [Int]
+    requires limbs_of(z0) && trimmed(z0) && limbs_of(z1) && trimmed(z1) && limbs_of(z2) && trimmed(z2) && 0 <= m && 2 * m <= n && all(z0) + all(z1) * unit(m) + all(z2) * unit(2 * m) < unit(n)
+    ensures limbs_of(result) && trimmed(result) && len(result) <= n && all(result) == all(z0) + all(z1) * unit(m) + all(z2) * unit(2 * m)
+{
+    var out = array(n, 0)
+    low_none(out)
+    low_zeros(out, 0, n)
+    bounded(z1, len(z1))
+    bounded(z2, len(z2))
+    bounded([], m)
+    bounded([], 2 * m)
+    more_times(0, all(z1), unit(m))
+    more_times(0, all(z2), unit(2 * m))
+    add_shifted(&out, z0, 0)
+    add_shifted(&out, z2, 2 * m)
+    add_shifted(&out, z1, m)
+    trim_in_place(&out)
+    return out
+}
+
+const KARATSUBA_LIMIT: Int = 64
+
+// Karatsuba above KARATSUBA_LIMIT; unbalanced inputs split the longer operand
+// so they stay O(n * m) without extra work.
+fn mul_limbs(x: [Int], y: [Int]) -> [Int]
+    requires limbs_of(x) && limbs_of(y)
+    ensures limbs_of(result) && trimmed(result) && len(result) <= len(x) + len(y) && all(result) == all(x) * all(y)
+    decreases 2 * (len(x) + len(y)) + (if len(x) > len(y) { 1 } else { 0 })
+{
+    let nx = len(x)
+    let ny = len(y)
+    if nx > ny {
+        return mul_limbs(y, x)
+    }
+    if nx == 0 {
+        low_none(x)
+        low_none([])
+        return []
+    }
+    if nx == 1 {
+        low_none(x)
+        low_next(x, 0)
+        return mul_limb(y, x[0])
+    }
+    if nx < KARATSUBA_LIMIT {
+        return mul_schoolbook(x, y)
+    }
+    bounded(x, nx)
+    bounded(y, ny)
+    unit_add(nx, ny)
+    mul_bound(all(x), unit(nx), all(y), unit(ny))
+    let m = ny / 2
+    low_none(y)
+    let y0 = slice_limbs(y, 0, m)
+    let y1 = slice_limbs(y, m, ny)
+    unit_add(m, m)
+    bounded([], m)
+    bounded(y0, m)
+    bounded(y1, ny - m)
+    if ny >= 2 * nx {
+        let z0 = mul_limbs(x, y0)
+        let z1 = mul_limbs(x, y1)
+        karatsuba_id(all(x), 0, all(y0), all(y1), unit(m), unit(2 * m))
+        low_none([])
+        return assemble(nx + ny, z0, z1, [], m)
+    }
+    low_none(x)
+    let x0 = slice_limbs(x, 0, m)
+    let x1 = slice_limbs(x, m, nx)
+    let z0 = mul_limbs(x0, y0)
+    let z2 = mul_limbs(x1, y1)
+    let p = mul_limbs(add_limbs(x0, x1), add_limbs(y0, y1))
+    bounded(x0, m)
+    bounded(x1, nx - m)
+    karatsuba_id(all(x0), all(x1), all(y0), all(y1), unit(m), unit(2 * m))
+    let z1 = take_limbs(take_limbs(p, z0), z2)
+    return assemble(nx + ny, z0, z1, z2, m)
 }
 
 spec fn signed(neg: Bool, x: Int) -> Int {
@@ -1119,12 +1356,13 @@ fn sub_row(inout u: [Int], v: [Int], m: Int, j: Int) -> Int
 }
 
 lemma fn low_set_zero(a: [Int], b: [Int], j: Int, d: Int, n: Int)
-    requires 0 <= j && j < n && n <= len(a) && len(b) == len(a) && a[j] == 0 && b[j] == d && forall i in 0..n: i == j || a[i] == b[i]
+    requires 0 <= j && j < n && n <= len(a) && len(b) == len(a) && b[j] == a[j] + d && forall i in 0..n: i == j || a[i] == b[i]
     ensures low(b, n) == low(a, n) + d * unit(j)
     decreases n - j
 {
     if n == j + 1 {
         low_same(a, b, j)
+        assert (a[j] + d) * unit(j) == a[j] * unit(j) + d * unit(j)
     } else {
         low_set_zero(a, b, j, d, n - 1)
     }
@@ -1223,13 +1461,18 @@ fn divide_knuth(inout u: [Int], v: [Int]) -> [Int]
                 let u_mid = u
                 low_zeros(u_mid, j + n, len(u))
                 bounded(u_mid, j + n)
-                add_row(&u, v, 1, j)
+                more_times(all(v) + 1, unit(n), unit(j))
+                assert unit(n) * unit(j) == unit(j) * unit(n)
+                low_next([], j + n)
+                unit_grows(j + n + 1, len(u))
+                add_shifted(&u, v, j)
                 let u_added = u
                 let c = u[j + n]
                 u[j + n] = 0
                 low_set_zero(u, u_added, j + n, c, len(u))
                 low_zeros(u, j + n, len(u))
                 bounded(u, j + n)
+                reveal part
                 fix_underflow(all(u_before), all(u_mid), all(u), all(v), d, unit(j), b, c, unit(n), unit(j + n))
                 d = d - 1
             } else {
@@ -1352,12 +1595,9 @@ fn divide_limbs(x0: [Int], y: [Int]) -> Halves
     var v = y
     var u: [Int] = []
     if f > 1 {
-        let fs = [f]
-        low_none(fs)
-        low_next(fs, 0)
-        v = mul_limbs(fs, y)
+        v = mul_limb(y, f)
         scaled_len(y, v, f)
-        u = mul_limbs(fs, x)
+        u = mul_limb(x, f)
         scaled_len(x, u, f)
         if len(u) == m {
             let u0 = u
