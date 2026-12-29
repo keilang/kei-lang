@@ -35,6 +35,10 @@ of out-of-bounds accesses and overflow, and every loop terminates.
 - [`Url`](#url)
 - [`ClientResponse`](#clientresponse)
 - [`ClientOptions`](#clientoptions)
+- [`Reason`](#reason)
+- [`Failure`](#failure)
+- [`Stream`](#stream)
+- [`Answer`](#answer)
 - [`token`](#token)
 - [`field_value`](#field_value)
 - [`target_text`](#target_text)
@@ -55,7 +59,7 @@ of out-of-bounds accesses and overflow, and every loop terminates.
 - [`decimal`](#decimal)
 - [`parse_head`](#parse_head)
 - [`chunked_body`](#chunked_body)
-- [`reason`](#reason)
+- [`reason`](#reason-1)
 - [`respond`](#respond)
 - [`text`](#text)
 - [`html`](#html)
@@ -101,6 +105,9 @@ of out-of-bounds accesses and overflow, and every loop terminates.
 - [`parse_url`](#parse_url)
 - [`client_defaults`](#client_defaults)
 - [`get`](#get)
+- [`open`](#open)
+- [`read`](#read)
+- [`close_body`](#close_body)
 - [`fetch`](#fetch)
 - [`header_value`](#header_value)
 
@@ -370,6 +377,50 @@ pub struct ClientOptions {
 }
 ```
 
+### `Reason`
+
+```kei
+pub enum Reason {
+    // the URL, the method, a header or an option is not valid; nothing was sent
+    BadRequest,
+    // no connection could be made
+    Unreachable,
+    // the time of `ClientOptions.timeout_ms` is over
+    TimedOut,
+    // the connection ended before the response did
+    Broken,
+    // what came is not HTTP, or its head is over the limits
+    NotHttp,
+}
+```
+
+Why there is no response, or no more of it.
+
+### `Failure`
+
+```kei
+pub struct Failure { reason: Reason, message: Str }
+```
+
+### `Stream`
+
+```kei
+pub opaque struct Stream { .. }
+```
+
+The body of a response that comes in pieces, for `read`.
+
+### `Answer`
+
+```kei
+pub struct Answer {
+    status: Int,
+    headers: [Header],
+    // for `read`; a response without a body has one that is empty
+    body: Stream,
+}
+```
+
 ## Specifications
 
 ### `token`
@@ -484,10 +535,7 @@ Inputs are at most 2^62 bytes, so positions never overflow.
 ### `limits_ok`
 
 ```kei
-pub fn limits_ok(l: Limits) -> Bool {
-    return 64 <= l.max_head && l.max_head <= 1073741824 && 1 <= l.max_headers && l.max_headers <= 100000 && 0 <= l.max_body
-        && l.max_body <= 1099511627776
-}
+pub fn limits_ok(l: Limits) -> Bool
 ```
 
 ### `default_limits`
@@ -1034,16 +1082,57 @@ pub fn get(io: Client, url: Str) -> Result<ClientResponse, Str> {
 
 GET with the default options.
 
+### `open`
+
+```kei
+pub fn open(io: Client, method: Str, url: Str, headers: [Header], body: Str, opt: ClientOptions) -> Result<Answer, Failure> {
+    return begin(io, method, url, headers, body, opt, 999999999999999999)
+}
+```
+
+Sends one request and reads the head of the response. The body is then read
+in pieces, so it can be larger than the memory:
+
+    var a = http.open(io, "GET", url, [], "", http.client_defaults())?
+    while true
+        decreases *
+    {
+        match http.read(io, &a.body)? { Some(s) => { .. } None => { break } }
+    }
+
+`timeout_ms` covers everything from connecting to the last byte. There is no
+limit on the body: `limits.max_body` is for `fetch`. The connection closes
+with the last piece and with an error; to stop earlier, call `close_body`.
+
+### `read`
+
+```kei
+pub fn read(io: tls.Transport, inout s: Stream) -> Result<Option<Str>, Failure>
+    ensures match result { Ok(p) => match p { Some(d) => 0 < len(d), None => true }, Err(_) => true }
+```
+
+The next piece of the body, or `None` after the last one. A piece has at
+least one byte.
+
+### `close_body`
+
+```kei
+pub fn close_body(io: tls.Transport, inout s: Stream)
+```
+
+Closes the connection of a body that is not wanted any more.
+
 ### `fetch`
 
 ```kei
 pub fn fetch(io: Client, method: Str, url: Str, headers: [Header], body: Str, opt: ClientOptions) -> Result<ClientResponse, Str>
 ```
 
-Sends one request and reads the response. The method must be a token and
-every header a valid field; otherwise nothing is sent. `Err(why)` explains
-why there is no response: a bad URL or header, a connection error, a
-timeout, or a response that is malformed or over the limits.
+Sends one request and reads the whole response. The method must be a token
+and every header a valid field; otherwise nothing is sent. `Err(why)`
+explains why there is no response: a bad URL or header, a connection error,
+a timeout, or a response that is malformed or over the limits. `open` tells
+these apart, and reads the body in pieces.
 
 ### `header_value`
 

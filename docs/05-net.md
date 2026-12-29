@@ -145,7 +145,7 @@ SIGTERM / SIGINT を受けると listen をやめ、処理中のリクエスト�
 - URL は `http://host[:port][/path][?query]` と `https://host[:port][/path][?query]` を受け付けます（IPv6 アドレスは `[::1]` のように角括弧で囲みます）。ユーザー情報（`user@`）やフラグメント（`#...`）を含む URL や、ほかのスキームでは `Err(理由)` を返します。
 - `https://` は `std/tls` で接続し、サーバーの証明書チェーンを `ClientOptions` の `roots` で検証します。`roots` が空（既定）なら OS のルートストア（`tls.system_roots`）を使います。ホスト名が一致しない、期限切れ、信頼できない発行者などの証明書では `Err(理由)` を返し、検証を省く設定はありません。
 - メソッドは `token`、ヘッダ名は `token`、ヘッダ値は `field_value` の条件を満たさなければ、何も送信せず `Err(理由)` を返します。Host・Content-Length・Connection は自動で付与し、`headers` 内のこれら（および Transfer-Encoding）は破棄します。
-- レスポンスはリクエストパーサと同じ証明済みの `fields`・`meta`・`chunked_body` で解析します。1xx の中間応答（101 を除く）は読み飛ばし、Content-Length の重複や Transfer-Encoding との矛盾は `Err` として拒否します。
+- レスポンスはリクエストパーサと同じ証明済みの `fields`・`meta`・`chunked_body` で解析します。1xx の中間応答（101 を除く）は読み飛ばしますが、大きさはヘッダ部の上限に数えるので、送り続けられても終わります。Content-Length の重複や Transfer-Encoding との矛盾は `Err` として拒否します。
 - `ClientOptions` の `timeout_ms`（名前解決を除く処理全体、既定 30 秒）または `limits`（既定はヘッダ部 64 KiB・ヘッダ数 100 個・本文 16 MiB）を超えると `Err(理由)` を返します。
 - 呼び出し元のプロセスをブロックします。`http.serve` のハンドラ内から呼ぶと、そのワーカーが扱う全接続が止まります。1 接続 1 タスクのサーバー（`http.listen`）でも、名前解決は軽量タスクに対応していないため、その間はそのスケジューラのほかのタスクが待たされます。
 
@@ -156,6 +156,27 @@ match r {
     Err(why) => { os.eprint(io, "failed: " + why + "\n") },
 }
 ```
+
+本文が大きいときや、失敗の種類で動きを変えたいときは、`open` を使います。`open` はリクエストを送ってヘッダ部まで読み、`read` が本文を届いた分ずつ返します（[ADR 0201](adr/0201-http-bodies-in-pieces.md)）。
+
+```kei fragment
+fn size_of(io: Io, url: Str) -> Result<Int, http.Failure> {
+    var a = http.open(io, "GET", url, [], "", http.client_defaults())?
+    var n = 0
+    while true
+        decreases *
+    {
+        match http.read(io, &a.body)? {
+            Some(s) => { n = math.saturating_add(n, len(s)) }
+            None => { return Ok(n) }
+        }
+    }
+}
+```
+
+- 失敗は `Failure` で返します。`reason` は、何も送っていない `BadRequest`、接続できない `Unreachable`、時間切れの `TimedOut`、応答の途中で切れた `Broken`、HTTP として読めない `NotHttp` の 5 つです。`message` は人が読むための文です。
+- `timeout_ms` は、接続を始めてから本文の最後のバイトを受け取るまでの時間です。`limits` の `max_body` は `open` には効きません。
+- 接続は、本文を最後まで読んだときと、失敗したときに閉じます。途中でやめるときは `close_body` を呼びます。
 
 ## std/net
 

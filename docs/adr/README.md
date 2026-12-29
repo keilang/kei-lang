@@ -193,6 +193,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0198](0198-measured-against-go.md) | 「Go より書きやすいか」を並べて測り、差の大きいところから直す | 採用 |
 | [0199](0199-checksums-and-numbers-in-bytes.md) | チェックサムは `std/hash`、数とバイト列の変換は `std/encoding` に置く | 採用 |
 | [0200](0200-files-in-pieces-and-on-the-disk.md) | ファイルを少しずつ読む型は開いたままにせず、同期は名前で頼む | 採用 |
+| [0201](0201-http-bodies-in-pieces.md) | HTTP の本文は `open` と `read` で少しずつ受け取り、`fetch` もその上に作る | 採用 |
 
 ## 書き方
 

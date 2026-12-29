@@ -543,6 +543,7 @@ Kei 1.0 は、[互換性を約束する](docs/07-compatibility.md)最初の版�
 - [x] **C6** タスクのあいだで値を共有する（`Shared<T>`・`apply`）。ロックの解き忘れも、取り合いによるデッドロックも書けない
 - [x] **S25** ファイルや通信の形式を扱うための、チェックサム（`std/hash` の `crc32`・`adler32`）と、数を決まったバイト数で読み書きする関数（`std/encoding` の `be_bytes`・`le_int` など）
 - [x] **S26** ファイルを少しずつ読む・切り詰める・ディスクに届くまで待つ関数（`std/fs` の `reader`・`truncate`・`sync`）
+- [x] **S27** HTTP の本文を少しずつ受け取り、失敗の理由を型で見分ける（`std/http` の `open`・`read`）
 - [x] **R7** 証明の外にある部分を確かめる: `kei test --erased` は、実行時の検査を消したコードも同じ入力で動かして結果を比べる。CI は、gcc・clang・zig で作った 3 つの `kei` が同じ seed を書き出すことを確かめる
 - [x] **D13** 試用で残った 3 点: `kei fix` が `main` の結果型と `con.println(x)` も直す、後ろの `ensures` の反例を実行して前の `ensures` で止まったら、そう示す、`install.sh` が最新版を調べられないときに `KEI_VERSION` の指定を案内する
 - [x] **D18** `import` を忘れると、足りないパッケージの名前を言い、`kei fix` が足す。`xs.len()` のような呼び出しも `len(xs)` に直す

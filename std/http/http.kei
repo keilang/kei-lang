@@ -7,9 +7,11 @@
 // smuggling through this parser is impossible. Every function is proved free
 // of out-of-bounds accesses and overflow, and every loop terminates.
 
+import "std/core"
 import "std/encoding"
 import "std/net"
 import "std/fs"
+import "std/strings"
 import "std/time"
 import "std/tls"
 import "std/x509"
@@ -1045,10 +1047,11 @@ fn hex(c: Int) -> Int
 fn trailers(buf: Str, t: Int, max: Int) -> Int
     requires small(buf) && 0 <= t && t <= len(buf) && 0 <= max
     ensures result == -1 || result == -2 || (t + 2 <= result && result <= len(buf))
+    ensures result == -1 ==> len(buf) - t <= max + 2
 {
     var p = t
     while p < len(buf)
-        invariant t <= p && p <= len(buf)
+        invariant t <= p && p <= len(buf) && p - t <= max + 2
         decreases len(buf) - p
     {
         var q = p
@@ -1078,6 +1081,55 @@ fn trailers(buf: Str, t: Int, max: Int) -> Int
     return -1
 }
 
+// The line in front of a chunk.
+enum ChunkHead {
+    // more bytes are needed
+    ChunkIncomplete,
+    // the length of the chunk, below 2^60, and where it starts
+    ChunkOf(Int, Int),
+    ChunkRejected,
+}
+
+fn chunk_head(buf: Str, i: Int) -> ChunkHead
+    requires small(buf) && 0 <= i && i < len(buf)
+    ensures match result { ChunkOf(n, d) => 0 <= n && n < 1152921504606846976 && i < d && d <= len(buf), _ => true }
+{
+    var j = i
+    var n = 0
+    while j < len(buf) && is_hex(buf[j]) && n < 72057594037927936
+        invariant i <= j && j <= len(buf)
+        invariant 0 <= n && n < 1152921504606846976
+        decreases len(buf) - j
+    {
+        n = n * 16 + hex(buf[j])
+        j = j + 1
+    }
+    if j == len(buf) {
+        return ChunkIncomplete
+    }
+    if j == i || is_hex(buf[j]) {
+        return ChunkRejected
+    }
+    // chunk extensions are skipped; they must look like field bytes
+    var e = j
+    while e < len(buf) && buf[e] != 13
+        invariant j <= e && e <= len(buf)
+        decreases len(buf) - e
+    {
+        if !is_field_byte(buf[e]) || e - j > 1024 {
+            return ChunkRejected
+        }
+        e = e + 1
+    }
+    if e + 1 >= len(buf) {
+        return ChunkIncomplete
+    }
+    if buf[e + 1] != 10 || (e != j && buf[j] != ';' && !is_ows(buf[j])) {
+        return ChunkRejected
+    }
+    return ChunkOf(n, e + 2)
+}
+
 // Decodes the chunked body that starts at `from`.
 pub fn chunked_body(buf: Str, from: Int, lim: Limits) -> Body
     requires limits_ok(lim) && 0 <= from && from <= len(buf)
@@ -1096,41 +1148,16 @@ pub fn chunked_body(buf: Str, from: Int, lim: Limits) -> Body
         invariant from <= i && i <= len(buf) && len(body) <= lim.max_body
         decreases len(buf) - i
     {
-        // chunk-size: below 2^60
-        var j = i
         var n = 0
-        while j < len(buf) && is_hex(buf[j]) && n < 72057594037927936
-            invariant i <= j && j <= len(buf)
-            invariant 0 <= n && n < 1152921504606846976
-            decreases len(buf) - j
-        {
-            n = n * 16 + hex(buf[j])
-            j = j + 1
-        }
-        if j == len(buf) {
-            return BodyIncomplete
-        }
-        if j == i || is_hex(buf[j]) {
-            return BodyRejected(400)
-        }
-        // chunk extensions are skipped; they must look like field bytes
-        var e = j
-        while e < len(buf) && buf[e] != 13
-            invariant j <= e && e <= len(buf)
-            decreases len(buf) - e
-        {
-            if !is_field_byte(buf[e]) || e - j > 1024 {
-                return BodyRejected(400)
+        var d = i
+        match chunk_head(buf, i) {
+            ChunkIncomplete => { return BodyIncomplete }
+            ChunkRejected => { return BodyRejected(400) }
+            ChunkOf(size, start) => {
+                n = size
+                d = start
             }
-            e = e + 1
         }
-        if e + 1 >= len(buf) {
-            return BodyIncomplete
-        }
-        if buf[e + 1] != 10 || (e != j && buf[j] != ';' && !is_ows(buf[j])) {
-            return BodyRejected(400)
-        }
-        let d = e + 2
         if n == 0 {
             let t = trailers(buf, d, lim.max_head)
             if t == -1 {
@@ -3462,87 +3489,408 @@ fn request_bytes(method: Str, u: Url, headers: [Header], body: Str) -> Str {
     return o + "connection: close\r\n\r\n" + body
 }
 
-// Sends one request and reads the response. The method must be a token and
-// every header a valid field; otherwise nothing is sent. `Err(why)` explains
-// why there is no response: a bad URL or header, a connection error, a
-// timeout, or a response that is malformed or over the limits.
-pub fn fetch(io: Client, method: Str, url: Str, headers: [Header], body: Str, opt: ClientOptions) -> Result<ClientResponse, Str> {
+// Why there is no response, or no more of it.
+pub enum Reason {
+    // the URL, the method, a header or an option is not valid; nothing was sent
+    BadRequest,
+    // no connection could be made
+    Unreachable,
+    // the time of `ClientOptions.timeout_ms` is over
+    TimedOut,
+    // the connection ended before the response did
+    Broken,
+    // what came is not HTTP, or its head is over the limits
+    NotHttp,
+}
+
+pub struct Failure { reason: Reason, message: Str }
+
+fn failed<T>(reason: Reason, message: Str) -> Result<T, Failure> {
+    return Err(Failure { reason: reason, message: message })
+}
+
+// The connection that a response comes on.
+enum Wire { Plain(net.Conn), Sealed(tls.Conn), Hung }
+
+// What the next bytes of a response are.
+enum Part {
+    // nothing: the body is complete
+    Over,
+    // that many bytes of the body, and nothing after them
+    Bytes(Int),
+    // everything until the connection closes
+    UntilClosed,
+    // the line in front of a chunk
+    ChunkLine,
+    // that many bytes of a chunk, and the line break after it
+    ChunkBytes(Int),
+    ChunkBreak,
+    // what follows the last chunk
+    Trailer,
+}
+
+// The body of a response that comes in pieces, for `read`.
+pub opaque struct Stream {
+    wire: Wire,
+    deadline: Int,
+    // bytes that came and were not used yet
+    held: Str,
+    part: Part,
+    max_head: Int,
+} where 0 <= self.max_head && match self.wire { Sealed(c) => tls.session_ok(tls.session(c)), _ => true }
+    && match self.part { Bytes(n) => 0 < n, ChunkBytes(n) => 0 < n, _ => true }
+
+pub struct Answer {
+    status: Int,
+    headers: [Header],
+    // for `read`; a response without a body has one that is empty
+    body: Stream,
+}
+
+// Sends one request and reads the head of the response. The body is then read
+// in pieces, so it can be larger than the memory:
+//
+//     var a = http.open(io, "GET", url, [], "", http.client_defaults())?
+//     while true
+//         decreases *
+//     {
+//         match http.read(io, &a.body)? { Some(s) => { .. } None => { break } }
+//     }
+//
+// `timeout_ms` covers everything from connecting to the last byte. There is no
+// limit on the body: `limits.max_body` is for `fetch`. The connection closes
+// with the last piece and with an error; to stop earlier, call `close_body`.
+pub fn open(io: Client, method: Str, url: Str, headers: [Header], body: Str, opt: ClientOptions) -> Result<Answer, Failure> {
+    return begin(io, method, url, headers, body, opt, 999999999999999999)
+}
+
+fn begin(io: Client, method: Str, url: Str, headers: [Header], body: Str, opt: ClientOptions, max_body: Int) -> Result<Answer, Failure>
+    requires 0 <= max_body
+{
     if !is_token(method) {
-        return Err("invalid method")
+        return failed(BadRequest, "invalid method")
     }
-    var k = 0
-    while k < len(headers)
-        invariant 0 <= k && k <= len(headers)
-        decreases len(headers) - k
-    {
-        if !is_token(headers[k].name) || !is_field_value(headers[k].value) {
-            return Err("invalid header field")
+    for h in headers {
+        if !is_token(h.name) || !is_field_value(h.value) {
+            return failed(BadRequest, "invalid header field")
         }
-        k = k + 1
     }
     if opt.timeout_ms < 1 || opt.timeout_ms > 86400000 || !limits_ok(opt.limits) {
-        return Err("invalid options")
+        return failed(BadRequest, "invalid options")
     }
-    let p = parse_url(url)
-    match p {
-        Ok(u) => {
-            return exchange(io, u, request_bytes(method, u, headers, body), method == "HEAD", opt)
-        },
-        Err(why) => {
-            return Err(why)
-        },
-    }
-}
-
-fn exchange(io: Client, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -> Result<ClientResponse, Str>
-    requires 1 <= opt.timeout_ms && opt.timeout_ms <= 86400000 && limits_ok(opt.limits)
-{
+    let u = match parse_url(url) { Ok(u) => u, Err(why) => return failed(BadRequest, why) }
     if u.port < 0 || u.port > 65535 {
-        return Err("invalid port")
-    }
-    if u.secure {
-        return exchange_tls(io, u, req, head_only, opt)
+        return failed(BadRequest, "invalid port")
     }
     let deadline = time.monotonic_millis(io) + opt.timeout_ms
-    let d = net.dial(io, u.host, u.port, opt.timeout_ms)
-    match d {
-        Ok(c) => {
-            let sent = send_all(io, c, req, deadline)
-            if sent != "" {
-                net.close(io, c)
-                return Err(sent)
-            }
-            let r = receive_response(io, c, head_only, opt.limits, deadline)
-            net.close(io, c)
-            return r
-        },
-        Err(why) => {
-            return Err(why)
-        },
+    let wire = connect(io, u, opt, deadline)?
+    var s = Stream { wire: wire, deadline: deadline, held: "", part: Over, max_head: opt.limits.max_head }
+    let sent = send_request(io, &s, request_bytes(method, u, headers, body))
+    if sent is Err {
+        hang_up(io, &s)
     }
+    let _ = sent?
+    let head = response_head(io, &s, method == "HEAD", opt.limits, max_body)
+    if head is Err || s.part is Over {
+        hang_up(io, &s)
+    }
+    let h = head?
+    return Ok(Answer { status: h.status, headers: h.headers, body: s })
 }
 
-// The same over TLS: the server's chain is validated against `opt.roots`,
-// or the system's roots when there are none.
-fn exchange_tls(io: Client, u: Url, req: Str, head_only: Bool, opt: ClientOptions) -> Result<ClientResponse, Str>
-    requires 1 <= opt.timeout_ms && opt.timeout_ms <= 86400000 && limits_ok(opt.limits) && 0 <= u.port && u.port <= 65535
+fn connect(io: Client, u: Url, opt: ClientOptions, deadline: Int) -> Result<Wire, Failure>
+    requires 0 <= u.port && u.port <= 65535 && 0 <= opt.timeout_ms
+    ensures match result { Ok(w) => match w { Sealed(c) => tls.session_ok(tls.session(c)), _ => true }, Err(_) => true }
 {
-    let deadline = time.monotonic_millis(io) + opt.timeout_ms
-    var roots = opt.roots
-    if len(roots) == 0 {
-        roots = tls.system_roots(io)?
-    }
-    var c = tls.dial(io, u.host, u.port, roots, budget(io, deadline))?
-    match tls.write(io, &c, req, budget(io, deadline)) {
-        Ok(_) => {}
-        Err(why) => {
-            tls.shutdown(io, &c)
-            return Err(why)
+    if !u.secure {
+        return match net.dial(io, u.host, u.port, opt.timeout_ms) {
+            Ok(c) => Ok(Plain(c)),
+            Err(why) => failed(late(io, deadline, Unreachable), why),
         }
     }
-    let r = receive_tls(io, &c, head_only, opt.limits, deadline)
-    tls.shutdown(io, &c)
-    return r
+    // without roots of its own, the system's
+    let roots: Result<[x509.Cert], Str> = if len(opt.roots) > 0 { Ok(opt.roots) } else { tls.system_roots(io) }
+    return match roots {
+        Ok(rs) => match tls.dial(io, u.host, u.port, rs, budget(io, deadline)) {
+            Ok(c) => Ok(Sealed(c)),
+            Err(why) => failed(late(io, deadline, Unreachable), why),
+        },
+        Err(why) => failed(Unreachable, why),
+    }
+}
+
+// The reason of an error that the end of the time can have caused.
+fn late(io: Clock, deadline: Int, other: Reason) -> Reason {
+    return if left(io, deadline) == 0 { TimedOut } else { other }
+}
+
+fn send_request(io: tls.Transport, inout s: Stream, data: Str) -> Result<Int, Failure> {
+    match s.wire {
+        Plain(c) => {
+            let why = send_all(io, c, data, s.deadline)
+            return if why == "" { Ok(len(data)) } else { failed(late(io, s.deadline, Broken), why) }
+        }
+        Sealed(c) => {
+            var t = c
+            let sent = tls.write(io, &t, data, budget(io, s.deadline))
+            s.wire = Sealed(t)
+            return match sent { Ok(n) => Ok(n), Err(why) => failed(late(io, s.deadline, Broken), why) }
+        }
+        Hung => { return failed(Broken, "connection failed while sending") }
+    }
+}
+
+// Waits for more bytes and holds them; false when the server has closed the
+// connection.
+fn receive_more(io: tls.Transport, inout s: Stream) -> Result<Bool, Failure>
+    ensures match result { Ok(more) => more ==> len(old(s).held) < len(s.held), Err(_) => true }
+    ensures s.part == old(s).part && s.max_head == old(s).max_head
+{
+    match s.wire {
+        Plain(c) => {
+            while true
+                invariant s == old(s)
+                decreases *
+            {
+                let t = left(io, s.deadline)
+                if t == 0 {
+                    return failed(TimedOut, "timed out while receiving")
+                }
+                match net.recv_wait(io, c, 65536, if t > 86400000 { 86400000 } else { t }) {
+                    net.Data(d) => {
+                        s.held = s.held + d
+                        return Ok(true)
+                    }
+                    net.Pending => {}
+                    net.Closed => { return Ok(false) }
+                    net.RecvFailed => { return failed(Broken, "connection failed while receiving") }
+                }
+            }
+        }
+        Sealed(c) => {
+            if left(io, s.deadline) == 0 {
+                return failed(TimedOut, "timed out while receiving")
+            }
+            var t = c
+            let got = tls.read(io, &t, budget(io, s.deadline))
+            s.wire = Sealed(t)
+            match got {
+                Ok(d) => {
+                    s.held = s.held + d
+                    return Ok(d != "")
+                }
+                // also when the connection ends without TLS's own closing
+                // message: whoever cut it off may have cut off the body
+                Err(why) => { return failed(late(io, s.deadline, Broken), why) }
+            }
+        }
+        Hung => { return Ok(false) }
+    }
+}
+
+fn hang_up(io: tls.Transport, inout s: Stream) {
+    match s.wire {
+        Plain(c) => { net.close(io, c) }
+        Sealed(c) => {
+            var t = c
+            tls.shutdown(io, &t)
+        }
+        Hung => {}
+    }
+    s.wire = Hung
+    s.held = ""
+    s.part = Over
+}
+
+struct ResponseHead { status: Int, headers: [Header] }
+
+// Reads the head, and what kind of body follows it. Interim responses (1xx)
+// before it are passed over; they count towards the size of the head, so that
+// a server cannot send them without an end.
+fn response_head(io: tls.Transport, inout s: Stream, head_only: Bool, lim: Limits, max_body: Int) -> Result<ResponseHead, Failure>
+    requires limits_ok(lim) && 0 <= max_body
+{
+    var from = 0
+    // what is left for the head after the interim responses
+    var room = lim.max_head
+    while true
+        invariant 0 <= from && from <= len(s.held) && 0 <= room && room <= lim.max_head
+        // (an interim response takes some of the room, and what comes fills it)
+        decreases room * (lim.max_head + 1) + (if len(s.held) < room { room - len(s.held) } else { 0 })
+    {
+        let end = if small(s.held) { head_end(s.held, from) } else { -1 }
+        if end > room || end == -1 && len(s.held) >= room {
+            return failed(NotHttp, "response head too large")
+        }
+        if end >= 0 {
+            let line = status_line(s.held, end)
+            if line.status == 0 {
+                return failed(NotHttp, "malformed status line")
+            }
+            if line.status >= 200 || line.status == 101 {
+                let f = fields(s.held, line.next, end, lim.max_headers)
+                if f.status != 0 {
+                    return failed(NotHttp, "malformed or too many header fields")
+                }
+                let m = meta(f.headers, max_body)
+                if m.status != 0 {
+                    return failed(NotHttp, "invalid or too large body framing")
+                }
+                s.held = substr(s.held, end, len(s.held))
+                s.part = if head_only || bodiless(line.status) || m.content_length == 0 { Over } else if m.chunked { ChunkLine } else if m.content_length > 0 { Bytes(m.content_length) } else { UntilClosed }
+                return Ok(ResponseHead { status: line.status, headers: f.headers })
+            }
+            s.held = substr(s.held, end, len(s.held))
+            room = room - end
+            from = 0
+        } else {
+            from = if len(s.held) > 3 { len(s.held) - 3 } else { 0 }
+            if !receive_more(io, &s)? {
+                return failed(Broken, "connection closed before the response was complete")
+            }
+        }
+    }
+}
+
+// The next piece of the body, or `None` after the last one. A piece has at
+// least one byte.
+pub fn read(io: tls.Transport, inout s: Stream) -> Result<Option<Str>, Failure>
+    ensures match result { Ok(p) => match p { Some(d) => 0 < len(d), None => true }, Err(_) => true }
+{
+    let p = next_piece(io, &s)
+    if p is Err || s.part is Over {
+        hang_up(io, &s)
+    }
+    return p
+}
+
+// How often `next_piece` can still go round when n bytes are held: between two
+// pieces come the break after a chunk, the line in front of the next one and,
+// after the last, the trailer, and each of them has a longest length.
+spec fn rounds(p: Part, n: Int, max_head: Int) -> Int {
+    return (match p { ChunkBreak => 2, ChunkLine => 1, _ => 0 }) * (max_head + 2051)
+        + (if n < max_head + 2050 { max_head + 2050 - n } else { 0 })
+}
+
+fn next_piece(io: tls.Transport, inout s: Stream) -> Result<Option<Str>, Failure>
+    ensures match result { Ok(p) => match p { Some(d) => 0 < len(d), None => true }, Err(_) => true }
+{
+    while true
+        invariant s.max_head == old(s).max_head
+        decreases rounds(s.part, len(s.held), s.max_head)
+    {
+        if s.part is Over {
+            return Ok(None)
+        }
+        if len(s.held) > 0 {
+            match s.part {
+                Over => {}
+                Bytes(n) => {
+                    let d = taken(&s, n)
+                    s.part = if len(d) < n { Bytes(n - len(d)) } else { Over }
+                    return Ok(Some(d))
+                }
+                ChunkBytes(n) => {
+                    let d = taken(&s, n)
+                    s.part = if len(d) < n { ChunkBytes(n - len(d)) } else { ChunkBreak }
+                    return Ok(Some(d))
+                }
+                UntilClosed => { return Ok(Some(taken(&s, len(s.held)))) }
+                ChunkBreak => {
+                    if len(s.held) >= 2 {
+                        if s.held[0] != 13 || s.held[1] != 10 {
+                            return failed(NotHttp, "malformed or too large chunked body")
+                        }
+                        let _ = taken(&s, 2)
+                        s.part = ChunkLine
+                        continue
+                    }
+                }
+                ChunkLine => {
+                    match if small(s.held) { chunk_head(s.held, 0) } else { ChunkRejected } {
+                        ChunkOf(n, d) => {
+                            let _ = taken(&s, d)
+                            s.part = if n > 0 { ChunkBytes(n) } else { Trailer }
+                            continue
+                        }
+                        ChunkRejected => { return failed(NotHttp, "malformed or too large chunked body") }
+                        ChunkIncomplete => {
+                            // a length has no reason to be longer than this
+                            if len(s.held) > 2048 {
+                                return failed(NotHttp, "malformed or too large chunked body")
+                            }
+                        }
+                    }
+                }
+                Trailer => {
+                    let t = if small(s.held) { trailers(s.held, 0, s.max_head) } else { -2 }
+                    if t == -2 {
+                        return failed(NotHttp, "malformed or too large chunked body")
+                    }
+                    if t >= 0 {
+                        s.part = Over
+                        return Ok(None)
+                    }
+                }
+            }
+        }
+        if !receive_more(io, &s)? {
+            if s.part is UntilClosed {
+                s.part = Over
+                return Ok(None)
+            }
+            return failed(Broken, "connection closed before the response was complete")
+        }
+    }
+}
+
+// Takes up to n of the bytes that are held.
+fn taken(inout s: Stream, n: Int) -> Str
+    requires 0 < n && 0 < len(s.held)
+    ensures 0 < len(result) && len(result) <= n
+    ensures s.part == old(s).part && s.max_head == old(s).max_head
+{
+    let k = if len(s.held) < n { len(s.held) } else { n }
+    let d = substr(s.held, 0, k)
+    s.held = substr(s.held, k, len(s.held))
+    return d
+}
+
+// Closes the connection of a body that is not wanted any more.
+pub fn close_body(io: tls.Transport, inout s: Stream) {
+    hang_up(io, &s)
+}
+
+// Sends one request and reads the whole response. The method must be a token
+// and every header a valid field; otherwise nothing is sent. `Err(why)`
+// explains why there is no response: a bad URL or header, a connection error,
+// a timeout, or a response that is malformed or over the limits. `open` tells
+// these apart, and reads the body in pieces.
+pub fn fetch(io: Client, method: Str, url: Str, headers: [Header], body: Str, opt: ClientOptions) -> Result<ClientResponse, Str> {
+    let max = if opt.limits.max_body < 0 { 0 } else { opt.limits.max_body }
+    var a = core.map_err(begin(io, method, url, headers, body, opt, max), message_of)?
+    var parts: [Str] = []
+    var size = 0
+    while true
+        invariant 0 <= size && size <= max
+        decreases max - size
+    {
+        match core.map_err(read(io, &a.body), message_of)? {
+            Some(d) => {
+                if len(d) > max - size {
+                    close_body(io, &a.body)
+                    return Err("response body too large")
+                }
+                size = size + len(d)
+                parts = push(parts, d)
+            }
+            None => { return Ok(ClientResponse { status: a.status, headers: a.headers, body: strings.join(parts, "") }) }
+        }
+    }
+}
+
+fn message_of(f: Failure) -> Str {
+    return f.message
 }
 
 // What is left before the deadline, in the range that std/tls takes.
@@ -3551,42 +3899,6 @@ fn budget(io: Clock, deadline: Int) -> Int
 {
     let t = left(io, deadline)
     return if t > 3600000 { 3600000 } else { t }
-}
-
-fn receive_tls(io: tls.Transport, inout c: tls.Conn, head_only: Bool, lim: Limits, deadline: Int) -> Result<ClientResponse, Str>
-    requires limits_ok(lim) && tls.session_ok(tls.session(c))
-    ensures tls.session_ok(tls.session(c))
-{
-    var buf = ""
-    var closed = false
-    var st = response_state(buf, closed, head_only, lim)
-    while st == 0
-        invariant tls.session_ok(tls.session(c))
-        decreases *
-    {
-        var t = left(io, deadline)
-        if t == 0 {
-            return Err("timed out while receiving")
-        }
-        if t > 3600000 {
-            t = 3600000
-        }
-        let got = tls.read(io, &c, t)
-        match got {
-            Ok(data) => {
-                if len(data) == 0 {
-                    closed = true
-                } else {
-                    buf = buf + data
-                }
-            }
-            // also when the connection ends without TLS's own closing
-            // message: whoever cut it off may have cut off the body
-            Err(why) => { return Err(why) }
-        }
-        st = response_state(buf, closed, head_only, lim)
-    }
-    return parse_response(buf, closed, head_only, lim)
 }
 
 // Milliseconds left before the deadline (0 when it has passed).
@@ -3622,60 +3934,6 @@ fn send_all(io: tls.Transport, c: net.Conn, data: Str, deadline: Int) -> Str {
     return ""
 }
 
-// Reads until the response is complete (or the peer closes, or a limit or
-// the deadline is hit) and parses it.
-fn receive_response(io: tls.Transport, c: net.Conn, head_only: Bool, lim: Limits, deadline: Int) -> Result<ClientResponse, Str>
-    requires limits_ok(lim)
-{
-    var buf = ""
-    var closed = false
-    var st = response_state(buf, closed, head_only, lim)
-    while st == 0
-        decreases *
-    {
-        let t = left(io, deadline)
-        if t == 0 || net.ready(io, c, false, t) != 1 {
-            return Err("timed out while receiving")
-        }
-        let r = net.recv(io, c, 65536)
-        match r {
-            net.Data(s) => {
-                buf = buf + s
-            },
-            net.Pending => {},
-            net.Closed => {
-                closed = true
-            },
-            net.RecvFailed => {
-                return Err("connection failed while receiving")
-            },
-        }
-        st = response_state(buf, closed, head_only, lim)
-    }
-    return parse_response(buf, closed, head_only, lim)
-}
-
-// 0 while more bytes are needed, 1 when parse_response can decide.
-fn response_state(buf: Str, closed: Bool, head_only: Bool, lim: Limits) -> Int
-    requires limits_ok(lim)
-{
-    if closed || !small(buf) || len(buf) > lim.max_head + lim.max_body {
-        return 1
-    }
-    let r = parse_response(buf, false, head_only, lim)
-    match r {
-        Ok(_) => {
-            return 1
-        },
-        Err(why) => {
-            if why == "incomplete" {
-                return 0
-            }
-            return 1
-        },
-    }
-}
-
 struct StatusLine {
     // 0 when malformed
     status: Int,
@@ -3696,93 +3954,6 @@ fn status_line(buf: Str, end: Int) -> StatusLine
         return StatusLine { status: 0, next: 0 }
     }
     return StatusLine { status: s, next: e + 2 }
-}
-
-// The response in buf (after any 1xx interim responses). With `closed`, a
-// body without Content-Length or chunked framing ends at the end of buf.
-// Err("incomplete") means more bytes are needed.
-fn parse_response(buf: Str, closed: Bool, head_only: Bool, lim: Limits) -> Result<ClientResponse, Str>
-    requires limits_ok(lim)
-{
-    if !small(buf) {
-        return Err("response too large")
-    }
-    var from = 0
-    while from < len(buf)
-        invariant 0 <= from && from <= len(buf)
-        decreases len(buf) - from
-    {
-        let rest = substr(buf, from, len(buf))
-        let end = head_end(rest, 0)
-        if end == -1 {
-            if len(rest) >= lim.max_head {
-                return Err("response head too large")
-            }
-            return incomplete(closed)
-        }
-        if end > lim.max_head {
-            return Err("response head too large")
-        }
-        let sl = status_line(rest, end)
-        if sl.status == 0 {
-            return Err("malformed status line")
-        }
-        if sl.status >= 200 || sl.status == 101 {
-            return response_body(rest, end, sl, closed, head_only, lim)
-        }
-        from = from + end
-    }
-    return incomplete(closed)
-}
-
-fn incomplete(closed: Bool) -> Result<ClientResponse, Str> {
-    if closed {
-        return Err("connection closed before the response was complete")
-    }
-    return Err("incomplete")
-}
-
-fn response_body(buf: Str, end: Int, sl: StatusLine, closed: Bool, head_only: Bool, lim: Limits) -> Result<ClientResponse, Str>
-    requires limits_ok(lim) && head(buf, end) && 100 <= sl.status && sl.status <= 599 && 0 < sl.next && sl.next <= end
-{
-    let f = fields(buf, sl.next, end, lim.max_headers)
-    if f.status != 0 {
-        return Err("malformed or too many header fields")
-    }
-    let m = meta(f.headers, lim.max_body)
-    if m.status != 0 {
-        return Err("invalid or too large body framing")
-    }
-    if head_only || bodiless(sl.status) {
-        return Ok(ClientResponse { status: sl.status, headers: f.headers, body: "" })
-    }
-    if m.chunked {
-        let b = chunked_body(buf, end, lim)
-        match b {
-            BodyDone(body, _) => {
-                return Ok(ClientResponse { status: sl.status, headers: f.headers, body: body })
-            },
-            BodyIncomplete => {
-                return incomplete(closed)
-            },
-            BodyRejected(_) => {
-                return Err("malformed or too large chunked body")
-            },
-        }
-    }
-    if m.content_length >= 0 {
-        if len(buf) - end < m.content_length {
-            return incomplete(closed)
-        }
-        return Ok(ClientResponse { status: sl.status, headers: f.headers, body: substr(buf, end, end + m.content_length) })
-    }
-    if len(buf) - end > lim.max_body {
-        return Err("response body too large")
-    }
-    if !closed {
-        return Err("incomplete")
-    }
-    return Ok(ClientResponse { status: sl.status, headers: f.headers, body: substr(buf, end, len(buf)) })
 }
 
 // The value of the first header field called `name` (any case), or "".
