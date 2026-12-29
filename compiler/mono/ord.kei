@@ -127,7 +127,7 @@ fn lower_prims(inout units: [load.Unit]) {
         for k in 0..count
             invariant len(units) == n0 && len(units[u].p.nodes) == count
         {
-            if units[u].p.nodes[k].kind == "call" {
+            if units[u].p.nodes[k].kind == "call" && len(units[u].p.nodes[k].text) >= 6 && units[u].p.nodes[k].text[0] == '_' && units[u].p.nodes[k].text[1] == '_' {
                 let n = units[u].p.nodes[k]
                 let h = helper_of(n.text)
                 if h.kind != "" {
@@ -502,16 +502,23 @@ fn helper_uses(units: [load.Unit]) -> [Str] {
         decreases len(units) - u
     {
         let nodes = units[u].p.nodes
-        let live = subtrees(units[u].p, units[u].p.decls)
+        var live = array(0, false)
         var k = 0
         while k < len(nodes)
             invariant 0 <= k && k <= len(nodes)
             decreases len(nodes) - k
         {
+            if nodes[k].kind != "call" || len(nodes[k].text) < 6 || nodes[k].text[0] != '_' || nodes[k].text[1] != '_' {
+                k = k + 1
+                continue
+            }
             let n = nodes[k]
-            if n.kind == "call" && k < len(live) && live[k] {
-                let h = helper_of(n.text)
-                if h.kind != "" && h.kind != "eq" && h.kind != "ne" && index_of(out, n.text) < 0 {
+            let h = helper_of(n.text)
+            if h.kind != "" && h.kind != "eq" && h.kind != "ne" {
+                if len(live) == 0 {
+                    live = subtrees(units[u].p, units[u].p.decls)
+                }
+                if k < len(live) && live[k] && index_of(out, n.text) < 0 {
                     out = push(out, n.text)
                 }
             }

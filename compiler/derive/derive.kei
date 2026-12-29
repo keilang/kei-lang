@@ -47,10 +47,23 @@ import "github.com/keilang/kei-lang/compiler/doc"
 import "github.com/keilang/kei-lang/compiler/lex"
 import "github.com/keilang/kei-lang/compiler/parse"
 
+// Whether p has any struct or enum declaring a constraint (most files have none).
+fn has_constrained(p: parse.P) -> Bool {
+    for k in p.decls {
+        if 0 <= k && k < len(p.nodes) && p.nodes[k].aux != "" && (p.nodes[k].kind == "struct" || p.nodes[k].kind == "enum") {
+            return true
+        }
+    }
+    return false
+}
+
 // p, whose source is src, with the functions of its types that declare `Json`,
 // or with `failed` and an error: two names are the same in JSON, or a `where`
 // cannot be checked.
 pub fn with_json(p: parse.P, src: Str) -> parse.P {
+    if !has_constrained(p) {
+        return p
+    }
     var out = p
     let head = imports(p)
     let ls = lines_of(src)
@@ -78,6 +91,9 @@ pub fn with_json(p: parse.P, src: Str) -> parse.P {
 // p, whose source is src, with the functions of its types that name functions
 // of the package in their declaration (roadmap L26, ADR 0193).
 pub fn with_named(p: parse.P, src: Str) -> parse.P {
+    if !has_constrained(p) {
+        return p
+    }
     var out = p
     let head = imports(p)
     let ls = lines_of(src)

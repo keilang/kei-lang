@@ -55,6 +55,7 @@ struct Prog {
     variant_at: index.Index,
     fn_at: index.Index,
     last_at: index.Index,
+    const_at: index.Index,
 }
 
 // One scope: names with their types and whether they can be assigned.
@@ -318,13 +319,14 @@ fn program_of(units: [load.Unit]) -> Prog {
         structs: array(0, empty_struct()),
         enums: array(0, empty_enum()),
         fns: array(0, empty_fn()),
-        type_at: index.new(), struct_at: index.new(), enum_at: index.new(), variant_at: index.new(), fn_at: index.new(), last_at: index.new() }
+        type_at: index.new(), struct_at: index.new(), enum_at: index.new(), variant_at: index.new(), fn_at: index.new(), last_at: index.new(), const_at: index.new() }
     var type_ats = index.new()
     var struct_ats = index.new()
     var enum_ats = index.new()
     var variant_ats = index.new()
     var fn_ats = index.new()
     var last_ats = index.new()
+    var const_ats = index.new()
     var ui = 0
     while ui < len(units)
         invariant 0 <= ui && ui <= len(units)
@@ -352,6 +354,9 @@ fn program_of(units: [load.Unit]) -> Prog {
                 }
                 g.enums = push(g.enums, e)
             } else if n.kind == "fn" {
+                if parse.is_const(n) && index.get(fn_ats, n.text) < 0 {
+                    index.add(&const_ats, n.text, len(g.fns))
+                }
                 index.add(&fn_ats, n.text, len(g.fns))
                 index.set(&last_ats, n.text, len(g.fns))
                 g.fns = push(g.fns, fn_of(p, ui, k))
@@ -366,6 +371,7 @@ fn program_of(units: [load.Unit]) -> Prog {
     g.variant_at = variant_ats
     g.fn_at = fn_ats
     g.last_at = last_ats
+    g.const_at = const_ats
     return g
 }
 
@@ -609,11 +615,17 @@ pub fn is_cap(t: Str) -> Bool {
 // they cannot be stored, returned or bound to variables.
 
 pub fn is_chan(t: Str) -> Bool {
-    return mono.has_args(t) && mono.head(t) == "Chan"
+    return applies(t, "Chan<")
+}
+
+// Whether t is `P<...>`, for start = `P<`. Every type is asked about, and most
+// end differently.
+fn applies(t: Str, start: Str) -> Bool {
+    return len(t) > len(start) && t[len(t) - 1] == '>' && starts_with(t, start)
 }
 
 pub fn is_chan_end(t: Str) -> Bool {
-    return mono.has_args(t) && (mono.head(t) == "Send" || mono.head(t) == "Recv")
+    return applies(t, "Send<") || applies(t, "Recv<")
 }
 
 // The element type of `Chan<T>`, `Send<T>` or `Recv<T>`, or "".
@@ -638,7 +650,7 @@ fn chan_elem(t: Str) -> Str {
 // erases the type after checking.
 
 pub fn is_secret(t: Str) -> Bool {
-    return mono.has_args(t) && mono.head(t) == "Secret"
+    return applies(t, "Secret<")
 }
 
 fn secret_inner(t: Str) -> Str {
@@ -656,7 +668,14 @@ fn declassify_hint() -> Str {
 // A capability narrower than `Io`: one of the seven (ADR 0029) or a set of
 // them, which the loader spells "Fs+Net+Clock" (ADR 0057).
 pub fn narrow_cap(t: Str) -> Bool {
-    return len(cap_flags(t)) == 7
+    if len(t) == 0 || t[0] < 'C' || t[0] > 'R' {
+        return false
+    }
+    // most types are none of them: no flags are made to find that out
+    if t == "Fs" || t == "Net" || t == "Clock" || t == "Rand" || t == "Env" || t == "Proc" || t == "Console" {
+        return true
+    }
+    return find(t, '+') >= 0 && len(cap_flags(t)) == 7
 }
 
 // The members of a narrow capability as flags in the order of
@@ -818,7 +837,7 @@ fn base_f(g: Prog, t: Str, fuel: Int) -> Str
     requires fuel >= 0
     decreases fuel
 {
-    if fuel == 0 {
+    if fuel == 0 || t == "Int" || t == "Str" || t == "Bool" || t == "F64" || t == "()" || t == "" {
         return t
     }
     if is_array(t) {
@@ -855,6 +874,9 @@ fn base(g: Prog, t: Str) -> Str {
 }
 
 fn compatible(c: Ck, want: Str, got: Str) -> Bool {
+    if want == got {
+        return true
+    }
     // a capability can be passed for one it holds: `Io` for any, a set for
     // any of its subsets (ADR 0029, 0057)
     if narrow_cap(want) && (got == "Io" || narrow_cap(got)) {
@@ -894,7 +916,7 @@ fn starts_with(s: Str, prefix: Str) -> Bool {
 // the result of a function that returns nothing is "()" (roadmap L29).
 
 fn is_fn_type(t: Str) -> Bool {
-    return mono.has_args(t) && mono.head(t) == "fn"
+    return applies(t, "fn<")
 }
 
 fn fn_params(t: Str) -> [Str] {
@@ -943,7 +965,7 @@ fn show_type(t: Str) -> Str {
 
 // Whether the parameter type t of a function type is `inout`.
 fn by_ref(t: Str) -> Bool {
-    return mono.has_args(t) && mono.head(t) == "inout"
+    return applies(t, "inout<")
 }
 
 // The type of the values of a parameter of a function type: `B` for `inout B`.
@@ -1353,7 +1375,10 @@ fn lookup(c: Ck, n: Str) -> Var {
 fn constant(c: Ck, n: Str) -> Int
     ensures -1 <= result && result < len(c.prog.fns)
 {
-    let f = fn_value(c, n)
+    if len(c.prog.const_at.heads) == 0 {
+        return -1
+    }
+    let f = place(c.prog.const_at, if is_global(c.pkg, n) { n } else { c.pkg + "." + n }, len(c.prog.fns))
     return if f >= 0 && is_const(c.prog, f) { f } else { -1 }
 }
 
@@ -1615,17 +1640,14 @@ fn circular_contract(g: Prog, adj: [Adj], s: Int) -> Bool {
 
 fn check_type_names(inout c: Ck) {
     let g = c.prog
-    var seen = array(0, "")
     var i = 0
     while i < len(g.types)
         invariant 0 <= i && i <= len(g.types)
         decreases len(g.types) - i
     {
         let t = g.types[i]
-        let dup = contains(seen, t.name)
-        if !dup {
-            seen = push(seen, t.name)
-        }
+        let first = find_type(g, t.name)
+        let dup = first >= 0 && first != i
         if dup || reserved_type(t.name) {
             c.cur = t.unit
             err(&c, "K0205", t.node, type_name_msg(dup, t.name))
@@ -1638,10 +1660,8 @@ fn check_type_names(inout c: Ck) {
         decreases len(g.structs) - i
     {
         let s = g.structs[i]
-        let dup = contains(seen, s.name)
-        if !dup {
-            seen = push(seen, s.name)
-        }
+        let first = find_struct(g, s.name)
+        let dup = find_type(g, s.name) >= 0 || (first >= 0 && first != i)
         if dup || reserved_type(s.name) {
             c.cur = s.unit
             err(&c, "K0205", s.node, type_name_msg(dup, s.name))
@@ -1654,10 +1674,8 @@ fn check_type_names(inout c: Ck) {
         decreases len(g.enums) - i
     {
         let e = g.enums[i]
-        let dup = contains(seen, e.name)
-        if !dup {
-            seen = push(seen, e.name)
-        }
+        let first = find_enum(g, e.name)
+        let dup = find_type(g, e.name) >= 0 || find_struct(g, e.name) >= 0 || (first >= 0 && first != i)
         if dup || reserved_type(e.name) {
             c.cur = e.unit
             err(&c, "K0205", e.node, type_name_msg(dup, e.name))
@@ -1944,7 +1962,7 @@ fn self_pred(inout c: Ck, t: Str, pred: Int) {
 
 fn check_enums(inout c: Ck) {
     let g = c.prog
-    var seen = array(0, "")
+    var seen = index.new()
     var i = 0
     while i < len(g.enums)
         invariant 0 <= i && i <= len(g.enums)
@@ -1963,9 +1981,9 @@ fn check_enums(inout c: Ck) {
             decreases len(e.variants) - j
         {
             let v = e.variants[j]
-            let dup = contains(seen, v.name)
+            let dup = index.get(seen, v.name) >= 0
             if !dup {
-                seen = push(seen, v.name)
+                index.add(&seen, v.name, 1)
             }
             if dup || find_fn(g, v.name) >= 0 || builtin_fn(v.name) {
                 err(&c, "K0205", e.node, "variant name " + q(v.name) + " is already used (variant names are global)")
@@ -2236,17 +2254,14 @@ fn check_recursive_types(inout c: Ck) {
 
 fn check_fn_names(inout c: Ck) {
     let g = c.prog
-    var seen = array(0, "")
     var i = 0
     while i < len(g.fns)
         invariant 0 <= i && i <= len(g.fns)
         decreases len(g.fns) - i
     {
         let f = g.fns[i]
-        let dup = contains(seen, f.name)
-        if !dup {
-            seen = push(seen, f.name)
-        }
+        let first = find_fn(g, f.name)
+        let dup = first >= 0 && first != i
         if builtin_fn(f.name) {
             c.cur = f.unit
             errh(&c, "K0205", f.node, q(f.name) + " is the name of a built-in function",

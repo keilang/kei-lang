@@ -3,9 +3,9 @@
 // usually code that was meant to be used and is not (a `Balance` type the
 // struct does not use), so `kei check` and `kei verify` warn about it.
 
+import "github.com/keilang/kei-lang/compiler/index"
 import "github.com/keilang/kei-lang/compiler/load"
 import "github.com/keilang/kei-lang/compiler/parse"
-import "std/strmap"
 
 // A declaration that may be unused: its unit, node and name.
 struct Private { u: Int, k: Int, name: Str, what: Str }
@@ -17,31 +17,32 @@ struct Private { u: Int, k: Int, name: Str, what: Str }
 // none.
 pub fn unused_decls(path: Str, units: [load.Unit]) -> [load.Diag] {
     var cands = array(0, Private { u: 0, k: 0, name: "", what: "" })
+    var used = index.new()
     var u = 0
     while u < len(units)
         invariant 0 <= u
         decreases len(units) - u
     {
         let p = units[u].p
-        var k = 0
-        while k < len(p.nodes)
-            invariant 0 <= k
-            decreases len(p.nodes) - k
-        {
-            let n = p.nodes[k]
+        for k in p.decls {
+            let n = parse.node(p, k)
             let what = candidate(n)
             if what != "" {
                 cands = push(cands, Private { u: u, k: k, name: n.text, what: what })
+                index.add(&used, n.text, 0)
+                if n.kind == "enum" {
+                    for v in n.kids {
+                        index.add(&used, parse.node(p, v).text, 0)
+                    }
+                }
             }
-            k = k + 1
         }
         u = u + 1
     }
     if len(cands) == 0 || (ends_with(path, ".kei") && !has_main(units)) {
         return []
     }
-    let used = used_names(units)
-    let known = set_of(used)
+    mark_used(units, &used)
     var out = array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" })
     out = []
     var i = 0
@@ -50,7 +51,7 @@ pub fn unused_decls(path: Str, units: [load.Unit]) -> [load.Diag] {
         decreases len(cands) - i
     {
         let c = cands[i]
-        if !strmap.set_has(known, c.name) && !enum_used(units, c, used) && 0 <= c.u && c.u < len(units) {
+        if index.get(used, c.name) != 1 && !enum_used(units, c, used) && 0 <= c.u && c.u < len(units) {
             let n = parse.node(units[c.u].p, c.k)
             out = push(out, load.Diag { code: "K0242", file: units[c.u].file, line: n.line, col: n.col,
                 msg: c.what + " `" + c.name + "` is never used",
@@ -109,54 +110,41 @@ fn candidate(n: parse.Node) -> Str {
     return if n.kind == "fn" { "" } else { "type" }
 }
 
-// The names that nodes refer to, each once: calls, values, types, struct
-// literals, variants and patterns. A declaration's own name is not a
-// reference.
-fn used_names(units: [load.Unit]) -> [Str] {
-    var out = array(0, "")
-    var seen = strmap.new_set()
-    var u = 0
-    while u < len(units)
-        invariant 0 <= u
-        decreases len(units) - u
+// Marks in `want` (0 -> 1) the candidate names that nodes refer to.
+// Main-package units come last in `units`, so scanning backwards usually
+// finds every name there and skips imported packages.
+fn mark_used(units: [load.Unit], inout want: index.Index) {
+    var left = len(want.names)
+    var u = len(units)
+    while u > 0 && left > 0
+        invariant 0 <= u && u <= len(units) && 0 <= left
+        decreases u
     {
+        u = u - 1
         let p = units[u].p
         let decls = variant_decls(p)
-        var variants = array(0, "")
+        var named = index.new()
         for d in decls {
-            variants = push(variants, parse.node(p, d).text)
+            index.add(&named, parse.node(p, d).text, 1)
         }
-        let named = set_of(variants)
         var k = 0
-        while k < len(p.nodes)
-            invariant 0 <= k
+        while k < len(p.nodes) && left > 0
+            invariant 0 <= k && 0 <= left
             decreases len(p.nodes) - k
         {
-            // `Red` in `Some(Red)` is not told from a name for the field here
-            let maybe = p.nodes[k].kind == "bind" && strmap.set_has(named, p.nodes[k].text)
-            if (maybe || is_reference(p.nodes[k].kind)) && !(p.nodes[k].kind == "variant" && has_int(decls, k)) && !strmap.set_has(seen, p.nodes[k].text) {
-                let new = strmap.set_add(&seen, p.nodes[k].text)
-                out = push(out, p.nodes[k].text)
+            let t = p.nodes[k].text
+            if t != "" && index.get(want, t) == 0 {
+                let kind = p.nodes[k].kind
+                // `Red` in `Some(Red)` is not told from a name for the field here
+                let maybe = kind == "bind" && index.get(named, t) >= 0
+                if (maybe || is_reference(kind)) && !(kind == "variant" && has_int(decls, k)) {
+                    index.set(&want, t, 1)
+                    left = left - 1
+                }
             }
             k = k + 1
         }
-        u = u + 1
     }
-    return out
-}
-
-fn set_of(xs: [Str]) -> strmap.Set
-{
-    var out = strmap.new_set()
-    var i = 0
-    while i < len(xs)
-        invariant 0 <= i
-        decreases len(xs) - i
-    {
-        let new = strmap.set_add(&out, xs[i])
-        i = i + 1
-    }
-    return out
 }
 
 fn is_reference(kind: Str) -> Bool {
@@ -167,12 +155,8 @@ fn is_reference(kind: Str) -> Bool {
 // The nodes that declare a variant: the children of each `enum` node.
 fn variant_decls(p: parse.P) -> [Int] {
     var out = array(0, 0)
-    var k = 0
-    while k < len(p.nodes)
-        invariant 0 <= k
-        decreases len(p.nodes) - k
-    {
-        let n = p.nodes[k]
+    for k in p.decls {
+        let n = parse.node(p, k)
         if n.kind == "enum" {
             var i = 0
             while i < len(n.kids)
@@ -183,13 +167,12 @@ fn variant_decls(p: parse.P) -> [Int] {
                 i = i + 1
             }
         }
-        k = k + 1
     }
     return out
 }
 
 // Whether c is an enum one of whose variants is used.
-fn enum_used(units: [load.Unit], c: Private, used: [Str]) -> Bool {
+fn enum_used(units: [load.Unit], c: Private, used: index.Index) -> Bool {
     if c.u < 0 || c.u >= len(units) {
         return false
     }
@@ -203,7 +186,7 @@ fn enum_used(units: [load.Unit], c: Private, used: [Str]) -> Bool {
         invariant 0 <= i
         decreases len(n.kids) - i
     {
-        if has(used, parse.node(p, n.kids[i]).text) {
+        if index.get(used, parse.node(p, n.kids[i]).text) == 1 {
             return true
         }
         i = i + 1
