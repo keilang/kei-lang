@@ -143,87 +143,19 @@ fn walk
   loop invariant preserved 65:29
   loop measure (decreases) strictly decreases 66:38
 fn main
-  `args` satisfies its type 98:5
-  `args` satisfies its type 98:5
-  `args` satisfies its type 98:5
-  `args` satisfies its type 98:5
-  `args` satisfies its type 98:5
-  `args` satisfies its type 98:5
-  `args` satisfies its type 98:5
-  `args` satisfies its type 98:5
   precondition of `std/os.exit` 103:17
-  argument `o` of `std/core.unwrap_or<Depth>` satisfies its type 105:37
-  argument `o` of `std/core.unwrap_or<Depth>` satisfies its type 105:37
   argument `d` of `std/core.unwrap_or<Depth>` satisfies its type 105:37
   argument `d` of `std/core.unwrap_or<Depth>` satisfies its type 105:37
   precondition of `walk` 105:21
 fn Args$json
   array length is non-negative 19:1
-  argument `x` of `std/json.with_option<Depth>` satisfies its type 19:1
-  argument `x` of `std/json.with_option<Depth>` satisfies its type 19:1
 fn Args$of_json
-  `$f_depth` satisfies its type 19:1
-  `$f_depth` satisfies its type 19:1
-  field `depth` satisfies its type 19:1
-  field `depth` satisfies its type 19:1
-  argument of `std/core.Ok<Args,std/json.Error>` satisfies its type 19:1
-  argument of `std/core.Ok<Args,std/json.Error>` satisfies its type 19:1
-  argument of `std/core.Ok<Args,std/json.Error>` satisfies its type 19:1
-  argument of `std/core.Ok<Args,std/json.Error>` satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
-  return value satisfies its type 19:1
 fn Args$schema
   array length is non-negative 19:1
 == examples/hello.kei
 fn main
 == examples/ledger.kei
 fn apply
-  `b` satisfies its type 22:5
-  `b` satisfies its type 22:5
-  `b` satisfies its type 22:5
   integer overflow 26:43
   integer overflow 26:71
   field `balance` satisfies its type 26:49
@@ -231,9 +163,6 @@ fn apply
   integer overflow 29:55
   field `balance` satisfies its type 29:33
   field `balance` satisfies its type 29:33
-  return value satisfies its type 33:5
-  return value satisfies its type 33:5
-  return value satisfies its type 33:5
   postcondition 15:23
   postcondition 16:13
 fn total
@@ -251,42 +180,12 @@ fn total
 fn main
   field `balance` satisfies its type 54:39
   field `balance` satisfies its type 54:39
-  `a` satisfies its type 54:5
-  `a` satisfies its type 54:5
-  `a` satisfies its type 54:5
   argument of `Deposit` satisfies its type 55:30
   argument of `Deposit` satisfies its type 55:30
-  argument `a` of `apply` satisfies its type 55:13
-  argument `a` of `apply` satisfies its type 55:13
-  argument `a` of `apply` satisfies its type 55:13
-  argument `t` of `apply` satisfies its type 55:13
-  argument `t` of `apply` satisfies its type 55:13
-  argument `t` of `apply` satisfies its type 55:13
-  argument `t` of `apply` satisfies its type 55:13
-  `b` satisfies its type 55:5
-  `b` satisfies its type 55:5
-  `b` satisfies its type 55:5
   argument of `Withdraw` satisfies its type 57:37
   argument of `Withdraw` satisfies its type 57:37
-  argument `a` of `apply` satisfies its type 57:19
-  argument `a` of `apply` satisfies its type 57:19
-  argument `a` of `apply` satisfies its type 57:19
-  argument `t` of `apply` satisfies its type 57:19
-  argument `t` of `apply` satisfies its type 57:19
-  argument `t` of `apply` satisfies its type 57:19
-  argument `t` of `apply` satisfies its type 57:19
   argument of `Deposit` satisfies its type 57:52
   argument of `Deposit` satisfies its type 57:52
-  argument `a` of `apply` satisfies its type 57:13
-  argument `a` of `apply` satisfies its type 57:13
-  argument `a` of `apply` satisfies its type 57:13
-  argument `t` of `apply` satisfies its type 57:13
-  argument `t` of `apply` satisfies its type 57:13
-  argument `t` of `apply` satisfies its type 57:13
-  argument `t` of `apply` satisfies its type 57:13
-  `c` satisfies its type 57:5
-  `c` satisfies its type 57:5
-  `c` satisfies its type 57:5
   argument `xs` of `total` satisfies its type 59:17
   argument `xs` of `total` satisfies its type 59:17
   argument `xs` of `total` satisfies its type 59:17
@@ -435,29 +334,17 @@ fn example.com/shop/money.zero
   return value satisfies its type (part 2 of its `where`) 8:5
 fn example.com/shop/money.add
   integer overflow 15:14
-  return value satisfies its type 16:9
-  return value satisfies its type 16:9
-  return value satisfies its type 16:9
   postcondition 13:13
   integer overflow 18:36
   argument of `std/core.Some<example.com/shop/money.Money>` satisfies its type (part 1 of its `where`) 18:17
   argument of `std/core.Some<example.com/shop/money.Money>` satisfies its type (part 2 of its `where`) 18:17
-  return value satisfies its type 18:5
-  return value satisfies its type 18:5
-  return value satisfies its type 18:5
   postcondition 13:13
 fn example.com/shop/money.times
   integer overflow 26:14
-  return value satisfies its type 27:9
-  return value satisfies its type 27:9
-  return value satisfies its type 27:9
   postcondition 24:13
   integer overflow 29:36
   argument of `std/core.Some<example.com/shop/money.Money>` satisfies its type (part 1 of its `where`) 29:17
   argument of `std/core.Some<example.com/shop/money.Money>` satisfies its type (part 2 of its `where`) 29:17
-  return value satisfies its type 29:5
-  return value satisfies its type 29:5
-  return value satisfies its type 29:5
   postcondition 24:13
 fn example.com/shop/order.MOST_LINES
 fn example.com/shop/order.MOST_PIECES
@@ -485,94 +372,31 @@ fn example.com/shop/order.open
   postcondition 53:79
   postcondition 53:105
 fn example.com/shop/order.add
-  return value satisfies its type 74:9
-  return value satisfies its type 74:9
-  return value satisfies its type 74:9
-  return value satisfies its type 74:9
-  return value satisfies its type 74:9
-  return value satisfies its type 74:9
-  return value satisfies its type 74:9
-  return value satisfies its type 74:9
-  return value satisfies its type 74:9
   postcondition 59:19
   postcondition 59:46
   specification reads within bounds 60:13
   postcondition 60:13
   postcondition 65:13
-  return value satisfies its type 77:9
-  return value satisfies its type 77:9
-  return value satisfies its type 77:9
-  return value satisfies its type 77:9
-  return value satisfies its type 77:9
-  return value satisfies its type 77:9
-  return value satisfies its type 77:9
-  return value satisfies its type 77:9
-  return value satisfies its type 77:9
   postcondition 59:19
   postcondition 59:46
   specification reads within bounds 60:13
   postcondition 60:13
   postcondition 65:13
   precondition of `example.com/shop/money.times` 79:23
-  return value satisfies its type 79:84
-  return value satisfies its type 79:84
-  return value satisfies its type 79:84
-  return value satisfies its type 79:84
-  return value satisfies its type 79:84
-  return value satisfies its type 79:84
-  return value satisfies its type 79:84
-  return value satisfies its type 79:84
-  return value satisfies its type 79:84
   postcondition 59:19
   postcondition 59:46
   specification reads within bounds 60:13
   postcondition 60:13
   postcondition 65:13
-  return value satisfies its type 80:73
-  return value satisfies its type 80:73
-  return value satisfies its type 80:73
-  return value satisfies its type 80:73
-  return value satisfies its type 80:73
-  return value satisfies its type 80:73
-  return value satisfies its type 80:73
-  return value satisfies its type 80:73
-  return value satisfies its type 80:73
   postcondition 59:19
   postcondition 59:46
   specification reads within bounds 60:13
   postcondition 60:13
   postcondition 65:13
-  field `lines` satisfies its type 81:5
-  field `lines` satisfies its type 81:5
-  field `lines` satisfies its type 81:5
-  field `lines` satisfies its type 81:5
-  field `lines` satisfies its type 81:5
-  field `lines` satisfies its type 81:5
-  field `lines` satisfies its type 81:5
   argument `xs` of `std/arrays.sum_push<example.com/shop/order.Line>@cost` satisfies its type 83:5
   argument `xs` of `std/arrays.sum_push<example.com/shop/order.Line>@cost` satisfies its type 83:5
   argument `xs` of `std/arrays.sum_push<example.com/shop/order.Line>@cost` satisfies its type 83:5
   argument `xs` of `std/arrays.sum_push<example.com/shop/order.Line>@cost` satisfies its type 83:5
-  argument of `example.com/shop/order.Added` satisfies its type 84:45
-  argument of `example.com/shop/order.Added` satisfies its type 84:45
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 84:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 84:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 84:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 84:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 84:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 84:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 84:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 84:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 84:15
-  return value satisfies its type 84:5
-  return value satisfies its type 84:5
-  return value satisfies its type 84:5
-  return value satisfies its type 84:5
-  return value satisfies its type 84:5
-  return value satisfies its type 84:5
-  return value satisfies its type 84:5
-  return value satisfies its type 84:5
-  return value satisfies its type 84:5
   `o` satisfies its type at the end (part 1 of its `where`) 84:5
   `o` satisfies its type at the end (part 2 of its `where`) 84:5
   `o` satisfies its type at the end (part 3 of its `where`) 84:5
@@ -583,48 +407,12 @@ fn example.com/shop/order.add
   postcondition 60:13
   postcondition 65:13
 fn example.com/shop/order.place
-  return value satisfies its type 97:9
-  return value satisfies its type 97:9
-  return value satisfies its type 97:9
-  return value satisfies its type 97:9
-  return value satisfies its type 97:9
-  return value satisfies its type 97:9
-  return value satisfies its type 97:9
-  return value satisfies its type 97:9
-  return value satisfies its type 97:9
   postcondition 88:19
   postcondition 88:45
   postcondition 89:13
-  return value satisfies its type 100:9
-  return value satisfies its type 100:9
-  return value satisfies its type 100:9
-  return value satisfies its type 100:9
-  return value satisfies its type 100:9
-  return value satisfies its type 100:9
-  return value satisfies its type 100:9
-  return value satisfies its type 100:9
-  return value satisfies its type 100:9
   postcondition 88:19
   postcondition 88:45
   postcondition 89:13
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 103:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 103:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 103:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 103:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 103:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 103:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 103:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 103:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 103:15
-  return value satisfies its type 103:5
-  return value satisfies its type 103:5
-  return value satisfies its type 103:5
-  return value satisfies its type 103:5
-  return value satisfies its type 103:5
-  return value satisfies its type 103:5
-  return value satisfies its type 103:5
-  return value satisfies its type 103:5
-  return value satisfies its type 103:5
   `o` satisfies its type at the end (part 1 of its `where`) 103:5
   `o` satisfies its type at the end (part 2 of its `where`) 103:5
   `o` satisfies its type at the end (part 3 of its `where`) 103:5
@@ -634,36 +422,9 @@ fn example.com/shop/order.place
   specification reads within bounds 89:13
   postcondition 89:13
 fn example.com/shop/order.cancel
-  return value satisfies its type 115:9
-  return value satisfies its type 115:9
-  return value satisfies its type 115:9
-  return value satisfies its type 115:9
-  return value satisfies its type 115:9
-  return value satisfies its type 115:9
-  return value satisfies its type 115:9
-  return value satisfies its type 115:9
-  return value satisfies its type 115:9
   postcondition 107:19
   postcondition 107:45
   postcondition 108:13
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 118:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 118:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 118:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 118:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 118:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 118:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 118:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 118:15
-  argument of `std/core.Ok<example.com/shop/order.Event,example.com/shop/order.Refusal>` satisfies its type 118:15
-  return value satisfies its type 118:5
-  return value satisfies its type 118:5
-  return value satisfies its type 118:5
-  return value satisfies its type 118:5
-  return value satisfies its type 118:5
-  return value satisfies its type 118:5
-  return value satisfies its type 118:5
-  return value satisfies its type 118:5
-  return value satisfies its type 118:5
   `o` satisfies its type at the end (part 1 of its `where`) 118:5
   `o` satisfies its type at the end (part 2 of its `where`) 118:5
   `o` satisfies its type at the end (part 3 of its `where`) 118:5
@@ -679,20 +440,6 @@ fn example.com/shop/order.restore
   specification reads within bounds 131:38
   loop measure (decreases) is non-negative 129:5
   array index in bounds 129:5
-  return value satisfies its type 134:13
-  return value satisfies its type 134:13
-  return value satisfies its type 134:13
-  return value satisfies its type 134:13
-  return value satisfies its type 134:13
-  return value satisfies its type 134:13
-  return value satisfies its type 134:13
-  return value satisfies its type 134:13
-  return value satisfies its type 134:13
-  return value satisfies its type 134:13
-  return value satisfies its type 134:13
-  return value satisfies its type 134:13
-  return value satisfies its type 134:13
-  return value satisfies its type 134:13
   specification reads within bounds 123:13
   postcondition 123:13
   integer overflow 129:5
@@ -700,74 +447,18 @@ fn example.com/shop/order.restore
   loop invariant preserved 130:31
   loop invariant preserved 131:38
   loop measure (decreases) strictly decreases 129:5
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
   specification reads within bounds 123:13
   postcondition 123:13
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
-  return value satisfies its type 138:9
   specification reads within bounds 123:13
   postcondition 123:13
   argument of `std/core.Some<example.com/shop/order.Order>` satisfies its type (part 1 of its `where`) 141:17
   argument of `std/core.Some<example.com/shop/order.Order>` satisfies its type (part 2 of its `where`) 141:17
   argument of `std/core.Some<example.com/shop/order.Order>` satisfies its type (part 3 of its `where`) 141:17
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
   specification reads within bounds 123:13
   postcondition 123:13
   argument of `std/core.Some<example.com/shop/order.Order>` satisfies its type (part 1 of its `where`) 141:17
   argument of `std/core.Some<example.com/shop/order.Order>` satisfies its type (part 2 of its `where`) 141:17
   argument of `std/core.Some<example.com/shop/order.Order>` satisfies its type (part 3 of its `where`) 141:17
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
-  return value satisfies its type 141:5
   specification reads within bounds 123:13
   postcondition 123:13
 fn example.com/shop/order.the_life_of_an_order
@@ -781,185 +472,45 @@ fn example.com/shop/order.the_life_of_an_order
   assertion 154:17
   assertion 156:54
 fn example.com/shop/app.decide
-  return value satisfies its type 28:44
-  return value satisfies its type 28:44
-  return value satisfies its type 28:44
-  return value satisfies its type 28:44
-  return value satisfies its type 28:44
-  return value satisfies its type 28:44
-  return value satisfies its type 28:44
-  return value satisfies its type 28:44
-  return value satisfies its type 28:44
-  return value satisfies its type 28:44
-  return value satisfies its type 28:44
   specification reads within bounds 15:13
   postcondition 15:13
   postcondition 23:85
   postcondition 24:60
-  return value satisfies its type 29:36
-  return value satisfies its type 29:36
-  return value satisfies its type 29:36
-  return value satisfies its type 29:36
-  return value satisfies its type 29:36
-  return value satisfies its type 29:36
-  return value satisfies its type 29:36
-  return value satisfies its type 29:36
-  return value satisfies its type 29:36
-  return value satisfies its type 29:36
-  return value satisfies its type 29:36
   specification reads within bounds 15:13
   postcondition 15:13
   postcondition 23:85
   postcondition 24:60
-  return value satisfies its type 30:38
-  return value satisfies its type 30:38
-  return value satisfies its type 30:38
-  return value satisfies its type 30:38
-  return value satisfies its type 30:38
-  return value satisfies its type 30:38
-  return value satisfies its type 30:38
-  return value satisfies its type 30:38
-  return value satisfies its type 30:38
-  return value satisfies its type 30:38
-  return value satisfies its type 30:38
   specification reads within bounds 15:13
   postcondition 15:13
   postcondition 23:85
   postcondition 24:60
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
   specification reads within bounds 15:13
   postcondition 15:13
   postcondition 23:85
   postcondition 24:60
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
   specification reads within bounds 15:13
   postcondition 15:13
   postcondition 23:85
   postcondition 24:60
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
-  return value satisfies its type 32:5
   specification reads within bounds 15:13
   postcondition 15:13
   postcondition 23:85
   postcondition 24:60
 fn example.com/shop/app.handle<Str,example.com/shop/store.Failure>@load,lambda_46_74
   precondition of `std/core.map_err<std/core.Option<example.com/shop/order.Order>,example.com/shop/store.Failure,example.com/shop/app.Failure<example.com/shop/store.Failure>>@lambda_40_52` 40:17
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
 fn lambda_40_52
 fn example.com/shop/app.handle<example.com/shop/memory.Orders,example.com/shop/memory.Failure>@load,save
   precondition of `std/core.map_err<std/core.Option<example.com/shop/order.Order>,example.com/shop/memory.Failure,example.com/shop/app.Failure<example.com/shop/memory.Failure>>@lambda_40_52_2` 40:17
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 43:21
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 45:5
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
-  return value satisfies its type 40:58
 fn lambda_40_52_2
 fn example.com/shop/memory.load
   loop invariant on entry 14:5
   loop measure (decreases) is non-negative 14:5
   array index in bounds 14:5
-  argument of `std/core.Ok<std/core.Option<example.com/shop/order.Order>,example.com/shop/memory.Failure>` satisfies its type 16:23
-  argument of `std/core.Ok<std/core.Option<example.com/shop/order.Order>,example.com/shop/memory.Failure>` satisfies its type 16:23
-  return value satisfies its type 16:13
-  return value satisfies its type 16:13
   specification reads within bounds 12:13
   postcondition 12:13
   integer overflow 14:5
   loop invariant preserved 14:5
   loop measure (decreases) strictly decreases 14:5
-  argument of `std/core.Ok<std/core.Option<example.com/shop/order.Order>,example.com/shop/memory.Failure>` satisfies its type 19:15
-  argument of `std/core.Ok<std/core.Option<example.com/shop/order.Order>,example.com/shop/memory.Failure>` satisfies its type 19:15
-  return value satisfies its type 19:5
-  return value satisfies its type 19:5
   specification reads within bounds 12:13
   postcondition 12:13
 fn example.com/shop/memory.save
@@ -973,41 +524,10 @@ fn example.com/shop/memory.save
   loop invariant preserved 23:5
   loop invariant preserved 24:26
   loop measure (decreases) strictly decreases 23:5
-  field `all` satisfies its type 34:5
-  field `all` satisfies its type 34:5
-  field `all` satisfies its type 34:5
-  field `all` satisfies its type 34:5
-  field `all` satisfies its type 34:5
-  field `all` satisfies its type 34:5
 fn example.com/shop/store.load
-  argument of `std/core.Ok<std/core.Option<example.com/shop/order.Order>,example.com/shop/store.Failure>` satisfies its type 26:56
-  argument of `std/core.Ok<std/core.Option<example.com/shop/order.Order>,example.com/shop/store.Failure>` satisfies its type 26:56
-  return value satisfies its type 26:19
-  return value satisfies its type 26:19
-  return value satisfies its type 26:19
-  return value satisfies its type 26:19
-  return value satisfies its type 26:19
-  return value satisfies its type 26:19
   specification reads within bounds 22:13
   postcondition 22:13
-  argument `r` of `std/core.map_err<example.com/shop/store.OrderRow,std/json.Error,example.com/shop/store.Failure>@broken` satisfies its type 28:25
-  argument `r` of `std/core.map_err<example.com/shop/store.OrderRow,std/json.Error,example.com/shop/store.Failure>@broken` satisfies its type 28:25
-  argument `r` of `std/core.map_err<example.com/shop/store.OrderRow,std/json.Error,example.com/shop/store.Failure>@broken` satisfies its type 28:25
-  argument `r` of `std/core.map_err<example.com/shop/store.OrderRow,std/json.Error,example.com/shop/store.Failure>@broken` satisfies its type 28:25
-  argument `r` of `std/core.map_err<example.com/shop/store.OrderRow,std/json.Error,example.com/shop/store.Failure>@broken` satisfies its type 28:25
-  argument `r` of `std/core.map_err<example.com/shop/store.OrderRow,std/json.Error,example.com/shop/store.Failure>@broken` satisfies its type 28:25
-  argument `r` of `std/core.map_err<example.com/shop/store.OrderRow,std/json.Error,example.com/shop/store.Failure>@broken` satisfies its type 28:25
-  argument `r` of `std/core.map_err<example.com/shop/store.OrderRow,std/json.Error,example.com/shop/store.Failure>@broken` satisfies its type 28:25
-  argument `r` of `std/core.map_err<example.com/shop/store.OrderRow,std/json.Error,example.com/shop/store.Failure>@broken` satisfies its type 28:25
-  argument `r` of `std/core.map_err<example.com/shop/store.OrderRow,std/json.Error,example.com/shop/store.Failure>@broken` satisfies its type 28:25
-  argument `r` of `std/core.map_err<example.com/shop/store.OrderRow,std/json.Error,example.com/shop/store.Failure>@broken` satisfies its type 28:25
   precondition of `std/core.map_err<example.com/shop/store.OrderRow,std/json.Error,example.com/shop/store.Failure>@broken` 28:25
-  `row` satisfies its type 28:5
-  `row` satisfies its type 28:5
-  `row` satisfies its type 28:5
-  `row` satisfies its type 28:5
-  `row` satisfies its type 28:5
-  `row` satisfies its type 28:5
   array length is non-negative 29:31
   `lines` satisfies its type 29:5
   `lines` satisfies its type 29:5
@@ -1016,58 +536,18 @@ fn example.com/shop/store.load
   `lines` satisfies its type 29:5
   `lines` satisfies its type 29:5
   `lines` satisfies its type 29:5
-  `$in_30_5` satisfies its type 30:5
-  `$in_30_5` satisfies its type 30:5
-  `$in_30_5` satisfies its type 30:5
-  `$in_30_5` satisfies its type 30:5
-  `$in_30_5` satisfies its type 30:5
-  `$in_30_5` satisfies its type 30:5
   loop invariant on entry 30:5
   loop measure (decreases) is non-negative 30:5
   array index in bounds 30:5
-  `l` satisfies its type 30:5
-  `l` satisfies its type 30:5
-  `l` satisfies its type 30:5
-  `l` satisfies its type 30:5
-  `l` satisfies its type 30:5
   field `price` satisfies its type (part 1 of its `where`) 31:96
   field `price` satisfies its type (part 2 of its `where`) 31:96
-  field `pieces` satisfies its type 31:133
-  field `pieces` satisfies its type 31:133
-  `lines` satisfies its type 31:9
-  `lines` satisfies its type 31:9
-  `lines` satisfies its type 31:9
-  `lines` satisfies its type 31:9
-  `lines` satisfies its type 31:9
-  `lines` satisfies its type 31:9
-  `lines` satisfies its type 31:9
   integer overflow 30:5
   loop invariant preserved 30:5
   loop measure (decreases) strictly decreases 30:5
-  argument of `std/core.Ok<std/core.Option<example.com/shop/order.Order>,example.com/shop/store.Failure>` satisfies its type 35:15
-  argument of `std/core.Ok<std/core.Option<example.com/shop/order.Order>,example.com/shop/store.Failure>` satisfies its type 35:15
-  return value satisfies its type 35:5
-  return value satisfies its type 35:5
-  return value satisfies its type 35:5
-  return value satisfies its type 35:5
-  return value satisfies its type 35:5
-  return value satisfies its type 35:5
   specification reads within bounds 22:13
   postcondition 22:13
-  return value satisfies its type 34:95
-  return value satisfies its type 34:95
-  return value satisfies its type 34:95
-  return value satisfies its type 34:95
-  return value satisfies its type 34:95
-  return value satisfies its type 34:95
   specification reads within bounds 22:13
   postcondition 22:13
-  return value satisfies its type 28:64
-  return value satisfies its type 28:64
-  return value satisfies its type 28:64
-  return value satisfies its type 28:64
-  return value satisfies its type 28:64
-  return value satisfies its type 28:64
   specification reads within bounds 22:13
   postcondition 22:13
 fn example.com/shop/store.save
@@ -1083,123 +563,15 @@ fn example.com/shop/store.save
   array index in bounds 43:5
   field `yen` satisfies its type 44:75
   field `yen` satisfies its type 44:75
-  field `pieces` satisfies its type 44:90
-  field `pieces` satisfies its type 44:90
-  pushed element satisfies its type 44:27
-  pushed element satisfies its type 44:27
-  pushed element satisfies its type 44:27
-  pushed element satisfies its type 44:27
-  pushed element satisfies its type 44:27
-  `rows` satisfies its type 44:9
-  `rows` satisfies its type 44:9
-  `rows` satisfies its type 44:9
-  `rows` satisfies its type 44:9
-  `rows` satisfies its type 44:9
-  `rows` satisfies its type 44:9
   integer overflow 43:5
   loop invariant preserved 43:5
   loop measure (decreases) strictly decreases 43:5
-  field `lines` satisfies its type 47:49
-  field `lines` satisfies its type 47:49
-  field `lines` satisfies its type 47:49
-  field `lines` satisfies its type 47:49
-  field `lines` satisfies its type 47:49
-  field `lines` satisfies its type 47:49
-  `row` satisfies its type 47:5
-  `row` satisfies its type 47:5
-  `row` satisfies its type 47:5
-  `row` satisfies its type 47:5
-  `row` satisfies its type 47:5
-  `row` satisfies its type 47:5
-  argument `x` of `std/json.encode<example.com/shop/store.OrderRow>` satisfies its type 48:22
-  argument `x` of `std/json.encode<example.com/shop/store.OrderRow>` satisfies its type 48:22
-  argument `x` of `std/json.encode<example.com/shop/store.OrderRow>` satisfies its type 48:22
-  argument `x` of `std/json.encode<example.com/shop/store.OrderRow>` satisfies its type 48:22
-  argument `x` of `std/json.encode<example.com/shop/store.OrderRow>` satisfies its type 48:22
-  argument `x` of `std/json.encode<example.com/shop/store.OrderRow>` satisfies its type 48:22
 fn example.com/shop/store.path
 fn example.com/shop/store.disk
 fn example.com/shop/store.broken
 fn example.com/shop/store.LineRow$json
   array length is non-negative 12:1
-  argument `x` of `std/json.with_field<example.com/shop/store.Yen>` satisfies its type 12:1
-  argument `x` of `std/json.with_field<example.com/shop/store.Yen>` satisfies its type 12:1
-  argument `x` of `std/json.with_field<example.com/shop/order.Pieces>` satisfies its type 12:1
-  argument `x` of `std/json.with_field<example.com/shop/order.Pieces>` satisfies its type 12:1
 fn example.com/shop/store.LineRow$of_json
-  `$f_yen` satisfies its type 12:1
-  `$f_yen` satisfies its type 12:1
-  `$f_pieces` satisfies its type 12:1
-  `$f_pieces` satisfies its type 12:1
-  field `yen` satisfies its type 12:1
-  field `yen` satisfies its type 12:1
-  field `pieces` satisfies its type 12:1
-  field `pieces` satisfies its type 12:1
-  argument of `std/core.Ok<example.com/shop/store.LineRow,std/json.Error>` satisfies its type 12:1
-  argument of `std/core.Ok<example.com/shop/store.LineRow,std/json.Error>` satisfies its type 12:1
-  argument of `std/core.Ok<example.com/shop/store.LineRow,std/json.Error>` satisfies its type 12:1
-  argument of `std/core.Ok<example.com/shop/store.LineRow,std/json.Error>` satisfies its type 12:1
-  argument of `std/core.Ok<example.com/shop/store.LineRow,std/json.Error>` satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
-  return value satisfies its type 12:1
 fn example.com/shop/store.LineRow$schema
   array length is non-negative 12:1
 fn example.com/shop/store.StatusRow$json
@@ -1211,86 +583,7 @@ fn example.com/shop/store.StatusRow$schema
   array length is non-negative 14:1
 fn example.com/shop/store.OrderRow$json
   array length is non-negative 16:1
-  argument `x` of `std/json.with_field<[example.com/shop/store.LineRow]>` satisfies its type 16:1
-  argument `x` of `std/json.with_field<[example.com/shop/store.LineRow]>` satisfies its type 16:1
-  argument `x` of `std/json.with_field<[example.com/shop/store.LineRow]>` satisfies its type 16:1
-  argument `x` of `std/json.with_field<[example.com/shop/store.LineRow]>` satisfies its type 16:1
-  argument `x` of `std/json.with_field<[example.com/shop/store.LineRow]>` satisfies its type 16:1
-  argument `x` of `std/json.with_field<[example.com/shop/store.LineRow]>` satisfies its type 16:1
 fn example.com/shop/store.OrderRow$of_json
-  `$f_lines` satisfies its type 16:1
-  `$f_lines` satisfies its type 16:1
-  `$f_lines` satisfies its type 16:1
-  `$f_lines` satisfies its type 16:1
-  `$f_lines` satisfies its type 16:1
-  `$f_lines` satisfies its type 16:1
-  field `lines` satisfies its type 16:1
-  field `lines` satisfies its type 16:1
-  field `lines` satisfies its type 16:1
-  field `lines` satisfies its type 16:1
-  field `lines` satisfies its type 16:1
-  field `lines` satisfies its type 16:1
-  argument of `std/core.Ok<example.com/shop/store.OrderRow,std/json.Error>` satisfies its type 16:1
-  argument of `std/core.Ok<example.com/shop/store.OrderRow,std/json.Error>` satisfies its type 16:1
-  argument of `std/core.Ok<example.com/shop/store.OrderRow,std/json.Error>` satisfies its type 16:1
-  argument of `std/core.Ok<example.com/shop/store.OrderRow,std/json.Error>` satisfies its type 16:1
-  argument of `std/core.Ok<example.com/shop/store.OrderRow,std/json.Error>` satisfies its type 16:1
-  argument of `std/core.Ok<example.com/shop/store.OrderRow,std/json.Error>` satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
-  return value satisfies its type 16:1
 fn example.com/shop/store.OrderRow$schema
   array length is non-negative 16:1
 fn main
@@ -1321,112 +614,18 @@ fn demo
   loop invariant preserved 67:5
   loop measure (decreases) strictly decreases 67:5
 fn request_of
-  return value satisfies its type 77:9
-  return value satisfies its type 77:9
-  return value satisfies its type 77:9
-  return value satisfies its type 77:9
-  return value satisfies its type 77:9
-  return value satisfies its type 77:9
-  return value satisfies its type 77:9
   array index in bounds 79:48
-  return value satisfies its type 80:5
-  return value satisfies its type 80:5
-  return value satisfies its type 80:5
-  return value satisfies its type 80:5
-  return value satisfies its type 80:5
-  return value satisfies its type 80:5
-  return value satisfies its type 80:5
-  return value satisfies its type 80:60
-  return value satisfies its type 80:60
-  return value satisfies its type 80:60
-  return value satisfies its type 80:60
-  return value satisfies its type 80:60
-  return value satisfies its type 80:60
-  return value satisfies its type 80:60
-  return value satisfies its type 79:52
-  return value satisfies its type 79:52
-  return value satisfies its type 79:52
-  return value satisfies its type 79:52
-  return value satisfies its type 79:52
-  return value satisfies its type 79:52
-  return value satisfies its type 79:52
 fn command_of
   array index in bounds 84:30
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 85:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 85:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 85:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 85:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 85:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 85:21
-  return value satisfies its type 85:9
-  return value satisfies its type 85:9
-  return value satisfies its type 85:9
-  return value satisfies its type 85:9
-  return value satisfies its type 85:9
-  return value satisfies its type 85:9
   array index in bounds 87:30
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 88:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 88:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 88:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 88:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 88:21
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 88:21
-  return value satisfies its type 88:9
-  return value satisfies its type 88:9
-  return value satisfies its type 88:9
-  return value satisfies its type 88:9
-  return value satisfies its type 88:9
-  return value satisfies its type 88:9
   array index in bounds 90:30
-  return value satisfies its type 91:9
-  return value satisfies its type 91:9
-  return value satisfies its type 91:9
-  return value satisfies its type 91:9
-  return value satisfies its type 91:9
-  return value satisfies its type 91:9
   array index in bounds 93:30
   array index in bounds 94:26
   array index in bounds 95:29
-  return value satisfies its type 97:9
-  return value satisfies its type 97:9
-  return value satisfies its type 97:9
-  return value satisfies its type 97:9
-  return value satisfies its type 97:9
-  return value satisfies its type 97:9
   field `price` satisfies its type (part 1 of its `where`) 99:90
   field `price` satisfies its type (part 2 of its `where`) 99:90
   field `pieces` satisfies its type 99:124
   field `pieces` satisfies its type 99:124
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 99:17
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 99:17
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 99:17
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 99:17
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 99:17
-  argument of `std/core.Some<example.com/shop/app.Command>` satisfies its type 99:17
-  return value satisfies its type 99:5
-  return value satisfies its type 99:5
-  return value satisfies its type 99:5
-  return value satisfies its type 99:5
-  return value satisfies its type 99:5
-  return value satisfies its type 99:5
-  return value satisfies its type 95:33
-  return value satisfies its type 95:33
-  return value satisfies its type 95:33
-  return value satisfies its type 95:33
-  return value satisfies its type 95:33
-  return value satisfies its type 95:33
-  return value satisfies its type 94:30
-  return value satisfies its type 94:30
-  return value satisfies its type 94:30
-  return value satisfies its type 94:30
-  return value satisfies its type 94:30
-  return value satisfies its type 94:30
-  return value satisfies its type 93:34
-  return value satisfies its type 93:34
-  return value satisfies its type 93:34
-  return value satisfies its type 93:34
-  return value satisfies its type 93:34
-  return value satisfies its type 93:34
 fn number
 fn lambda_46_74
 == examples/strings.kei
@@ -1477,40 +676,9 @@ fn example.com/todo/api.new_app
 fn example.com/todo/api.member
 fn example.com/todo/api.todo_json
 fn example.com/todo/api.reply_json
-  argument `status` of `std/http.json` satisfies its type 46:20
-  argument `status` of `std/http.json` satisfies its type 46:20
-  return value satisfies its type 46:13
-  return value satisfies its type 46:13
-  return value satisfies its type 46:13
-  return value satisfies its type 46:13
-  return value satisfies its type 46:13
-  return value satisfies its type 46:13
-  return value satisfies its type 46:13
-  return value satisfies its type 46:13
-  return value satisfies its type 46:13
   argument `status` of `std/http.json` satisfies its type 49:20
   argument `status` of `std/http.json` satisfies its type 49:20
-  return value satisfies its type 49:13
-  return value satisfies its type 49:13
-  return value satisfies its type 49:13
-  return value satisfies its type 49:13
-  return value satisfies its type 49:13
-  return value satisfies its type 49:13
-  return value satisfies its type 49:13
-  return value satisfies its type 49:13
-  return value satisfies its type 49:13
 fn example.com/todo/api.error
-  argument `status` of `example.com/todo/api.reply_json` satisfies its type 55:12
-  argument `status` of `example.com/todo/api.reply_json` satisfies its type 55:12
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
-  return value satisfies its type 55:5
 fn example.com/todo/api.input_field
 fn example.com/todo/api.read_input
   loop invariant on entry 110:42
@@ -1546,204 +714,57 @@ fn example.com/todo/api.list
   loop measure (decreases) strictly decreases 173:42
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 178:12
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 178:12
-  return value satisfies its type 178:5
-  return value satisfies its type 178:5
-  return value satisfies its type 178:5
-  return value satisfies its type 178:5
-  return value satisfies its type 178:5
-  return value satisfies its type 178:5
-  return value satisfies its type 178:5
-  return value satisfies its type 178:5
-  return value satisfies its type 178:5
 fn example.com/todo/api.create
   argument `status` of `example.com/todo/api.error` satisfies its type 189:24
   argument `status` of `example.com/todo/api.error` satisfies its type 189:24
-  return value satisfies its type 189:17
-  return value satisfies its type 189:17
-  return value satisfies its type 189:17
-  return value satisfies its type 189:17
-  return value satisfies its type 189:17
-  return value satisfies its type 189:17
-  return value satisfies its type 189:17
-  return value satisfies its type 189:17
-  return value satisfies its type 189:17
   postcondition 183:30
   postcondition 183:60
   argument `status` of `example.com/todo/api.error` satisfies its type 192:24
   argument `status` of `example.com/todo/api.error` satisfies its type 192:24
-  return value satisfies its type 192:17
-  return value satisfies its type 192:17
-  return value satisfies its type 192:17
-  return value satisfies its type 192:17
-  return value satisfies its type 192:17
-  return value satisfies its type 192:17
-  return value satisfies its type 192:17
-  return value satisfies its type 192:17
-  return value satisfies its type 192:17
   postcondition 183:30
   postcondition 183:60
   integer overflow 196:39
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 197:32
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 197:32
-  argument `r` of `example.com/todo/api.with_header` satisfies its type 197:20
-  argument `r` of `example.com/todo/api.with_header` satisfies its type 197:20
-  argument `r` of `example.com/todo/api.with_header` satisfies its type 197:20
-  argument `r` of `example.com/todo/api.with_header` satisfies its type 197:20
-  argument `r` of `example.com/todo/api.with_header` satisfies its type 197:20
-  argument `r` of `example.com/todo/api.with_header` satisfies its type 197:20
-  argument `r` of `example.com/todo/api.with_header` satisfies its type 197:20
-  argument `r` of `example.com/todo/api.with_header` satisfies its type 197:20
-  argument `r` of `example.com/todo/api.with_header` satisfies its type 197:20
   argument `name` of `example.com/todo/api.with_header` satisfies its type 197:20
   argument `name` of `example.com/todo/api.with_header` satisfies its type 197:20
   argument `name` of `example.com/todo/api.with_header` satisfies its type 197:20
-  return value satisfies its type 197:13
-  return value satisfies its type 197:13
-  return value satisfies its type 197:13
-  return value satisfies its type 197:13
-  return value satisfies its type 197:13
-  return value satisfies its type 197:13
-  return value satisfies its type 197:13
-  return value satisfies its type 197:13
-  return value satisfies its type 197:13
   postcondition 183:30
   postcondition 183:60
   argument `status` of `example.com/todo/api.error` satisfies its type 200:20
   argument `status` of `example.com/todo/api.error` satisfies its type 200:20
-  return value satisfies its type 200:13
-  return value satisfies its type 200:13
-  return value satisfies its type 200:13
-  return value satisfies its type 200:13
-  return value satisfies its type 200:13
-  return value satisfies its type 200:13
-  return value satisfies its type 200:13
-  return value satisfies its type 200:13
-  return value satisfies its type 200:13
   postcondition 183:30
   postcondition 183:60
 fn example.com/todo/api.show
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 210:20
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 210:20
-  return value satisfies its type 210:13
-  return value satisfies its type 210:13
-  return value satisfies its type 210:13
-  return value satisfies its type 210:13
-  return value satisfies its type 210:13
-  return value satisfies its type 210:13
-  return value satisfies its type 210:13
-  return value satisfies its type 210:13
-  return value satisfies its type 210:13
   argument `status` of `example.com/todo/api.error` satisfies its type 213:20
   argument `status` of `example.com/todo/api.error` satisfies its type 213:20
-  return value satisfies its type 213:13
-  return value satisfies its type 213:13
-  return value satisfies its type 213:13
-  return value satisfies its type 213:13
-  return value satisfies its type 213:13
-  return value satisfies its type 213:13
-  return value satisfies its type 213:13
-  return value satisfies its type 213:13
-  return value satisfies its type 213:13
 fn example.com/todo/api.patched
 fn example.com/todo/api.store
   postcondition 232:25
 fn example.com/todo/api.update
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 250:28
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 250:28
-  return value satisfies its type 250:21
-  return value satisfies its type 250:21
-  return value satisfies its type 250:21
-  return value satisfies its type 250:21
-  return value satisfies its type 250:21
-  return value satisfies its type 250:21
-  return value satisfies its type 250:21
-  return value satisfies its type 250:21
-  return value satisfies its type 250:21
   postcondition 240:25
   argument `status` of `example.com/todo/api.error` satisfies its type 253:28
   argument `status` of `example.com/todo/api.error` satisfies its type 253:28
-  return value satisfies its type 253:21
-  return value satisfies its type 253:21
-  return value satisfies its type 253:21
-  return value satisfies its type 253:21
-  return value satisfies its type 253:21
-  return value satisfies its type 253:21
-  return value satisfies its type 253:21
-  return value satisfies its type 253:21
-  return value satisfies its type 253:21
   postcondition 240:25
   argument `status` of `example.com/todo/api.error` satisfies its type 258:20
   argument `status` of `example.com/todo/api.error` satisfies its type 258:20
-  return value satisfies its type 258:13
-  return value satisfies its type 258:13
-  return value satisfies its type 258:13
-  return value satisfies its type 258:13
-  return value satisfies its type 258:13
-  return value satisfies its type 258:13
-  return value satisfies its type 258:13
-  return value satisfies its type 258:13
-  return value satisfies its type 258:13
   postcondition 240:25
 fn example.com/todo/api.delete
   argument `status` of `example.com/todo/api.error` satisfies its type 270:16
   argument `status` of `example.com/todo/api.error` satisfies its type 270:16
-  return value satisfies its type 270:9
-  return value satisfies its type 270:9
-  return value satisfies its type 270:9
-  return value satisfies its type 270:9
-  return value satisfies its type 270:9
-  return value satisfies its type 270:9
-  return value satisfies its type 270:9
-  return value satisfies its type 270:9
-  return value satisfies its type 270:9
   postcondition 264:25
   field `status` satisfies its type 272:36
   field `status` satisfies its type 272:36
   array length is non-negative 272:50
-  return value satisfies its type 272:5
-  return value satisfies its type 272:5
-  return value satisfies its type 272:5
-  return value satisfies its type 272:5
-  return value satisfies its type 272:5
-  return value satisfies its type 272:5
-  return value satisfies its type 272:5
-  return value satisfies its type 272:5
-  return value satisfies its type 272:5
   postcondition 264:25
 fn example.com/todo/api.with_header
-  argument `r` of `std/http.with_header` satisfies its type 279:16
-  argument `r` of `std/http.with_header` satisfies its type 279:16
-  argument `r` of `std/http.with_header` satisfies its type 279:16
-  argument `r` of `std/http.with_header` satisfies its type 279:16
-  argument `r` of `std/http.with_header` satisfies its type 279:16
-  argument `r` of `std/http.with_header` satisfies its type 279:16
-  argument `r` of `std/http.with_header` satisfies its type 279:16
-  argument `r` of `std/http.with_header` satisfies its type 279:16
-  argument `r` of `std/http.with_header` satisfies its type 279:16
-  argument `name` of `std/http.with_header` satisfies its type 279:16
-  argument `name` of `std/http.with_header` satisfies its type 279:16
-  argument `name` of `std/http.with_header` satisfies its type 279:16
   argument `value` of `std/http.with_header` satisfies its type 279:16
   argument `value` of `std/http.with_header` satisfies its type 279:16
   argument `value` of `std/http.with_header` satisfies its type 279:16
-  return value satisfies its type 279:9
-  return value satisfies its type 279:9
-  return value satisfies its type 279:9
-  return value satisfies its type 279:9
-  return value satisfies its type 279:9
-  return value satisfies its type 279:9
-  return value satisfies its type 279:9
-  return value satisfies its type 279:9
-  return value satisfies its type 279:9
-  return value satisfies its type 281:5
-  return value satisfies its type 281:5
-  return value satisfies its type 281:5
-  return value satisfies its type 281:5
-  return value satisfies its type 281:5
-  return value satisfies its type 281:5
-  return value satisfies its type 281:5
-  return value satisfies its type 281:5
-  return value satisfies its type 281:5
 fn example.com/todo/api.id_of
   postcondition 286:26
   integer overflow in negation 294:20
@@ -1773,200 +794,39 @@ fn example.com/todo/api.routes
   return value satisfies its type 313:5
   return value satisfies its type 313:5
 fn example.com/todo/api.api
-  argument `routes` of `std/http.match_route<example.com/todo/api.Endpoint>` satisfies its type 327:17
-  argument `routes` of `std/http.match_route<example.com/todo/api.Endpoint>` satisfies its type 327:17
-  argument `routes` of `std/http.match_route<example.com/todo/api.Endpoint>` satisfies its type 327:17
-  argument `routes` of `std/http.match_route<example.com/todo/api.Endpoint>` satisfies its type 327:17
-  argument `routes` of `std/http.match_route<example.com/todo/api.Endpoint>` satisfies its type 327:17
-  argument `routes` of `std/http.match_route<example.com/todo/api.Endpoint>` satisfies its type 327:17
-  `found` satisfies its type 327:5
-  `found` satisfies its type 327:5
-  `found` satisfies its type 327:5
-  `found` satisfies its type 327:5
-  `found` satisfies its type 327:5
-  `found` satisfies its type 327:5
-  `found` satisfies its type 327:5
   precondition of `example.com/todo/api.endpoint` 330:21
-  `r` satisfies its type 330:13
-  `r` satisfies its type 330:13
-  `r` satisfies its type 330:13
-  `r` satisfies its type 330:13
-  `r` satisfies its type 330:13
-  `r` satisfies its type 330:13
-  `r` satisfies its type 330:13
-  `r` satisfies its type 330:13
-  `r` satisfies its type 330:13
-  return value satisfies its type 331:13
-  return value satisfies its type 331:13
-  return value satisfies its type 331:13
-  return value satisfies its type 331:13
-  return value satisfies its type 331:13
-  return value satisfies its type 331:13
-  return value satisfies its type 331:13
-  return value satisfies its type 331:13
-  return value satisfies its type 331:13
   postcondition 325:30
   postcondition 325:60
   argument `status` of `example.com/todo/api.error` satisfies its type 334:20
   argument `status` of `example.com/todo/api.error` satisfies its type 334:20
-  return value satisfies its type 334:13
-  return value satisfies its type 334:13
-  return value satisfies its type 334:13
-  return value satisfies its type 334:13
-  return value satisfies its type 334:13
-  return value satisfies its type 334:13
-  return value satisfies its type 334:13
-  return value satisfies its type 334:13
-  return value satisfies its type 334:13
   postcondition 325:30
   postcondition 325:60
   argument `status` of `example.com/todo/api.error` satisfies its type 337:31
   argument `status` of `example.com/todo/api.error` satisfies its type 337:31
-  argument `r` of `std/http.allow` satisfies its type 337:20
-  argument `r` of `std/http.allow` satisfies its type 337:20
-  argument `r` of `std/http.allow` satisfies its type 337:20
-  argument `r` of `std/http.allow` satisfies its type 337:20
-  argument `r` of `std/http.allow` satisfies its type 337:20
-  argument `r` of `std/http.allow` satisfies its type 337:20
-  argument `r` of `std/http.allow` satisfies its type 337:20
-  argument `r` of `std/http.allow` satisfies its type 337:20
-  argument `r` of `std/http.allow` satisfies its type 337:20
-  argument `methods` of `std/http.allow` satisfies its type 337:20
-  argument `methods` of `std/http.allow` satisfies its type 337:20
-  argument `methods` of `std/http.allow` satisfies its type 337:20
-  argument `methods` of `std/http.allow` satisfies its type 337:20
-  return value satisfies its type 337:13
-  return value satisfies its type 337:13
-  return value satisfies its type 337:13
-  return value satisfies its type 337:13
-  return value satisfies its type 337:13
-  return value satisfies its type 337:13
-  return value satisfies its type 337:13
-  return value satisfies its type 337:13
-  return value satisfies its type 337:13
   postcondition 325:30
   postcondition 325:60
 fn example.com/todo/api.endpoint
-  return value satisfies its type 348:13
-  return value satisfies its type 348:13
-  return value satisfies its type 348:13
-  return value satisfies its type 348:13
-  return value satisfies its type 348:13
-  return value satisfies its type 348:13
-  return value satisfies its type 348:13
-  return value satisfies its type 348:13
-  return value satisfies its type 348:13
   postcondition 344:30
   postcondition 344:60
   precondition of `example.com/todo/api.create` 351:21
-  `r` satisfies its type 351:13
-  `r` satisfies its type 351:13
-  `r` satisfies its type 351:13
-  `r` satisfies its type 351:13
-  `r` satisfies its type 351:13
-  `r` satisfies its type 351:13
-  `r` satisfies its type 351:13
-  `r` satisfies its type 351:13
-  `r` satisfies its type 351:13
-  return value satisfies its type 352:13
-  return value satisfies its type 352:13
-  return value satisfies its type 352:13
-  return value satisfies its type 352:13
-  return value satisfies its type 352:13
-  return value satisfies its type 352:13
-  return value satisfies its type 352:13
-  return value satisfies its type 352:13
-  return value satisfies its type 352:13
   postcondition 344:30
   postcondition 344:60
   argument `status` of `example.com/todo/api.error` satisfies its type 357:24
   argument `status` of `example.com/todo/api.error` satisfies its type 357:24
-  return value satisfies its type 357:17
-  return value satisfies its type 357:17
-  return value satisfies its type 357:17
-  return value satisfies its type 357:17
-  return value satisfies its type 357:17
-  return value satisfies its type 357:17
-  return value satisfies its type 357:17
-  return value satisfies its type 357:17
-  return value satisfies its type 357:17
   postcondition 344:30
   postcondition 344:60
-  return value satisfies its type 359:13
-  return value satisfies its type 359:13
-  return value satisfies its type 359:13
-  return value satisfies its type 359:13
-  return value satisfies its type 359:13
-  return value satisfies its type 359:13
-  return value satisfies its type 359:13
-  return value satisfies its type 359:13
-  return value satisfies its type 359:13
   postcondition 344:30
   postcondition 344:60
   argument `status` of `example.com/todo/api.error` satisfies its type 364:24
   argument `status` of `example.com/todo/api.error` satisfies its type 364:24
-  return value satisfies its type 364:17
-  return value satisfies its type 364:17
-  return value satisfies its type 364:17
-  return value satisfies its type 364:17
-  return value satisfies its type 364:17
-  return value satisfies its type 364:17
-  return value satisfies its type 364:17
-  return value satisfies its type 364:17
-  return value satisfies its type 364:17
   postcondition 344:30
   postcondition 344:60
-  `r` satisfies its type 366:13
-  `r` satisfies its type 366:13
-  `r` satisfies its type 366:13
-  `r` satisfies its type 366:13
-  `r` satisfies its type 366:13
-  `r` satisfies its type 366:13
-  `r` satisfies its type 366:13
-  `r` satisfies its type 366:13
-  `r` satisfies its type 366:13
-  return value satisfies its type 367:13
-  return value satisfies its type 367:13
-  return value satisfies its type 367:13
-  return value satisfies its type 367:13
-  return value satisfies its type 367:13
-  return value satisfies its type 367:13
-  return value satisfies its type 367:13
-  return value satisfies its type 367:13
-  return value satisfies its type 367:13
   postcondition 344:30
   postcondition 344:60
   argument `status` of `example.com/todo/api.error` satisfies its type 372:24
   argument `status` of `example.com/todo/api.error` satisfies its type 372:24
-  return value satisfies its type 372:17
-  return value satisfies its type 372:17
-  return value satisfies its type 372:17
-  return value satisfies its type 372:17
-  return value satisfies its type 372:17
-  return value satisfies its type 372:17
-  return value satisfies its type 372:17
-  return value satisfies its type 372:17
-  return value satisfies its type 372:17
   postcondition 344:30
   postcondition 344:60
-  `r` satisfies its type 374:13
-  `r` satisfies its type 374:13
-  `r` satisfies its type 374:13
-  `r` satisfies its type 374:13
-  `r` satisfies its type 374:13
-  `r` satisfies its type 374:13
-  `r` satisfies its type 374:13
-  `r` satisfies its type 374:13
-  `r` satisfies its type 374:13
-  return value satisfies its type 375:13
-  return value satisfies its type 375:13
-  return value satisfies its type 375:13
-  return value satisfies its type 375:13
-  return value satisfies its type 375:13
-  return value satisfies its type 375:13
-  return value satisfies its type 375:13
-  return value satisfies its type 375:13
-  return value satisfies its type 375:13
   postcondition 344:30
   postcondition 344:60
 fn example.com/todo/api.id_arg
@@ -1978,98 +838,26 @@ fn starts
   substring bounds 39:32
 fn handle
   precondition of `example.com/todo/api.api` 47:17
-  `r` satisfies its type 47:9
-  `r` satisfies its type 47:9
-  `r` satisfies its type 47:9
-  `r` satisfies its type 47:9
-  `r` satisfies its type 47:9
-  `r` satisfies its type 47:9
-  `r` satisfies its type 47:9
-  `r` satisfies its type 47:9
-  `r` satisfies its type 47:9
-  return value satisfies its type 48:9
-  return value satisfies its type 48:9
-  return value satisfies its type 48:9
-  return value satisfies its type 48:9
-  return value satisfies its type 48:9
-  return value satisfies its type 48:9
-  return value satisfies its type 48:9
-  return value satisfies its type 48:9
-  return value satisfies its type 48:9
   postcondition 44:30
   postcondition 44:60
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 51:16
   argument `status` of `example.com/todo/api.reply_json` satisfies its type 51:16
-  return value satisfies its type 51:9
-  return value satisfies its type 51:9
-  return value satisfies its type 51:9
-  return value satisfies its type 51:9
-  return value satisfies its type 51:9
-  return value satisfies its type 51:9
-  return value satisfies its type 51:9
-  return value satisfies its type 51:9
-  return value satisfies its type 51:9
   postcondition 44:30
   postcondition 44:60
   argument `status` of `example.com/todo/api.error` satisfies its type 54:27
   argument `status` of `example.com/todo/api.error` satisfies its type 54:27
-  argument `r` of `std/http.allow` satisfies its type 54:16
-  argument `r` of `std/http.allow` satisfies its type 54:16
-  argument `r` of `std/http.allow` satisfies its type 54:16
-  argument `r` of `std/http.allow` satisfies its type 54:16
-  argument `r` of `std/http.allow` satisfies its type 54:16
-  argument `r` of `std/http.allow` satisfies its type 54:16
-  argument `r` of `std/http.allow` satisfies its type 54:16
-  argument `r` of `std/http.allow` satisfies its type 54:16
-  argument `r` of `std/http.allow` satisfies its type 54:16
   argument `methods` of `std/http.allow` satisfies its type 54:16
   argument `methods` of `std/http.allow` satisfies its type 54:16
   argument `methods` of `std/http.allow` satisfies its type 54:16
   argument `methods` of `std/http.allow` satisfies its type 54:16
-  return value satisfies its type 54:9
-  return value satisfies its type 54:9
-  return value satisfies its type 54:9
-  return value satisfies its type 54:9
-  return value satisfies its type 54:9
-  return value satisfies its type 54:9
-  return value satisfies its type 54:9
-  return value satisfies its type 54:9
-  return value satisfies its type 54:9
   postcondition 44:30
   postcondition 44:60
-  return value satisfies its type 59:9
-  return value satisfies its type 59:9
-  return value satisfies its type 59:9
-  return value satisfies its type 59:9
-  return value satisfies its type 59:9
-  return value satisfies its type 59:9
-  return value satisfies its type 59:9
-  return value satisfies its type 59:9
-  return value satisfies its type 59:9
   postcondition 44:30
   postcondition 44:60
-  return value satisfies its type 62:9
-  return value satisfies its type 62:9
-  return value satisfies its type 62:9
-  return value satisfies its type 62:9
-  return value satisfies its type 62:9
-  return value satisfies its type 62:9
-  return value satisfies its type 62:9
-  return value satisfies its type 62:9
-  return value satisfies its type 62:9
   postcondition 44:30
   postcondition 44:60
   argument `status` of `example.com/todo/api.error` satisfies its type 64:12
   argument `status` of `example.com/todo/api.error` satisfies its type 64:12
-  return value satisfies its type 64:5
-  return value satisfies its type 64:5
-  return value satisfies its type 64:5
-  return value satisfies its type 64:5
-  return value satisfies its type 64:5
-  return value satisfies its type 64:5
-  return value satisfies its type 64:5
-  return value satisfies its type 64:5
-  return value satisfies its type 64:5
   postcondition 44:30
   postcondition 44:60
 fn port_arg
@@ -2087,24 +875,6 @@ fn main
   precondition of `std/http.serve` 90:15
   loop invariant on entry 96:36
   precondition of `handle` 106:28
-  `resp` satisfies its type 106:17
-  `resp` satisfies its type 106:17
-  `resp` satisfies its type 106:17
-  `resp` satisfies its type 106:17
-  `resp` satisfies its type 106:17
-  `resp` satisfies its type 106:17
-  `resp` satisfies its type 106:17
-  `resp` satisfies its type 106:17
-  `resp` satisfies its type 106:17
-  argument `resp` of `std/http.reply` satisfies its type 107:17
-  argument `resp` of `std/http.reply` satisfies its type 107:17
-  argument `resp` of `std/http.reply` satisfies its type 107:17
-  argument `resp` of `std/http.reply` satisfies its type 107:17
-  argument `resp` of `std/http.reply` satisfies its type 107:17
-  argument `resp` of `std/http.reply` satisfies its type 107:17
-  argument `resp` of `std/http.reply` satisfies its type 107:17
-  argument `resp` of `std/http.reply` satisfies its type 107:17
-  argument `resp` of `std/http.reply` satisfies its type 107:17
   integer overflow 108:52
   loop invariant preserved 96:36
   loop invariant preserved 96:36
@@ -2392,115 +1162,25 @@ fn escape
 fn route
   argument `status` of `std/http.text` satisfies its type 48:33
   argument `status` of `std/http.text` satisfies its type 48:33
-  argument `r` of `std/http.with_header` satisfies its type 48:16
-  argument `r` of `std/http.with_header` satisfies its type 48:16
-  argument `r` of `std/http.with_header` satisfies its type 48:16
-  argument `r` of `std/http.with_header` satisfies its type 48:16
-  argument `r` of `std/http.with_header` satisfies its type 48:16
-  argument `r` of `std/http.with_header` satisfies its type 48:16
-  argument `r` of `std/http.with_header` satisfies its type 48:16
-  argument `r` of `std/http.with_header` satisfies its type 48:16
-  argument `r` of `std/http.with_header` satisfies its type 48:16
   argument `name` of `std/http.with_header` satisfies its type 48:16
   argument `name` of `std/http.with_header` satisfies its type 48:16
   argument `name` of `std/http.with_header` satisfies its type 48:16
   argument `value` of `std/http.with_header` satisfies its type 48:16
   argument `value` of `std/http.with_header` satisfies its type 48:16
   argument `value` of `std/http.with_header` satisfies its type 48:16
-  return value satisfies its type 48:9
-  return value satisfies its type 48:9
-  return value satisfies its type 48:9
-  return value satisfies its type 48:9
-  return value satisfies its type 48:9
-  return value satisfies its type 48:9
-  return value satisfies its type 48:9
-  return value satisfies its type 48:9
-  return value satisfies its type 48:9
   argument `status` of `std/http.html` satisfies its type 51:16
   argument `status` of `std/http.html` satisfies its type 51:16
-  return value satisfies its type 51:9
-  return value satisfies its type 51:9
-  return value satisfies its type 51:9
-  return value satisfies its type 51:9
-  return value satisfies its type 51:9
-  return value satisfies its type 51:9
-  return value satisfies its type 51:9
-  return value satisfies its type 51:9
-  return value satisfies its type 51:9
   argument `status` of `std/http.html` satisfies its type 55:16
   argument `status` of `std/http.html` satisfies its type 55:16
-  return value satisfies its type 55:9
-  return value satisfies its type 55:9
-  return value satisfies its type 55:9
-  return value satisfies its type 55:9
-  return value satisfies its type 55:9
-  return value satisfies its type 55:9
-  return value satisfies its type 55:9
-  return value satisfies its type 55:9
-  return value satisfies its type 55:9
   argument `status` of `std/http.text` satisfies its type 58:16
   argument `status` of `std/http.text` satisfies its type 58:16
-  return value satisfies its type 58:9
-  return value satisfies its type 58:9
-  return value satisfies its type 58:9
-  return value satisfies its type 58:9
-  return value satisfies its type 58:9
-  return value satisfies its type 58:9
-  return value satisfies its type 58:9
-  return value satisfies its type 58:9
-  return value satisfies its type 58:9
   argument `status` of `std/http.json` satisfies its type 61:16
   argument `status` of `std/http.json` satisfies its type 61:16
-  return value satisfies its type 61:9
-  return value satisfies its type 61:9
-  return value satisfies its type 61:9
-  return value satisfies its type 61:9
-  return value satisfies its type 61:9
-  return value satisfies its type 61:9
-  return value satisfies its type 61:9
-  return value satisfies its type 61:9
-  return value satisfies its type 61:9
   argument `status` of `std/http.text` satisfies its type 63:12
   argument `status` of `std/http.text` satisfies its type 63:12
-  return value satisfies its type 63:5
-  return value satisfies its type 63:5
-  return value satisfies its type 63:5
-  return value satisfies its type 63:5
-  return value satisfies its type 63:5
-  return value satisfies its type 63:5
-  return value satisfies its type 63:5
-  return value satisfies its type 63:5
-  return value satisfies its type 63:5
 fn handle
   substring bounds 70:30
-  return value satisfies its type 71:9
-  return value satisfies its type 71:9
-  return value satisfies its type 71:9
-  return value satisfies its type 71:9
-  return value satisfies its type 71:9
-  return value satisfies its type 71:9
-  return value satisfies its type 71:9
-  return value satisfies its type 71:9
-  return value satisfies its type 71:9
-  return value satisfies its type 73:5
-  return value satisfies its type 73:5
-  return value satisfies its type 73:5
-  return value satisfies its type 73:5
-  return value satisfies its type 73:5
-  return value satisfies its type 73:5
-  return value satisfies its type 73:5
-  return value satisfies its type 73:5
-  return value satisfies its type 73:5
 fn session
-  argument `resp` of `std/http.send` satisfies its type 86:28
-  argument `resp` of `std/http.send` satisfies its type 86:28
-  argument `resp` of `std/http.send` satisfies its type 86:28
-  argument `resp` of `std/http.send` satisfies its type 86:28
-  argument `resp` of `std/http.send` satisfies its type 86:28
-  argument `resp` of `std/http.send` satisfies its type 86:28
-  argument `resp` of `std/http.send` satisfies its type 86:28
-  argument `resp` of `std/http.send` satisfies its type 86:28
-  argument `resp` of `std/http.send` satisfies its type 86:28
 fn port_arg
   array index in bounds 97:28
   array index in bounds 97:46
