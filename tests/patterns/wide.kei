@@ -1,0 +1,46 @@
+// Patterns that a check, or a proof, of every combination would never finish:
+// each arm of `choose` can match the same value as each one before it.
+
+enum Flags { F(Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool, Bool) }
+
+fn all(x: Flags) -> Int
+    ensures result == 1
+{
+    return match x {
+        F(true | false, true | false, true | false, true | false, true | false, true | false, true | false, true | false, true | false, true | false, true | false, true | false, true | false, true | false, true | false, true | false, true | false, true | false, true | false, true | false, true | false, true | false, true | false, true | false) => 1,
+    }
+}
+
+fn choose(x: Option<Int>) -> Int
+    ensures x == Some(0) ==> result == 1
+    ensures x == Some(21) ==> result == 21
+{
+    return match x {
+        Some(0 | 1) => 1,
+        Some(0 | 2) => 2,
+        Some(0 | 3) => 3,
+        Some(0 | 4) => 4,
+        Some(0 | 5) => 5,
+        Some(0 | 6) => 6,
+        Some(0 | 7) => 7,
+        Some(0 | 8) => 8,
+        Some(0 | 9) => 9,
+        Some(0 | 10) => 10,
+        Some(0 | 11) => 11,
+        Some(0 | 12) => 12,
+        Some(0 | 13) => 13,
+        Some(0 | 14) => 14,
+        Some(0 | 15) => 15,
+        Some(0 | 16) => 16,
+        Some(0 | 17) => 17,
+        Some(0 | 18) => 18,
+        Some(0 | 19) => 19,
+        Some(0 | 20) => 20,
+        Some(0 | 21) => 21,
+        _ => 0,
+    }
+}
+
+fn main(io: Io) {
+    println(io, to_str(choose(Some(0))) + " " + to_str(choose(Some(21))) + " " + to_str(choose(None)))
+}

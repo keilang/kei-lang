@@ -3711,7 +3711,7 @@ fn spec_wf(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guards:
             if wb != "true" {
                 parts = push(parts, "(=> " + pt.cond + " " + wb + ")")
             }
-            prior = push(prior, pt.cond)
+            prior = push(prior, pt.own)
             j = j + 1
         }
     } else if n.kind == "forall" || n.kind == "exists" {
@@ -3890,8 +3890,9 @@ fn variant_of(g: Prog, name: Str) -> VRef {
 
 // The condition under which a pattern matches `scrut`, and the
 // environment with its bindings; `e` is the
-// scrutinee's enum, -1 for another type.
-struct Pat { cond: Str, env: [Bind], binds: [Str], ok: Bool }
+// scrutinee's enum, -1 for another type. For an arm, `own` is the condition of
+// its pattern alone.
+struct Pat { cond: Str, own: Str, env: [Bind], binds: [Str], ok: Bool }
 
 // The arm of part j of the match n: its condition says that its pattern
 // matches and that none before it did, where `prior` holds the conditions of
@@ -3901,6 +3902,7 @@ fn bind_arm(inout g: G, e: Int, p: parse.P, n: parse.Node, j: Int, scrut: Str, e
     let fuel = len(p.nodes) + 1
     let pk = arm_pattern(p, n, j)
     var out = bind_pattern(&g, e, p, pk, scrut, env, fuel)
+    out.own = out.cond
     var before = ""
     for i in 1..j {
         let q = arm_pattern(p, n, i)
@@ -3966,8 +3968,10 @@ fn bind_pattern(inout g: G, e: Int, p: parse.P, pk: Int, scrut: Str, env: [Bind]
     decreases fuel
 {
     let pn = parse.node(p, pk)
-    var out = Pat { cond: "true", env: env, binds: array(0, ""), ok: fuel > 0 }
-    if fuel == 0 || pn.kind == "wild" {
+    var out = Pat { cond: "true", own: "true", env: env, binds: array(0, ""), ok: fuel > 0 }
+    // a field that is given a name, as `_` is inside another pattern, can hold
+    // anything; the pattern around it says what the name stands for
+    if fuel == 0 || pn.kind == "wild" || pn.kind == "bind" {
         return out
     }
     if pn.kind == "alt" {
@@ -3993,6 +3997,7 @@ fn bind_pattern(inout g: G, e: Int, p: parse.P, pk: Int, scrut: Str, env: [Bind]
     }
     if e < 0 || e >= len(g.prog.enums) {
         out.cond = if pn.text == "true" { scrut } else { "(not " + scrut + ")" }
+        out.ok = pn.kind == "pat" && (pn.text == "true" || pn.text == "false")
         return out
     }
     let vs = g.prog.enums[e].vars
@@ -4440,7 +4445,7 @@ fn eval_node(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspe
                 taken = push(taken, pt.cond)
                 vals = push(vals, v.t)
             }
-            conds = push(conds, pt.cond)
+            conds = push(conds, pt.own)
             j = j + 1
         }
         if len(vals) == 0 {
@@ -6857,159 +6862,9 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         let x = f64_call(&g, u, k, targs, &assume, inspec)
         return x
     }
-    if name == "old" && len(n.kids) == 1 {
-        let a = parse.node(p, n.kids[0])
-        if a.kind == "var" {
-            let j = env_get(env, old_key(a.text))
-            if j >= 0 {
-                return t2(env[j].t, env[j].ty)
-            }
-        }
-        unported(&g, "`old` of what is no `inout` parameter")
-    }
-    if (name == "__str_le" || name == "__str_lt") && len(targs) == 2 {
-        // the bytewise order of strings, which `<=` and `<` on Str become
-        let fa = "str_le"
-        if !has(g.fa_keys, fa) {
-            g.fa_keys = push(g.fa_keys, fa)
-            g.fa_vals = push(g.fa_vals, str_order())
-        }
-        let a = "(str_canon " + targs[0].t + ")"
-        let b = "(str_canon " + targs[1].t + ")"
-        if name == "__str_le" {
-            return t2("(str_le " + a + " " + b + ")", "Bool")
-        }
-        return t2("(not (str_le " + b + " " + a + "))", "Bool")
-    }
-    let hb = hash_show(&g, name, targs)
-    if hb.ty != "" {
-        if hb.ty == "Str" {
-            push_type_facts(&g, &assume, "Str", hb.t, fuel - 1)
-        }
-        return hb
-    }
-    if name == "println" {
-        return t2("0", "()")
-    }
-    if name == "len" && len(targs) == 1 && tbase(g.prog, targs[0].ty) == "Str" {
-        return t2("(ln_Str " + targs[0].t + ")", "Int")
-    }
-    if name == "push" && len(targs) == 2 && len(n.kids) == 2 {
-        let xs = targs[0].t
-        let at = targs[0].ty
-        let bt = tbase(g.prog, at)
-        if !is_arr(bt) || !ported(g.prog, bt) {
-            unported(&g, "values of type " + at)
-            return t2("0", "Int")
-        }
-        let elem = arr_elem(top_array(g.prog, at, 1000000))
-        if !inspec {
-            let a_snap = assume
-            let vn = parse.node(p, n.kids[1])
-            check_code(&g, u, n.kids[1], env, elem, targs[1].t, "pushed element satisfies its type", vn.line, vn.col, a_snap, fuel - 1)
-        }
-        let an = arr_name(g.prog, elem)
-        let t = "(mk_" + an + " (store (dat_" + an + " " + xs + ") (ln_" + an + " " + xs + ") " + targs[1].t + ") (+ (ln_" + an + " " + xs + ") 1))"
-        if !inspec {
-            let cid = next_id(g)
-            let c = fresh_const(&g, "psh", at)
-            push_def(&g, &assume, cid, "(= " + c + " " + t + ")")
-            // the runtime makes no longer one
-            push_type_fact(&g, &assume, "(<= (ln_" + an + " " + c + ") " + max_len() + ")")
-            return t2(c, at)
-        }
-        return t2(t, at)
-    }
-    if name == "len" && len(targs) == 1 {
-        let bt = tbase(g.prog, targs[0].ty)
-        if !is_arr(bt) || !ported(g.prog, bt) {
-            unported(&g, "values of type " + targs[0].ty)
-            return t2("0", "Int")
-        }
-        return t2("(ln_" + arr_name(g.prog, arr_elem(bt)) + " " + targs[0].t + ")", "Int")
-    }
-    if name == "array" && len(targs) == 2 {
-        let et = targs[1].ty
-        if !ported(g.prog, et) {
-            unported(&g, "values of type " + et)
-            return t2("0", "Int")
-        }
-        if !inspec {
-            vc(&g, "array length is non-negative", n.line, n.col, assume, "(>= " + targs[0].t + " 0)")
-            // the runtime makes no longer one
-            push_type_fact(&g, &assume, "(<= " + targs[0].t + " " + max_len() + ")")
-        }
-        let an = arr_name(g.prog, et)
-        return t2("(mk_" + an + " ((as const (Array Int " + sort(g.prog, et) + ")) " + targs[1].t + ") " + targs[0].t + ")", "[" + et + "]")
-    }
-    if name == "to_str" && len(targs) == 1 {
-        let t = "(str_of_int " + targs[0].t + ")"
-        push_type_facts(&g, &assume, "Str", t, fuel - 1)
-        push_fact(&g, &assume, "(and (<= 1 (ln_Str " + t + ")) (<= (ln_Str " + t + ") 20))")
-        return t2(t, "Str")
-    }
-    if name == "from_byte" && len(targs) == 1 {
-        let b = targs[0].t
-        if !inspec {
-            vc(&g, "byte in range 0..256", n.line, n.col, assume, "(and (<= 0 " + b + ") (<= " + b + " 255))")
-        }
-        return t2("(mk_Str (store ((as const (Array Int Int)) 0) 0 " + b + ") 1)", "Str")
-    }
-    if name == "__finite" && len(targs) == 1 {
-        // std/math asks it before it computes
-        return t2(finite(targs[0].t), "Bool")
-    }
-    if name == "__keep" && len(targs) == 2 && is_arr(tbase(g.prog, targs[0].ty)) && ported(g.prog, targs[0].ty) {
-        // the first n elements of an array (std/arrays)
-        let xs = targs[0].t
-        let an = arr_name(g.prog, arr_elem(top_array(g.prog, targs[0].ty, 1000000)))
-        if !inspec {
-            vc(&g, "array bounds", n.line, n.col, assume, "(and (<= 0 " + targs[1].t + ") (<= " + targs[1].t + " (ln_" + an + " " + xs + ")))")
-        }
-        return t2("(mk_" + an + " (dat_" + an + " " + xs + ") " + targs[1].t + ")", targs[0].ty)
-    }
-    if name == "substr" && len(targs) == 3 {
-        let st = targs[0].t
-        let lo = targs[1].t
-        let hi = targs[2].t
-        if !inspec {
-            vc(&g, "substring bounds", n.line, n.col, assume, "(and (<= 0 " + lo + ") (<= " + lo + " " + hi + ") (<= " + hi + " (ln_Str " + st + ")))")
-        }
-        return t2("(str_sub " + st + " " + lo + " " + hi + ")", "Str")
-    }
-    let equality = starts(name, "__eq<")
-    if len(targs) == 2 && (equality || starts(name, "__ne<")) && exact(g.prog, targs[0].ty) {
-        let same = "(= " + targs[0].t + " " + targs[1].t + ")"
-        return t2(if equality { same } else { "(not " + same + ")" }, "Bool")
-    }
-    let vr = variant_of(g.prog, name)
-    if vr.e >= 0 {
-        let vd = vr.vd
-        if !inspec {
-            let a_snap = assume
-            var j = 0
-            while j < len(targs) && j < len(vd.fields) && j < len(n.kids)
-                invariant 0 <= j
-                decreases len(targs) - j
-            {
-                let an = parse.node(p, n.kids[j])
-                check_code(&g, u, kid(n, j), env, vd.fields[j], targs[j].t, "argument of `" + name + "` satisfies its type", an.line, an.col, a_snap, fuel - 1)
-                j = j + 1
-            }
-        }
-        if len(targs) == 0 {
-            return t2("V_" + name, vr.ename)
-        }
-        var ts = ""
-        var j = 0
-        while j < len(targs)
-            invariant 0 <= j && j <= len(targs)
-            decreases len(targs) - j
-        {
-            ts = ts + " " + targs[j].t
-            j = j + 1
-        }
-        return t2("(V_" + name + ts + ")", vr.ename)
+    let known_one = builtin_call(&g, u, k, env, targs, &assume, inspec, fuel - 1)
+    if known_one.ty != "" {
+        return known_one
     }
     let fi = find_fn(g.prog, name)
     if fi < 0 {
@@ -7054,45 +6909,8 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
     // an opaque spec fn is an uninterpreted function; its definition is
     // known only once revealed
     if f.kind == "opaque" {
-        let op = "|op_" + name + "|"
-        var sorts = ""
-        var args = ""
-        var j = 0
-        while j < len(f.params)
-            invariant 0 <= j && j <= len(f.params)
-            decreases len(f.params) - j
-        {
-            if j > 0 {
-                sorts = sorts + " "
-            }
-            sorts = sorts + sort(g.prog, f.params[j].ty)
-            if j < len(targs) {
-                if tbase(g.prog, f.params[j].ty) == "Str" {
-                    args = args + " (str_canon " + targs[j].t + ")"
-                } else {
-                    args = args + " " + targs[j].t
-                }
-            }
-            j = j + 1
-        }
-        if !has(g.fa_keys, op) {
-            g.fa_keys = push(g.fa_keys, op)
-            g.fa_vals = push(g.fa_vals, "(declare-fun " + op + " (" + sorts + ") " + sort(g.prog, f.ret) + ")\n")
-        }
-        var app = op
-        if args != "" {
-            app = "(" + op + args + ")"
-        }
-        // what the type says of the value is told with the definitions
-        // (`define`)
-        let open = (g.qdepth > 0 || g.in_def) && contains(app, "$")
-        let oa = OApp { decl: decl_name(name), app: app, name: name, env: cenv, open: open }
-        if has(g.revealed, oa.decl) {
-            reveal_app(&g, oa, &assume, fuel - 1)
-        } else {
-            g.oapps = push(g.oapps, oa)
-        }
-        return t2(app, f.ret)
+        let x = opaque_call(&g, f, targs, cenv, &assume, fuel - 1)
+        return x
     }
     let definition = f.kind == "spec"
     let body = expr_body(g.prog, f)
@@ -7333,6 +7151,228 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
         }
     }
     return t2(r, f.ret)
+}
+
+// A call of a function that the language has, or of a variant. The type of what
+// is returned is "" where `n` calls neither: it calls a function of a package.
+fn builtin_call(inout g: G, u: Int, k: Int, env: [Bind], targs: [T2], inout assume: [Int], inspec: Bool, fuel: Int) -> T2
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return t2("0", "Int")
+    }
+    let p = unit_p(g.prog, u)
+    let n = parse.node(p, k)
+    let name = n.text
+    if name == "old" && len(n.kids) == 1 {
+        let a = parse.node(p, n.kids[0])
+        if a.kind == "var" {
+            let j = env_get(env, old_key(a.text))
+            if j >= 0 {
+                return t2(env[j].t, env[j].ty)
+            }
+        }
+        unported(&g, "`old` of what is no `inout` parameter")
+    }
+    if (name == "__str_le" || name == "__str_lt") && len(targs) == 2 {
+        // the bytewise order of strings, which `<=` and `<` on Str become
+        let fa = "str_le"
+        if !has(g.fa_keys, fa) {
+            g.fa_keys = push(g.fa_keys, fa)
+            g.fa_vals = push(g.fa_vals, str_order())
+        }
+        let a = "(str_canon " + targs[0].t + ")"
+        let b = "(str_canon " + targs[1].t + ")"
+        if name == "__str_le" {
+            return t2("(str_le " + a + " " + b + ")", "Bool")
+        }
+        return t2("(not (str_le " + b + " " + a + "))", "Bool")
+    }
+    let hb = hash_show(&g, name, targs)
+    if hb.ty != "" {
+        if hb.ty == "Str" {
+            push_type_facts(&g, &assume, "Str", hb.t, fuel - 1)
+        }
+        return hb
+    }
+    if name == "println" {
+        return t2("0", "()")
+    }
+    if name == "len" && len(targs) == 1 && tbase(g.prog, targs[0].ty) == "Str" {
+        return t2("(ln_Str " + targs[0].t + ")", "Int")
+    }
+    if name == "push" && len(targs) == 2 && len(n.kids) == 2 {
+        let xs = targs[0].t
+        let at = targs[0].ty
+        let bt = tbase(g.prog, at)
+        if !is_arr(bt) || !ported(g.prog, bt) {
+            unported(&g, "values of type " + at)
+            return t2("0", "Int")
+        }
+        let elem = arr_elem(top_array(g.prog, at, 1000000))
+        if !inspec {
+            let a_snap = assume
+            let vn = parse.node(p, n.kids[1])
+            check_code(&g, u, n.kids[1], env, elem, targs[1].t, "pushed element satisfies its type", vn.line, vn.col, a_snap, fuel - 1)
+        }
+        let an = arr_name(g.prog, elem)
+        let t = "(mk_" + an + " (store (dat_" + an + " " + xs + ") (ln_" + an + " " + xs + ") " + targs[1].t + ") (+ (ln_" + an + " " + xs + ") 1))"
+        if !inspec {
+            let cid = next_id(g)
+            let c = fresh_const(&g, "psh", at)
+            push_def(&g, &assume, cid, "(= " + c + " " + t + ")")
+            // the runtime makes no longer one
+            push_type_fact(&g, &assume, "(<= (ln_" + an + " " + c + ") " + max_len() + ")")
+            return t2(c, at)
+        }
+        return t2(t, at)
+    }
+    if name == "len" && len(targs) == 1 {
+        let bt = tbase(g.prog, targs[0].ty)
+        if !is_arr(bt) || !ported(g.prog, bt) {
+            unported(&g, "values of type " + targs[0].ty)
+            return t2("0", "Int")
+        }
+        return t2("(ln_" + arr_name(g.prog, arr_elem(bt)) + " " + targs[0].t + ")", "Int")
+    }
+    if name == "array" && len(targs) == 2 {
+        let et = targs[1].ty
+        if !ported(g.prog, et) {
+            unported(&g, "values of type " + et)
+            return t2("0", "Int")
+        }
+        if !inspec {
+            vc(&g, "array length is non-negative", n.line, n.col, assume, "(>= " + targs[0].t + " 0)")
+            // the runtime makes no longer one
+            push_type_fact(&g, &assume, "(<= " + targs[0].t + " " + max_len() + ")")
+        }
+        let an = arr_name(g.prog, et)
+        return t2("(mk_" + an + " ((as const (Array Int " + sort(g.prog, et) + ")) " + targs[1].t + ") " + targs[0].t + ")", "[" + et + "]")
+    }
+    if name == "to_str" && len(targs) == 1 {
+        let t = "(str_of_int " + targs[0].t + ")"
+        push_type_facts(&g, &assume, "Str", t, fuel - 1)
+        push_fact(&g, &assume, "(and (<= 1 (ln_Str " + t + ")) (<= (ln_Str " + t + ") 20))")
+        return t2(t, "Str")
+    }
+    if name == "from_byte" && len(targs) == 1 {
+        let b = targs[0].t
+        if !inspec {
+            vc(&g, "byte in range 0..256", n.line, n.col, assume, "(and (<= 0 " + b + ") (<= " + b + " 255))")
+        }
+        return t2("(mk_Str (store ((as const (Array Int Int)) 0) 0 " + b + ") 1)", "Str")
+    }
+    if name == "__finite" && len(targs) == 1 {
+        // std/math asks it before it computes
+        return t2(finite(targs[0].t), "Bool")
+    }
+    if name == "__keep" && len(targs) == 2 && is_arr(tbase(g.prog, targs[0].ty)) && ported(g.prog, targs[0].ty) {
+        // the first n elements of an array (std/arrays)
+        let xs = targs[0].t
+        let an = arr_name(g.prog, arr_elem(top_array(g.prog, targs[0].ty, 1000000)))
+        if !inspec {
+            vc(&g, "array bounds", n.line, n.col, assume, "(and (<= 0 " + targs[1].t + ") (<= " + targs[1].t + " (ln_" + an + " " + xs + ")))")
+        }
+        return t2("(mk_" + an + " (dat_" + an + " " + xs + ") " + targs[1].t + ")", targs[0].ty)
+    }
+    if name == "substr" && len(targs) == 3 {
+        let st = targs[0].t
+        let lo = targs[1].t
+        let hi = targs[2].t
+        if !inspec {
+            vc(&g, "substring bounds", n.line, n.col, assume, "(and (<= 0 " + lo + ") (<= " + lo + " " + hi + ") (<= " + hi + " (ln_Str " + st + ")))")
+        }
+        return t2("(str_sub " + st + " " + lo + " " + hi + ")", "Str")
+    }
+    let equality = starts(name, "__eq<")
+    if len(targs) == 2 && (equality || starts(name, "__ne<")) && exact(g.prog, targs[0].ty) {
+        let same = "(= " + targs[0].t + " " + targs[1].t + ")"
+        return t2(if equality { same } else { "(not " + same + ")" }, "Bool")
+    }
+    let vr = variant_of(g.prog, name)
+    if vr.e >= 0 {
+        let vd = vr.vd
+        if !inspec {
+            let a_snap = assume
+            var j = 0
+            while j < len(targs) && j < len(vd.fields) && j < len(n.kids)
+                invariant 0 <= j
+                decreases len(targs) - j
+            {
+                let an = parse.node(p, n.kids[j])
+                check_code(&g, u, kid(n, j), env, vd.fields[j], targs[j].t, "argument of `" + name + "` satisfies its type", an.line, an.col, a_snap, fuel - 1)
+                j = j + 1
+            }
+        }
+        if len(targs) == 0 {
+            return t2("V_" + name, vr.ename)
+        }
+        var ts = ""
+        var j = 0
+        while j < len(targs)
+            invariant 0 <= j && j <= len(targs)
+            decreases len(targs) - j
+        {
+            ts = ts + " " + targs[j].t
+            j = j + 1
+        }
+        return t2("(V_" + name + ts + ")", vr.ename)
+    }
+    return t2("", "")
+}
+
+// A call of an `opaque spec fn` f: a function of which only its type is known
+// until it is revealed.
+fn opaque_call(inout g: G, f: FDecl, targs: [T2], cenv: [Bind], inout assume: [Int], fuel: Int) -> T2
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return t2("0", "Int")
+    }
+    let name = f.name
+    let op = "|op_" + name + "|"
+    var sorts = ""
+    var args = ""
+    var j = 0
+    while j < len(f.params)
+        invariant 0 <= j && j <= len(f.params)
+        decreases len(f.params) - j
+    {
+        if j > 0 {
+            sorts = sorts + " "
+        }
+        sorts = sorts + sort(g.prog, f.params[j].ty)
+        if j < len(targs) {
+            if tbase(g.prog, f.params[j].ty) == "Str" {
+                args = args + " (str_canon " + targs[j].t + ")"
+            } else {
+                args = args + " " + targs[j].t
+            }
+        }
+        j = j + 1
+    }
+    if !has(g.fa_keys, op) {
+        g.fa_keys = push(g.fa_keys, op)
+        g.fa_vals = push(g.fa_vals, "(declare-fun " + op + " (" + sorts + ") " + sort(g.prog, f.ret) + ")\n")
+    }
+    var app = op
+    if args != "" {
+        app = "(" + op + args + ")"
+    }
+    // what the type says of the value is told with the definitions
+    // (`define`)
+    let open = (g.qdepth > 0 || g.in_def) && contains(app, "$")
+    let oa = OApp { decl: decl_name(name), app: app, name: name, env: cenv, open: open }
+    if has(g.revealed, oa.decl) {
+        reveal_app(&g, oa, &assume, fuel - 1)
+    } else {
+        g.oapps = push(g.oapps, oa)
+    }
+    return t2(app, f.ret)
 }
 
 // ---- lemmas (ADR 0036, ADR 0105)
@@ -8963,7 +9003,7 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
                 }
                 m = m + 1
             }
-            prior = push(prior, pt.cond)
+            prior = push(prior, pt.own)
             let r = exec(&g, f, kid(arm_n, 1), one(arm), fuel - 1)
             arms = push(arms, Arm { cond: pt.cond, start: start, out: r })
             j = j + 1

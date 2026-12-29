@@ -1,0 +1,100 @@
+// `_` among the patterns of `a | b` takes every value, also where they stand
+// for a field: `Some(false | _)` takes `Some(true)`. Each `wrong_` function has
+// a contract that is false for a value that only the `_` takes.
+
+enum Two { A(Bool, Int), B(Option<Bool>) }
+
+fn wrong_flag(x: Option<Bool>) -> Int
+    ensures x == Some(true) ==> 1 == 2
+{
+    match x {
+        Some(false | _) => {
+            return 1
+        }
+        None => {
+            return 2
+        }
+    }
+}
+
+fn wrong_deep(x: Two) -> Int
+    ensures x == B(Some(true)) ==> 1 == 2
+{
+    match x {
+        A(_, _) => {
+            return 0
+        }
+        B(Some(false | _)) => {
+            return 1
+        }
+        B(None) => {
+            return 2
+        }
+    }
+}
+
+fn wrong_number(x: Two) -> Int
+    ensures x == A(true, 3) ==> 1 == 2
+{
+    match x {
+        A(false | _, 1 | _) => {
+            return 0
+        }
+        B(_) => {
+            return 1
+        }
+    }
+}
+
+fn wrong_enum(x: Option<Two>) -> Int
+    ensures x == Some(A(true, 3)) ==> 1 == 2
+{
+    match x {
+        Some(B(_) | _) => {
+            return 0
+        }
+        None => {
+            return 1
+        }
+    }
+}
+
+fn wrong_before(x: Option<Two>) -> Int
+    ensures x == Some(B(None)) ==> result == 1
+{
+    return match x {
+        Some(A(false | _, 1)) => 0,
+        Some(B(Some(true) | _)) => 2,
+        _ => 1,
+    }
+}
+
+fn right_flag(x: Option<Bool>) -> Int
+    ensures x == Some(true) ==> result == 1
+{
+    return match x {
+        Some(false | _) => 1,
+        None => 2,
+    }
+}
+
+fn right_enum(x: Option<Two>) -> Int
+    ensures result == (if x is None { 1 } else { 0 })
+{
+    return match x {
+        Some(B(_) | _) => 0,
+        None => 1,
+    }
+}
+
+fn right_before(x: Option<Two>) -> Int
+    ensures x == Some(A(true, 1)) ==> result == 0
+    ensures x == Some(B(Some(false))) ==> result == 2
+    ensures x == Some(A(true, 2)) ==> result == 1
+{
+    return match x {
+        Some(A(false | _, 1)) => 0,
+        Some(B(Some(true) | _)) => 2,
+        _ => 1,
+    }
+}
