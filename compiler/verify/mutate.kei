@@ -85,7 +85,9 @@ fn mut_stmts(inout m: Mut, blk: Int, fuel: Int) -> Int
     {
         let s = mnode(m, kids[i])
         var dropped = false
-        if s.kind == "assign" || s.kind == "assign-index" || s.kind == "assign-field" {
+        // that of the value of `?` is no statement of the source
+        let own = s.kind != "assign" || !starts(s.text, mono.try_name())
+        if own && (s.kind == "assign" || s.kind == "assign-index" || s.kind == "assign-field") {
             let h = hit(&m)
             if h {
                 var name = s.text

@@ -1,0 +1,116 @@
+// A channel made after a `?` in the body of a scope outlives the tasks.
+import "std/time"
+
+type Small = Int where 0 <= self && self < 100
+
+struct Job { name: Str, sizes: [Int] }
+
+fn small(ok: Bool, n: Small) -> Result<Small, Str>
+    ensures match result { Ok(v) => v == n, Err(_) => !ok }
+{
+    return if ok { Ok(n) } else { Err("no") }
+}
+
+fn job(ok: Bool) -> Result<Job, Str> {
+    return if ok { Ok(Job { name: "job" + to_str(len("abc")), sizes: [1, 2, 3] }) } else { Err("no job") }
+}
+
+fn some(ok: Bool) -> Option<Str> {
+    return if ok { Some("some" + to_str(1)) } else { None }
+}
+
+fn feed(io: Io, tx: Send<[Str]>, j: Job, n: Int) {
+    time.sleep_millis(io, 30)
+    for i in 0..3 {
+        tx.send([j.name, to_str(n), to_str(i)])
+    }
+}
+
+fn read(io: Io, rx: Recv<[Str]>, done: Send<Int>) {
+    time.sleep_millis(io, 10)
+    var n = 0
+    while true
+        decreases *
+    {
+        match rx.recv() {
+            Some(x) => { n = if n < 1000 && len(x) < 1000 { n + len(x) } else { n } }
+            None => { done.send(n) return }
+        }
+    }
+}
+
+fn run(io: Io, a: Bool, b: Bool, c: Bool) -> Result<Str, Str> {
+    var out = ""
+    scope s {
+        let first: Chan<Int> = s.channel(1)
+        let n = small(a, 7)?
+        assert n == 7
+        let words: Chan<[Str]> = s.channel(2)
+        let j = job(b)?
+        let more: Chan<Int> = s.channel(1)
+        let k = small(c, 9)?
+        s.spawn(feed, io, words, j, k)
+        s.spawn(read, io, words, more)
+        match more.recv() {
+            Some(x) => { out = j.name + " " + to_str(x) + " " + to_str(n + small(true, 3)?) }
+            None => {}
+        }
+    }
+    return Ok(out)
+}
+
+fn maybe(io: Io, a: Bool) -> Option<Int> {
+    var got = 0
+    scope s cancels {
+        let w = some(a)?
+        let words: Chan<[Str]> = s.channel(1)
+        let more: Chan<Int> = s.channel(1)
+        s.spawn(feed, io, words, Job { name: w, sizes: [] }, len(w))
+        s.spawn(read, io, words, more)
+        match more.recv() {
+            Some(x) => { got = x }
+            None => {}
+        }
+    }
+    return Some(got)
+}
+
+fn print_all(io: Io, rx: Recv<[Str]>) {
+    time.sleep_millis(io, 50)
+    while true
+        decreases *
+    {
+        match rx.recv() {
+            Some(x) => { println(io, len(x)) }
+            None => { return }
+        }
+    }
+}
+
+// The body ends long before the tasks.
+fn early(io: Io, a: Bool) -> Result<Str, Str> {
+    scope s {
+        let j = job(a)?
+        let words: Chan<[Str]> = s.channel(1)
+        s.spawn(print_all, io, words)
+        s.spawn(feed, io, words, j, 5)
+    }
+    return Ok("early")
+}
+
+fn show(io: Io, r: Result<Str, Str>) {
+    match r {
+        Ok(s) => { println(io, s) }
+        Err(e) => { println(io, "error: " + e) }
+    }
+}
+
+fn main(io: Io) {
+    show(io, run(io, true, true, true))
+    show(io, run(io, false, true, true))
+    show(io, run(io, true, false, true))
+    show(io, run(io, true, true, false))
+    show(io, early(io, true))
+    match maybe(io, true) { Some(n) => { println(io, n) } None => { println(io, "none") } }
+    match maybe(io, false) { Some(n) => { println(io, n) } None => { println(io, "none") } }
+}

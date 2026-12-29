@@ -1,0 +1,64 @@
+// Two reads of a channel need not give the same value, also behind functions
+// of one expression.
+fn next(rx: Recv<Int>) -> Int {
+    match rx.recv() {
+        Some(x) => { return x }
+        None => { return 0 }
+    }
+}
+
+fn wrapped(rx: Recv<Int>) -> Int {
+    return next(rx)
+}
+
+fn twice(rx: Recv<Int>) -> Int {
+    return wrapped(rx)
+}
+
+fn open_still(tx: Send<Int>) -> Bool {
+    return tx.send(1)
+}
+
+fn sent(tx: Send<Int>) -> Bool {
+    return open_still(tx)
+}
+
+fn wrong_next(rx: Recv<Int>) -> Bool
+    ensures result
+{
+    return next(rx) == next(rx)
+}
+
+fn wrong_wrapped(rx: Recv<Int>) -> Bool
+    ensures result
+{
+    return wrapped(rx) == wrapped(rx)
+}
+
+fn wrong_twice(rx: Recv<Int>) -> Int
+    ensures result == 0
+{
+    let a = twice(rx)
+    let b = twice(rx)
+    return if a == b { 0 } else { 1 }
+}
+
+fn wrong_sent(tx: Send<Int>) -> Bool
+    ensures result
+{
+    return sent(tx) == sent(tx)
+}
+
+fn give(tx: Send<Int>) {
+    tx.send(1)
+    tx.send(2)
+}
+
+fn main(io: Io) {
+    scope s {
+        let ch: Chan<Int> = s.channel(2)
+        s.spawn(give, ch)
+        let t = s.spawn(wrong_wrapped, ch)
+        println(io, t.await)
+    }
+}
