@@ -95,7 +95,7 @@ pub fn explanation(code: Str) -> Str {
         return "Misused function value. A function type `fn(A) -> R` can only be the type of a parameter of an ordinary function or, without capabilities and `inout`, of a spec fn or a lemma; a function literal `fn(x: A) -> R { return e }`, the name of a function or the name of a variant with payloads can only be passed as an argument for such a parameter, and a parameter of function type can only be called or passed on. A function literal copies the values that it uses from outside: it cannot use a capability that is not a parameter of its own, nor another function value, nor call a function whose result depends on whether a task was cancelled in time. Generic functions cannot be passed; wrap the call in a function literal. A function that returns nothing can be passed when it takes a capability or an `inout` argument. In a specification only a named function can be passed."
     }
     if code == "K0229" {
-        return "Misused scope, task or channel: inside `scope s { ... }`, `let t = s.spawn(f, x)` starts a task whose `f` returns a value, and the statement `s.spawn(f, x)` starts a task without a handle whose `f` returns nothing; `f` must name a function without `inout` parameters (it may take capabilities the spawner holds), and a channel given to a task without a handle must be made directly in the scope's body or outside it; a task can only be awaited (`t.await`) and a scope only used as `s.spawn(...)`, `s.channel(n)` or, in `scope s cancels { ... }`, `s.cancel()`: neither can be stored, returned, passed or captured, so no task outlives its scope. Tasks and scopes cannot appear in specifications."
+        return "Misused scope, task, channel or shared value: inside `scope s { ... }`, `let t = s.spawn(f, x)` starts a task whose `f` returns a value, and the statement `s.spawn(f, x)` starts a task without a handle whose `f` returns nothing; `f` must name a function without `inout` parameters (it may take capabilities the spawner holds), and a channel given to a task without a handle must be made directly in the scope's body or outside it; a task can only be awaited (`t.await`) and a scope only used as `s.spawn(...)`, `s.channel(n)`, `s.shared(v)` or, in `scope s cancels { ... }`, `s.cancel()`: neither can be stored, returned, passed or captured, so no task outlives its scope. Tasks and scopes cannot appear in specifications. `let b: Shared<T> = s.shared(v)` is a value that tasks share: they take it as a `Shared<T>` parameter and use it only as `b.apply(f, x)`, where `f` names a function `f(inout v: T, x)` or `f(v: T, x)` that takes no channel and no other shared value, so that a task which uses one never waits for another."
     }
     if code == "K0228" {
         return "Recursion through a function value: a function passed as a value ends up calling itself through the function it was passed to. Its termination cannot be checked (`decreases` belongs to direct recursion); write the recursion in a named function with `decreases`."
@@ -218,17 +218,19 @@ pub fn reasons() -> [Reason] {
     rs = push(rs, Reason { code: "K0208", name: "impure_in_spec", meaning: "a function that takes a capability, `println`, a function that changes its `inout` arguments, or one whose result depends on whether a task was cancelled in time, used in a specification" })
     rs = push(rs, Reason { code: "K0208", name: "not_expression_body", meaning: "a function whose body is not `{ return <expr> }` used in a specification, which cannot unfold it" })
     rs = push(rs, Reason { code: "K0208", name: "lemma_call", meaning: "a lemma called inside an expression instead of as a statement" })
-    rs = push(rs, Reason { code: "K0229", name: "binding", meaning: "a scope, task or channel bound the wrong way (`var` instead of `let`, a spawn or `channel` not in a `let` of its own, `cancel()` not a statement)" })
-    rs = push(rs, Reason { code: "K0229", name: "used_as_value", meaning: "a scope, task or channel stored, returned, passed or used other than as intended" })
-    rs = push(rs, Reason { code: "K0229", name: "in_specification", meaning: "a scope, task or channel used in a specification" })
-    rs = push(rs, Reason { code: "K0229", name: "in_function_literal", meaning: "a function literal that makes or uses a channel or awaits a task" })
-    rs = push(rs, Reason { code: "K0229", name: "needs_scope", meaning: "`spawn`, `channel` or `cancel` without a scope" })
+    rs = push(rs, Reason { code: "K0229", name: "binding", meaning: "a scope, task, channel or shared value bound the wrong way (`var` instead of `let`, a spawn, `channel` or `shared` not in a `let` of its own, `cancel()` not a statement)" })
+    rs = push(rs, Reason { code: "K0229", name: "used_as_value", meaning: "a scope, task, channel or shared value stored, returned, passed or used other than as intended" })
+    rs = push(rs, Reason { code: "K0229", name: "in_specification", meaning: "a scope, task, channel or shared value used in a specification" })
+    rs = push(rs, Reason { code: "K0229", name: "in_function_literal", meaning: "a function literal that makes or uses a channel or a shared value, or awaits a task" })
+    rs = push(rs, Reason { code: "K0229", name: "needs_scope", meaning: "`spawn`, `channel`, `shared` or `cancel` without a scope" })
     rs = push(rs, Reason { code: "K0229", name: "cannot_cancel", meaning: "`cancel()` in a scope that does not say `cancels`" })
     rs = push(rs, Reason { code: "K0229", name: "needs_channel", meaning: "`send` or `recv` on something that is not a channel end" })
+    rs = push(rs, Reason { code: "K0229", name: "needs_shared", meaning: "`apply` on something that is not a shared value" })
+    rs = push(rs, Reason { code: "K0229", name: "applied_function", meaning: "the function given to `apply` cannot be used so, or is given a channel or another shared value" })
     rs = push(rs, Reason { code: "K0229", name: "not_a_task", meaning: "`await` on something that is not a task" })
     rs = push(rs, Reason { code: "K0229", name: "task_function", meaning: "the function given to `spawn` cannot run as that kind of task" })
     rs = push(rs, Reason { code: "K0229", name: "channel_direction", meaning: "sending on a `Recv` end, receiving on a `Send` end, or sending outside a task" })
-    rs = push(rs, Reason { code: "K0229", name: "channel_lifetime", meaning: "a channel passed to a task that may outlive it" })
+    rs = push(rs, Reason { code: "K0229", name: "channel_lifetime", meaning: "a channel or a shared value passed to a task that may outlive it" })
     rs = push(rs, Reason { code: "K0229", name: "select_arm", meaning: "a malformed `select`" })
     rs = push(rs, Reason { code: "K0241", name: "branch", meaning: "a secret value decides an `if`, `while`, `match`, `&&` or `||`" })
     rs = push(rs, Reason { code: "K0241", name: "index", meaning: "a secret value used as an array index or a position in a string" })

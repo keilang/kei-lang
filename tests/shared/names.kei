@@ -1,0 +1,11 @@
+// A program that has names like those of shared values keeps their meaning.
+struct Shared<T> { v: T }
+fn shared(n: Int) -> Int { return n }
+fn apply(n: Int) -> Int { return n }
+struct S { apply: Int, shared: Int }
+fn main(io: Io) {
+    let s = S { apply: 3, shared: 4 }
+    let x: Shared<Int> = Shared { v: 3 }
+    let apply = 3
+    println(io, x.v + s.apply + s.shared + shared(3) + apply)
+}

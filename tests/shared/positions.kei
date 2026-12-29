@@ -1,0 +1,598 @@
+// `b.apply(f, 1)` in every place where it can stand, for a function that reads
+// (`r`) and one that changes (`w`). The value has to be back after each: the
+// next one would wait for ever.
+struct Q { c: Int }
+struct P { a: Int, q: Q }
+struct B { n: Int, xs: [Str] }
+fn same(n: Int) -> Int { return n }
+fn use(n: Int) -> Int { return n % 7 }
+fn back(b: B) -> Int { return len(b.xs) }
+fn r(b: B, n: Int) -> Int
+    ensures 0 <= result && result < 1000
+{ return if b.n < 1000 && 0 <= b.n { b.n } else { 0 } }
+fn w(inout b: B, n: Int) -> Int
+    ensures 0 <= result && result < 1000
+{ b.xs = push(b.xs, "x" + to_str(n))
+    b.n = if 0 <= b.n && b.n < 900 { b.n + 1 } else { 0 }
+    return b.n }
+fn tr(b: B, n: Int) -> Result<Int, Int> { return if n == 1 { Ok(1) } else { Err(2) } }
+fn tw(inout b: B, n: Int) -> Result<Int, Int> { b.xs = push(b.xs, "y" + to_str(n)) return if n == 1 { Ok(1) } else { Err(2) } }
+fn ior(b: B, io: Io, n: Int) { println(io, len(b.xs) * 0 + 1) }
+fn iow(inout b: B, io: Io, n: Int) { b.xs = push(b.xs, "i") println(io, 2) }
+fn io2r(b: B, inout y: Int, n: Int) { y = 5 }
+fn io2w(inout b: B, inout y: Int, n: Int) { b.xs = push(b.xs, to_str(y)) y = 6 }
+fn p_stmt_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    b.apply(r, 1)
+    return 0
+}
+fn p_let_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    let v = b.apply(r, 1)
+    use(v)
+    return 0
+}
+fn p_var_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    var v = b.apply(r, 1)
+    use(v)
+    return 0
+}
+fn p_assign_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    var v = 0
+    v = b.apply(r, 1)
+    use(v)
+    return 0
+}
+fn p_index_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    var v = [0, 0]
+    v[1] = b.apply(r, 1)
+    use(v[1])
+    return 0
+}
+fn p_index2_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    var v = [0, 0, 0]
+    let j = b.apply(r, 1)
+    if 0 <= j && j < 3 { v[j] = b.apply(r, 1) }
+    use(v[1])
+    return 0
+}
+fn p_field_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    var v = P { a: 0, q: Q { c: 0 } }
+    v.a = b.apply(r, 1)
+    use(v.a)
+    return 0
+}
+fn p_field2_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    var v = P { a: 0, q: Q { c: 0 } }
+    v.q.c = b.apply(r, 1)
+    use(v.q.c)
+    return 0
+}
+fn p_return_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    return b.apply(r, 1)
+}
+fn p_return_ok_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    return use(b.apply(r, 1))
+}
+fn p_if_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    if b.apply(r, 1) > 3 { return 1 }
+    return 0
+}
+fn p_if_else_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    if b.apply(r, 1) > 3 { return 1 } else if b.apply(r, 1) > 2 { return 2 }
+    return 0
+}
+fn p_match_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    match b.apply(r, 1) { 1 => { return 3 } _ => { return 4 } }
+}
+fn p_matchval_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    let v = match b.apply(r, 1) { 1 => 3, _ => 4 }
+    use(v)
+    return 0
+}
+fn p_for_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    for i in 0..b.apply(r, 1) { if i > 3 { break } }
+    return 0
+}
+fn p_args_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    use(b.apply(r, 1) + 1)
+    return 0
+}
+fn p_two_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    let v = b.apply(r, 1) % 100 + b.apply(r, 1) % 100
+    use(v)
+    return 0
+}
+fn p_lit_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    let v = P { a: b.apply(r, 1), q: Q { c: b.apply(r, 1) } }
+    use(v.a)
+    return 0
+}
+fn p_arr_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    let v = [b.apply(r, 1), b.apply(r, 1)]
+    use(v[0])
+    return 0
+}
+fn p_nested_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    let v = b.apply(r, b.apply(r, 1) % 100)
+    use(v)
+    return 0
+}
+fn p_nested_len_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    let v = b.apply(r, len([b.apply(r, 1), b.apply(r, 1)]))
+    use(v)
+    return 0
+}
+fn p_try_r(io: Io, b: Shared<B>, k: Int) -> Result<Int, Int> {
+    let v = b.apply(tr, 1)?
+    use(v)
+    return Ok(0)
+}
+fn p_try_stmt_r(io: Io, b: Shared<B>, k: Int) -> Result<Int, Int> {
+    let _ = b.apply(tr, 0)?
+    return Ok(0)
+}
+fn p_try_ret_r(io: Io, b: Shared<B>, k: Int) -> Result<Int, Int> {
+    return Ok(b.apply(tr, 1)?)
+}
+fn p_try_mid_r(io: Io, b: Shared<B>, k: Int) -> Result<Int, Int> {
+    let v = b.apply(tr, 1)? % 100 + b.apply(tr, 1)? % 100
+    use(v)
+    return Ok(0)
+}
+fn p_try_if_r(io: Io, b: Shared<B>, k: Int) -> Result<Int, Int> {
+    if b.apply(tr, 1)? > 0 { return Ok(3) }
+    return Ok(0)
+}
+fn p_try_match_r(io: Io, b: Shared<B>, k: Int) -> Result<Int, Int> {
+    match b.apply(tr, 1)? { 1 => { return Ok(1) } _ => {} }
+    return Ok(0)
+}
+fn p_loop_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    for i in 0..3 { if i == 1 { continue }
+        use(b.apply(r, 1)) }
+    return 0
+}
+fn p_println_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    println(io, b.apply(r, 1))
+    return 0
+}
+fn p_armlet_r(io: Io, b: Shared<B>, k: Int) -> Result<Int, Int> {
+    let v = match b.apply(tr, 1) { Ok(v) => v, Err(_) => return Err(1) }
+    use(v)
+    return Ok(0)
+}
+fn p_armret_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    let v = if k > 0 { b.apply(r, 1) } else { 3 }
+    use(v)
+    return 0
+}
+fn p_to_str_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    use(len(to_str(b.apply(r, 1))))
+    return 0
+}
+fn p_capfn_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    b.apply(ior, io, b.apply(r, 1) % 100)
+    return 0
+}
+fn p_inout_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    var y = 3
+    b.apply(io2r, &y, 3)
+    use(y)
+    return 0
+}
+fn p_inoutplace_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    var y = P { a: 3, q: Q { c: 0 } }
+    b.apply(io2r, &y.q.c, y.a)
+    use(y.q.c)
+    return 0
+}
+fn p_assert_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    let v = b.apply(r, 1)
+    assert v == v
+    return 0
+}
+fn p_strcat_r(io: Io, b: Shared<B>, k: Int) -> Int {
+    let z = "a" + to_str(b.apply(r, 1)) + to_str(b.apply(r, 1))
+    use(len(z))
+    return 0
+}
+fn p_stmt_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    b.apply(w, 1)
+    return 0
+}
+fn p_let_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    let v = b.apply(w, 1)
+    use(v)
+    return 0
+}
+fn p_var_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    var v = b.apply(w, 1)
+    use(v)
+    return 0
+}
+fn p_assign_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    var v = 0
+    v = b.apply(w, 1)
+    use(v)
+    return 0
+}
+fn p_index_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    var v = [0, 0]
+    v[1] = b.apply(w, 1)
+    use(v[1])
+    return 0
+}
+fn p_index2_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    var v = [0, 0, 0]
+    let j = b.apply(w, 1)
+    if 0 <= j && j < 3 { v[j] = b.apply(w, 1) }
+    use(v[1])
+    return 0
+}
+fn p_field_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    var v = P { a: 0, q: Q { c: 0 } }
+    v.a = b.apply(w, 1)
+    use(v.a)
+    return 0
+}
+fn p_field2_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    var v = P { a: 0, q: Q { c: 0 } }
+    v.q.c = b.apply(w, 1)
+    use(v.q.c)
+    return 0
+}
+fn p_return_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    return b.apply(w, 1)
+}
+fn p_return_ok_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    return use(b.apply(w, 1))
+}
+fn p_if_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    if b.apply(w, 1) > 3 { return 1 }
+    return 0
+}
+fn p_if_else_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    if b.apply(w, 1) > 3 { return 1 } else if b.apply(w, 1) > 2 { return 2 }
+    return 0
+}
+fn p_match_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    match b.apply(w, 1) { 1 => { return 3 } _ => { return 4 } }
+}
+fn p_matchval_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    let v = match b.apply(w, 1) { 1 => 3, _ => 4 }
+    use(v)
+    return 0
+}
+fn p_for_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    for i in 0..b.apply(w, 1) { if i > 3 { break } }
+    return 0
+}
+fn p_args_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    use(b.apply(w, 1) + 1)
+    return 0
+}
+fn p_two_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    let v = b.apply(w, 1) % 100 + b.apply(w, 1) % 100
+    use(v)
+    return 0
+}
+fn p_lit_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    let v = P { a: b.apply(w, 1), q: Q { c: b.apply(w, 1) } }
+    use(v.a)
+    return 0
+}
+fn p_arr_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    let v = [b.apply(w, 1), b.apply(w, 1)]
+    use(v[0])
+    return 0
+}
+fn p_nested_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    let v = b.apply(w, b.apply(w, 1) % 100)
+    use(v)
+    return 0
+}
+fn p_nested_len_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    let v = b.apply(w, len([b.apply(w, 1), b.apply(w, 1)]))
+    use(v)
+    return 0
+}
+fn p_try_w(io: Io, b: Shared<B>, k: Int) -> Result<Int, Int> {
+    let v = b.apply(tw, 1)?
+    use(v)
+    return Ok(0)
+}
+fn p_try_stmt_w(io: Io, b: Shared<B>, k: Int) -> Result<Int, Int> {
+    let _ = b.apply(tw, 0)?
+    return Ok(0)
+}
+fn p_try_ret_w(io: Io, b: Shared<B>, k: Int) -> Result<Int, Int> {
+    return Ok(b.apply(tw, 1)?)
+}
+fn p_try_mid_w(io: Io, b: Shared<B>, k: Int) -> Result<Int, Int> {
+    let v = b.apply(tw, 1)? % 100 + b.apply(tw, 1)? % 100
+    use(v)
+    return Ok(0)
+}
+fn p_try_if_w(io: Io, b: Shared<B>, k: Int) -> Result<Int, Int> {
+    if b.apply(tw, 1)? > 0 { return Ok(3) }
+    return Ok(0)
+}
+fn p_try_match_w(io: Io, b: Shared<B>, k: Int) -> Result<Int, Int> {
+    match b.apply(tw, 1)? { 1 => { return Ok(1) } _ => {} }
+    return Ok(0)
+}
+fn p_loop_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    for i in 0..3 { if i == 1 { continue }
+        use(b.apply(w, 1)) }
+    return 0
+}
+fn p_println_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    println(io, b.apply(w, 1))
+    return 0
+}
+fn p_armlet_w(io: Io, b: Shared<B>, k: Int) -> Result<Int, Int> {
+    let v = match b.apply(tw, 1) { Ok(v) => v, Err(_) => return Err(1) }
+    use(v)
+    return Ok(0)
+}
+fn p_armret_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    let v = if k > 0 { b.apply(w, 1) } else { 3 }
+    use(v)
+    return 0
+}
+fn p_to_str_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    use(len(to_str(b.apply(w, 1))))
+    return 0
+}
+fn p_capfn_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    b.apply(iow, io, b.apply(w, 1) % 100)
+    return 0
+}
+fn p_inout_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    var y = 3
+    b.apply(io2w, &y, 3)
+    use(y)
+    return 0
+}
+fn p_inoutplace_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    var y = P { a: 3, q: Q { c: 0 } }
+    b.apply(io2w, &y.q.c, y.a)
+    use(y.q.c)
+    return 0
+}
+fn p_assert_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    let v = b.apply(w, 1)
+    assert v == v
+    return 0
+}
+fn p_strcat_w(io: Io, b: Shared<B>, k: Int) -> Int {
+    let z = "a" + to_str(b.apply(w, 1)) + to_str(b.apply(w, 1))
+    use(len(z))
+    return 0
+}
+fn main(io: Io) {
+    scope s {
+        let b: Shared<B> = s.shared(B { n: 1, xs: [] })
+        println(io, "stmt_r")
+        let r_stmt_r = p_stmt_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "let_r")
+        let r_let_r = p_let_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "var_r")
+        let r_var_r = p_var_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "assign_r")
+        let r_assign_r = p_assign_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "index_r")
+        let r_index_r = p_index_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "index2_r")
+        let r_index2_r = p_index2_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "field_r")
+        let r_field_r = p_field_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "field2_r")
+        let r_field2_r = p_field2_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "return_r")
+        let r_return_r = p_return_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "return_ok_r")
+        let r_return_ok_r = p_return_ok_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "if_r")
+        let r_if_r = p_if_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "if_else_r")
+        let r_if_else_r = p_if_else_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "match_r")
+        let r_match_r = p_match_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "matchval_r")
+        let r_matchval_r = p_matchval_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "for_r")
+        let r_for_r = p_for_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "args_r")
+        let r_args_r = p_args_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "two_r")
+        let r_two_r = p_two_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "lit_r")
+        let r_lit_r = p_lit_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "arr_r")
+        let r_arr_r = p_arr_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "nested_r")
+        let r_nested_r = p_nested_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "nested_len_r")
+        let r_nested_len_r = p_nested_len_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "try_r")
+        let r_try_r = p_try_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "try_stmt_r")
+        let r_try_stmt_r = p_try_stmt_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "try_ret_r")
+        let r_try_ret_r = p_try_ret_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "try_mid_r")
+        let r_try_mid_r = p_try_mid_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "try_if_r")
+        let r_try_if_r = p_try_if_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "try_match_r")
+        let r_try_match_r = p_try_match_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "loop_r")
+        let r_loop_r = p_loop_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "println_r")
+        let r_println_r = p_println_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "armlet_r")
+        let r_armlet_r = p_armlet_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "armret_r")
+        let r_armret_r = p_armret_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "to_str_r")
+        let r_to_str_r = p_to_str_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "capfn_r")
+        let r_capfn_r = p_capfn_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "inout_r")
+        let r_inout_r = p_inout_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "inoutplace_r")
+        let r_inoutplace_r = p_inoutplace_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "assert_r")
+        let r_assert_r = p_assert_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "strcat_r")
+        let r_strcat_r = p_strcat_r(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "stmt_w")
+        let r_stmt_w = p_stmt_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "let_w")
+        let r_let_w = p_let_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "var_w")
+        let r_var_w = p_var_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "assign_w")
+        let r_assign_w = p_assign_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "index_w")
+        let r_index_w = p_index_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "index2_w")
+        let r_index2_w = p_index2_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "field_w")
+        let r_field_w = p_field_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "field2_w")
+        let r_field2_w = p_field2_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "return_w")
+        let r_return_w = p_return_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "return_ok_w")
+        let r_return_ok_w = p_return_ok_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "if_w")
+        let r_if_w = p_if_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "if_else_w")
+        let r_if_else_w = p_if_else_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "match_w")
+        let r_match_w = p_match_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "matchval_w")
+        let r_matchval_w = p_matchval_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "for_w")
+        let r_for_w = p_for_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "args_w")
+        let r_args_w = p_args_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "two_w")
+        let r_two_w = p_two_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "lit_w")
+        let r_lit_w = p_lit_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "arr_w")
+        let r_arr_w = p_arr_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "nested_w")
+        let r_nested_w = p_nested_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "nested_len_w")
+        let r_nested_len_w = p_nested_len_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "try_w")
+        let r_try_w = p_try_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "try_stmt_w")
+        let r_try_stmt_w = p_try_stmt_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "try_ret_w")
+        let r_try_ret_w = p_try_ret_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "try_mid_w")
+        let r_try_mid_w = p_try_mid_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "try_if_w")
+        let r_try_if_w = p_try_if_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "try_match_w")
+        let r_try_match_w = p_try_match_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "loop_w")
+        let r_loop_w = p_loop_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "println_w")
+        let r_println_w = p_println_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "armlet_w")
+        let r_armlet_w = p_armlet_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "armret_w")
+        let r_armret_w = p_armret_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "to_str_w")
+        let r_to_str_w = p_to_str_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "capfn_w")
+        let r_capfn_w = p_capfn_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "inout_w")
+        let r_inout_w = p_inout_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "inoutplace_w")
+        let r_inoutplace_w = p_inoutplace_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "assert_w")
+        let r_assert_w = p_assert_w(io, b, 1)
+        println(io, b.apply(back))
+        println(io, "strcat_w")
+        let r_strcat_w = p_strcat_w(io, b, 1)
+        println(io, b.apply(back))
+    }
+}

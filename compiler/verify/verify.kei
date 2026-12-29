@@ -949,7 +949,7 @@ fn has_int(xs: [Int], x: Int) -> Bool {
 // not have a value that meets its `ensures`.
 //
 // timed: it awaits a task that may be cancelled before it starts, or takes the
-// end of a channel. Its value depends on what the other tasks did in time, so
+// end of a channel or a shared value. Its value depends on what the other tasks did in time, so
 // two calls with the same arguments need not return the same.
 struct Runs { calls: [Int], grows: Bool, timed: Bool }
 
@@ -1118,6 +1118,9 @@ fn node_type(g: Prog, n: parse.Node, names: [Bind], first: Str, second: Str) -> 
     }
     if n.kind == "lit" || n.kind == "recv" {
         return n.text
+    }
+    if n.kind == "take" {
+        return chan_elem(first)
     }
     if n.kind == "await" {
         return if n.text == "" { first } else { n.text }
@@ -1377,7 +1380,7 @@ fn ported_n(g: Prog, t: Str, fuel: Int) -> Bool
 // A type whose values carry nothing a proof can use: channels and their
 // ends (roadmap C2), () and what is in an `opaque struct` of another package.
 fn no_facts(t: Str) -> Bool {
-    if t == "()" || t == inside() {
+    if t == "()" || t == inside() || is_shared(t) {
         return true
     }
     if len(t) < 6 || t[len(t) - 1] != '>' {
@@ -1387,8 +1390,18 @@ fn no_facts(t: Str) -> Bool {
     return h == "Chan<" || h == "Send<" || h == "Recv<"
 }
 
+// `Shared<T>` (roadmap C6).
+fn is_shared(t: Str) -> Bool
+    ensures result ==> len(t) >= 17
+{
+    return len(t) >= 17 && t[len(t) - 1] == '>' && starts(t, "std/core.Shared<")
+}
+
 // The element type of a channel type, or "" for any other type.
 fn chan_elem(t: Str) -> Str {
+    if is_shared(t) {
+        return substr(t, 16, len(t) - 1)
+    }
     if no_facts(t) && len(t) >= 6 {
         return substr(t, 5, len(t) - 1)
     }
@@ -4694,7 +4707,7 @@ fn eval_node(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspe
         }
         return t2(t, "Bool")
     }
-    if n.kind == "spawn" || n.kind == "await" || n.kind == "channel" || n.kind == "send" || n.kind == "recv" {
+    if n.kind == "spawn" || n.kind == "await" || n.kind == "channel" || n.kind == "send" || n.kind == "recv" || n.kind == "shared" || n.kind == "take" || n.kind == "give" {
         let x = task_expr(&g, u, k, env, &assume, inspec, fuel - 1)
         return x
     }
@@ -4793,6 +4806,23 @@ fn task_expr(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspe
         }
         let c = fresh_const(&g, "sent", "Bool")
         return t2(c, "Bool")
+    }
+    if n.kind == "take" {
+        // `b.apply(f, x)`: any value of the type, which the first one is and
+        // every function that changes it keeps. What it was before is not
+        // known: other tasks may have changed it since.
+        let ci = env_get(env, parse.node(p, kid(n, 0)).text)
+        let elem = if ci >= 0 { chan_elem(env[ci].ty) } else { "" }
+        if elem == "" {
+            unported(&g, "an unknown shared value")
+            return t2("0", "Int")
+        }
+        let held = fresh_const(&g, "held", elem)
+        push_type_facts(&g, &assume, elem, held, fuel - 1)
+        return t2(held, elem)
+    }
+    if n.kind == "give" {
+        return t2("0", "Int")
     }
     // `c.recv()`: any value of the type (every send was checked), or None
     let r = fresh_const(&g, "recv", n.text)
@@ -8780,6 +8810,19 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         st.env = env
         return one(st)
     }
+    if s.kind == "let" && parse.node(p, kid(s, 1)).kind == "shared" {
+        // the value has to be a T, and so every one that follows it is; the
+        // shared value itself has nothing that a proof can use
+        let made = parse.node(p, kid(s, 1))
+        let ty = tstr(p, kid(s, 0))
+        var a = st.assume
+        let x = value(&g, u, kid(made, 1), st.env, &a, fuel - 1)
+        st.assume = a
+        apply_pending(&g, &st, fuel - 1)
+        check_place(&g, u, kid(made, 1), st.env, chan_elem(ty), x, "shared value satisfies its type", s.line, s.col, st.assume, fuel - 1)
+        bind(&g, &st, s.text, ty, "0", fuel - 1)
+        return one(st)
+    }
     if s.kind == "let" || s.kind == "var" {
         var a = st.assume
         let x = value(&g, u, kid(s, 1), st.env, &a, fuel - 1)
@@ -8796,7 +8839,7 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         }
         let init = parse.node(p, kid(s, 1))
         // each arm of its `match` was checked already
-        let by_arms = init.kind == "var" && starts(init.text, mono.arm_name())
+        let by_arms = init.kind == "var" && starts(init.text, mono.arm_name()) || init.kind == "take"
         if !task && !by_arms {
             check_place(&g, u, kid(s, 1), st.env, ty, x, "`" + written(p, k, s.text) + "` satisfies its type", s.line, s.col, st.assume, fuel - 1)
         }

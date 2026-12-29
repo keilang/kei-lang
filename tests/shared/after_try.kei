@@ -1,0 +1,63 @@
+// A shared value made after a `?` in the body of a scope outlives the tasks,
+// which are still at work when the body ends.
+import "std/time"
+
+struct Log { lines: [Str], n: Int }
+
+fn add(inout l: Log, s: Str) {
+    l.lines = if len(l.lines) < 1000 { push(l.lines, s) } else { [s] }
+    l.n = if l.n < 1000000 { l.n + 1 } else { 0 }
+}
+
+fn count(l: Log) -> Int {
+    return l.n
+}
+
+fn title(ok: Bool) -> Result<Str, Str> {
+    return if ok { Ok("title" + to_str(1)) } else { Err("no title") }
+}
+
+fn worker(io: Io, log: Shared<Log>, k: Int, last: Send<Int>) {
+    time.sleep_millis(io, 20)
+    for i in 0..200 {
+        log.apply(add, to_str(k) + "/" + to_str(i))
+    }
+    let n = log.apply(count)
+    last.send(n)
+}
+
+fn largest(io: Io, ends: Recv<Int>) {
+    var most = 0
+    while true
+        decreases *
+    {
+        match ends.recv() {
+            Some(n) => { if n > most { most = n } }
+            None => { println(io, most) return }
+        }
+    }
+}
+
+fn run(io: Io, ok: Bool) -> Result<Str, Str> {
+    scope s {
+        let t = title(ok)?
+        let log: Shared<Log> = s.shared(Log { lines: [t], n: 0 })
+        let more = title(ok)?
+        let ends: Chan<Int> = s.channel(4)
+        log.apply(add, more)
+        for k in 0..4 {
+            s.spawn(worker, io, log, k, ends)
+        }
+        s.spawn(largest, io, ends)
+    }
+    return title(ok)
+}
+
+fn main(io: Io) {
+    for ok in [true, false] {
+        match run(io, ok) {
+            Ok(t) => { println(io, t) }
+            Err(e) => { println(io, "error: " + e) }
+        }
+    }
+}

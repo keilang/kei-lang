@@ -24,7 +24,7 @@ fn loan_of(g: Cg, name: Str) -> Loan {
 // Whether the C of node n is a value that something else owns: a place, or
 // what a function lends.
 fn is_lent(g: Cg, n: parse.Node) -> Bool {
-    return is_place(n) || (n.kind == "call" && loan_of(g, n.text).on)
+    return is_place(n) || (n.kind == "call" && n.aux != "held" && loan_of(g, n.text).on)
 }
 
 // The bindings of a `match` stand for the variables that its scrutinee is
@@ -116,7 +116,7 @@ fn lenders(g: Cg, k: Int, al: [Alias], fuel: Int) -> Roots
         out.ok = out.ok && len(n.kids) > 1
         return out
     }
-    if n.kind != "call" || fuel < 2 {
+    if n.kind != "call" || n.aux == "held" || fuel < 2 {
         return no_roots()
     }
     if n.text == "array" && len(n.kids) == 2 {

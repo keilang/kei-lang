@@ -1107,7 +1107,7 @@ fn capabilities(c: Core, k: Int) -> [Str] {
 }
 
 fn is_chan_type(t: Str) -> Bool {
-    return starts(t, "Chan<") || starts(t, "Send<") || starts(t, "Recv<")
+    return starts(t, "Chan<") || starts(t, "Send<") || starts(t, "Recv<") || starts(t, "std/core.Shared<")
 }
 
 fn is_capability(t: Str) -> Bool {

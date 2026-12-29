@@ -1,0 +1,180 @@
+// What is false of a shared value (roadmap C6, ADR 0197): none of the contracts
+// of the functions called `wrong_..` may be proved.
+type Nat = Int where 0 <= self
+
+struct Pair { a: Int, b: Int } where self.a <= self.b
+
+struct Cell { v: Int, xs: [Nat] }
+
+fn see(b: Cell) -> Int
+    ensures result == b.v
+{ return b.v }
+
+fn set(inout b: Cell, v: Int) -> Int
+    ensures b.v == v && result == old(b).v
+{
+    let o = b.v
+    b.v = v
+    return o
+}
+
+fn small(b: Cell) -> Int
+    requires b.v < 10
+{ return b.v }
+
+fn low(p: Pair) -> Int
+    ensures result == p.a
+{ return p.a }
+
+fn high(p: Pair) -> Int
+    ensures result == p.b
+{ return p.b }
+
+fn right_type(io: Io, p: Shared<Pair>) -> Int
+    ensures true
+{
+    let a = p.apply(low)
+    return a
+}
+
+// other tasks may change it between
+fn wrong_again(io: Io, b: Shared<Cell>) -> Bool
+    ensures result
+{
+    let x = b.apply(set, 3)
+    let y = b.apply(see)
+    return y == 3
+}
+
+fn wrong_both(io: Io, p: Shared<Pair>) -> Bool
+    ensures result
+{
+    return p.apply(low) <= p.apply(high)
+}
+
+fn wrong_requires(io: Io, b: Shared<Cell>) -> Int {
+    return b.apply(small)
+}
+
+fn wrong_first(io: Io) {
+    scope s {
+        let p: Shared<Pair> = s.shared(Pair { a: 3, b: 2 })
+    }
+}
+
+fn wrong_first_given(io: Io, n: Int) {
+    scope s {
+        let p: Shared<Nat> = s.shared(n)
+    }
+}
+
+fn wrong_known(io: Io) -> Int
+    ensures result == 3
+{
+    scope s {
+        let b: Shared<Cell> = s.shared(Cell { v: 3, xs: [] })
+        let r = b.apply(see)
+        return r
+    }
+    return 3
+}
+
+fn wrong_false(io: Io, b: Shared<Cell>)
+    ensures 1 == 2
+{
+    let x = b.apply(set, 3)
+    let y = b.apply(set, 4)
+}
+
+fn read(b: Shared<Cell>) -> Int {
+    return b.apply(see)
+}
+
+// a function that is given the same shared value twice may see two values
+fn wrong_two(b: Shared<Cell>) -> Int
+    ensures result == 0
+{
+    let x = read(b)
+    let y = read(b)
+    if x == y { return 0 }
+    return 1
+}
+
+fn grow(b: Cell, xs: [Int]) -> [Int]
+    ensures len(result) == len(xs) + 1
+{ return push(xs, 1) }
+
+// no array is longer than xs, so `grow` does not return, but it is not
+// always called
+fn wrong_not_run(io: Io, b: Shared<Cell>, xs: [Int], k: Bool)
+    requires len(xs) == 281474976710656
+    ensures 1 == 2
+{
+    if k { let ys = b.apply(grow, xs) }
+}
+
+type No = Int where self != self
+
+fn wrong_none(io: Io) {
+    scope s { let b: Shared<No> = s.shared(3) }
+}
+
+fn keep(inout b: Cell, xs: [Nat]) { b.xs = xs }
+
+fn wrong_argument(io: Io, b: Shared<Cell>, n: Int) {
+    b.apply(keep, [n])
+}
+
+fn swap(inout b: Cell, inout n: Int)
+    ensures n == old(b).v && b.v == old(n)
+{
+    let o = b.v
+    b.v = n
+    n = o
+}
+
+fn wrong_inout(io: Io, b: Shared<Cell>) -> Int
+    ensures result == 3
+{
+    var n = 3
+    b.apply(swap, &n)
+    return n
+}
+
+// behind functions of one expression, which are read as what they return
+fn seen(b: Shared<Cell>) -> Int {
+    return b.apply(see)
+}
+
+fn read_deep(b: Shared<Cell>) -> Int {
+    return seen(b)
+}
+
+fn wrong_wrapped(b: Shared<Cell>) -> Bool
+    ensures result
+{
+    return seen(b) == seen(b)
+}
+
+fn wrong_deep(b: Shared<Cell>) -> Bool
+    ensures result
+{
+    return read_deep(b) == read_deep(b)
+}
+
+fn view(b: Shared<Cell>, f: fn(Cell) -> Int) -> Int {
+    return b.apply(f)
+}
+
+fn view_deep(b: Shared<Cell>, f: fn(Cell) -> Int) -> Int {
+    return view(b, f)
+}
+
+fn wrong_passed(b: Shared<Cell>) -> Int
+    ensures result == 0
+{
+    let x = view_deep(b, see)
+    return if x == view_deep(b, see) { 0 } else { 1 }
+}
+
+fn main(io: Io) {}

@@ -157,6 +157,9 @@ struct Ck {
     spawn_stmt: Bool,
     // spawn arguments that may name a channel (roadmap C2)
     chan_args: [Int],
+    // the `b` of the `b.apply(f, x)` whose call is checked: it stands for the
+    // value in it (-1: none)
+    held: Int,
     // channels declared so far and the scope each belongs to
     ch_names: [Str],
     ch_scopes: [Str],
@@ -605,7 +608,7 @@ fn builtin_type(t: Str) -> Bool {
 
 // `Io` or one of the narrower capabilities (ADR 0029).
 pub fn is_cap(t: Str) -> Bool {
-    return t == "Io" || narrow_cap(t) || is_chan_end(t)
+    return t == "Io" || narrow_cap(t) || is_end(t)
 }
 
 // ---- channels (roadmap C2, ADR 0034)
@@ -628,7 +631,18 @@ pub fn is_chan_end(t: Str) -> Bool {
     return applies(t, "Send<") || applies(t, "Recv<")
 }
 
-// The element type of `Chan<T>`, `Send<T>` or `Recv<T>`, or "".
+// `let b: Shared<T> = s.shared(v)` belongs to the scope s as well (roadmap C6,
+// ADR 0197). Tasks take it as a parameter of the same type, a capability.
+pub fn is_shared(t: Str) -> Bool {
+    return mono.has_args(t) && mono.head(t) == "std/core.Shared"
+}
+
+// A capability that belongs to a scope: a channel end or a shared value.
+fn is_end(t: Str) -> Bool {
+    return is_chan_end(t) || is_shared(t)
+}
+
+// The element type of `Chan<T>`, `Send<T>`, `Recv<T>` or `Shared<T>`, or "".
 fn chan_elem(t: Str) -> Str {
     let xs = mono.targs(t)
     if len(xs) == 1 {
@@ -1470,7 +1484,7 @@ fn calls_in(p: parse.P, k: Int, fuel: Int, inout acc: [Str]) {
         if n.kind == "call" {
             acc = push(acc, n.text)
         }
-        if n.kind == "spawn" && len(n.kids) > 1 {
+        if (n.kind == "spawn" || n.kind == "apply") && len(n.kids) > 1 {
             // `s.spawn(f, x)` calls f
             let f = parse.node(p, n.kids[1])
             if f.kind == "var" {
@@ -1707,7 +1721,7 @@ fn check_aliases(inout c: Ck) {
 }
 
 // Types usable as data: fields, array elements, parameters.
-// `Chan<T>`, `Send<T>` or `Recv<T>`: one element type, which is a value type.
+// `Chan<T>`, `Send<T>`, `Recv<T>` or `Shared<T>`: one element type, which is a value type.
 fn chan_type(inout c: Ck, t: Str, k: Int) {
     let e = chan_elem(t)
     if e == "" {
@@ -1737,6 +1751,9 @@ fn value_type(inout c: Ck, t0: Str, k: Int, fuel: Int)
     } else if is_chan(t) || is_chan_end(t) {
         errr(&c, "K0229", "used_as_value", k, "a channel cannot be stored or passed as " + q(show_type(t0)),
             "declare it with `let ch: Chan<T> = s.channel(n)` inside `scope s { ... }` and give tasks its ends as `Send<T>` / `Recv<T>` parameters")
+    } else if is_shared(t) {
+        errr(&c, "K0229", "used_as_value", k, "a shared value cannot be stored or passed as " + q(show_type(t0)),
+            "make it with `let b: Shared<T> = s.shared(v)` inside `scope s { ... }` and give it to functions and tasks as a `Shared<T>` parameter")
     } else if t == "Never" {
         errh(&c, "K0202", k, "`Never` can only be the result type of a function", "it has no values: `fn fail(io: Io, why: Str) -> Never` ends the program instead of returning")
     } else if is_cap(t) || t == "()" {
@@ -2305,7 +2322,7 @@ fn check_params(inout c: Ck, f: FDecl) -> Frame {
         let p = f.params[i]
         if is_cap(p.ty) {
             c.io_fn = true
-            if is_chan_end(p.ty) {
+            if is_end(p.ty) {
                 chan_type(&c, p.ty, p.node)
             }
             if !(f.kind == "function" || f.kind == "extern") {
@@ -2343,7 +2360,7 @@ fn fn_param(inout c: Ck, f: FDecl, p: Param) {
         invariant 0 <= i && i <= len(ps)
         decreases len(ps) - i
     {
-        if !is_cap(ps[i]) || is_chan_end(ps[i]) {
+        if !is_cap(ps[i]) || is_end(ps[i]) {
             check_value_type(&c, of_ref(ps[i]), p.node)
         }
         i = i + 1
@@ -2776,7 +2793,7 @@ fn stmt(inout c: Ck, k: Int, ret: Str, h: Int)
     } else if s.kind == "expr" {
         let e = kid(s, 0)
         let en = nd(c, e)
-        if under_tries(c, e, fuel_of(c)).kind != "call" && en.kind != "send" && en.kind != "spawn" {
+        if under_tries(c, e, fuel_of(c)).kind != "call" && en.kind != "send" && en.kind != "spawn" && en.kind != "apply" {
             err(&c, "K0202", e, "only calls can be used as statements")
         }
         c.spawn_ok = en.kind == "spawn"
@@ -2815,7 +2832,7 @@ fn note_tries(inout c: Ck, k: Int, fuel: Int)
     // `g(fn.. x .., f(&x))`: the function value is made first, but it reads
     // the variable when g calls it
     for i, a in n.kids {
-        if n.kind == "call" && nd(c, a).kind == "lambda" {
+        if (n.kind == "call" || n.kind == "apply") && nd(c, a).kind == "lambda" {
             for j in i + 1..len(n.kids) {
                 for v in parse.changes(nodes, n.kids[j], fuel) {
                     if nd(c, n.kids[j]).kind != "inout" && mentions(cur_p(c), a, v, small(len(nodes)) + 1) {
@@ -2884,6 +2901,10 @@ fn stmt_let(inout c: Ck, k: Int, s: parse.Node, h: Int)
     let init = kid(s, 1)
     if nd(c, init).kind == "channel" {
         stmt_channel(&c, k, s, init, h)
+        return
+    }
+    if nd(c, init).kind == "shared" {
+        stmt_shared(&c, k, s, init, h)
         return
     }
     var ty = ""
@@ -2965,6 +2986,152 @@ fn stmt_channel(inout c: Ck, k: Int, s: parse.Node, init: Int, h: Int)
     c.ch_scopes = push(c.ch_scopes, sname)
     c.ch_depths = push(c.ch_depths, len(c.vars) - 1)
     declare(&c, s.text, ty, false, k)
+}
+
+// `let b: Shared<T> = s.shared(v)`: a value of the scope s that its tasks
+// change one at a time (roadmap C6).
+fn stmt_shared(inout c: Ck, k: Int, s: parse.Node, init: Int, h: Int)
+    requires h >= 1
+    decreases h * 8 + 8
+{
+    let n = nd(c, init)
+    let sname = scope_of_expr(&c, kid(n, 0), "shared")
+    if sname == "" {
+        return
+    }
+    var ty = ""
+    if kid(s, 0) >= 0 {
+        ty = tstr(cur_p(c), kid(s, 0))
+    }
+    if !is_shared(ty) {
+        errr(&c, "K0229", "binding", k, "a shared value is declared with its type",
+            "write `let " + s.text + ": Shared<T> = " + sname + ".shared(v)`, where T is the type of v")
+        return
+    }
+    chan_type(&c, ty, k)
+    if s.kind == "var" {
+        errr(&c, "K0229", "binding", k, "a shared value is bound with `let`, not `var`", "write `let " + s.text + " = ...`: `" + s.text + ".apply(f, x)` changes what is in it")
+    }
+    if len(c.lam_base) > 0 {
+        errq(&c, "K0229", "in_function_literal", k, "a function literal cannot make a shared value")
+    }
+    if !c.io_fn {
+        errh(&c, "K0218", k, "shared values can only be made in functions that take a capability (`Io`, `Net`, ...)",
+            "the order in which tasks change a shared value is not fixed, so the function has no single result; take a capability parameter")
+    }
+    if len(n.kids) != 2 {
+        err(&c, "K0204", init, q(sname + ".shared") + " takes the first value")
+    } else {
+        expect_ty(&c, n.kids[1], chan_elem(ty), 0, h - 1)
+    }
+    c.ch_names = push(c.ch_names, s.text)
+    c.ch_scopes = push(c.ch_scopes, sname)
+    c.ch_depths = push(c.ch_depths, len(c.vars) - 1)
+    declare(&c, s.text, ty, false, k)
+}
+
+// `b.apply(f, x)`: the call `f(v, x)`, or `f(&v, x)`, on the value v in b,
+// while no other task uses it. compiler/mono turns it into that call; the
+// annotation says which of the two it is.
+fn expr_apply(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
+    requires g >= 0
+    decreases g * 8 + 9
+{
+    let ok = has_int(c.tries, k)
+    if md != 0 {
+        errq(&c, "K0229", "in_specification", k, "shared values cannot be used in specifications")
+        return ""
+    }
+    if len(c.lam_base) > 0 {
+        errq(&c, "K0229", "in_function_literal", k, "a function literal cannot use a shared value")
+        return ""
+    }
+    let bk = kid(n, 0)
+    let bn = nd(c, bk)
+    let bv = lookup(c, bn.text)
+    if bn.kind != "var" || !bv.found || !is_shared(bv.ty) {
+        errr(&c, "K0229", "needs_shared", k, "`apply` needs a shared value",
+            "make one with `let b: Shared<T> = s.shared(v)`; functions and tasks take it as a `Shared<T>` parameter")
+        return ""
+    }
+    if !ok {
+        errh(&c, "K0217", k, q(bn.text + ".apply(...)") + " can only stand where a statement always computes it: not to the right of `&&` or `||`, in a branch of an `if` or a `match` expression, or in the condition of a loop",
+            "write `let r = " + bn.text + ".apply(...)` on its own line, where it is known that the call is needed")
+    }
+    if len(n.kids) < 2 || g == 0 {
+        err(&c, "K0204", k, q(bn.text + ".apply") + " takes a function and its arguments after the first, which is the shared value")
+        return ""
+    }
+    let fk = n.kids[1]
+    let f0 = nd(c, fk)
+    if f0.kind != "var" {
+        errr(&c, "K0229", "applied_function", fk, "the first argument of " + q(bn.text + ".apply") + " must name a function",
+            "declare it as `fn name(inout v: " + show_type(chan_elem(bv.ty)) + ", ...)` and pass `name`")
+        return ""
+    }
+    var fname = f0.text
+    var ps = array(0, "")
+    let lv = lookup(c, f0.text)
+    if lv.found {
+        if !is_fn_type(lv.ty) {
+            errq(&c, "K0229", "applied_function", fk, q(f0.text) + " is not a function")
+            return ""
+        }
+        ps = fn_params(lv.ty)
+    } else {
+        let fi = fn_value(c, f0.text)
+        if fi < 0 {
+            err(&c, "K0201", fk, "unknown function " + q(f0.text))
+            return ""
+        }
+        let fd = c.prog.fns[fi]
+        if fd.kind != "function" {
+            errq(&c, "K0229", "applied_function", fk, q(f0.text) + " is not an ordinary function")
+            return ""
+        }
+        if fd.ret == "Never" {
+            errr(&c, "K0229", "applied_function", fk, q(f0.text) + " never returns", "call it directly: no other task needs to wait for it")
+            return ""
+        }
+        for p in fd.params {
+            ps = push(ps, if p.byref { "inout<" + p.ty + ">" } else { p.ty })
+        }
+        // the call names the function in full
+        fname = fd.name
+        record(&c, fk, fname)
+    }
+    if len(ps) == 0 {
+        errh(&c, "K0204", fk, q(f0.text) + " takes no argument", "its first parameter gets the shared value: `fn name(inout v: " + show_type(chan_elem(bv.ty)) + ", ...)`")
+        return ""
+    }
+    var args = [bk]
+    for i in 2..len(n.kids) {
+        args = push(args, n.kids[i])
+        if i - 1 < len(ps) && is_end(of_ref(ps[i - 1])) {
+            errr(&c, "K0229", "applied_function", n.kids[i], q(f0.text) + " cannot be given a channel or another shared value here",
+                "while it runs, every other task that needs " + q(bn.text) + " waits, so it must not wait for one of them: take what it needs before, and use its result after")
+        }
+    }
+    let was = c.held
+    c.held = bk
+    c.inout_ok = ok
+    if ok {
+        c.tries = push(c.tries, fk)
+    }
+    let r = call(&c, fk, fname, args, md, g - 1)
+    c.held = was
+    record(&c, k, if by_ref(ps[0]) { "change" } else { "read" })
+    return r
+}
+
+// The value in a shared value as argument i of f.
+fn held_arg(inout c: Ck, f: FDecl, p: Param, a: Int) {
+    let t = chan_elem(lookup(c, nd(c, a).text).ty)
+    let fits = if p.byref { t == p.ty } else { compatible(c, p.ty, t) }
+    if t != "" && !fits {
+        errh(&c, "K0202", a, "parameter " + q(p.name) + " of " + q(short_name(f.name)) + " gets the shared value: expected " + show_type(p.ty) + ", found " + show_type(t),
+            "the first parameter of the function is `inout v: " + show_type(t) + "`, or `v: " + show_type(t) + "` to read it")
+    }
 }
 
 // The scope that the channel `name` belongs to (names are never shadowed).
@@ -3358,16 +3525,18 @@ fn spawn_chans(inout c: Ck, sname: Str, args: [Int], as_stmt: Bool) -> [Int] {
         let a = nd(c, args[i])
         if a.kind == "var" {
             let v = lookup(c, a.text)
-            if v.found && is_chan(v.ty) {
+            if v.found && (is_chan(v.ty) || is_shared(v.ty) && chan_scope(c, a.text) != "") {
                 let cs = chan_scope(c, a.text)
+                let what = if is_chan(v.ty) { "channel" } else { "shared value" }
+                let made = if is_chan(v.ty) { ".channel(n)" } else { ".shared(v)" }
                 if !scope_within(c, sname, cs) {
-                    errr(&c, "K0229", "channel_lifetime", args[i], "the channel " + q(a.text) + " belongs to the scope " + q(cs) + ", which ends before the tasks of " + q(sname),
-                        "make the channel with `" + sname + ".channel(n)`")
+                    errr(&c, "K0229", "channel_lifetime", args[i], "the " + what + " " + q(a.text) + " belongs to the scope " + q(cs) + ", which ends before the tasks of " + q(sname),
+                        "make the " + what + " with `" + sname + made + "`")
                 } else if as_stmt && chan_depth(c, a.text) > scope_depth(c, sname) {
                     // a task without a handle runs until its scope's body
                     // ends, after the block that holds the channel
-                    errr(&c, "K0229", "channel_lifetime", args[i], "the channel " + q(a.text) + " ends with its block, before the scope " + q(sname) + " waits for the task",
-                        "make the channel directly in the body of `scope " + sname + "` (or around it)")
+                    errr(&c, "K0229", "channel_lifetime", args[i], "the " + what + " " + q(a.text) + " ends with its block, before the scope " + q(sname) + " waits for the task",
+                        "make the " + what + " directly in the body of `scope " + sname + "` (or around it)")
                 }
                 out = push(out, args[i])
             }
@@ -3580,12 +3749,12 @@ fn waits_in(c: Ck, p: parse.P, k: Int) -> Bool {
     for i in 0..len(inside) {
         if inside[i] {
             let n = parse.node(p, i)
-            if n.kind == "send" || n.kind == "recv" || n.kind == "await" || n.kind == "spawn" || n.kind == "channel" {
+            if n.kind == "send" || n.kind == "recv" || n.kind == "await" || n.kind == "spawn" || n.kind == "channel" || n.kind == "apply" || n.kind == "shared" {
                 return true
             }
             if n.kind == "var" {
                 let v = lookup(c, n.text)
-                if v.found && (is_chan(v.ty) || is_chan_end(v.ty) || is_task(v.ty)) {
+                if v.found && (is_chan(v.ty) || is_end(v.ty) || is_task(v.ty)) {
                     return true
                 }
             }
@@ -3599,7 +3768,7 @@ fn select_clock(inout c: Ck, k: Int) {
     let n = nd(c, k)
     if n.kind == "var" {
         let v = lookup(c, n.text)
-        if v.found && is_cap(v.ty) && !is_chan_end(v.ty) && cap_covers(v.ty, "Clock") {
+        if v.found && is_cap(v.ty) && !is_end(v.ty) && cap_covers(v.ty, "Clock") {
             return
         }
     }
@@ -4154,6 +4323,14 @@ fn expr0(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
         errr(&c, "K0229", "binding", k, "a channel is made by a `let` of its own", "write `let ch: Chan<T> = s.channel(n)`")
         return ""
     }
+    if n.kind == "shared" {
+        errr(&c, "K0229", "binding", k, "a shared value is made by a `let` of its own", "write `let b: Shared<T> = s.shared(v)`")
+        return ""
+    }
+    if n.kind == "apply" {
+        let t = expr_apply(&c, k, n, md, f)
+        return t
+    }
     if n.kind == "cancel" {
         errr(&c, "K0229", "binding", k, "`cancel()` is a statement of its own", "write `s.cancel()` on its own line")
         return ""
@@ -4289,6 +4466,9 @@ fn expr_var(inout c: Ck, k: Int, name: Str, want: Str, fn_ok: Bool, md: Int, g: 
         }
         err(&c, "K0201", k, "`self` is only valid in the `where` of a type")
         return ""
+    }
+    if v.found && k >= 0 && k == c.held {
+        return chan_elem(v.ty)
     }
     if v.found && is_task(v.ty) {
         errr(&c, "K0229", "used_as_value", k, "the task " + q(name) + " can only be awaited", "write `" + name + ".await`")
@@ -4575,7 +4755,7 @@ fn expr_lambda(inout c: Ck, k: Int, n: parse.Node, fn_ok: Bool, md: Int, g: Int)
         let pk = pl.kids[i]
         let pn = parse.node(p, pk)
         let t = tstr(p, kid(pn, 0))
-        if !is_cap(t) || is_chan_end(t) {
+        if !is_cap(t) || is_end(t) {
             check_value_type(&c, t, pk)
         } else if pn.num == 1 {
             err(&c, "K0217", pk, "only ordinary functions can take `inout` value parameters")
@@ -6384,7 +6564,7 @@ fn call_println(inout c: Ck, k: Int, args: [Int], md: Int, g: Int) -> Str
         return "()"
     }
     let t0 = expr(&c, args[0], md, g)
-    if t0 != "" && !(is_cap(t0) && !is_chan_end(t0) && cap_covers(t0, "Console")) {
+    if t0 != "" && !(is_cap(t0) && !is_end(t0) && cap_covers(t0, "Console")) {
         errh(&c, "K0209", args[0], "println needs a capability that holds `Console` as its first argument", "take `con: Console` (or `io: Io`, or a set that holds `Console`) as a parameter and pass it down from `main`")
     }
     let t1 = expr(&c, args[1], md, g)
@@ -7014,6 +7194,10 @@ fn call_arg(inout c: Ck, f: FDecl, i: Int, args: [Int], md: Int, ok_step: Bool, 
     }
     let p = f.params[i]
     let a = arg(args, i)
+    if a >= 0 && a == c.held {
+        held_arg(&c, f, p, a)
+        return
+    }
     if nd(c, a).kind == "inout" {
         inout_arg(&c, f, p, i, args, ok_step, md, g)
         return
@@ -7347,7 +7531,7 @@ pub fn check_all(units: [load.Unit]) -> Checked {
         tvars: array(0, ""), tbounds: array(0, ""), needs: array(0, Need { name: "", param: 0, con: "" }), want: "", args_first: false, no_json: array(0, ""), ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "", pkg: "", part: -1, in_contract: false, shown: "", reveal_u: array(0, 0), reveal_k: array(0, 0), reveal_f: array(0, 0),
         fn_ret: "", tries: array(0, 0), whole: -1, fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
         scopes: array(0, ""), scope_cancel: array(0, 0), spawn_ok: false, spawn_stmt: false,
-        chan_args: array(0, 0), ch_names: array(0, ""), ch_scopes: array(0, ""), ch_depths: array(0, 0), scope_depths: array(0, 0),
+        chan_args: array(0, 0), held: -1, ch_names: array(0, ""), ch_scopes: array(0, ""), ch_depths: array(0, 0), scope_depths: array(0, 0),
         timed: array(0, ""), pure_uses: array(0, PureUse { unit: 0, node: 0, name: "", in_spec: false }) }
     check_type_names(&c)
     check_generics(&c)

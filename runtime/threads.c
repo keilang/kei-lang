@@ -955,11 +955,25 @@ typedef struct kei_chan {
     kei_cond can_recv, can_send;
     struct kei_chan *prev, *next; /* the live channels */
 } kei_chan;
-/* A thread waiting for a task on a thread of its own to finish. */
+/* A value that the tasks of a scope share (roadmap C6, ADR 0197). A task takes
+   it, and gives it back; the others wait for it. Only the task that holds it
+   touches what is at v, so RC stays non-atomic (the caller unshares what goes
+   in and what comes out). held is all that a task needs when nobody waits, and
+   waiting counts the tasks that sleep. One of them can wake up too late again
+   and again: owed is then 1, and the next task that gives the value back makes
+   it 2 instead of clearing held, so that only a task which waits can have it. */
+typedef struct kei_shared {
+    void *v;
+    int64_t esz;
+    int held, waiting, owed;
+    kei_cond back;
+    struct kei_shared *prev, *next; /* the live ones */
+} kei_shared;
 /* A thread waiting for a task on a thread of its own to finish (t), or for
    the tasks a scope started without a handle (s). */
 typedef struct kei_jwait { kei_task *t; kei_scope *s; struct kei_jwait *next; } kei_jwait;
 KEI_STATE(kei_chan *kei_chans, 0);
+KEI_STATE(kei_shared *kei_shareds, 0);
 KEI_STATE(kei_jwait *kei_jwaits, 0);
 /* threads waiting in a `select` sleep on one condition, woken whenever a
    channel changes */
@@ -976,6 +990,8 @@ static void kei_dl_check(void) {
         if (c->wait_send && (c->len < c->cap || c->receivers == 0)) return;
         if (c->wait_recv && (c->len > 0 || c->senders == 0)) return;
     }
+    for (kei_shared *s = kei_shareds; s; s = s->next)
+        if (__atomic_load_n(&s->waiting, __ATOMIC_SEQ_CST) && (!__atomic_load_n(&s->held, __ATOMIC_SEQ_CST) || s->owed == 2)) return;
     for (kei_jwait *w = kei_jwaits; w; w = w->next)
         if (w->t ? w->t->state != 1 : w->s->live == 0) return;
     fputs("kei: deadlock: every task is waiting on a channel or on another task\n", stderr);
@@ -1201,6 +1217,84 @@ static void kei_chan_free(kei_chan *c) {
     free(c->buf);
     kei_cond_destroy(&c->can_recv);
     kei_cond_destroy(&c->can_send);
+}
+
+/* ---- shared values (roadmap C6): see kei_shared above. */
+static void kei_shared_init(kei_shared *s, void *v, int64_t esz) {
+    s->v = v;
+    s->esz = esz;
+    s->held = s->waiting = s->owed = 0;
+    kei_cond_init(&s->back, 0);
+    pthread_mutex_lock(&kei_ch_mu);
+    s->prev = 0;
+    s->next = kei_shareds;
+    if (kei_shareds) kei_shareds->prev = s;
+    kei_shareds = s;
+    pthread_mutex_unlock(&kei_ch_mu);
+}
+static bool kei_shared_try(kei_shared *s) {
+    int none = 0;
+    /* not relaxed: a task that has just counted itself in waiting must see
+       held as it is after that, or the one that clears held misses it */
+    return __atomic_load_n(&s->held, __ATOMIC_SEQ_CST) == 0
+        && __atomic_compare_exchange_n(&s->held, &none, 1, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+}
+static inline void kei_spin_pause(void) {
+#if defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#elif defined(__aarch64__)
+    __asm__ __volatile__("isb");
+#endif
+}
+/* Moves the value into out, waiting while another task has it. */
+static void kei_shared_take(kei_shared *s, void *out) {
+    KEI_SIM_POINT();
+    bool got = kei_shared_try(s);
+#ifndef KEI_SIM
+    /* most functions are done with it sooner than a task can sleep and wake */
+    for (int i = 0; !got && i < 100; i++) { kei_spin_pause(); got = kei_shared_try(s); }
+#endif
+    if (!got) {
+        int late = 0;
+        pthread_mutex_lock(&kei_ch_mu);
+        __atomic_fetch_add(&s->waiting, 1, __ATOMIC_SEQ_CST);
+        while (!kei_shared_try(s)) {
+            /* handed over, but only to a task that has slept already */
+            if (late && s->owed == 2) { __atomic_store_n(&s->owed, 0, __ATOMIC_SEQ_CST); break; }
+            if (++late > 8) __atomic_store_n(&s->owed, 1, __ATOMIC_SEQ_CST);
+            kei_ch_wait(&s->back);
+        }
+        __atomic_fetch_sub(&s->waiting, 1, __ATOMIC_SEQ_CST);
+        pthread_mutex_unlock(&kei_ch_mu);
+    }
+    memcpy(out, s->v, (size_t)s->esz);
+}
+/* Moves the value at v back. */
+static void kei_shared_give(kei_shared *s, const void *v) {
+    memcpy(s->v, v, (size_t)s->esz);
+    if (__atomic_load_n(&s->owed, __ATOMIC_SEQ_CST) == 1) {
+        pthread_mutex_lock(&kei_ch_mu);
+        bool pay = s->owed == 1 && s->waiting > 0;
+        __atomic_store_n(&s->owed, pay ? 2 : 0, __ATOMIC_SEQ_CST);
+        if (pay) kei_cond_signal(&s->back);
+        pthread_mutex_unlock(&kei_ch_mu);
+        if (pay) { kei_fiber_tick(); return; }
+    }
+    __atomic_store_n(&s->held, 0, __ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&s->waiting, __ATOMIC_SEQ_CST) > 0) {
+        pthread_mutex_lock(&kei_ch_mu);
+        kei_cond_signal(&s->back);
+        pthread_mutex_unlock(&kei_ch_mu);
+    }
+    kei_fiber_tick();
+}
+/* After every task of the scope has finished: the caller releases the value. */
+static void kei_shared_free(kei_shared *s) {
+    pthread_mutex_lock(&kei_ch_mu);
+    if (s->prev) s->prev->next = s->next; else kei_shareds = s->next;
+    if (s->next) s->next->prev = s->prev;
+    pthread_mutex_unlock(&kei_ch_mu);
+    kei_cond_destroy(&s->back);
 }
 KEI_STATE(pthread_once_t kei_own_once, PTHREAD_ONCE_INIT);
 static void kei_own_init(void) {

@@ -650,6 +650,9 @@ pub fn cty(g: Prog, t: Str) -> Str {
     if b == "()" {
         return "void"
     }
+    if is_shared(b) {
+        return "kei_shared *"
+    }
     if is_chan(b) {
         return "kei_chan *"
     }
@@ -1300,7 +1303,7 @@ fn effects(g: Cg, k: Int, fuel: Int) -> Int
     }
     let n = nd(g, k)
     var c = 0
-    if n.kind == "await" || n.kind == "send" || n.kind == "recv" || n.kind == "call" && n.text == "println" {
+    if n.kind == "await" || n.kind == "send" || n.kind == "recv" || n.kind == "take" || n.kind == "call" && n.text == "println" {
         c = 1
     } else if n.kind == "call" {
         let fi = find_fn(g.prog, n.text)
@@ -1693,6 +1696,10 @@ fn expr_of(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         }
         return ce(o + r + "; })", out_t)
     }
+    if n.kind == "call" && n.aux == "held" && fuel > 0 {
+        let r = held_call(&g, n.text, n.kids, fuel - 1)
+        return r
+    }
     if n.kind == "call" {
         let r = call(&g, k, n.text, n.kids, inspec, fuel)
         return r
@@ -1705,7 +1712,7 @@ fn expr_of(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         }
         return ce("(&v_" + n.text + ")", lookup(g, n.text))
     }
-    if n.kind == "await" || n.kind == "send" || n.kind == "recv" {
+    if n.kind == "await" || n.kind == "send" || n.kind == "recv" || n.kind == "take" {
         let r = task_expr(&g, k, inspec, fuel - 1)
         return r
     }
@@ -2731,8 +2738,19 @@ fn stmt(inout g: Cg, fi: Int, k: Int, ind: Int, fuel: Int)
         chan_let(&g, ind, s, f)
         return
     }
+    if s.kind == "let" && nd(g, kid(s, 1)).kind == "shared" {
+        shared_let(&g, ind, s, f)
+        return
+    }
     if s.kind == "let" || s.kind == "var" {
         stmt_let(&g, fi, s, ind, f)
+        return
+    }
+    if s.kind == "expr" && nd(g, kid(s, 0)).kind == "give" {
+        let v = nd(g, kid(s, 0))
+        let held = nd(g, kid(v, 1)).text
+        let moved = disown(&g, "v_" + held)
+        line(&g, ind, "kei_shared_give(v_" + nd(g, kid(v, 0)).text + ", &v_" + held + ");")
         return
     }
     if s.kind == "expr" && nd(g, kid(s, 0)).kind == "spawn" {
@@ -5256,11 +5274,19 @@ fn is_chan(t: Str) -> Bool {
         return false
     }
     let h = substr(t, 0, 5)
-    return h == "Chan<" || h == "Send<" || h == "Recv<"
+    return h == "Chan<" || h == "Send<" || h == "Recv<" || is_shared(t)
+}
+
+// `Shared<T>` (roadmap C6): a value that tasks use one after the other.
+fn is_shared(t: Str) -> Bool {
+    return len(t) >= 17 && t[len(t) - 1] == '>' && has_prefix(t, "std/core.Shared<")
 }
 
 // The element type of a channel type ("Int" for any other type).
 fn chan_elem(t: Str) -> Str {
+    if is_shared(t) && len(t) >= 17 {
+        return substr(t, 16, len(t) - 1)
+    }
     if is_chan(t) && len(t) >= 6 {
         return substr(t, 5, len(t) - 1)
     }
@@ -5277,7 +5303,8 @@ fn send_end(t: Str) -> Str {
 
 // An entry of an owned frame that is not a value to release: "#chan" (a
 // channel's storage: the body stops receiving before the tasks are waited
-// for, and it is freed after them), "#started" (a scope whose tasks without
+// for, and it is freed after them), "#shared:T" (the variable of
+// a shared T: it is released after the tasks), "#started" (a scope whose tasks without
 // a handle are waited for when its body ends) and "#task:T" (a task whose
 // result has type T).
 fn own_entry(inout g: Cg, name: Str, t: Str) {
@@ -5288,6 +5315,13 @@ fn own_entry(inout g: Cg, name: Str, t: Str) {
         owned[last] = add(owned[last], name, t)
         g.owned = owned
     }
+}
+
+fn shared_value(t: Str) -> Str {
+    if len(t) >= 8 && substr(t, 0, 8) == "#shared:" {
+        return substr(t, 8, len(t))
+    }
+    return ""
 }
 
 fn task_result(t: Str) -> Str {
@@ -5326,7 +5360,7 @@ fn drop_list(inout g: Cg, ind: Int, fr: Frame) {
             } else {
                 line(&g, ind, "kei_task_wait(&" + n + ".t);")
             }
-        } else if t != "#chan" {
+        } else if t != "#chan" && shared_value(t) == "" {
             let r = release(g.prog, n, t)
             if r != "" {
                 line(&g, ind, r)
@@ -5341,6 +5375,9 @@ fn drop_list(inout g: Cg, ind: Int, fr: Frame) {
     {
         if fr.tys[k] == "#chan" {
             line(&g, ind, "kei_chan_free(&" + fr.names[k] + ");")
+        } else if shared_value(fr.tys[k]) != "" {
+            let kept = shared_value(fr.tys[k])
+            line(&g, ind, "kei_shared_free(v_" + fr.names[k] + "); " + release(g.prog, "ksv_" + fr.names[k], kept))
         }
         k = k + 1
     }
@@ -5693,7 +5730,7 @@ fn task_args(inout g: Cg, scope: Str, gname: Str, fd: FDecl, args: [Int], f: Int
     {
         let pt = fd.params[i].ty
         let v = owned(&g, args[i], false, f)
-        if is_chan(pt) {
+        if is_chan(pt) && !is_shared(pt) {
             // the task holds an end of the channel until it returns
             joins = joins + "kei_chan_add(" + v.c + ", " + send_end(pt) + "); "
         }
@@ -5786,6 +5823,80 @@ fn chan_let(inout g: Cg, ind: Int, s: parse.Node, f: Int)
     own_entry(&g, st, "#chan")
 }
 
+// `let b: Shared<T> = s.shared(v)`: its storage lives in the block, and v
+// moves into it.
+fn shared_let(inout g: Cg, ind: Int, s: parse.Node, f: Int)
+    requires f >= 0
+{
+    let name = s.text
+    let t = if kid(s, 0) >= 0 { tstr(cur_p(g), kid(s, 0)) } else { "std/core.Shared<Int>" }
+    let declared = chan_elem(t)
+    let e = base(g.prog, declared)
+    let v = owned(&g, kid(nd(g, kid(s, 1)), 1), false, f)
+    let ec = cty(g.prog, e)
+    let x = "ksv_" + name
+    emit(&g, ind, ec + " " + x + " = " + unshare(g.prog, v.c, e) + ";")
+    type_checks(&g, ind, declared, x, "shared value satisfies its type", s.line)
+    let st = "ksh_" + name
+    line(&g, ind, "kei_shared " + st + "; kei_shared_init(&" + st + ", &" + x + ", sizeof(" + ec + ")); kei_shared *v_" + name + " = &" + st + ";")
+    bind(&g, name, t)
+    own_entry(&g, name, "#shared:" + e)
+}
+
+// Takes the value of type e out of a shared value.
+fn take_fn(inout g: Cg, e: Str) -> Str {
+    let n = "kst_" + tid(g.prog, e)
+    if !has_str(g.chan_done, n) {
+        g.chan_done = push(g.chan_done, n)
+        g.chan_out = g.chan_out + "static " + cty(g.prog, e) + " " + n + "(kei_shared *s) { " + cty(g.prog, e) + " v; kei_shared_take(s, &v); return v; }\n"
+    }
+    return n
+}
+
+// The call of `b.apply(f, x)`, on the value that this task holds: f may keep x
+// in it, and return what is in it. So that no two tasks reach one buffer, x
+// goes in and the result comes out as values of their own.
+fn held_call(inout g: Cg, name: Str, args: [Int], f: Int) -> CE
+    requires f >= 0
+    decreases f * 5 + 4
+{
+    let fi = find_fn(g.prog, name)
+    if fi < 0 || fi >= len(g.prog.fns) {
+        return ce("0", "Int")
+    }
+    let fd = g.prog.fns[fi]
+    var before = ""
+    var after = ""
+    var cargs = ""
+    for i, a in args {
+        let pt = if i < len(fd.params) { fd.params[i].ty } else { "Int" }
+        if i > 0 {
+            cargs = cargs + ", "
+        }
+        if i == 0 || nd(g, a).kind == "inout" || !has_rc(g.prog, pt) {
+            let x = borrow(&g, a, false, f)
+            cargs = cargs + x.c
+            if i > 0 && has_rc(g.prog, pt) {
+                let own = "*" + x.c + " = " + unshare(g.prog, "*" + x.c, pt) + "; "
+                before = before + own
+                after = after + own
+            }
+        } else {
+            let x = owned(&g, a, false, f)
+            let v = fresh(&g, "kl_x")
+            before = before + cty(g.prog, pt) + " " + v + " = " + unshare(g.prog, x.c, pt) + "; "
+            after = after + release(g.prog, v, pt) + " "
+            cargs = cargs + v
+        }
+    }
+    let code = kept(g, fd, "k_" + name + "(" + cargs + ")")
+    if fd.ret == "()" {
+        return ce("({ " + before + code + "; " + after + "(void)0; })", "()")
+    }
+    let r = fresh(&g, "kl_r")
+    return ce("({ " + before + cty(g.prog, fd.ret) + " " + r + " = " + code + "; " + after + unshare(g.prog, r, fd.ret) + "; })", fd.ret)
+}
+
 // `t.await`, `c.send(v)` and `c.recv()`.
 fn task_expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
     requires fuel >= 0
@@ -5826,6 +5937,12 @@ fn task_expr(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         }
         let h = chan_send_fn(&g, e)
         return ce(h + "(v_" + c + ", " + xc + ")", "Bool")
+    }
+    if n.kind == "take" {
+        let declared = chan_elem(lookup(g, c))
+        let e = base(g.prog, declared)
+        let h = take_fn(&g, e)
+        return ce(h + "(v_" + c + ")", declared)
     }
     if n.kind == "recv" {
         let e = base(g.prog, chan_elem(lookup(g, c)))
@@ -6053,7 +6170,7 @@ fn chans_in(g: Cg, k: Int, fuel: Int) -> Bool
         return false
     }
     let n = nd(g, k)
-    if n.kind == "channel" || n.kind == "select" {
+    if n.kind == "channel" || n.kind == "shared" || n.kind == "select" {
         return true
     }
     var i = 0
@@ -6230,7 +6347,7 @@ fn task_decl(inout g: Cg, name: Str) {
         decreases len(fd.params) - j
     {
         let pt = fd.params[j].ty
-        if is_chan(pt) {
+        if is_chan(pt) && !is_shared(pt) {
             s = s + "kei_chan_leave(x->a" + to_str(j) + ", " + send_end(pt) + "); "
         }
         let r = release(g.prog, "x->a" + to_str(j), pt)

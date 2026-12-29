@@ -185,6 +185,9 @@ fn c_type(t: Str, fuel: Int) -> Str
     if is_array(t) && fuel > 0 {
         return "[" + c_type(substr(t, 1, len(t) - 1), fuel - 1) + "]"
     }
+    if is_shared(t) && fuel > 0 {
+        return "std/core.Shared<" + c_type(chan_elem(t), fuel - 1) + ">"
+    }
     if is_chan(t) && len(t) >= 6 && fuel > 0 {
         return substr(t, 0, 5) + c_type(chan_elem(t), fuel - 1) + ">"
     }

@@ -1,0 +1,61 @@
+// `b.apply(f, x)` with generic functions, `&x`, `?` and functions as values.
+fn put<T>(inout xs: [T], x: T) -> Int {
+    xs = push(xs, x)
+    return len(xs)
+}
+
+fn both(inout xs: [Str], inout last: Str, f: fn(Str) -> Str) {
+    let was = last
+    last = if len(xs) > 0 { xs[0] } else { "" }
+    xs = push(xs, f(was))
+}
+
+fn twice(s: Str) -> Str { return s + s }
+
+fn echo(xs: [Str], s: [Str]) -> [Str] { return s }
+
+fn first(xs: [Str]) -> Option<Str> { return if len(xs) > 0 { Some(xs[0]) } else { None } }
+
+fn want(inout xs: [Str], n: Int) -> Result<Str, Int> {
+    if 0 <= n && n < len(xs) { return Ok(xs[n]) }
+    return Err(n)
+}
+
+fn tries(io: Io, b: Shared<[Str]>) -> Result<Int, Int> {
+    let s = b.apply(want, 0)?
+    println(io, "got " + s)
+    let t = b.apply(want, 1)? + b.apply(want, 0)?
+    println(io, "got " + t)
+    let u = b.apply(want, 99)?
+    return Ok(3)
+}
+
+fn w(io: Io, b: Shared<[Str]>, k: Int) {
+    for i in 0..300 {
+        var last = "x" + to_str(k)
+        b.apply(both, &last, twice)
+        let e = b.apply(echo, [last, last])
+        let z = b.apply(want, i)
+    }
+}
+
+fn main(io: Io) {
+    scope s {
+        let b: Shared<[Str]> = s.shared([])
+        println(io, b.apply(put, "a"))
+        println(io, b.apply(put, "b" + to_str(3)))
+        var x = "hello"
+        b.apply(both, &x, twice)
+        println(io, x)
+        match b.apply(first) {
+            Some(v) => { println(io, v) }
+            None => {}
+        }
+        let r = tries(io, b)
+        println(io, match r { Ok(n) => n, Err(e) => e })
+        scope t {
+            for k in 0..6 { t.spawn(w, io, b, k) }
+        }
+        println(io, len(b.apply(echo, ["q"])))
+    }
+}

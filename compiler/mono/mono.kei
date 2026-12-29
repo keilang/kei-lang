@@ -802,6 +802,8 @@ fn lower_inouts(inout p: parse.P, live: [Bool]) {
                     at = nodes[at].kids[0]
                     tried = true
                 }
+                // (a shared value that is only read is no `&x` any more below)
+                let passes = parse.passes_inout(nodes, at)
                 var after = array(0, 0)
                 if needs_order(nodes, at) {
                     after = lend_args(&nodes, at, &temps, &out)
@@ -809,7 +811,7 @@ fn lower_inouts(inout p: parse.P, live: [Bool]) {
                     // written after the call
                     tried = tried || (0 <= s && s < len(nodes) && (nodes[s].kind == "let" || nodes[s].kind == "var"))
                 }
-                if (own || tried) && parse.passes_inout(nodes, at) && 0 <= at && at < len(nodes) {
+                if (own || tried) && passes && 0 <= at && at < len(nodes) {
                     let call = nodes[at]
                     let id = next(&temps)
                     let v = "$call" + to_str(id)
@@ -919,8 +921,9 @@ fn lend_args(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [In
     if k < 0 || k >= len(nodes) {
         return after
     }
-    let last = last_moved(nodes, k)
     var call = nodes[k]
+    // no other task gets a shared value while its arguments are computed
+    let last = if call.aux == "held" { len(call.kids) } else { last_moved(nodes, k) }
     var args = array(0, 0)
     var reads = array(0, 0)
     for i, a in call.kids
@@ -933,6 +936,10 @@ fn lend_args(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [In
             let holder = lend(&nodes, place, &temps, &out, &reads, &after, fuel)
             n.text = holder
             n.kids = array(0, 0)
+            if n.aux == "read" {
+                n.kind = "var"
+                n.aux = ""
+            }
             let own = add_node(&nodes, n)
             args = push(args, own)
         } else {
@@ -993,7 +1000,8 @@ fn settle(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int],
         move_out(&nodes, k, &temps, &out)
         return
     }
-    if n.kind == "var" || n.kind == "int" || n.kind == "bool" || n.kind == "str" || n.kind == "float" || n.kind == "lambda" || n.kind == "ty" {
+    // (a shared value is taken right before its call: see `lend`)
+    if n.kind == "var" || n.kind == "int" || n.kind == "bool" || n.kind == "str" || n.kind == "float" || n.kind == "lambda" || n.kind == "ty" || n.kind == "take" {
         return
     }
     let made = n.kind == "array" || n.kind == "lit" || n.kind == "finit" || n.kind == "with" || n.kind == "set" || n.kind == "fstep"
@@ -1197,6 +1205,18 @@ fn lend(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int], i
     if fuel <= 0 || n.kind == "var" || len(n.kids) == 0 {
         return n.text
     }
+    if n.kind == "take" {
+        let id = next(&temps)
+        let v = "$held" + to_str(id)
+        let from = add_node(&nodes, n)
+        let s = add_node(&nodes, mk("var", v, n.line, n.col, [-1, from]))
+        reads = push(reads, s)
+        let held = add_node(&nodes, mk("var", v, n.line, n.col, []))
+        let back = add_node(&nodes, mk("give", "", n.line, n.col, [n.kids[0], held]))
+        let b = add_node(&nodes, mk("expr", "", n.line, n.col, [back]))
+        after = cat([b], after)
+        return v
+    }
     let holder = lend(&nodes, n.kids[0], &temps, &out, &reads, &after, fuel - 1)
     let base = add_node(&nodes, mk("var", holder, n.line, n.col, array(0, 0)))
     var idx = -1
@@ -1311,13 +1331,46 @@ fn lower_spawns(inout p: parse.P) {
     p.nodes = nodes
 }
 
+// Lowers `b.apply(f, x)` (roadmap C6) into a call of f with a place to lend:
+// the value in b, which `take` gets, waiting while another task has it.
+//   b.apply(f, x)   becomes   f(&(take b), x), and in lower_inouts
+//   var $held1 = take b   f(&$held1, x)   give b $held1
+// The verifier and compiler/gen know the call by its `aux`: what goes in and
+// comes out is not shared with the value that stays in b.
+fn lower_applies(inout p: parse.P) {
+    var nodes = p.nodes
+    p.nodes = []
+    let n0 = len(nodes)
+    for k in 0..n0
+        invariant n0 <= len(nodes)
+    {
+        let n = nodes[k]
+        if n.kind == "apply" && len(n.kids) >= 2 && 0 <= n.kids[1] && n.kids[1] < len(nodes) {
+            let f = nodes[n.kids[1]]
+            let t = add_node(&nodes, mk("take", "", n.line, n.col, [n.kids[0]]))
+            var lent = mk("inout", "", n.line, n.col, [t])
+            lent.aux = n.text
+            var args = [add_node(&nodes, lent)]
+            for i in 2..len(n.kids) {
+                args = push(args, n.kids[i])
+            }
+            // the function's node is not left behind outside the tree
+            nodes[n.kids[1]] = mk("call", f.text, f.line, f.col, args)
+            var call = mk("call", f.text, n.line, n.col, args)
+            call.aux = "held"
+            nodes[k] = call
+        }
+    }
+    p.nodes = nodes
+}
+
 // Kinds of nodes whose text can name an instance.
 fn names_instance(kind: Str) -> Bool {
     return kind == "ty" || kind == "call" || kind == "var" || kind == "pat" || kind == "is" || kind == "lit" || kind == "await" || kind == "recv"
 }
 
 // Which lowering passes a unit needs (seen during `flatten`).
-struct Has { spawn: Bool, match_: Bool, try_: Bool, inout_: Bool }
+struct Has { spawn: Bool, apply: Bool, match_: Bool, try_: Bool, inout_: Bool }
 
 // Write `ty` nodes with type arguments as one name (`Option<Int>`) and
 // apply the instance names that the checker chose (`Some` -> `Some<Int>`).
@@ -1342,7 +1395,7 @@ fn flatten(inout p: parse.P, ks: [Int], texts: [Str]) -> Has {
         i = i + 1
     }
     // children come before their parents, so arguments are already flat
-    var has = Has { spawn: false, match_: false, try_: false, inout_: false }
+    var has = Has { spawn: false, apply: false, match_: false, try_: false, inout_: false }
     var k = 0
     while k < len(nodes)
         invariant 0 <= k
@@ -1353,7 +1406,9 @@ fn flatten(inout p: parse.P, ks: [Int], texts: [Str]) -> Has {
             has.spawn = has.spawn || kind == "spawn"
             has.match_ = has.match_ || kind == "match"
             has.try_ = has.try_ || kind == "try"
-            has.inout_ = has.inout_ || kind == "inout"
+            // lower_applies passes the shared value with an `inout` of its own
+            has.apply = has.apply || kind == "apply"
+            has.inout_ = has.inout_ || kind == "inout" || kind == "apply"
             k = k + 1
             continue
         }
@@ -1893,6 +1948,9 @@ pub fn mono(units0: [load.Unit], ann_u: [Int], ann_k: [Int], ann_t: [Str]) -> Mo
         p.temps = small(p.temps)
         if has.spawn {
             lower_spawns(&p)
+        }
+        if has.apply {
+            lower_applies(&p)
         }
         if has.match_ || has.try_ || has.inout_ {
             let live = subtrees(p, p.decls)
