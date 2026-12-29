@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用（ロードマップ L25）。関連: [ADR 0161](0161-question-marks-inside-expressions.md)、[ADR 0167](0167-functions-that-never-return.md)、[ADR 0102](0102-one-state-after-branches.md)
+採用（ロードマップ L25）。関連: [ADR 0161](0161-question-marks-inside-expressions.md)、[ADR 0167](0167-functions-that-never-return.md)、[ADR 0102](0102-one-state-after-branches.md) 式の途中の分岐に書く `?` は [ADR 0203](0203-question-marks-in-branches.md) で広げた。
 
 ## 背景
 

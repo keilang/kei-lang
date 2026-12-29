@@ -543,6 +543,7 @@ The detailed plan (tracks, dependencies and completion criteria, in Japanese) is
 - [x] **S26** Reading a file in pieces, cutting it off, and waiting until it is on the disk (`reader`, `truncate` and `sync` in `std/fs`)
 - [x] **S27** Receiving an HTTP body in pieces, with typed reasons for a failure (`open` and `read` in `std/http`)
 - [x] **S28** Putting an element into the middle of an array and taking one out (`insert` and `remove` in `std/arrays`)
+- [x] **L31** `?` in the branches of an `if` or a `match` in the middle of an expression (`return Ok(match a { Some(s) => Some(num(s)?), None => None })`)
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D18** a forgotten `import` is named in the error and `kei fix` adds it; a call written as a method, `xs.len()`, becomes `len(xs)`

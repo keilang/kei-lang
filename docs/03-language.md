@@ -576,8 +576,8 @@ fn two(s: Str) -> Result<Int, Str>
 ```
 
 - `e?` は `Ok(v)`/`Some(v)` なら `v` になり、`Err(x)`/`None` なら関数からそれを返します。関数の戻り値は対応する `Result<_, E>`（エラー型 `E` も同じ）または `Option<_>` でなければなりません（K0225）。
-- `?` は、文がいつも計算する所なら、式の途中にも書けます（`return Ok(digit(s[0])? * 10 + digit(s[1])?)`、[ADR 0161](adr/0161-question-marks-inside-expressions.md)）。書けないのは、`&&`・`||` の右側、文の一部である `if`・`match` 式の分岐の中、関数の値の中、`while` の条件です。計算されないことがある、または何度も計算されるからです。
-- `if`・`match` 式が、`let`・変数への代入・`return` の値の全体なら、分岐の中に `?` も `return` も書けます。`return` で終わる分岐には値が要らないので、値があるときだけ先へ進む形を、入れ子にせずに書けます（[ADR 0189](adr/0189-arms-that-leave.md)）。
+- `?` は、文がいつも計算する所なら、式の途中にも書けます（`return Ok(digit(s[0])? * 10 + digit(s[1])?)`、[ADR 0161](adr/0161-question-marks-inside-expressions.md)）。`if`・`match` 式の分岐の中にも書けます（`return Ok(if s == "" { 0 } else { digit(s[0])? })`、[ADR 0203](adr/0203-question-marks-in-branches.md)）。書けないのは、`&&`・`||` の右側、関数の値の中、`while` の条件です。計算されないことがある、または何度も計算されるからです。
+- `if`・`match` 式が、`let`・変数への代入・`return` の値の全体なら、分岐の中に `return` も書けます。`return` で終わる分岐には値が要らないので、値があるときだけ先へ進む形を、入れ子にせずに書けます（[ADR 0189](adr/0189-arms-that-leave.md)）。
 
 ```kei
 import "std/strconv"
