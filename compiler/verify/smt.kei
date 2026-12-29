@@ -968,29 +968,38 @@ fn fast_limits(timeout_ms: Int, fp: Bool, share: Int) -> Str
     return limits(timeout_ms, fp, share, 0)
 }
 
-// The obligations of the fast pass about floating-point values, without the
-// facts that say exactly which float a product, a quotient, a square root or a
-// conversion gives. The solver turns each of those into the circuit of the
-// operation before it searches, whether the goal needs it or not; what the
+// The obligations of the fast pass that know of floating-point values, without
+// the facts that say exactly which float a product, a quotient, a square root
+// or a conversion gives. The solver turns each of those into the circuit of
+// the operation before it searches, whether the goal needs it or not; what the
 // size of the operands says of the result (see `size_of_result`) is mostly
 // enough. A fact about an operation of the goal itself adds no circuit, and is
-// kept. A sum is a small circuit. Nor is there use for what is known of the
-// values on another way through the function, or of values that have nothing to
-// do with the goal: with only floating-point values left, the solver has a
-// faster procedure. With fewer facts, only a proof counts.
+// kept. A sum is a small circuit, but many of them are not: they are left out
+// too if the goal is only about sizes, or not about floating-point values. Nor
+// is there use for what is known of the values on another way through the
+// function, or of values that have nothing to do with the goal: with only
+// floating-point values left, the solver has a faster procedure. With fewer
+// facts, only a proof counts.
 fn without_exact(g: G, pvs: [PV]) -> [PV] {
     var out = array(0, PV { i: 0, facts: array(0, 0), goal: "", refuting: "" })
     for k in 0..len(pvs) {
         let fs = pvs[k].facts
+        let i = pvs[k].i
+        // an operation in the goal is a circuit as well: where the sizes of its
+        // operands may be enough, they are asked for alone
+        let sizes = if 0 <= i && i < len(g.vcs) { g.vcs[i].sizes } else { "" }
+        let goal = if sizes != "" { sizes } else { pvs[k].goal }
+        let sums = sizes != "" || !has_fp(goal)
         let other = other_ways(g, fs)
         var kept = array(0, 0)
         for j in 0..len(fs) {
-            if 0 <= fs[j] && fs[j] < len(g.facts) && !adds_circuit(g.facts[fs[j]].text, pvs[k].goal) && !starts_with_one(g.facts[fs[j]].text, other) {
+            if 0 <= fs[j] && fs[j] < len(g.facts) && !adds_circuit(g.facts[fs[j]].text, goal, sums) && !starts_with_one(g.facts[fs[j]].text, other) {
                 kept = push(kept, fs[j])
             }
         }
-        if len(kept) < len(fs) && has_fp(pvs[k].goal) {
-            out = push(out, PV { i: pvs[k].i, facts: about_goal(g, pvs[k].goal, kept), goal: pvs[k].goal, refuting: pvs[k].refuting })
+        if sizes != "" || len(kept) < len(fs) {
+            let near = about_goal(g, goal, kept)
+            out = push(out, PV { i: i, facts: near, goal: goal, refuting: if sizes != "" { refuting(g, near, goal) } else { pvs[k].refuting } })
         }
     }
     return out
@@ -1061,7 +1070,11 @@ fn has_circuit(t: Str) -> Bool {
 
 // Whether the fact t computes with floating-point values in a way that is a
 // large circuit, and the goal does not have that operation itself.
-fn adds_circuit(t: Str, goal: Str) -> Bool {
+// With `sums`, a sum or a difference counts too.
+fn adds_circuit(t: Str, goal: Str, sums: Bool) -> Bool {
+    if sums && (contains(t, "(fp.add ") || contains(t, "(fp.sub ")) {
+        return true
+    }
     if !has_circuit(t) {
         return false
     }
