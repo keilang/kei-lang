@@ -11,6 +11,23 @@
    secret independence of the code). */
 #undef KRML_MUSTINLINE
 #define KRML_MUSTINLINE inline
+/* Everything below is for the wrappers after it, in the same file. The library
+   has more functions than they call: said to be local to the file, the others
+   are dropped before the C compiler spends its time on them. The standard
+   headers come first, because what they declare is not local. */
+#include <assert.h>
+#include <inttypes.h>
+#include <limits.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#ifdef __clang__
+#pragma clang attribute push(__attribute__((internal_linkage)), apply_to = function)
+#endif
 #define array_to_subslice_mut_d414 kei_libcrux_core_array_to_subslice_mut_d414
 #define array_to_subslice_mut_d45 kei_libcrux_core_array_to_subslice_mut_d45
 #define array_to_subslice_mut_d46 kei_libcrux_core_array_to_subslice_mut_d46
@@ -78,7 +95,7 @@
 #ifndef __KRML_TARGET_H
 #define __KRML_TARGET_H
 
-#include <assert.h>
+/* assert.h: included above */
 #include <inttypes.h>
 #include <limits.h>
 #include <stdbool.h>
@@ -22615,3 +22632,6 @@ void libcrux_ml_kem_mlkem1024_portable_unpacked_unpacked_public_key(
 #undef validate_private_key_43
 #undef validate_private_key_only_f5
 #undef validate_public_key_f5
+#ifdef __clang__
+#pragma clang attribute pop
+#endif

@@ -107,7 +107,7 @@ curl -fsSL https://raw.githubusercontent.com/keilang/kei-lang/main/install.sh | 
 
 Zig は、対象と CPU の水準ごとに、初めてコンパイルするときに C ライブラリ（Linux では musl）をビルドしてキャッシュに置きます。`kei build` と `kei test` は同じものを使います。Linux のカーネルを更新しても、作り直しは起きません。4 コアの Linux で測ると、新しい環境での最初の `kei verify`（反例の実行を含む）は約 22 秒で、そのほぼすべてがこの準備でした。2 回目以降は 0.4 秒です。`install.sh` は最後にこの準備を済ませます（`KEI_NO_WARM=1` で省けます）。準備が要るときは、`kei` が標準エラーに `note: zig is building the C library ...` と表示します。
 
-`std/crypto` を使うプログラムでは、暗号の C ライブラリも 1 回だけコンパイルし、次からは使い回します。4 コアの Linux で、TLS のサーバー `examples/webserver` の C のコンパイルは、初回が約 9 秒、2 回目からは約 2 秒です（[ADR 0109](docs/adr/0109-c-libraries-apart.md)）。
+`std/crypto` を使うプログラムでは、暗号の C ライブラリも 1 回だけコンパイルし、次からは使い回します。4 コアの Linux で、TLS のサーバー `examples/webserver` の C のコンパイルは、初回が約 5 秒、2 回目からは約 2 秒です（[ADR 0109](docs/adr/0109-c-libraries-apart.md)）。
 
 配布物は再現可能です。同じタグから 2 回ビルドすると、バイト単位で同じアーカイブができます（リリースのたびに確かめています）。各配布物には、中身を記した SBOM（`kei-VERSION-TARGET.spdx.json`、SPDX 2.3）を添付し、ビルドの来歴と SBOM を Sigstore で署名した証明を付けています（ロードマップ R4、[ADR 0074](docs/adr/0074-reproducible-signed-releases.md)。v0.4.0 から）。GitHub CLI があれば、ダウンロードした配布物がこのリポジトリのリリース用ワークフローで作られたものかを確かめられます。
 
@@ -546,6 +546,7 @@ Kei 1.0 は、[互換性を約束する](docs/07-compatibility.md)最初の版�
 - [x] **S27** HTTP の本文を少しずつ受け取り、失敗の理由を型で見分ける（`std/http` の `open`・`read`）
 - [x] **S28** 配列の途中に入れる関数と、途中から取る関数（`std/arrays` の `insert`・`remove`）
 - [x] **L31** 式の途中の `if`・`match` の分岐でも `?` を使える（`return Ok(match a { Some(s) => Some(num(s)?), None => None })`）
+- [x] **P12** 初回のビルドを速くする: もう確かめたことをソルバーに聞き直さず、暗号のライブラリは使う関数だけをコンパイルする（AI ベンチのレイトレーサーで 50 秒から 6.8 秒）
 - [x] **R7** 証明の外にある部分を確かめる: `kei test --erased` は、実行時の検査を消したコードも同じ入力で動かして結果を比べる。CI は、gcc・clang・zig で作った 3 つの `kei` が同じ seed を書き出すことを確かめる
 - [x] **D13** 試用で残った 3 点: `kei fix` が `main` の結果型と `con.println(x)` も直す、後ろの `ensures` の反例を実行して前の `ensures` で止まったら、そう示す、`install.sh` が最新版を調べられないときに `KEI_VERSION` の指定を案内する
 - [x] **D18** `import` を忘れると、足りないパッケージの名前を言い、`kei fix` が足す。`xs.len()` のような呼び出しも `len(xs)` に直す

@@ -673,8 +673,10 @@ fn compile_all(io: Io, cc: CcCommand, jobs: [CJob], dir: Str) -> Compiled {
             }
         }
         var ks: [Int] = []
+        // the last files are the C libraries, which take longest: were they
+        // begun last, the other cores would wait for them
         for k in 0..n {
-            ks = push(ks, k)
+            ks = push(ks, n - 1 - k)
         }
         s.spawn(send_ints, todo, ks)
         for _ in 0..n {
