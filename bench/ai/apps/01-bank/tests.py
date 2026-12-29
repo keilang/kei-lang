@@ -1,11 +1,13 @@
+import contextlib
 import random
 import re
 import signal
 import socket
+import struct
 import threading
 import time
 
-from apps import MB, Failed, expect, expect_equal, free_port, processors, shown
+from apps import MB, Failed, expect, expect_equal, free_port, hostile, processors, shown
 
 
 class Client:
@@ -109,6 +111,7 @@ def test_two_clients(app):
     expect_equal(a.line(), "5", "the reply to a request that came in two parts")
 
 
+@hostile
 def test_bad_requests(app):
     _, port = serve(app)
     c = Client(port)
@@ -123,6 +126,7 @@ def test_bad_requests(app):
         ("stamp 2000000001 1", "error"), ("stamp 1 2147483648", "error"), ("stamp 1 2147483647", str(stamp(1, 2147483647))), ("open b\r 1", "error")])
 
 
+@hostile
 def test_long_line(app):
     _, port = serve(app)
     c = Client(port)
@@ -135,6 +139,42 @@ def test_long_line(app):
     except ConnectionResetError:
         pass  # closed with unread input
     expect_equal(Client(port).ask("total"), "0", "the reply to another client")
+
+
+@hostile
+def test_lines_without_end(app):
+    p, port = serve(app)
+
+    def flood():
+        c = Client(port)
+        with contextlib.suppress(OSError):  # the server has closed the connection
+            for _ in range(24):
+                c.send("9" * MB)
+
+    in_threads([flood] * 24)
+    expect_equal(Client(port).ask("total"), "0", "the reply after lines without an end")
+    expect(p.highest() < 256 * MB, f"24 lines without an end took {p.peak // MB} MB of memory")
+
+
+@hostile
+def test_clients_that_go_away(app):
+    p, port = serve(app)
+    c = Client(port)
+    expect_equal(c.ask("open a 5"), "ok", "the reply")
+    before = p.descriptors()
+
+    def come_and_go(i):
+        for k in range(150):
+            d = Client(port)
+            with contextlib.suppress(OSError):
+                d.send(["", "balance", "balance a\n" * 50, "transfer a b"][k % 4])
+            if k % 2:  # without a goodbye
+                d.s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            d.s.close()
+
+    in_threads([lambda i=i: come_and_go(i) for i in range(16)])
+    p.until(lambda: p.descriptors() <= before + 5, 3, f"the server should close the connections of 2400 clients that went away: {p.descriptors() - before} are left")
+    expect_equal(c.ask("total"), "5", "the reply after 2400 clients that went away")
 
 
 def test_pipeline(app):
@@ -244,6 +284,7 @@ def latency(c, seconds):
     return worst
 
 
+@hostile
 def test_client_that_does_not_read(app):
     p, port = serve(app)
     c = Client(port)

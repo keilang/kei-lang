@@ -543,6 +543,12 @@ def errors(out):
             print(f"{row['effort']} {row['path']} {row['model']} r{row['rep']} check {n}: " + "; ".join(k + (f" (x{v})" if v > 1 else "") for k, v in seen.items()))
 
 
+def hostile_tests(rows):
+    """The passed ones, and all."""
+    tests = [t for r in rows for t in r.get("tests", []) if t.get("hostile")]
+    return [t for t in tests if t["ok"]], tests
+
+
 def report(out):
     groups = defaultdict(list)
     for _, row in records(out):
@@ -570,6 +576,7 @@ def report(out):
             line("needs a person where the reference does not", lambda rs: f"{sum(bool(set(r.get('person', [])) - set(r.get('person_reference', []))) for r in rs)}/{len(rs)}")
         if any("tests" in r for r in rows):
             line("tests passed", lambda rs: f"{sum(t['ok'] for r in rs for t in r.get('tests', []))}/{sum(len(r.get('tests', [])) for r in rs)}")
+            line("tests passed with hostile input", lambda rs: "{}/{}".format(*map(len, hostile_tests(rs))))
         line("checks per run", lambda rs: f"{sum(len(r['clean']) for r in rs) / len(rs):.2f}")
         line("output tokens per run", mean("output_tokens", 0))
         line("API seconds per run", mean("api_seconds", 1))

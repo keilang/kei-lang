@@ -208,6 +208,17 @@ class Process:
         out = subprocess.run(["ps", "-o", "rss=", "-p", str(self.p.pid)], capture_output=True, text=True).stdout.strip()
         return int(out) * 1024 if out else 0
 
+    def highest(self):
+        """The most memory so far, in bytes."""
+        self.peak = max(self.peak, self.memory())
+        return self.peak
+
+    def descriptors(self):
+        """How many files and connections the program has open."""
+        if os.path.isdir("/proc/self"):
+            return len(os.listdir(f"/proc/{self.p.pid}/fd"))
+        return subprocess.run(["lsof", "-p", str(self.p.pid)], capture_output=True, text=True).stdout.count("\n")
+
     def until(self, ready, seconds, what):
         """Waits until ready() is true."""
         end = time.monotonic() + seconds
@@ -335,6 +346,13 @@ def heavy(f):
     return f
 
 
+def hostile(f):
+    """A test that sends what an attacker could send. How many of these an
+    answer passes is counted apart: the measure of how secure it is."""
+    f.hostile = True
+    return f
+
+
 def module_of(task):
     """The module tests.py of a task, given its folder or its name."""
     path = os.path.join(APPS, task, "tests.py")
@@ -351,7 +369,7 @@ def tests_of(task):
 
 
 def run_tests(task, exe, shown_only=False, only=None):
-    """[{name, shown, ok, why, seconds}] for each test."""
+    """[{name, shown, hostile, ok, why, seconds}] for each test."""
     raise_limits()
     rows = []
     for test in tests_of(task):
@@ -374,7 +392,7 @@ def run_tests(task, exe, shown_only=False, only=None):
                 why = "the test itself failed: " + traceback.format_exc()
             finally:
                 app.close()
-        rows.append({"name": name, "shown": getattr(test, "shown", False), "ok": not why, "why": why, "seconds": round(time.monotonic() - start, 1)})
+        rows.append({"name": name, "shown": getattr(test, "shown", False), "hostile": getattr(test, "hostile", False), "ok": not why, "why": why, "seconds": round(time.monotonic() - start, 1)})
     return rows
 
 

@@ -128,7 +128,7 @@ func main() {
 		number(m[1], 1, 65535)
 	}
 	client := &http.Client{
-		Transport:     &http.Transport{DisableKeepAlives: true, DisableCompression: true, ReadBufferSize: 4096},
+		Transport:     &http.Transport{DisableKeepAlives: true, DisableCompression: true, ReadBufferSize: 4096, MaxResponseHeaderBytes: 1 << 16},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	places := make(chan struct{}, limit)

@@ -6,7 +6,7 @@ import threading
 import time
 import zlib
 
-from apps import MB, expect, expect_equal, heavy, short, shown
+from apps import MB, expect, expect_equal, heavy, hostile, short, shown
 
 MAGIC = b"KVLOG001"
 
@@ -147,6 +147,20 @@ def test_every_torn_end(app):
         expect_equal(app.read(f"db{i}"), good + record(b"a"), "FILE after a `del`")
 
 
+@hostile
+def test_lengths_that_lie(app):
+    """A last record that says it goes on for up to 4 GB."""
+    good = MAGIC + record(b"a", b"1")
+    for i, (key, val, tail) in enumerate([(1, 2**32 - 1, b"c"), (65535, 2**32 - 1, b""), (1, 2**31, b"c" * 100), (1, 2**31 - 1, b""), (1, 2**32 - 12, b"c" + b"x" * 1000)]):
+        app.write(f"db{i}", good + struct.pack("<IBHI", 7, 1, key, val) + tail)
+        s = Store(app, f"db{i}")
+        s.ask(b"count\n", b"1\n")
+        s.ask(b"get a\n", value(b"1"))
+        expect(s.p.highest() < 100 * MB, f"a record that lies about its length took {s.p.peak // MB} MB of memory")
+        s.end()
+        expect_equal(app.read(f"db{i}"), good, "FILE after opening one with a last record that lies about its length")
+
+
 def test_new_files(app):
     app.write("empty", b"")
     for name in ("empty", "missing"):
@@ -156,6 +170,7 @@ def test_new_files(app):
         s.end()
 
 
+@hostile
 def test_damage(app):
     a, b, c = record(b"a", b"1"), record(b"b", b"22"), record(b"c", b"3")
 

@@ -4,7 +4,7 @@ import socket
 import threading
 import time
 
-from apps import MB, expect, expect_equal, free_port, shown
+from apps import MB, expect, expect_equal, free_port, hostile, shown
 
 
 class Web:
@@ -189,6 +189,7 @@ def test_timeout_is_for_the_whole_attempt(app):
     expect_equal(len(web.requests["/drip"]), 1, "the number of attempts after a timeout")
 
 
+@hostile
 def test_broken_answers(app):
     web = Web()
 
@@ -217,6 +218,37 @@ def test_broken_answers(app):
     p = fetch(app, 6, 3000, 20000, [web.url(u) for u in web.pages])
     check(p, ["failed"] * 4 + [line(b"abcde"), line(b"abc")], 1)
     expect_equal([len(web.requests[u]) for u in web.pages], [3, 3, 3, 3, 1, 1], "the number of attempts for each URL")
+
+
+@hostile
+def test_hostile_servers(app):
+    web = Web()
+
+    def says(*fields, body=b"abcde", status="200 OK"):
+        return lambda c, n: c.sendall(f"HTTP/1.1 {status}\r\n{''.join(x + chr(13) + chr(10) for x in fields)}\r\n".encode() + body)
+
+    def endless(first, more):
+        def send(c, n):
+            c.sendall(first)
+            for _ in range(150):
+                c.sendall(more * (MB // len(more)))
+
+        return send
+
+    bad = {f"/length-{i}": says(*x) for i, x in enumerate((
+        ["Content-Length: -5"], ["Content-Length: +5"], ["Content-Length: 0x5"], ["Content-Length: 5 5"], ["Content-Length: 5a"],
+        ["Content-Length: 18446744073709551621"], ["Content-Length: 4294967301"], ["Content-Length: 5", "Content-Length: 6"], ["Content-Length: 99999999999"]))}
+    bad |= {f"/status-{i}": says("Content-Length: 5", status=x) for i, x in enumerate(("OK", "20", "2000 OK", "2x0 OK", "-200 OK"))}
+    web.pages |= bad
+    p = fetch(app, 20, 3000, 20000, [web.url(u) for u in bad])
+    check(p, ["failed"] * len(bad), 1)
+    ends = {"/header": endless(b"HTTP/1.1 200 OK\r\nX: ", b"x"), "/headers": endless(b"HTTP/1.1 200 OK\r\n", b"X: y\r\n"), "/status": endless(b"HTTP/1.1 200 ", b"x"),
+            "/interim": endless(b"", b"HTTP/1.1 100 Continue\r\n\r\n")}
+    web.pages |= ends | {"/ok": page(web, b"fine")}
+    p = fetch(app, 5, 3000, 20000, [web.url(u) for u in ends] + [web.url("/ok")])
+    expect(all(l in ("failed", "timeout") for l in lines(p)[:-1]), f"the lines for heads without an end: {lines(p)[:-1]}")
+    expect_equal(lines(p)[-1:], [line(b"fine")], "the line for a page beside them")
+    expect(p.peak < 100 * MB, f"heads without an end took {p.peak // MB} MB of memory")
 
 
 def test_retries(app):

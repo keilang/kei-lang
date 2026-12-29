@@ -88,5 +88,31 @@
   "fails": [
    "sigterm"
   ]
+ },
+ {
+  "what": "a head can be as long as the server likes",
+  "from": "main.go",
+  "replace": [
+   [
+    ", MaxResponseHeaderBytes: 1 << 16",
+    ", MaxResponseHeaderBytes: 1 << 40"
+   ]
+  ],
+  "fails": [
+   "hostile_servers"
+  ]
+ },
+ {
+  "what": "memory for the body is taken before it arrives",
+  "from": "main.go",
+  "replace": [
+   [
+    "buf := make([]byte, 32768)",
+    "buf := make([]byte, max(1, resp.ContentLength))\n\tfor i := range buf {\n\t\tbuf[i] = 1\n\t}"
+   ]
+  ],
+  "fails": [
+   "hostile_servers"
+  ]
  }
 ]

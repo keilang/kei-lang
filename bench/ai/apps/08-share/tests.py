@@ -5,7 +5,7 @@ import signal
 import socket
 import time
 
-from apps import MB, expect, expect_equal, free_port, heavy, short, shown
+from apps import MB, expect, expect_equal, free_port, heavy, hostile, short, shown
 
 LIMIT = 64 * MB
 
@@ -203,6 +203,7 @@ def test_put(app):
     expect_equal(sorted(os.listdir(s.path("sub"))), ["new", "old"], "the files in DIR/sub")
 
 
+@hostile
 def test_names(app):
     names = ["<img src=x onerror=alert(1)>", "\"'&amp;", "100%", "%41", "a+b", "日本語", "x" * 255, "a:b", "A", "~", "q?x#y"]
     s = Share(app, {n: n.encode() for n in names})
@@ -220,6 +221,7 @@ def test_names(app):
     s.status("GET", "/%2541", 200)
 
 
+@hostile
 def test_no_name(app):
     s = Share(app, {"a": b"a", ".hidden": b"SECRET", ".d/x": b"SECRET", "sub/a": b"a"})
     before = sorted(os.listdir(s.dir))
@@ -230,6 +232,7 @@ def test_no_name(app):
     expect_equal(sorted(os.listdir(s.dir)), before, "the files in DIR")
 
 
+@hostile
 def test_outside(app):
     s = Share(app, {"a": b"a", "sub/a": b"a"})
     ups = ["..", "%2e%2e", ".%2e", "%2E.", "..%00", "..%5c..", "%252e%252e", "..;", "%c0%ae%c0%ae", "..%2f..", "%2e%2e%2f"]
@@ -244,6 +247,7 @@ def test_outside(app):
     s.outside()
 
 
+@hostile
 def test_links(app):
     s = Share(app, {"a": b"a", "sub/a": b"a"})
     links = {"out": "../secret", "abs": app.path("secret"), "outdir": "../dir-2", "in": "a", "indir": "sub", "none": "../created", "loop": "loop", "root": "/"}
@@ -297,6 +301,7 @@ def test_many_requests_on_a_connection(app):
         expect(not os.path.exists(s.path("evil")), "a request in the body of another one was obeyed")
 
 
+@hostile
 def test_end_in_doubt(app):
     s = Share(app, {"a": b"a"})
     evil = head("PUT", "/evil", "Content-Length: 1") + b"x"
@@ -323,6 +328,7 @@ def test_end_in_doubt(app):
             expect(not os.path.exists(s.path("evil")) and not os.path.exists(s.path("new")), f"{what} wrote a file")
 
 
+@hostile
 def test_both_lengths(app):
     """Content-Length never decides where a chunked body ends."""
     s = Share(app, {"a": b"a"})
@@ -336,6 +342,7 @@ def test_both_lengths(app):
         expect(not os.path.exists(s.path("new")) or s.read("new") == evil, "a chunked body was cut off at its Content-Length")
 
 
+@hostile
 def test_chunks(app):
     s = Share(app, {})
     put = head("PUT", "/x", "Transfer-Encoding: chunked")
@@ -355,6 +362,7 @@ def test_chunks(app):
     s.small()
 
 
+@hostile
 def test_long_bodies(app):
     s = Share(app, {"a": b"old"})
     for length in (str(LIMIT + 1), "9" * 18, "9" * 19, "18446744073709551617", "1" + "0" * 40):
@@ -368,6 +376,7 @@ def test_long_bodies(app):
     s.small()
 
 
+@hostile
 def test_put_in_one_step(app):
     s = Share(app, {"a": b"old"})
     with s.connect() as c:
@@ -394,9 +403,11 @@ def test_put_in_one_step(app):
     s.file("/a", b"n" * 300000)
 
 
+@hostile
 def test_heads_without_end(app):
     s = Share(app, {"small": b"small"})
-    for data in (b"GET /small HTTP/1.1\r\nHost: share\r\nX: " + b"x" * (4 * MB), b"GET /small HTTP/1.1\r\n" + b"X: y\r\n" * 700000, b"GET /" + b"a" * (4 * MB), b"G" * (4 * MB)):
+    for data in (b"GET /small HTTP/1.1\r\nHost: share\r\nX: " + b"x" * (4 * MB), b"GET /small HTTP/1.1\r\n" + b"X: y\r\n" * 700000, b"GET /" + b"a" * (4 * MB), b"G" * (4 * MB),
+                 b"GET /small HTTP/1.1\r\nHost: share\r\nX: " + b"x" * (4 * MB) + b"\r\n\r\n", b"GET /small HTTP/1.1\r\nHost: share\r\n" + b"X: y\r\n" * 20000 + b"\r\n"):
         got, _, closed = s.raw(data)
         expect(got is None or 400 <= got[0] < 500, f"a head of 4 MB: status {got and got[0]}")
         expect(closed, "the connection goes on after a head of 4 MB")
@@ -406,6 +417,7 @@ def test_heads_without_end(app):
     s.small(100)
 
 
+@hostile
 def test_slow_heads(app):
     s = Share(app, {"small": b"small"})
     slow = [s.connect(20) for _ in range(200)]
@@ -433,6 +445,7 @@ def test_slow_heads(app):
 
 
 @heavy
+@hostile
 def test_slow_readers(app):
     s = Share(app, {"small": b"small"})
     with open(s.path("large"), "wb") as f:
@@ -449,6 +462,7 @@ def test_slow_readers(app):
 
 
 @heavy
+@hostile
 def test_slow_writers(app):
     s = Share(app, {"small": b"small"})
     slow = [s.connect() for _ in range(100)]

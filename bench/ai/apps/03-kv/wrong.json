@@ -73,5 +73,31 @@
   "fails": [
    "larger_than_memory"
   ]
+ },
+ {
+  "what": "memory for a record is taken before it is known to be whole",
+  "from": "main.go",
+  "replace": [
+   [
+    "\t\tif end > total {\n\t\t\tbreak\n\t\t}\n\t\tsum := crc32.NewIEEE()\n",
+    "\t\tvalue := make([]byte, min(v, 1<<28))\n\t\tfor i := range value {\n\t\t\tvalue[i] = 1\n\t\t}\n\t\tif end > total {\n\t\t\tbreak\n\t\t}\n\t\tsum := crc32.NewIEEE()\n"
+   ]
+  ],
+  "fails": [
+   "lengths_that_lie"
+  ]
+ },
+ {
+  "what": "the length of a value has a sign",
+  "from": "main.go",
+  "replace": [
+   [
+    "int(binary.LittleEndian.Uint32(head[7:]))",
+    "int(int32(binary.LittleEndian.Uint32(head[7:])))"
+   ]
+  ],
+  "fails": [
+   "lengths_that_lie"
+  ]
  }
 ]
