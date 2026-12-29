@@ -263,7 +263,7 @@ fn main(io: Io) {
 
 ### Strings
 
-`s + t` concatenates, `len(s)` counts bytes, `s[i]` reads a byte (`0 <= i < len(s)` is an obligation), `substr(s, lo, hi)` is the bytes in `[lo, hi)` (`0 <= lo <= hi <= len(s)` is an obligation), `to_str(n)` formats an `Int` (or any value with `Show`, see Constraints), `from_byte(b)` makes a one-byte string (`0 <= b <= 255` is an obligation). `==` compares contents. Text is bytes: UTF-8 handling is in `std/encoding` and `std/strings`.
+`s + t` concatenates, `len(s)` counts bytes, `s[i]` reads a byte (`0 <= i < len(s)` is an obligation), `substr(s, lo, hi)` is the bytes in `[lo, hi)` (`0 <= lo <= hi <= len(s)` is an obligation), `to_str(n)` formats an `Int` (or any value with `Show`, see Constraints), `from_byte(b)` makes a one-byte string (`0 <= b <= 255` is an obligation). `==` compares contents. Text is bytes; `std/encoding` checks UTF-8.
 
 ### Arrays
 
@@ -835,7 +835,7 @@ Integer overflow of `+ - *` and unary `-`; division and remainder by zero and `M
 
 ## Standard library
 
-Bundled with the compiler; everything is proved except the calls of the OS and the bundled verified C cryptography. `kei doc std/NAME` (MCP `kei_doc`) shows each function's contract.
+Everything is proved except calls of the OS and the bundled verified C cryptography. `kei doc std/NAME` (MCP `kei_doc`) shows the contracts.
 
 | Package | Contents |
 |---|---|
@@ -852,8 +852,9 @@ Bundled with the compiler; everything is proved except the calls of the OS and t
 | `std/json` | `Json` (`Null`, `Bool`, `Num` keeping the number's text, `Text`, `Arr`, `Obj`), `parse` (strict), `encode`, `decode`, `to_json`, `from_json`, `schema`, `describe`, `get`, `at`, `size`, `as_str`, `as_bool`, `as_int`, `int`, `number`, `equal` |
 | `std/cli` | `let a: Result<Args, cli.Stop> = cli.parse("prog", os.args(io))` reads arguments into a struct that declares `Json`: fields by position, `Option` and `Bool` as `--name`, an enum with payloads as commands; `--help` shows the comments; `cli.stop(io, s)` ends |
 | `std/log` | `log.info(io, l, "started", [log.field("port", p)])` writes one line to standard error (`debug`, `info`, `warn`, `error`); `log.new(log.Info, log.Text)` or `log.Lines` (JSON); needs `log.Output` (`Console + Clock`) |
-| `std/encoding` | hex, base64 (padded), base64url (unpadded), `is_utf8`/`utf8_error`, percent encoding; decoders return `Result<Str, DecodeError>` |
-| `std/path` | `clean`, `join`, `join_all`, `split`, `base`, `dir`, `ext`, `is_abs`, `local` (`LocalPath` that cannot escape with `..`) |
+| `std/encoding` | hex, base64 (padded), base64url (unpadded), `is_utf8`, percent encoding; decoders return a `Result`; `be_bytes(n, 4)`, `be_int(s, at, 4)`, `le_bytes`, `le_int`: numbers in 1 to 8 bytes |
+| `std/hash` | `crc32(s)`, `crc32_more(crc, s)`, `adler32` |
+| `std/path` | `clean`, `join`, `split`, `base`, `dir`, `ext`, `is_abs`, `local` (a path that cannot escape with `..`) |
 | `std/fs` | `read`, `lines` with `next_line(io, &ls)` (`None` at the end; nothing to close), `read_at`, `write`, `append`, `stat`, `is_file`, `is_dir`, `mkdir`, `mkdir_all`, `remove`, `rename`, `list`, `describe`; all take `Fs` and return `Result<_, fs.Error>` |
 | `std/time` | `unix_seconds`, `unix_millis`, `monotonic_millis`, `sleep_millis` (`Clock`); `utc`, `unix_of`, `weekday`, `format`, `parse` (strict RFC 3339) |
 | `std/rand` | `bytes`, `below`, `range`, `shuffle` (`Rand`, OS cryptographic randomness) |
@@ -970,4 +971,4 @@ Not supported yet: `==` on arrays in code, quantifier trigger annotations.
 
 ## Compatibility
 
-From Kei 1.0, any program proved and built by Kei 1.x is accepted and proved, and behaves the same, under every later 1.y. The exceptions are fixes to verifier soundness bugs, security fixes, behavior the spec leaves open (`hash_of`, timing, scheduling) and solver updates, which can turn a proof `unknown`. A removed form first gets a diagnostic naming its replacement, with a fix that `kei fix` applies. Calling a removed function reports `K0201` with the replacement, and `kei fix` rewrites the call and adds any needed import. The `kei X.Y` line in `kei.mod` names the language version the module is written for; `kei new` writes the current one (newer ones are refused, `K0224`).
+From Kei 1.0, any program proved and built by Kei 1.x is accepted and proved, and behaves the same, under every later 1.y. The exceptions are fixes to verifier soundness bugs, security fixes, behavior the spec leaves open (`hash_of`, timing, scheduling) and solver updates, which can turn a proof `unknown`. A removed form first gets a diagnostic with a fix that `kei fix` applies; so does a call of a removed function (`K0201`). The `kei X.Y` line in `kei.mod` is the language version a module is written for (a newer one is `K0224`).

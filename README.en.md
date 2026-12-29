@@ -539,6 +539,7 @@ The detailed plan (tracks, dependencies and completion criteria, in Japanese) is
 - [x] **L29** A function that takes capabilities or `inout` arguments can be passed to another (`load: fn(Fs, S, Id) -> ..`)
 - [x] **V37** A lemma can take a function, and `std/arrays` has the sum of an array and its lemmas (`sum_of`, `sum_push`, `sum_set`)
 - [x] **C6** Tasks share a value (`Shared<T>`, `apply`): no lock can be left held, and no two can deadlock
+- [x] **S25** Checksums (`crc32` and `adler32` in `std/hash`) and numbers in a fixed number of bytes (`be_bytes`, `le_int`, ... in `std/encoding`), for file formats and protocols
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D18** a forgotten `import` is named in the error and `kei fix` adds it; a call written as a method, `xs.len()`, becomes `len(xs)`
@@ -594,7 +595,7 @@ kei build tests/fuzz -o target/fuzz && target/fuzz run --kei kei 1 1000 target/f
 ```
 
 ```
-std/                            bundled standard library (Kei; std/core, std/math, std/arrays, std/strings, std/strconv, std/bigint, std/decimal, std/fmt, std/strmap, std/intmap, std/hashmap, std/json, std/cli, std/log, std/encoding, std/http, std/tls and std/x509 are proved; std/os, std/net and std/crypto include trusted externs)
+std/                            bundled standard library (Kei; std/core, std/math, std/arrays, std/strings, std/strconv, std/bigint, std/decimal, std/hash, std/fmt, std/strmap, std/intmap, std/hashmap, std/json, std/cli, std/log, std/encoding, std/http, std/tls and std/x509 are proved; std/os, std/net and std/crypto include trusted externs)
 compiler/                       the Kei compiler written in Kei (fully proved)
 compiler/seed/keifront.c        the C that keifront generated from itself (tools/bootstrap.sh builds kei from it)
 runtime/                        the C runtime for generated programs

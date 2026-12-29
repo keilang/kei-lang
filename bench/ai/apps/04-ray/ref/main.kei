@@ -1,7 +1,9 @@
 // The reference in Kei: every row of the picture is a pure function of the
 // scene, so `arrays.par_map` can share the rows out among the processors.
 import "std/arrays"
+import "std/encoding"
 import "std/fs"
+import "std/hash"
 import "std/os"
 import "std/strconv"
 import "std/strings"
@@ -261,52 +263,12 @@ fn picture(s: Scene) -> [Str] {
 // ---- PNG
 
 fn be(n: U32) -> Str {
-    return from_byte(n / 16777216) + from_byte(n / 65536 % 256) + from_byte(n / 256 % 256) + from_byte(n % 256)
+    return encoding.be_bytes(n, 4)
 }
 
-fn crc_table() -> [U32]
-    ensures len(result) == 256
-{
-    var t: [U32] = []
-    for i in 0..256
-        invariant len(t) == i
-    {
-        var c = wrap_u32(i)
-        for k in 0..8 {
-            c = if c % 2 == 1 { bit_xor(shr(c, 1), wrap_u32(3988292384)) } else { shr(c, 1) }
-        }
-        t = push(t, c)
-    }
-    return t
-}
-
-fn crc(table: [U32], s: Str) -> U32
-    requires len(table) == 256
-{
-    var c: U32 = 4294967295
-    for b in s {
-        c = bit_xor(table[wrap_byte(bit_xor(c, wrap_u32(b)))], shr(c, 8))
-    }
-    return bit_not(c)
-}
-
-fn chunk(table: [U32], kind: Str, data: Str) -> Str
-    requires len(table) == 256
-{
+fn chunk(kind: Str, data: Str) -> Str {
     let body = kind + data
-    return be(wrap_u32(len(data))) + body + be(crc(table, body))
-}
-
-fn adler(s: Str) -> U32 {
-    var a = 1
-    var b = 0
-    for c in s
-        invariant 0 <= a && a < 65521 && 0 <= b && b < 65521
-    {
-        a = (a + c) % 65521
-        b = (b + a) % 65521
-    }
-    return b * 65536 + a
+    return be(wrap_u32(len(data))) + body + be(hash.crc32(body))
 }
 
 // The zlib form of some bytes, in blocks that are not compressed.
@@ -317,19 +279,17 @@ fn stored(s: Str) -> Str {
         invariant 0 <= at && at <= len(s)
     {
         let n = if len(s) - at < 65535 { len(s) - at } else { 65535 }
-        let m = 65535 - n
-        o = o + from_byte(if at + n == len(s) { 1 } else { 0 }) + from_byte(n % 256) + from_byte(n / 256) + from_byte(m % 256) + from_byte(m / 256)
+        o = o + from_byte(if at + n == len(s) { 1 } else { 0 }) + encoding.le_bytes(n, 2) + encoding.le_bytes(65535 - n, 2)
         o = o + substr(s, at, at + n)
         at = at + n
     }
-    return o + be(adler(s))
+    return o + be(hash.adler32(s))
 }
 
 fn png(w: Side, h: Side, rows: [Str]) -> Str {
-    let table = crc_table()
     let form = from_byte(8) + from_byte(2) + from_byte(0) + from_byte(0) + from_byte(0)
     let start = from_byte(137) + "PNG\r\n" + from_byte(26) + "\n"
-    return start + chunk(table, "IHDR", be(w) + be(h) + form) + chunk(table, "IDAT", stored(strings.join(rows, ""))) + chunk(table, "IEND", "")
+    return start + chunk("IHDR", be(w) + be(h) + form) + chunk("IDAT", stored(strings.join(rows, ""))) + chunk("IEND", "")
 }
 
 // ---- reading the scene

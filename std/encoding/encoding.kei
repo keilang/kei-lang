@@ -491,3 +491,106 @@ pub fn percent_decode(s: Str) -> Result<Str, DecodeError> {
     }
     return Ok(o)
 }
+
+// ---- whole numbers in a fixed number of bytes
+
+// How many bytes a number takes: 1, 2, 4 and 8 are common.
+pub type Width = Int where 1 <= self && self <= 8
+
+// The highest number that fits; for 8 bytes, the highest `Int`.
+pub spec fn highest(width: Int) -> Int {
+    return if width <= 0 { 0 } else if width == 1 { 255 } else if width == 2 { 65535 } else if width == 3 { 16777215 } else if width == 4 { 4294967295 } else if width == 5 { 1099511627775 } else if width == 6 { 281474976710655 } else if width == 7 { 72057594037927935 } else { 9223372036854775807 }
+}
+
+// The number in n bytes of s from `at` on, the highest byte first.
+pub spec fn be_value(s: Str, at: Int, n: Int) -> Int decreases if n > 0 { n } else { 0 } {
+    return if n <= 0 || at < 0 || at + n > len(s) { 0 } else { be_value(s, at, n - 1) * 256 + s[at + n - 1] }
+}
+
+// The same, the lowest byte first.
+pub spec fn le_value(s: Str, at: Int, n: Int) -> Int decreases if n > 0 { n } else { 0 } {
+    return if n <= 0 || at < 0 || at + n > len(s) { 0 } else { s[at] + 256 * le_value(s, at + 1, n - 1) }
+}
+
+// n in `width` bytes, the highest first ("big endian"), as in network formats.
+pub fn be_bytes(n: Int, width: Width) -> Str
+    requires 0 <= n && n <= highest(width)
+    ensures len(result) == width && be_value(result, 0, width) == n
+    decreases width
+{
+    if width == 1 {
+        return from_byte(n)
+    }
+    let high = be_bytes(n / 256, width - 1)
+    let last = from_byte(n % 256)
+    be_same(high, high + last, width - 1)
+    return high + last
+}
+
+lemma fn be_same(a: Str, b: Str, n: Int)
+    requires n <= len(a) && n <= len(b) && forall i in 0..n: a[i] == b[i]
+    ensures be_value(a, 0, n) == be_value(b, 0, n)
+    decreases if n > 0 { n } else { 0 }
+{
+    if n > 0 {
+        be_same(a, b, n - 1)
+    }
+}
+
+// n in `width` bytes, the lowest first ("little endian"), as most processors
+// and many file formats have them.
+pub fn le_bytes(n: Int, width: Width) -> Str
+    requires 0 <= n && n <= highest(width)
+    ensures len(result) == width && le_value(result, 0, width) == n
+    decreases width
+{
+    if width == 1 {
+        return from_byte(n)
+    }
+    let first = from_byte(n % 256)
+    let rest = le_bytes(n / 256, width - 1)
+    le_same(rest, 0, first + rest, 1, width - 1)
+    return first + rest
+}
+
+lemma fn le_same(a: Str, i: Int, b: Str, j: Int, n: Int)
+    requires 0 <= i && i + n <= len(a) && 0 <= j && j + n <= len(b) && forall k in i..i + n: a[k] == b[k + j - i]
+    ensures le_value(a, i, n) == le_value(b, j, n)
+    decreases if n > 0 { n } else { 0 }
+{
+    if n > 0 {
+        le_same(a, i + 1, b, j + 1, n - 1)
+    }
+}
+
+// The number in the `width` bytes of s from `at` on, the highest first. Eight
+// bytes fit an `Int` only if the highest is below 128.
+pub fn be_int(s: Str, at: Int, width: Width) -> Int
+    requires 0 <= at && at + width <= len(s) && (width == 8 ==> s[at] < 128)
+    ensures result == be_value(s, at, width) && 0 <= result && result <= highest(width)
+{
+    var n = 0
+    for i in 0..width
+        invariant n == be_value(s, at, i) && 0 <= n && n <= highest(i)
+        invariant i == 8 || width < 8 || i == 0 || n <= highest(i) / 2
+    {
+        n = n * 256 + s[at + i]
+    }
+    return n
+}
+
+// The number in the `width` bytes of s from `at` on, the lowest first. Eight
+// bytes fit an `Int` only if the highest is below 128.
+pub fn le_int(s: Str, at: Int, width: Width) -> Int
+    requires 0 <= at && at + width <= len(s) && (width == 8 ==> s[at + 7] < 128)
+    ensures result == le_value(s, at, width) && 0 <= result && result <= highest(width)
+{
+    var n = 0
+    for i in 0..width
+        invariant n == le_value(s, at + width - i, i) && 0 <= n && n <= highest(i)
+        invariant i == 8 || width < 8 || i == 0 || n <= highest(i) / 2
+    {
+        n = n * 256 + s[at + width - 1 - i]
+    }
+    return n
+}
