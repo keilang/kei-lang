@@ -241,7 +241,7 @@ fn step(io: Io, root: Str, es: [Entry], inout d: Dice) -> Step {
         p = "a\0b"
     }
     let full = root + "/" + p
-    let what = roll(&d, 11)
+    let what = roll(&d, 13)
     let k = find(es, p)
     let there = k >= 0
     let e = if there { es[k] } else { Entry { path: p, dir: false, data: "" } }
@@ -304,6 +304,18 @@ fn step(io: Io, root: Str, es: [Entry], inout d: Dice) -> Step {
             Err(x) => among(may, x.kind),
         }
         return Step { es: es, did: "fs.list " + p, ok: ok }
+    }
+    if what == 10 {
+        let may = if there && e.dir { [fs.IsDir] } else { at }
+        let size = roll(&d, len(e.data) + 50)
+        var next = es
+        if len(may) == 0 && 0 <= k && k < len(es) {
+            next[k].data = if size <= len(e.data) { substr(e.data, 0, size) } else { e.data + copies("\0", size - len(e.data)) }
+        }
+        return Step { es: next, did: "fs.truncate " + p + " " + to_str(size), ok: agrees(fs.truncate(io, full, size), size, may) }
+    }
+    if what == 11 {
+        return Step { es: es, did: "fs.sync " + p, ok: agrees(fs.sync(io, full), full, at) }
     }
     let real = os.real_path(io, full)
     return Step { es: es, did: "os.real_path " + p, ok: real == (if there { os.real_path(io, root) + "/" + p } else { "" }) }
