@@ -12,9 +12,13 @@ different encodings never decode to the same bytes by accident.
 ## Contents
 
 - [`DecodeError`](#decodeerror)
+- [`Width`](#width)
 - [`lower_hex`](#lower_hex)
 - [`base64_text`](#base64_text)
 - [`percent_text`](#percent_text)
+- [`highest`](#highest)
+- [`be_value`](#be_value)
+- [`le_value`](#le_value)
 - [`is_hex_digit`](#is_hex_digit)
 - [`is_lower_hex`](#is_lower_hex)
 - [`hex_value`](#hex_value)
@@ -31,6 +35,10 @@ different encodings never decode to the same bytes by accident.
 - [`is_unreserved`](#is_unreserved)
 - [`percent_encode`](#percent_encode)
 - [`percent_decode`](#percent_decode)
+- [`be_bytes`](#be_bytes)
+- [`le_bytes`](#le_bytes)
+- [`be_int`](#be_int)
+- [`le_int`](#le_int)
 
 ## Types
 
@@ -45,6 +53,14 @@ pub struct DecodeError {
 Why a decoder rejected its input: the offset of the first byte that makes
 the input invalid (`len(input)` when the input ends early). Decoders return
 `Result<Str, DecodeError>`: `Ok(bytes)` or `Err(DecodeError { at })`.
+
+### `Width`
+
+```kei
+pub type Width = Int where 1 <= self && self <= 8
+```
+
+How many bytes a number takes: 1, 2, 4 and 8 are common.
 
 ## Specifications
 
@@ -71,6 +87,36 @@ pub spec fn percent_text(s: Str) -> Bool {
     return forall i in 0..len(s): is_unreserved(s[i]) || s[i] == '%' || is_upper_hex(s[i])
 }
 ```
+
+### `highest`
+
+```kei
+pub spec fn highest(width: Int) -> Int {
+    return if width <= 0 { 0 } else if width == 1 { 255 } else if width == 2 { 65535 } else if width == 3 { 16777215 } else if width == 4 { 4294967295 } else if width == 5 { 1099511627775 } else if width == 6 { 281474976710655 } else if width == 7 { 72057594037927935 } else { 9223372036854775807 }
+}
+```
+
+The highest number that fits; for 8 bytes, the highest `Int`.
+
+### `be_value`
+
+```kei
+pub spec fn be_value(s: Str, at: Int, n: Int) -> Int decreases if n > 0 { n } else { 0 } {
+    return if n <= 0 || at < 0 || at + n > len(s) { 0 } else { be_value(s, at, n - 1) * 256 + s[at + n - 1] }
+}
+```
+
+The number in n bytes of s from `at` on, the highest byte first.
+
+### `le_value`
+
+```kei
+pub spec fn le_value(s: Str, at: Int, n: Int) -> Int decreases if n > 0 { n } else { 0 } {
+    return if n <= 0 || at < 0 || at + n > len(s) { 0 } else { s[at] + 256 * le_value(s, at + 1, n - 1) }
+}
+```
+
+The same, the lowest byte first.
 
 ## Functions
 
@@ -227,3 +273,48 @@ pub fn percent_decode(s: Str) -> Result<Str, DecodeError>
 
 Decodes `%XX` (either case). A `%` not followed by two hex digits is
 rejected; every other byte is kept as it is (`+` stays `+`).
+
+### `be_bytes`
+
+```kei
+pub fn be_bytes(n: Int, width: Width) -> Str
+    requires 0 <= n && n <= highest(width)
+    ensures len(result) == width && be_value(result, 0, width) == n
+    decreases width
+```
+
+n in `width` bytes, the highest first ("big endian"), as in network formats.
+
+### `le_bytes`
+
+```kei
+pub fn le_bytes(n: Int, width: Width) -> Str
+    requires 0 <= n && n <= highest(width)
+    ensures len(result) == width && le_value(result, 0, width) == n
+    decreases width
+```
+
+n in `width` bytes, the lowest first ("little endian"), as most processors
+and many file formats have them.
+
+### `be_int`
+
+```kei
+pub fn be_int(s: Str, at: Int, width: Width) -> Int
+    requires 0 <= at && at + width <= len(s) && (width == 8 ==> s[at] < 128)
+    ensures result == be_value(s, at, width) && 0 <= result && result <= highest(width)
+```
+
+The number in the `width` bytes of s from `at` on, the highest first. Eight
+bytes fit an `Int` only if the highest is below 128.
+
+### `le_int`
+
+```kei
+pub fn le_int(s: Str, at: Int, width: Width) -> Int
+    requires 0 <= at && at + width <= len(s) && (width == 8 ==> s[at + 7] < 128)
+    ensures result == le_value(s, at, width) && 0 <= result && result <= highest(width)
+```
+
+The number in the `width` bytes of s from `at` on, the lowest first. Eight
+bytes fit an `Int` only if the highest is below 128.

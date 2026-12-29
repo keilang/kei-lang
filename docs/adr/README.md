@@ -190,6 +190,8 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0195](0195-functions-with-effects-as-arguments.md) | ケイパビリティや `inout` を取る関数を、引数で渡せるようにする | 採用 |
 | [0196](0196-sums-of-arrays.md) | 配列の合計と、その補題を std に置く。補題は関数を受け取れるようにする | 採用 |
 | [0197](0197-shared-values-behind-a-lock.md) | タスクが分け合う値を `Shared<T>` に入れ、関数を 1 つずつ順に当てる | 採用 |
+| [0198](0198-measured-against-go.md) | 「Go より書きやすいか」を並べて測り、差の大きいところから直す | 採用 |
+| [0199](0199-checksums-and-numbers-in-bytes.md) | チェックサムは `std/hash`、数とバイト列の変換は `std/encoding` に置く | 採用 |
 
 ## 書き方
 

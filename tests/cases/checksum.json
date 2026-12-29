@@ -1,0 +1,4 @@
+[
+  {"name": "std/hash verifies", "args": ["verify", "std/hash", "--strict"], "exit": 0},
+  {"name": "checksums have their known values, parts have the checksum of the whole, and numbers in bytes come back", "args": ["run", "tests/checksum/use.kei", "--strict"], "exit": 0, "stdout": "0\n3421780262\n1095738169\n1095738169\n1\n300286872\n300286872\n1234000001deadbeef\n3412010000efbeadde\n7fffffffffffffff\n9223372036854775807\n9223372036854775807\n70000\ntrue\n"}
+]

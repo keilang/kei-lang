@@ -282,7 +282,7 @@ Kei を順を追って学ぶには、証明と実行を CI で確かめている
 
 標準ライブラリ（[`std/`](std)）も Kei で書かれており、`std/os`・`std/net`・`std/fs`・`std/time`・`std/rand` の OS 呼び出しと同梱の検証済み暗号コードを除いて全関数が証明済みです。`Option`・`Result` と固定幅整数は import なしで使えます。全パッケージの API（各関数の契約付き）は [docs/api](docs/api/README.md) にあり、`kei doc std -o docs/api` で生成しています（[ADR 0049](docs/adr/0049-kei-doc.md)）。
 
-- **文字列と数値**: `std/strings`（`split`・`cut`・`trim_space`・`replace_all` など）、`std/strconv`（`Result` を返す厳格な `parse_int`・`parse_float` や、制御文字を必ずエスケープしてログ注入を防ぐ `quote`）、`std/fmt`（パディングと列揃え）。書式文字列はあえて持ちません。 `std/bigint` は桁数に上限のない整数で、結果が数学の整数の計算と等しいことを証明しています。`std/decimal` は金額のための 10 進数で、足し算・引き算・かけ算は正確です。丸めるときは、桁数と丸め方を必ず書きます。
+- **文字列と数値**: `std/strings`（`split`・`cut`・`trim_space`・`replace_all` など）、`std/strconv`（`Result` を返す厳格な `parse_int`・`parse_float` や、制御文字を必ずエスケープしてログ注入を防ぐ `quote`）、`std/fmt`（パディングと列揃え）。書式文字列はあえて持ちません。`std/bigint` は桁数に上限のない整数で、結果が数学の整数の計算と等しいことを証明しています。`std/decimal` は金額のための 10 進数で、足し算・引き算・かけ算は正確です。丸めるときは、桁数と丸め方を必ず書きます。
 - **固定幅整数**: `Byte`・`U16`・`U32`・`I32` は範囲付きの `Int` で、import なしで使えます。黙ってラップしたり切り捨てたりすることはなく、狭い型に入れるときは値が収まることを証明します。ラップは `wrap_u32(x)` や `wrapping_add(a, b)` と名前で明示し、ビット演算は `bit_xor`・`shl`・`rotr` などの関数で書きます（演算子の優先順位を取り違える余地がありません）。`U32` で書いた SHA-256 は全義務を証明済みです。`U64` は 64 ビットのビット列で `Int` とは混ぜられず、変換は `u64_from`・`u64_to_int` で明示します。`U64` で書いた SHA-512 も全義務を証明済みです。
 - **浮動小数点数**: `F64` は有限の IEEE 754 倍精度で、`NaN` と無限大を値に含みません。演算の結果が有限であることを証明するので、0 による除算やあふれは `Int` のオーバーフローと同じく反例付きで見つかり、`==` は同値関係のまま使えます。`Int` とは混ぜず、`f64_from`・`f64_to_int` で明示的に変換します（[ADR 0033](docs/adr/0033-f64-finite-values.md)）。
 - **配列と関数値**: `std/arrays` の `map`・`filter`・`fold`・`any`・`all` に、名前付きの関数やラムダ（`fn(x: Int) -> Bool { return x > k }`）を渡せます。コンパイラは渡された関数ごとに呼び出し先を複製するため、実行時に関数ポインタはなく、`map` の結果が各要素に関数を適用したものであることまでインスタンスごとに証明されます（[ADR 0028](docs/adr/0028-function-values-by-defunctionalization.md)）。
@@ -541,6 +541,7 @@ Kei 1.0 は、[互換性を約束する](docs/07-compatibility.md)最初の版�
 - [x] **L29** ケイパビリティや `inout` を取る関数を、引数で渡せるようにする（`load: fn(Fs, S, Id) -> ..`）
 - [x] **V37** 補題に関数を渡せるようにし、配列の合計とその補題を `std/arrays` に置く（`sum_of`・`sum_push`・`sum_set`）
 - [x] **C6** タスクのあいだで値を共有する（`Shared<T>`・`apply`）。ロックの解き忘れも、取り合いによるデッドロックも書けない
+- [x] **S25** ファイルや通信の形式を扱うための、チェックサム（`std/hash` の `crc32`・`adler32`）と、数を決まったバイト数で読み書きする関数（`std/encoding` の `be_bytes`・`le_int` など）
 - [x] **R7** 証明の外にある部分を確かめる: `kei test --erased` は、実行時の検査を消したコードも同じ入力で動かして結果を比べる。CI は、gcc・clang・zig で作った 3 つの `kei` が同じ seed を書き出すことを確かめる
 - [x] **D13** 試用で残った 3 点: `kei fix` が `main` の結果型と `con.println(x)` も直す、後ろの `ensures` の反例を実行して前の `ensures` で止まったら、そう示す、`install.sh` が最新版を調べられないときに `KEI_VERSION` の指定を案内する
 - [x] **D18** `import` を忘れると、足りないパッケージの名前を言い、`kei fix` が足す。`xs.len()` のような呼び出しも `len(xs)` に直す
@@ -596,7 +597,7 @@ kei build tests/fuzz -o target/fuzz && target/fuzz run --kei kei 1 1000 target/f
 ```
 
 ```
-std/                            同梱の標準ライブラリ（Kei 製。std/core・std/math・std/arrays・std/strings・std/strconv・std/bigint・std/decimal・std/fmt・std/strmap・std/intmap・std/hashmap・std/json・std/cli・std/log・std/encoding・std/http・std/tls・std/x509 は証明済み、std/os・std/net・std/crypto は信頼基盤の extern を含む）
+std/                            同梱の標準ライブラリ（Kei 製。std/core・std/math・std/arrays・std/strings・std/strconv・std/bigint・std/decimal・std/hash・std/fmt・std/strmap・std/intmap・std/hashmap・std/json・std/cli・std/log・std/encoding・std/http・std/tls・std/x509 は証明済み、std/os・std/net・std/crypto は信頼基盤の extern を含む）
 compiler/                       Kei で書いた Kei のコンパイラ（すべて証明済み）
 compiler/seed/keifront.c        keifront が自分自身から生成した C（tools/bootstrap.sh がこれから kei をビルドする）
 runtime/                        生成するプログラムの C ランタイム

@@ -1,0 +1,56 @@
+// Checksums, and numbers in a fixed number of bytes.
+import "std/encoding"
+import "std/hash"
+
+fn header(name: Str, size: U32) -> Str
+    requires len(name) <= 255
+    ensures len(result) == 5 + len(name) && encoding.be_value(result, 0, 1) == len(name)
+{
+    let short = encoding.be_bytes(len(name), 1)
+    assert encoding.be_value(short, 0, 1) == short[0]
+    let all = short + name + encoding.le_bytes(size, 4)
+    assert encoding.be_value(all, 0, 1) == all[0]
+    return all
+}
+
+// A caller proves that the parts have the checksum of the whole.
+fn in_parts(a: Str, b: Str) -> U32
+    ensures result == hash.crc32_after(0, a + b)
+{
+    hash.crc32_joined(0, a, b)
+    return hash.crc32_more(hash.crc32(a), b)
+}
+
+fn adler_in_parts(a: Str, b: Str) -> U32
+    ensures result == hash.adler32_after(1, a + b)
+{
+    hash.adler32_joined(1, a, b)
+    return hash.adler32_more(hash.adler32(a), b)
+}
+
+// What was written is what is read, whatever the number.
+fn there_and_back(n: U32) -> Bool
+    ensures result
+{
+    let b = encoding.be_bytes(n, 4)
+    let l = encoding.le_bytes(n, 6)
+    return encoding.be_int(b, 0, 4) == n && encoding.le_int(l, 0, 6) == n
+}
+
+fn main(io: Io) {
+    println(io, hash.crc32(""))
+    println(io, hash.crc32("123456789"))
+    println(io, hash.crc32("The quick brown fox jumps over the lazy dog"))
+    println(io, in_parts("The quick brown fox ", "jumps over the lazy dog"))
+    println(io, hash.adler32(""))
+    println(io, hash.adler32("Wikipedia"))
+    println(io, adler_in_parts("Wiki", "pedia"))
+    println(io, encoding.hex_encode(encoding.be_bytes(4660, 2) + encoding.be_bytes(1, 3) + encoding.be_bytes(3735928559, 4)))
+    println(io, encoding.hex_encode(encoding.le_bytes(4660, 2) + encoding.le_bytes(1, 3) + encoding.le_bytes(3735928559, 4)))
+    let top = encoding.be_bytes(9223372036854775807, 8)
+    println(io, encoding.hex_encode(top))
+    println(io, encoding.be_int(top, 0, 8))
+    println(io, encoding.le_int(encoding.le_bytes(9223372036854775807, 8), 0, 8))
+    println(io, encoding.le_int(header("abc", 70000), 4, 4))
+    println(io, there_and_back(4294967295))
+}
