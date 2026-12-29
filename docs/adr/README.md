@@ -196,6 +196,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0201](0201-http-bodies-in-pieces.md) | HTTP の本文は `open` と `read` で少しずつ受け取り、`fetch` もその上に作る | 採用 |
 | [0202](0202-tasks-that-hide-mistakes.md) | AI ベンチに、見えるテストを通っても間違いが残りやすい課題と、動いているプログラムを変える課題を足す | 採用 |
 | [0203](0203-question-marks-in-branches.md) | 式の途中の `if`・`match` の分岐にも `?` を書ける | 採用 |
+| [0204](0204-goal-in-four-parts.md) | 当面の目標を 4 つに分け、それぞれを Go と並べて測る | 採用 |
 
 ## 書き方
 
