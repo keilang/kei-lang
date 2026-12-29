@@ -87,6 +87,12 @@ The tasks in `apps/` describe a program and what it must withstand:
 | `03-kv` | a key-value store in one file that survives `kill -9` |
 | `04-ray` | a ray tracer that writes PNG files and uses all processors |
 | `05-bill` | invoices, shares and compound interest, exact to the last unit |
+| `06-market` | a stock market with fees and nested transactions that can be undone |
+| `07-market-change` | the program of `06-market`, given with the prompt: orders that end, change and keep their own fee |
+
+The last two are made so that a program can pass the shown tests and still be
+wrong: an amount that overflows only for large orders, a copy that shares its
+lists with the original, a place in line that a change must keep.
 
 The text (`task.md`) names no language, so the same task can be given in Kei,
 Go and Rust: a task that fails only in Kei shows what Kei lacks. An answer is
@@ -100,11 +106,12 @@ answer must also be accepted by `kei cert --strict` without escapes, except
 bench/ai/apps.py prompt 01-bank go              # the prompt in one language
 bench/ai/apps.py score 01-bank answer.kei       # PASS or FAIL with reasons
 bench/ai/apps.py test 01-bank answer.kei --only stop   # one test
-bench/ai/apps.py selftest                       # five minutes
+bench/ai/apps.py selftest                       # six minutes
 ```
 
 `selftest` checks the tests as well: the references in `ref/` pass, and each
-mistake in `wrong.json`, made in a reference, fails the tests it names. Run it
+mistake in `wrong.json`, made in a reference, fails the tests it names. A task
+that changes a program names the folder of that program in `start`. Run it
 after a change to a task and, with a quiet machine, before a measurement. It
 needs Go and Rust; CI runs only the Kei reference of `03-kv`, without the
 tests marked `@heavy` (`APPS_LIGHT=1`), which fail on a busy machine.

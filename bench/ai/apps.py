@@ -7,6 +7,8 @@ naming a language, so that the same task can be given in Kei, Go and Rust.
 what it does; it knows nothing of the language either. A test marked `@shown`
 is one that the model may run while it works; the others are hidden.
 `wrong.json` lists mistakes to make in a reference, with tests that must notice.
+A task that asks for a change of a program has a file `start`, which names the
+folder of that program.
 
 An answer is one source file. It passes when it builds and passes every test.
 A Kei answer must also be accepted by `kei cert --strict`, without escapes; a
@@ -333,14 +335,19 @@ def heavy(f):
     return f
 
 
-def tests_of(task):
-    """The tests of a task, in the order in which they are written."""
-    path = os.path.join(task, "tests.py")
+def module_of(task):
+    """The module tests.py of a task, given its folder or its name."""
+    path = os.path.join(APPS, task, "tests.py")
     spec = importlib.util.spec_from_file_location("tests_" + re.sub(r"\W", "_", os.path.basename(task)), path)
     module = importlib.util.module_from_spec(spec)
     sys.modules["apps"] = sys.modules[__name__]
     spec.loader.exec_module(module)
-    return [f for name, f in vars(module).items() if name.startswith("test_")]
+    return module
+
+
+def tests_of(task):
+    """The tests of a task, in the order in which they are written."""
+    return [f for name, f in vars(module_of(task)).items() if name.startswith("test_")]
 
 
 def run_tests(task, exe, shown_only=False, only=None):
@@ -413,10 +420,26 @@ RULES = {
 }
 
 
+def start_of(task, language):
+    """The program that a task changes, or None if it asks for a new one."""
+    path = os.path.join(task, "start")
+    if not os.path.exists(path):
+        return None
+    with open(path) as f:
+        source = os.path.join(APPS, f.read().strip(), "main" + LANGUAGES[language])
+    if not os.path.exists(source):
+        sys.exit(f"apps.py: {os.path.basename(task)} changes a program, and there is none in {language}")
+    with open(source) as f:
+        return f.read()
+
+
 def prompt_text(task, language="kei"):
     with open(os.path.join(task, "task.md")) as f:
         text = f.read()
-    return f"{text}\n{RULES[language]} It must run on Linux and macOS. It is tested as a program, also with input that this text does not show.\n"
+    start = start_of(task, language)
+    rules = RULES[language] if start is None else RULES[language].replace("Write it", "Write the changed program", 1)
+    text = f"{text}\n{rules} It must run on Linux and macOS. It is tested as a program, also with input that this text does not show.\n"
+    return text if start is None else f"{text}\n## The program\n\n```{language}\n{start}```\n"
 
 
 # --- the command line --------------------------------------------------------

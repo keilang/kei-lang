@@ -1,0 +1,110 @@
+[
+ {
+  "what": "the fee of a trade goes by the rate of now",
+  "from": "main.go",
+  "replace": [
+   [
+    "m.pay(buy.who, -cost(qty, price, buy.rate)",
+    "m.pay(buy.who, -cost(qty, price, m.rate)"
+   ],
+   [
+    "m.fees += fee(qty*price, buy.rate)",
+    "m.fees += fee(qty*price, m.rate)"
+   ]
+  ],
+  "fails": [
+   "each_order_keeps_its_rate"
+  ]
+ },
+ {
+  "what": "a larger order keeps its place in line",
+  "from": "main.go",
+  "replace": [
+   [
+    "if price == o.price && qty <= o.rest {",
+    "if price == o.price {"
+   ]
+  ],
+  "fails": [
+   "amend_and_the_line"
+  ]
+ },
+ {
+  "what": "an order with a new price keeps its old rate",
+  "from": "main.go",
+  "replace": [
+   [
+    "o.rest, o.price, o.rate = qty, price, m.rate",
+    "o.rest, o.price = qty, price"
+   ]
+  ],
+  "fails": [
+   "amended_order_keeps_its_rate_or_not"
+  ]
+ },
+ {
+  "what": "what the old order holds back does not count for the new one",
+  "from": "main.go",
+  "replace": [
+   [
+    "m.free(buy, o.who, share)+held < o.holds(buy, qty)",
+    "m.free(buy, o.who, share) < o.holds(buy, qty)"
+   ]
+  ],
+  "fails": [
+   "amend_with_just_enough"
+  ]
+ },
+ {
+  "what": "an amended order no longer ends",
+  "from": "main.go",
+  "replace": [
+   [
+    "o.rest, o.price, o.rate = qty, price, m.rate",
+    "o.rest, o.price, o.rate, o.end = qty, price, m.rate, 0"
+   ]
+  ],
+  "fails": [
+   "amended_order_still_ends"
+  ]
+ },
+ {
+  "what": "a new order may end now",
+  "from": "main.go",
+  "replace": [
+   [
+    "o.end <= m.clock",
+    "o.end < m.clock"
+   ]
+  ],
+  "fails": [
+   "time"
+  ]
+ },
+ {
+  "what": "the rate and the clock are not undone",
+  "from": "main.go",
+  "replace": [
+   [
+    "\t\t\ta.now = a.saved[len(a.saved)-1]\n",
+    "\t\t\ta.now = a.saved[len(a.saved)-1]\n\t\t\ta.now.rate, a.now.clock = m.rate, m.clock\n"
+   ]
+  ],
+  "fails": [
+   "rollback_of_the_new_commands"
+  ]
+ },
+ {
+  "what": "the fee is computed as amount * rate / 10000",
+  "from": "main.go",
+  "replace": [
+   [
+    "amount/10000*rate + amount%10000*rate/10000",
+    "amount * rate / 10000"
+   ]
+  ],
+  "fails": [
+   "large_numbers"
+  ]
+ }
+]

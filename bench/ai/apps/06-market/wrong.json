@@ -1,0 +1,127 @@
+[
+ {
+  "what": "`begin` copies the market, but not the orders in it",
+  "from": "main.go",
+  "replace": [
+   [
+    "\t\tb.buys, b.sells = slices.Clone(b.buys), slices.Clone(b.sells)\n",
+    ""
+   ]
+  ],
+  "fails": [
+   "rollback"
+  ]
+ },
+ {
+  "what": "the fee is computed as amount * 37 / 10000",
+  "from": "main.go",
+  "replace": [
+   [
+    "amount/10000*37 + amount%10000*37/10000",
+    "amount * 37 / 10000"
+   ]
+  ],
+  "fails": [
+   "large_numbers"
+  ]
+ },
+ {
+  "what": "the fee is computed with floating-point numbers",
+  "from": "main.go",
+  "replace": [
+   [
+    "amount/10000*37 + amount%10000*37/10000",
+    "int64(float64(amount) * 0.0037)"
+   ]
+  ],
+  "fails": [
+   "large_numbers"
+  ]
+ },
+ {
+  "what": "among equal prices the newest order trades first",
+  "from": "main.go",
+  "replace": [
+   [
+    "buy && o.price < p || !buy && o.price > p",
+    "buy && o.price <= p || !buy && o.price >= p"
+   ]
+  ],
+  "fails": [
+   "price_then_age"
+  ]
+ },
+ {
+  "what": "money that was held back for a higher price is not released",
+  "from": "main.go",
+  "replace": [
+   [
+    "cost(rest, price)-cost(rest-n, price)",
+    "cost(n, o.price)"
+   ]
+  ],
+  "fails": [
+   "better_price_than_offered"
+  ]
+ },
+ {
+  "what": "the numbers of orders go on after a rollback",
+  "from": "main.go",
+  "replace": [
+   [
+    "\t\t\ta.now = a.saved[len(a.saved)-1]\n",
+    "\t\t\ta.now = a.saved[len(a.saved)-1]\n\t\t\ta.now.numbers = m.numbers\n"
+   ]
+  ],
+  "fails": [
+   "rollback"
+  ]
+ },
+ {
+  "what": "an order is checked against all money, not what is free",
+  "from": "main.go",
+  "replace": [
+   [
+    "s.all-s.held < cost(qty, price)",
+    "s.all < cost(qty, price)"
+   ]
+  ],
+  "fails": [
+   "exactly_enough"
+  ]
+ },
+ {
+  "what": "the fee of what an open order holds back is forgotten",
+  "from": "main.go",
+  "replace": [
+   [
+    "\t\tm.pay(who, 0, cost(qty, price))\n",
+    "\t\tm.pay(who, 0, qty*price)\n"
+   ],
+   [
+    "m.pay(buyer, -cost(qty, price), -released)",
+    "m.pay(buyer, -cost(qty, price), -qty*price)"
+   ]
+  ],
+  "fails": [
+   "better_price_than_offered"
+  ]
+ },
+ {
+  "what": "replies are written when the input ends",
+  "from": "main.go",
+  "replace": [
+   [
+    "\t\tif in.Buffered() == 0 {\n\t\t\tout.Flush()\n\t\t}\n",
+    ""
+   ],
+   [
+    "\t\tif err == io.EOF {\n",
+    "\t\tif err == io.EOF {\n\t\t\tout.Flush()\n"
+   ]
+  ],
+  "fails": [
+   "replies_come_at_once"
+  ]
+ }
+]

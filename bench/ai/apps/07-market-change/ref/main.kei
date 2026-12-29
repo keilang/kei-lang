@@ -1,0 +1,515 @@
+// Trades shares. The whole market is one value, and `begin` keeps it.
+import "std/arrays"
+import "std/math"
+import "std/os"
+import "std/strings"
+import "std/strmap"
+
+type Size = Int where 1 <= self && self <= 1000000000
+
+// All money together, and all shares of a kind, are at most 10^18.
+type Total = Int where 0 <= self && self <= 1000000000000000000
+
+// `held` is what the open orders hold back.
+struct Stock { all: Total, held: Total }
+
+// Hundredths of a percent.
+type Rate = Int where 0 <= self && self <= 1000
+
+// `end` is the time when it ends.
+struct Order { number: Int, who: Str, rest: Size, price: Size, rate: Rate, end: Option<Int> }
+
+// Both sides in the order in which they trade, the next one last.
+struct Book { share: Str, shares: Total, buys: [Order], sells: [Order] }
+
+struct Market {
+    money: strmap.Map<Stock>,
+    // by account and kind of share, with a space between them
+    holdings: strmap.Map<Stock>,
+    books: [Book],
+    // of all money, with the fees
+    total: Total,
+    fees: Total,
+    numbers: Int,
+    rate: Rate,
+    clock: Int,
+}
+
+// ---- amounts
+
+fn value(qty: Int, price: Size) -> Total
+    requires 0 <= qty && qty <= 1000000000
+{
+    assert qty * price <= 1000000000 * price
+    return qty * price
+}
+
+// amount * rate can be too large.
+fn fee(amount: Total, rate: Rate) -> Total
+    ensures result <= amount
+{
+    let whole = amount / 10000
+    let rest = amount % 10000
+    assert whole * rate <= whole * 1000 && rest * rate <= rest * 1000
+    return whole * rate + rest * rate / 10000
+}
+
+type Cost = Int where 0 <= self && self <= 2000000000000000000
+
+fn cost(qty: Int, price: Size, rate: Rate) -> Cost
+    requires 0 <= qty && qty <= 1000000000
+{
+    let v = value(qty, price)
+    return v + fee(v, rate)
+}
+
+// The limits on all money and all shares leave nothing to cut off here.
+fn changed(s: Stock, all: Int, held: Int) -> Stock
+    requires -2000000000000000000 <= all && all <= 2000000000000000000
+    requires -2000000000000000000 <= held && held <= 2000000000000000000
+{
+    return Stock {
+        all: math.clamp(s.all + all, 0, 1000000000000000000),
+        held: math.clamp(s.held + held, 0, 1000000000000000000),
+    }
+}
+
+fn stock(m: strmap.Map<Stock>, k: Str) -> Stock {
+    return strmap.get_or(m, k, Stock { all: 0, held: 0 })
+}
+
+fn pay(inout m: Market, who: Str, all: Int, held: Int)
+    requires -2000000000000000000 <= all && all <= 2000000000000000000
+    requires -2000000000000000000 <= held && held <= 2000000000000000000
+    ensures len(m.books) == len(old(m).books)
+{
+    strmap.put(&m.money, who, changed(stock(m.money, who), all, held))
+}
+
+fn move(inout m: Market, who: Str, share: Str, all: Int, held: Int)
+    requires -2000000000000000000 <= all && all <= 2000000000000000000
+    requires -2000000000000000000 <= held && held <= 2000000000000000000
+    ensures len(m.books) == len(old(m).books)
+{
+    let k = who + " " + share
+    strmap.put(&m.holdings, k, changed(stock(m.holdings, k), all, held))
+}
+
+// ---- orders
+
+// The place of the book of a share; it is made if there is none.
+fn book_of(inout m: Market, share: Str) -> Int
+    ensures 0 <= result && result < len(m.books)
+{
+    for i, b in m.books {
+        if b.share == share {
+            return i
+        }
+    }
+    m.books = push(m.books, Book { share: share, shares: 0, buys: [], sells: [] })
+    return len(m.books) - 1
+}
+
+// What an order holds back when n are left of it.
+fn holds(o: Order, buy: Bool, n: Int) -> Cost
+    requires 0 <= n && n <= 1000000000
+{
+    return if buy { cost(n, o.price, o.rate) } else { n }
+}
+
+fn hold(inout m: Market, buy: Bool, who: Str, share: Str, n: Int)
+    requires -2000000000000000000 <= n && n <= 2000000000000000000
+    ensures len(m.books) == len(old(m).books)
+{
+    if buy {
+        pay(&m, who, 0, n)
+    } else {
+        move(&m, who, share, 0, n)
+    }
+}
+
+fn free(m: Market, buy: Bool, who: Str, share: Str) -> Int
+    ensures -1000000000000000000 <= result && result <= 1000000000000000000
+{
+    let s = if buy { stock(m.money, who) } else { stock(m.holdings, who + " " + share) }
+    return s.all - s.held
+}
+
+// A trade with an open order, as this was before.
+struct Trade { with: Order, qty: Size } where self.qty <= self.with.rest
+
+// What an order trades with the open orders of the other side.
+fn trades(inout other: [Order], buy: Bool, o: Order) -> [Trade] {
+    var out: [Trade] = []
+    var rest: Int = o.rest
+    while rest > 0 && len(other) > 0
+        invariant rest <= o.rest
+        decreases rest
+    {
+        let last = len(other) - 1
+        let x = other[last]
+        if (if buy { x.price > o.price } else { x.price < o.price }) {
+            break
+        }
+        let n = math.min(rest, x.rest)
+        out = push(out, Trade { with: x, qty: n })
+        rest = rest - n
+        if n == x.rest {
+            let _ = arrays.pop(&other)
+        } else {
+            other[last].rest = x.rest - n
+        }
+    }
+    return out
+}
+
+// Puts an order behind those that are not worse.
+fn wait(inout side: [Order], buy: Bool, o: Order) {
+    side = push(side, o)
+    var i = len(side) - 1
+    while i > 0 && (if buy { side[i - 1].price >= o.price } else { side[i - 1].price <= o.price })
+        invariant 0 <= i && i < len(side)
+        decreases i
+    {
+        side[i] = side[i - 1]
+        i = i - 1
+    }
+    side[i] = o
+}
+
+fn order(inout m: Market, buy: Bool, share: Str, o: Order) -> Str {
+    if match o.end { Some(t) => t <= m.clock, None => false } {
+        return "late"
+    }
+    if free(m, buy, o.who, share) < holds(o, buy, o.rest) {
+        return "short"
+    }
+    m.numbers = math.saturating_add(m.numbers, 1)
+    return trade(&m, buy, share, o with { number = m.numbers })
+}
+
+// Trades with the other side and leaves the rest open. There is enough free.
+fn trade(inout m: Market, buy: Bool, share: Str, o: Order) -> Str {
+    hold(&m, buy, o.who, share, holds(o, buy, o.rest))
+    var reply = to_str(o.number)
+    let i = book_of(&m, share)
+    let ts = if buy { trades(&m.books[i].sells, buy, o) } else { trades(&m.books[i].buys, buy, o) }
+    var rest: Int = o.rest
+    for t in ts
+        invariant 0 <= rest && rest <= o.rest && i < len(m.books)
+    {
+        let mine = Trade { with: o with { rest = math.max(rest, t.qty) }, qty: t.qty }
+        if buy {
+            settle(&m, share, mine, t.with.who, t.with.price)
+        } else {
+            settle(&m, share, t, o.who, t.with.price)
+        }
+        rest = math.max(rest - t.qty, 0)
+        reply = reply + " " + to_str(t.qty) + "@" + to_str(t.with.price)
+    }
+    if rest > 0 {
+        if buy {
+            wait(&m.books[i].buys, buy, o with { rest = rest })
+        } else {
+            wait(&m.books[i].sells, buy, o with { rest = rest })
+        }
+    }
+    return reply
+}
+
+// Moves the shares and the money of a trade of a buy order.
+fn settle(inout m: Market, share: Str, t: Trade, seller: Str, price: Size)
+    ensures len(m.books) == len(old(m).books)
+{
+    let o = t.with
+    let v = value(t.qty, price)
+    pay(&m, o.who, -cost(t.qty, price, o.rate), holds(o, true, o.rest - t.qty) - holds(o, true, o.rest))
+    pay(&m, seller, v, 0)
+    m.fees = math.min(m.fees + fee(v, o.rate), 1000000000000000000)
+    move(&m, seller, share, -t.qty, -t.qty)
+    move(&m, o.who, share, t.qty, 0)
+}
+
+fn removed(inout side: [Order], i: Int)
+    requires 0 <= i && i < len(side)
+{
+    for j in i + 1..len(side)
+        invariant len(side) == len(old(side))
+    {
+        side[j - 1] = side[j]
+    }
+    let _ = arrays.pop(&side)
+}
+
+fn index_of(side: [Order], number: Int) -> Option<Int>
+    ensures match result { Some(i) => 0 <= i && i < len(side), None => true }
+{
+    for i, o in side {
+        if o.number == number {
+            return Some(i)
+        }
+    }
+    return None
+}
+
+// Where an order is.
+struct Place { book: Int, buy: Bool, at: Int }
+
+fn side(m: Market, book: Int, buy: Bool) -> [Order]
+    requires 0 <= book && book < len(m.books)
+{
+    return if buy { m.books[book].buys } else { m.books[book].sells }
+}
+
+fn find(m: Market, number: Int) -> Option<Place>
+    ensures match result { Some(p) => 0 <= p.book && p.book < len(m.books) && 0 <= p.at && p.at < len(side(m, p.book, p.buy)), None => true }
+{
+    for i in 0..len(m.books) {
+        for buy in [true, false] {
+            match index_of(side(m, i, buy), number) {
+                Some(k) => { return Some(Place { book: i, buy: buy, at: k }) }
+                None => {}
+            }
+        }
+    }
+    return None
+}
+
+// Takes an order out of its place, with what it holds back.
+fn take(inout m: Market, p: Place)
+    requires 0 <= p.book && p.book < len(m.books) && 0 <= p.at && p.at < len(side(m, p.book, p.buy))
+    ensures len(m.books) == len(old(m).books)
+{
+    let o = side(m, p.book, p.buy)[p.at]
+    let share = m.books[p.book].share
+    if p.buy {
+        removed(&m.books[p.book].buys, p.at)
+    } else {
+        removed(&m.books[p.book].sells, p.at)
+    }
+    hold(&m, p.buy, o.who, share, -holds(o, p.buy, o.rest))
+}
+
+fn cancel(inout m: Market, number: Int) -> Str {
+    match find(m, number) {
+        Some(p) => { take(&m, p) }
+        None => { return "unknown" }
+    }
+    return "ok"
+}
+
+fn amend(inout m: Market, number: Int, qty: Size, price: Size) -> Str {
+    let p = match find(m, number) { Some(p) => p, None => { return "unknown" } }
+    let share = m.books[p.book].share
+    let o = side(m, p.book, p.buy)[p.at]
+    let held = holds(o, p.buy, o.rest)
+    if price == o.price && qty <= o.rest {
+        if p.buy {
+            m.books[p.book].buys[p.at].rest = qty
+        } else {
+            m.books[p.book].sells[p.at].rest = qty
+        }
+        hold(&m, p.buy, o.who, share, holds(o, p.buy, qty) - held)
+        return to_str(number)
+    }
+    let again = o with { rest = qty, price = price, rate = m.rate }
+    if free(m, p.buy, o.who, share) + held < holds(again, p.buy, qty) {
+        return "short"
+    }
+    take(&m, p)
+    return trade(&m, p.buy, share, again)
+}
+
+fn set_time(inout m: Market, t: Int) -> Str {
+    if t < m.clock {
+        return "late"
+    }
+    m.clock = t
+    for i in 0..len(m.books)
+        invariant len(m.books) == len(old(m).books)
+    {
+        for buy in [true, false]
+            invariant len(m.books) == len(old(m).books)
+        {
+            let all = side(m, i, buy)
+            let open = arrays.filter(all, fn(o: Order) -> Bool { return !ended(o, t) })
+            if len(open) == len(all) {
+                continue
+            }
+            for o in all
+                invariant len(m.books) == len(old(m).books)
+            {
+                if ended(o, t) {
+                    hold(&m, buy, o.who, m.books[i].share, -holds(o, buy, o.rest))
+                }
+            }
+            if buy {
+                m.books[i].buys = open
+            } else {
+                m.books[i].sells = open
+            }
+        }
+    }
+    return "ok"
+}
+
+fn ended(o: Order, t: Int) -> Bool {
+    return match o.end { Some(e) => e <= t, None => false }
+}
+
+fn best(side: [Order]) -> Str {
+    if len(side) == 0 {
+        return "-"
+    }
+    let price = side[len(side) - 1].price
+    var qty = 0
+    var i = len(side)
+    while i > 0 && side[i - 1].price == price
+        invariant i <= len(side)
+        decreases i
+    {
+        qty = math.saturating_add(qty, side[i - 1].rest)
+        i = i - 1
+    }
+    return to_str(qty) + "@" + to_str(price)
+}
+
+// ---- commands
+
+fn is_name(s: Str) -> Bool {
+    for c in s {
+        if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9') {
+            return false
+        }
+    }
+    return 1 <= len(s) && len(s) <= 16
+}
+
+fn number(s: Str, lo: Int, hi: Int) -> Option<Int>
+    ensures match result { Some(n) => lo <= n && n <= hi, None => true }
+{
+    if len(s) < 1 || len(s) > 16 {
+        return None
+    }
+    var n = 0
+    for c in s
+        invariant 0 <= n
+    {
+        if c < '0' || c > '9' || n > 1000000000000000 {
+            return None
+        }
+        n = n * 10 + (c - '0')
+    }
+    return if lo <= n && n <= hi { Some(n) } else { None }
+}
+
+fn name(s: Str) -> Option<Str> {
+    return if is_name(s) { Some(s) } else { None }
+}
+
+fn shown(s: Stock) -> Str {
+    return to_str(s.all) + " " + to_str(s.all - s.held)
+}
+
+// The reply to a command inside the market; nothing if it is not one.
+fn reply(inout m: Market, line: Str) -> Option<Str> {
+    if line == "fees" {
+        return Some(to_str(m.fees))
+    }
+    let w = strings.split(line, " ")
+    if len(w) == 2 && w[0] == "cancel" {
+        let n = number(w[1], 0, 9999999999999999)?
+        return Some(cancel(&m, n))
+    }
+    if len(w) == 4 && w[0] == "amend" {
+        let n = number(w[1], 0, 9999999999999999)?
+        let qty = number(w[2], 1, 1000000000)?
+        let price = number(w[3], 1, 1000000000)?
+        return Some(amend(&m, n, qty, price))
+    }
+    if len(w) == 2 && w[0] == "time" {
+        let t = number(w[1], 1, 1000000000000000)?
+        return Some(set_time(&m, t))
+    }
+    if len(w) == 2 && w[0] == "rate" {
+        m.rate = number(w[1], 0, 1000)?
+        return Some("ok")
+    }
+    if len(w) < 2 {
+        return None
+    }
+    let a = name(w[1])?
+    if len(w) == 2 && w[0] == "money" {
+        return Some(shown(stock(m.money, a)))
+    }
+    if len(w) == 2 && w[0] == "book" {
+        let i = book_of(&m, a)
+        return Some(best(m.books[i].buys) + " " + best(m.books[i].sells))
+    }
+    if len(w) == 3 && w[0] == "deposit" {
+        let n = number(w[2], 1, 1000000000000000)?
+        if m.total + n > 1000000000000000000 {
+            return Some("limit")
+        }
+        m.total = m.total + n
+        pay(&m, a, n, 0)
+        return Some("ok")
+    }
+    if len(w) < 3 {
+        return None
+    }
+    let share = name(w[2])?
+    if len(w) == 3 && w[0] == "shares" {
+        return Some(shown(stock(m.holdings, a + " " + share)))
+    }
+    if len(w) == 4 && w[0] == "grant" {
+        let n = number(w[3], 1, 1000000000)?
+        let i = book_of(&m, share)
+        if m.books[i].shares + n > 1000000000000000000 {
+            return Some("limit")
+        }
+        m.books[i].shares = m.books[i].shares + n
+        move(&m, a, share, n, 0)
+        return Some("ok")
+    }
+    if (len(w) == 5 || len(w) == 6) && (w[0] == "buy" || w[0] == "sell") {
+        let qty = number(w[3], 1, 1000000000)?
+        let price = number(w[4], 1, 1000000000)?
+        var end: Option<Int> = None
+        if len(w) == 6 {
+            end = Some(number(w[5], 1, 1000000000000000)?)
+        }
+        return Some(order(&m, w[0] == "buy", share, Order { number: 0, who: a, rest: qty, price: price, rate: m.rate, end: end }))
+    }
+    return None
+}
+
+fn main(io: Io) {
+    var m = Market { money: strmap.new(), holdings: strmap.new(), books: [], total: 0, fees: 0, numbers: 0, rate: 37, clock: 0 }
+    var saved: [Market] = []
+    while true
+        decreases *
+    {
+        let line = match os.read_line(io) { os.Line(l) => l, os.EndOfInput => { break } }
+        var answer = "ok"
+        if line == "begin" {
+            if len(saved) == 100 {
+                answer = "limit"
+            } else {
+                saved = push(saved, m)
+            }
+        } else if line == "commit" || line == "rollback" {
+            if len(saved) == 0 {
+                answer = "none"
+            } else {
+                let last = arrays.pop(&saved)
+                if line == "rollback" {
+                    m = last
+                }
+            }
+        } else {
+            answer = match reply(&m, line) { Some(r) => r, None => "error" }
+        }
+        os.print(io, answer + "\n")
+    }
+}
