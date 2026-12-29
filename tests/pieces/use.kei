@@ -1,0 +1,60 @@
+// A file read in pieces, cut off, filled up and written to the disk.
+import "std/fs"
+import "std/hash"
+import "std/os"
+
+fn show<T: Show>(io: Io, r: Result<T, fs.Error>) {
+    match r {
+        Ok(v) => { println(io, to_str(v)) }
+        Err(e) => { println(io, (if e.kind is fs.NotFound { "not found: " } else { "error: " }) + e.op + " " + e.path) }
+    }
+}
+
+// The checksum and the length of a file from `at` on, read n bytes at a time.
+fn sum(io: Io, name: Str, at: Int, n: Int) -> Str
+    requires 0 <= at && 1 <= n && n <= 1000000
+{
+    var r = fs.reader(name, at)
+    var crc: U32 = 0
+    while true
+        decreases *
+    {
+        let before = fs.offset(r)
+        match fs.next(io, &r, n) {
+            Ok(s) => {
+                assert fs.offset(r) == before + len(s) && len(s) <= n
+                if s == "" {
+                    break
+                }
+                crc = hash.crc32_more(crc, s)
+            }
+            Err(e) => { return fs.describe(e) }
+        }
+    }
+    return to_str(fs.offset(r)) + " " + to_str(crc)
+}
+
+fn main(io: Io) {
+    let a = os.args(io)
+    if len(a) != 2 {
+        os.exit(io, 1)
+    }
+    let big = a[0]
+    let t = a[1]
+    for n in [1, 7, 65535, 65536, 65537, 1000000] {
+        println(io, sum(io, big, 0, n))
+    }
+    println(io, sum(io, big, 199990, 7))
+    println(io, sum(io, big, 300000, 7))
+    println(io, sum(io, t + "/none", 0, 7))
+    show(io, fs.write(io, t + "/f", "0123456789"))
+    show(io, fs.truncate(io, t + "/f", 4))
+    show(io, fs.read(io, t + "/f"))
+    show(io, fs.truncate(io, t + "/f", 6))
+    show(io, fs.read(io, t + "/f"))
+    show(io, fs.truncate(io, t + "/none", 6))
+    show(io, fs.sync(io, t + "/f"))
+    show(io, fs.sync(io, t))
+    show(io, fs.sync(io, t + "/none"))
+    show(io, fs.sync(io, "a\0b"))
+}

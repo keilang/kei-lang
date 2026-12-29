@@ -41,62 +41,20 @@ fn record(kind: Byte, key: Str, value: Str) -> Str
 
 // ---- opening
 
-// A part of the file in memory, so that small records need no read each.
-struct Window { at: Offset, text: Str }
-
-fn has(w: Window, at: Int, n: Int) -> Bool {
-    return w.at <= at && n <= w.at + len(w.text) - at
-}
-
-// Makes n bytes from the offset at available. The file is known to have them.
-fn load(io: Io, name: Str, inout w: Window, at: Offset, n: Int)
-    requires 1 <= n && n <= 1000000
-    ensures has(w, at, n)
+// The next n bytes; the file is known to have them.
+fn take(io: Io, inout r: fs.Reader, n: Int) -> Str
+    requires 1 <= n && n <= 1048576
+    ensures len(result) == n
 {
-    if has(w, at, n) {
-        return
-    }
-    w = Window { at: at, text: must(io, fs.read_at(io, name, at, 1048576)) }
-    if len(w.text) < n {
+    let s = must(io, fs.next(io, &r, n))
+    if len(s) != n {
         fail(io, "the file has become shorter")
     }
+    return s
 }
 
 fn valid_header(kind: Int, k: Int, v: Int) -> Bool {
     return 1 <= k && k <= 255 && v <= 16777216 && (kind == 1 || kind == 2 && v == 0)
-}
-
-fn crc_of_file(io: Io, name: Str, inout w: Window, from: Offset, to: Offset) -> U32
-    requires from <= to
-{
-    var c: U32 = 0
-    var at = from
-    while at < to
-        invariant from <= at && at <= to
-    {
-        load(io, name, &w, at, 1)
-        let end = if w.at + len(w.text) < to { w.at + len(w.text) } else { to }
-        c = hash.crc32_more(c, substr(w.text, at - w.at, end - w.at))
-        at = end
-    }
-    return c
-}
-
-fn copy_start(io: Io, name: Str, size: Offset) {
-    let new = name + ".new"
-    must(io, fs.write(io, new, ""))
-    var at = 0
-    while at < size
-        invariant 0 <= at && at <= size
-    {
-        let s = must(io, fs.read_at(io, name, at, if size - at < 1048576 { size - at } else { 1048576 }))
-        if len(s) == 0 {
-            fail(io, "the file has become shorter")
-        }
-        must(io, fs.append(io, new, s))
-        at = at + len(s)
-    }
-    must(io, fs.rename(io, new, name))
 }
 
 fn size_of(io: Io, name: Str) -> Offset {
@@ -116,19 +74,14 @@ fn size_of(io: Io, name: Str) -> Offset {
     }
 }
 
-fn open(io: Io, name: Str) -> Store
-{
+fn open(io: Io, name: Str) -> Store {
     let total = size_of(io, name)
     if total == 0 {
         must(io, fs.append(io, name, "KVLOG001"))
         return Store { name: name, size: 8, have: strmap.new() }
     }
-    if total < 8 {
-        damaged(io)
-    }
-    var w = Window { at: 0, text: "" }
-    load(io, name, &w, 0, 8)
-    if substr(w.text, 0 - w.at, 8 - w.at) != "KVLOG001" {
+    var r = fs.reader(name, 0)
+    if must(io, fs.next(io, &r, 8)) != "KVLOG001" || total < 8 {
         damaged(io)
     }
     var have: strmap.Map<Place> = strmap.new()
@@ -136,17 +89,25 @@ fn open(io: Io, name: Str) -> Store
     while at + 11 <= total
         invariant 8 <= at && at <= total
     {
-        load(io, name, &w, at, 11)
-        let i = at - w.at
-        let crc = encoding.le_int(w.text, i, 4)
-        let kind = w.text[i + 4]
-        let k = encoding.le_int(w.text, i + 5, 2)
-        let v = encoding.le_int(w.text, i + 7, 4)
+        let head = take(io, &r, 11)
+        let kind = head[4]
+        let k = encoding.le_int(head, 5, 2)
+        let v = encoding.le_int(head, 7, 4)
         let end = at + 11 + k + v
         if end > total {
             break
         }
-        if crc_of_file(io, name, &w, at + 4, end) != crc {
+        let key = if k > 0 { take(io, &r, k) } else { "" }
+        var crc = hash.crc32(substr(head, 4, 11) + key)
+        var left = v
+        while left > 0
+            invariant 0 <= left
+        {
+            let part = take(io, &r, if left < 1048576 { left } else { 1048576 })
+            crc = hash.crc32_more(crc, part)
+            left = left - len(part)
+        }
+        if crc != encoding.le_int(head, 0, 4) {
             if end == total {
                 break
             }
@@ -155,17 +116,15 @@ fn open(io: Io, name: Str) -> Store
         if !valid_header(kind, k, v) {
             damaged(io)
         }
-        load(io, name, &w, at + 11, k)
-        let key = substr(w.text, at + 11 - w.at, at + 11 + k - w.at)
         if kind == 1 {
             strmap.put(&have, key, Place { at: at + 11 + k, len: v })
         } else {
-            let _ = strmap.remove(&have, key)
+            strmap.remove(&have, key)
         }
         at = end
     }
     if at < total {
-        copy_start(io, name, at)
+        must(io, fs.truncate(io, name, at))
     }
     return Store { name: name, size: at, have: have }
 }

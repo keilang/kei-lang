@@ -57,6 +57,9 @@ extern fn fs_stat(fs: Fs, path: Str) -> [Int]
 extern fn fs_mkdir(fs: Fs, path: Str) -> Int
 extern fn fs_remove(fs: Fs, path: Str) -> Int
 extern fn fs_rename(fs: Fs, from: Str, to: Str) -> Int
+extern fn fs_truncate(fs: Fs, path: Str, size: Int) -> Int
+    requires 0 <= size
+extern fn fs_sync(fs: Fs, path: Str) -> Int
 extern fn fs_list(fs: Fs, path: Str) -> [Str]
 
 fn kind_of(k: Int) -> ErrorKind {
@@ -245,6 +248,57 @@ fn text_of(s: Str, i: Int, j: Int) -> Str
     return substr(s, i, j)
 }
 
+// A file that is read in pieces from one end to the other, and how far.
+// Nothing stays open between two pieces, so there is nothing to close.
+pub opaque struct Reader {
+    path: Str,
+    // where the bytes that were not read yet start in the file
+    at: Int,
+    // bytes that were read, and how many of them earlier pieces used
+    held: Str,
+    used: Int,
+} where 0 <= self.used && self.used <= len(self.held) && len(self.held) - self.used <= self.at
+
+// The pieces of a file from the offset `at` on, for `next`. A file that does
+// not exist is an error of the first `next`.
+pub fn reader(p: Str, at: Int) -> Reader
+    requires 0 <= at
+    ensures offset(result) == at
+{
+    return Reader { path: p, at: at, held: "", used: 0 }
+}
+
+// The offset in the file of the next piece.
+pub fn offset(r: Reader) -> Int
+    ensures 0 <= result
+{
+    return r.at - (len(r.held) - r.used)
+}
+
+// The next n bytes of a file; fewer, or "", only where the file ends. Short
+// pieces are taken from one read of 64 KiB. A pipe or a terminal has no
+// offsets, so it is an error, as with `read_at`.
+//
+//     var r = fs.reader("data.bin", 0)
+//     let head = fs.next(io, &r, 8)?
+pub fn next(fs: Fs, inout r: Reader, n: Int) -> Result<Str, Error>
+    requires 1 <= n && n <= 1073741824
+    ensures match result { Ok(s) => len(s) <= n && offset(r) == offset(old(r)) + len(s), Err(_) => true }
+{
+    let left = len(r.held) - r.used
+    if left < n {
+        if r.at > 9000000000000000000 {
+            return Err(Error { op: "read", path: r.path, kind: Other, message: "the offset is too large" })
+        }
+        let more = read_at(fs, r.path, r.at, if n - left > 65536 { n - left } else { 65536 })?
+        r = Reader { path: r.path, at: r.at + len(more), held: substr(r.held, r.used, len(r.held)) + more, used: 0 }
+    }
+    let end = if len(r.held) - r.used < n { len(r.held) } else { r.used + n }
+    let s = substr(r.held, r.used, end)
+    r.used = end
+    return Ok(s)
+}
+
 // Creates or truncates a file and writes data to it; the result is the
 // number of bytes written.
 pub fn write(fs: Fs, p: Str, data: Str) -> Result<Int, Error> {
@@ -372,6 +426,38 @@ pub fn rename(fs: Fs, from: Str, to: Str) -> Result<Str, Error> {
         return Err(fail("rename", from, e))
     }
     return Ok(to)
+}
+
+// Cuts a file off after `size` bytes, or fills it up to them with zero bytes.
+// The result is `size`.
+pub fn truncate(fs: Fs, p: Str, size: Int) -> Result<Int, Error>
+    requires 0 <= size
+{
+    if !valid(p) {
+        return Err(invalid("truncate", p))
+    }
+    let e = fs_truncate(fs, p, size)
+    if e != 0 {
+        return Err(fail("truncate", p, e))
+    }
+    return Ok(size)
+}
+
+// Waits until what was written to a file is on the disk, so that it is still
+// there after a power failure. A new name (of a file that was made or renamed)
+// is on the disk after `sync` of its directory. The result is p.
+//
+// To replace a file so that it always has the old or the new contents: `write`
+// another file, `sync` it, `rename` it, and `sync` the directory.
+pub fn sync(fs: Fs, p: Str) -> Result<Str, Error> {
+    if !valid(p) {
+        return Err(invalid("sync", p))
+    }
+    let e = fs_sync(fs, p)
+    if e != 0 {
+        return Err(fail("sync", p, e))
+    }
+    return Ok(p)
 }
 
 // The entries of a directory, sorted by name, without `.` and `..`; names

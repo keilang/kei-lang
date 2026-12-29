@@ -851,14 +851,14 @@ Everything is proved except calls of the OS and the bundled verified C cryptogra
 | `std/strmap`, `std/intmap` | `Map<V>` with `Str`/`Int` keys: `new`, `put`, `get` (`Option<V>`), `get_or(m, k, d)`, `contains`, `remove`, `size`, `keys`, `entries` (`for e in strmap.entries(m)`: `e.key`, `e.value`); `Set`: `new_set`, `set_add`, `set_has`, `set_remove`, `set_size`, `set_items`. |
 | `std/json` | `Json` (`Null`, `Bool`, `Num` keeping the number's text, `Text`, `Arr`, `Obj`), `parse` (strict), `encode`, `decode`, `to_json`, `from_json`, `schema`, `describe`, `get`, `at`, `size`, `as_str`, `as_bool`, `as_int`, `int`, `number`, `equal` |
 | `std/cli` | `let a: Result<Args, cli.Stop> = cli.parse("prog", os.args(io))` reads arguments into a struct that declares `Json`: fields by position, `Option` and `Bool` as `--name`, an enum with payloads as commands; `--help` shows the comments; `cli.stop(io, s)` ends |
-| `std/log` | `log.info(io, l, "started", [log.field("port", p)])` writes one line to standard error (`debug`, `info`, `warn`, `error`); `log.new(log.Info, log.Text)` or `log.Lines` (JSON); needs `log.Output` (`Console + Clock`) |
+| `std/log` | `log.info(io, l, "started", [log.field("port", p)])` writes a line to standard error (also `debug`, `warn`, `error`); `log.new(log.Info, log.Text)` or `log.Lines` (JSON); needs `log.Output` (`Console + Clock`) |
 | `std/encoding` | hex, base64 (padded), base64url (unpadded), `is_utf8`, percent encoding; decoders return a `Result`; `be_bytes(n, 4)`, `be_int(s, at, 4)`, `le_bytes`, `le_int`: numbers in 1 to 8 bytes |
 | `std/hash` | `crc32(s)`, `crc32_more(crc, s)`, `adler32` |
 | `std/path` | `clean`, `join`, `split`, `base`, `dir`, `ext`, `is_abs`, `local` (a path that cannot escape with `..`) |
-| `std/fs` | `read`, `lines` with `next_line(io, &ls)` (`None` at the end; nothing to close), `read_at`, `write`, `append`, `stat`, `is_file`, `is_dir`, `mkdir`, `mkdir_all`, `remove`, `rename`, `list`, `describe`; all take `Fs` and return `Result<_, fs.Error>` |
-| `std/time` | `unix_seconds`, `unix_millis`, `monotonic_millis`, `sleep_millis` (`Clock`); `utc`, `unix_of`, `weekday`, `format`, `parse` (strict RFC 3339) |
-| `std/rand` | `bytes`, `below`, `range`, `shuffle` (`Rand`, OS cryptographic randomness) |
-| `std/os` | `read_stdin`, `print`, `eprint`, `args` (without the program name), `exit`, `real_path`, `run`, `env` (an `Option<Str>`), `environ` |
+| `std/fs` | `read`, `lines` with `next_line(io, &ls)` (`None` at the end; nothing to close), `reader(p, 0)` with `next(io, &r, n)`, `read_at`, `write`, `append`, `truncate`, `sync` (to disk), `stat`, `is_file`, `is_dir`, `mkdir`, `mkdir_all`, `remove`, `rename`, `list`, `describe`; they return `Result<_, fs.Error>` |
+| `std/time` | `unix_seconds`, `unix_millis`, `monotonic_millis`, `sleep_millis`; `utc`, `unix_of`, `weekday`, `format`, `parse` (RFC 3339) |
+| `std/rand` | `bytes`, `below`, `range`, `shuffle` (secure) |
+| `std/os` | `read_stdin`, `print`, `eprint`, `args` (no program name), `exit`, `real_path`, `run`, `env` (an `Option<Str>`), `environ` |
 | `std/net` | non-blocking TCP (`listen`, `accept`, `recv`, `send`, `close`, `dial`), a poller (`watch`, `wait`), `workers`, `stopping` |
 | `std/http` | HTTP/1.1 server (`serve`, `next`, `reply`, `with_tls` for HTTPS), parser, responses (`text`, `html`, `json`, `with_header`), `SafePath`, `static_file`, `query_get`, `route_match`, router (`route`, `match_route` returning `Matched`/`NoRoute`/`NotAllowed`), `security_headers`, `allow_origin`, `access_line`, client (`get`, `fetch`, also `https://`) |
 | `std/crypto` | SHA-2, SHA3-256, HMAC, HKDF, ChaCha20-Poly1305 (`seal`, `open`), X25519, Ed25519, ML-KEM-768/1024, ML-DSA-44/65/87 (`MlDsa`, `mldsa_sign`, `mldsa_verify`), certificate signatures, constant-time `equal`, `random` (`Rand`); keys, shared secrets, plaintexts and random bytes are `Secret<Str>` |

@@ -16,11 +16,15 @@ recursive delete: removing a tree is written out with `list` and `remove`.
 - [`FileKind`](#filekind)
 - [`Info`](#info)
 - [`Lines`](#lines)
+- [`Reader`](#reader)
 - [`valid`](#valid)
 - [`read`](#read)
 - [`read_at`](#read_at)
 - [`lines`](#lines-1)
 - [`next_line`](#next_line)
+- [`reader`](#reader-1)
+- [`offset`](#offset)
+- [`next`](#next)
 - [`write`](#write)
 - [`append`](#append)
 - [`stat`](#stat)
@@ -30,6 +34,8 @@ recursive delete: removing a tree is written out with `list` and `remove`.
 - [`mkdir_all`](#mkdir_all)
 - [`remove`](#remove)
 - [`rename`](#rename)
+- [`truncate`](#truncate)
+- [`sync`](#sync)
 - [`list`](#list)
 - [`describe`](#describe)
 
@@ -97,6 +103,15 @@ pub opaque struct Lines { .. }
 A file that is read line by line, and how far. Nothing stays open between
 two lines, so there is nothing to close.
 
+### `Reader`
+
+```kei
+pub opaque struct Reader { .. }
+```
+
+A file that is read in pieces from one end to the other, and how far.
+Nothing stays open between two pieces, so there is nothing to close.
+
 ## Functions
 
 ### `valid`
@@ -153,6 +168,41 @@ read parts from, so it is held as a whole.
     {
         match fs.next_line(io, &ls)? { Some(line) => { .. } None => { break } }
     }
+
+### `reader`
+
+```kei
+pub fn reader(p: Str, at: Int) -> Reader
+    requires 0 <= at
+    ensures offset(result) == at
+```
+
+The pieces of a file from the offset `at` on, for `next`. A file that does
+not exist is an error of the first `next`.
+
+### `offset`
+
+```kei
+pub fn offset(r: Reader) -> Int
+    ensures 0 <= result
+```
+
+The offset in the file of the next piece.
+
+### `next`
+
+```kei
+pub fn next(fs: Fs, inout r: Reader, n: Int) -> Result<Str, Error>
+    requires 1 <= n && n <= 1073741824
+    ensures match result { Ok(s) => len(s) <= n && offset(r) == offset(old(r)) + len(s), Err(_) => true }
+```
+
+The next n bytes of a file; fewer, or "", only where the file ends. Short
+pieces are taken from one read of 64 KiB. A pipe or a terminal has no
+offsets, so it is an error, as with `read_at`.
+
+    var r = fs.reader("data.bin", 0)
+    let head = fs.next(io, &r, 8)?
 
 ### `write`
 
@@ -229,6 +279,29 @@ pub fn rename(fs: Fs, from: Str, to: Str) -> Result<Str, Error>
 
 Renames (moves) a file or directory, replacing `to` if it is a file on
 systems that allow it. The result is `to`.
+
+### `truncate`
+
+```kei
+pub fn truncate(fs: Fs, p: Str, size: Int) -> Result<Int, Error>
+    requires 0 <= size
+```
+
+Cuts a file off after `size` bytes, or fills it up to them with zero bytes.
+The result is `size`.
+
+### `sync`
+
+```kei
+pub fn sync(fs: Fs, p: Str) -> Result<Str, Error>
+```
+
+Waits until what was written to a file is on the disk, so that it is still
+there after a power failure. A new name (of a file that was made or renamed)
+is on the disk after `sync` of its directory. The result is p.
+
+To replace a file so that it always has the old or the new contents: `write`
+another file, `sync` it, `rename` it, and `sync` the directory.
 
 ### `list`
 
