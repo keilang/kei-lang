@@ -18,12 +18,13 @@ struct OrderRow: Json { status: StatusRow, lines: [LineRow] }
 pub enum Failure: Show { Broken(Str), Disk(Str) }
 
 // The order, or None when the store has none of this name.
-pub fn load(io: Fs, dir: Str, id: order.OrderId) -> Result<Option<order.Order>, Failure> {
-    let file = path(dir, id)
-    if !fs.is_file(io, file) {
-        return Ok(None)
+pub fn load(io: Fs, dir: Str, id: order.OrderId) -> Result<Option<order.Order>, Failure>
+    ensures match result { Ok(Some(o)) => order.id(o) == id, _ => true }
+{
+    let text = match fs.read(io, path(dir, id)) {
+        Ok(t) => t,
+        Err(e) => return if e.kind is fs.NotFound { Ok(None) } else { Err(disk(e)) },
     }
-    let text = core.map_err(fs.read(io, file), disk)?
     let row: OrderRow = core.map_err(json.decode(text), broken)?
     var lines: [order.Line] = []
     for l in row.lines {
@@ -34,7 +35,9 @@ pub fn load(io: Fs, dir: Str, id: order.OrderId) -> Result<Option<order.Order>, 
     return Ok(Some(o))
 }
 
-// Writes the order, or says why it could not.
+// Writes the order, or says why it could not. The new text is written beside the
+// old file and takes its name when it is complete, so a program that is stopped
+// in between leaves the old order.
 pub fn save(io: Fs, dir: Str, o: order.Order) -> Option<Failure> {
     var rows: [LineRow] = []
     for l in order.lines(o) {
@@ -43,7 +46,13 @@ pub fn save(io: Fs, dir: Str, o: order.Order) -> Option<Failure> {
     let status = match order.status(o) { order.Draft => Draft, order.Placed => Placed, order.Cancelled => Cancelled }
     let row = OrderRow { status: status, lines: rows }
     let text = match json.encode(row) { Ok(t) => t, Err(e) => return Some(broken(e)) }
-    return match fs.write(io, path(dir, order.id(o)), text) { Ok(_) => None, Err(e) => Some(disk(e)) }
+    let file = path(dir, order.id(o))
+    let written = file + ".new"
+    match fs.write(io, written, text) {
+        Ok(_) => {}
+        Err(e) => { return Some(disk(e)) }
+    }
+    return match fs.rename(io, written, file) { Ok(_) => None, Err(e) => Some(disk(e)) }
 }
 
 fn path(dir: Str, id: order.OrderId) -> Str {

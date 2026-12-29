@@ -9,7 +9,7 @@
 | 値オブジェクト | `where` 付きの `struct` か、篩型 `type`。範囲の外の値は作れない | `money.Money`、`order.Pieces` |
 | 識別子 | フィールドが 1 つの `struct`。`OrderId` を `ProductId` の場所に渡すと、型エラーになる | `order.OrderId` |
 | 集約 | `pub opaque struct` と、同じパッケージの関数。フィールドはパッケージの外から見えない | `order.Order` |
-| 不変条件 | 集約の `where`。作る関数と変える関数のすべてについて証明する | 合計が明細の合計と等しい、注文済みなら明細がある |
+| 不変条件 | 集約の `where`。作る関数と変える関数のすべてについて証明する | 合計が明細の合計と等しい、下書きでない注文には明細がある |
 | 集約の操作 | `inout` 引数を取り、出来事か断った理由を返す関数。`order.place(&o)` と呼ぶ | `order.add`・`place`・`cancel` |
 | ドメインイベント | `enum`。操作の戻り値にする | `order.Event` |
 | 業務上の失敗 | `enum` と `Result`。例外はないので、扱い忘れない | `order.Refusal` |
@@ -44,6 +44,13 @@ app.handle(io, &orders, id, c, memory.load, memory.save)
 
 ファイルの中身は、プログラムの外で変わることがあります。`order.restore` は、`open` と `add` をもう一度行って注文を作り直し、できなければ `None` を返します。集約の `where` は、ファイルから来た注文についても成り立ちます。
 
+リポジトリを書くときは、次の 2 つに気をつけてください。
+
+- **「ない」と「読めない」を分ける。** `store.load` が `Ok(None)` を返すのは、`fs.read` のエラーが `NotFound` のときだけです。権限がないときなどに `None` を返すと、`handle` は注文がないと思い、あるはずの注文を新しい注文で上書きしてしまいます。
+- **書きかけのファイルを残さない。** `store.save` は、別の名前のファイルに全部書いてから、`fs.rename` で置き換えます。途中でプログラムが止まっても、前の注文が残ります。
+
+この例は、同じ注文を 2 つのプログラムが同時に変える場合を扱いません。あとから書いたほうが残ります。
+
 ## 値オブジェクトの表示と JSON
 
 金額のように小数を使う値は、`std/decimal` の `Decimal` をフィールドにします。`==`・`to_str`・JSON がそのまま使えます。
@@ -73,3 +80,13 @@ arrays.sum_push(old(o).lines, line, cost)
 - 集約の契約は、`status(o)`・`lines(o)` のような、値を返す関数で書きます。フィールドはパッケージの外から見えないので、公開する関数の契約には書けません。
 - 変わらない部分も書きます（`id(o) == id(old(o))`）。書き忘れると、使う側がそれを証明できません。`example` を 1 つ置くと、多くの書き忘れが見つかります。
 - 断ったときは `Err(_) => o == old(o)` と書きます。途中まで変わった集約が残らないことを証明できます。
+- 断る理由ごとに、いつ断るのかも書きます。書かないと、いつも断る関数でも契約を満たします。全部の理由に条件を付け、最後に `Err(_) => false` と書けば、どの条件にも当てはまらないとき、使う側は成功することを証明できます。
+
+```kei fragment
+ensures match result {
+    Ok(e) => status(old(o)) is Draft && status(o) is Placed && e == OrderPlaced(id(o), total(o)),
+    Err(NotDraft) => o == old(o) && !(status(o) is Draft),
+    Err(NoLines) => o == old(o) && status(o) is Draft && len(lines(o)) == 0,
+    Err(_) => false,
+}
+```

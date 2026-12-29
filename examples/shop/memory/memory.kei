@@ -8,7 +8,9 @@ pub struct Orders { all: [order.Order] }
 // There is room for 1000 orders.
 pub enum Failure: Show { Full }
 
-pub fn load(io: Fs, orders: Orders, id: order.OrderId) -> Result<Option<order.Order>, Failure> {
+pub fn load(io: Fs, orders: Orders, id: order.OrderId) -> Result<Option<order.Order>, Failure>
+    ensures match result { Ok(Some(o)) => order.id(o) == id, _ => true }
+{
     for o in orders.all {
         if order.id(o) == id {
             return Ok(Some(o))
