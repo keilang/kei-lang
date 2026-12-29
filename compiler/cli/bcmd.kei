@@ -101,7 +101,7 @@ fn keeps_checks(io: Io, b: Build, units: [load.Unit]) -> Option<Bool> {
         os.eprint(io, "build refused: verification failed (use --allow-tested to accept test-only evidence, or --no-verify)\n")
         return None
     }
-    if !tests_passed(tested(io, b.path, units, b.n, b.seed, false)) {
+    if !tests_passed(tested(io, b.path, units, b.n, b.seed, false), pv.proved) {
         emit_plain(io, with_sources(io, pv.notes), b.as_json)
         os.eprint(io, "build refused: unproven functions also failed property-based tests, or ran fewer cases than asked\n")
         return None
@@ -122,15 +122,20 @@ fn warnings(ns: [Note]) -> [Note] {
     return out
 }
 
-fn tests_passed(t: Tested) -> Bool {
+// Whether the tests are evidence enough: none failed, and those of the
+// functions that are not in `proved` ran as many cases as asked.
+fn tests_passed(t: Tested, proved: [Str]) -> Bool {
     if !t.ok {
         return false
     }
     for i in 0..len(t.res) {
-        // an extern's test that did not finish (timeout, too many
-        // discards) says nothing about this program's code; a failure does
+        // a test that did not finish (timeout, too many discards) says nothing
+        // about an extern, which is not this program's code, or about a
+        // function that is proved; a failure does
         let st = member_text(t.res[i], "status")
-        if st != "pass" && (member_text(t.res[i], "kind") != "extern" || st == "fail") {
+        let short = st == "weak" || st == "gave_up" || st == "timeout"
+        let other = member_text(t.res[i], "kind") == "extern" && st != "fail"
+        if st != "pass" && !other && !(short && has_text(proved, member_text(t.res[i], "fn"))) {
             return false
         }
     }
@@ -335,9 +340,10 @@ fn build_flags(args: [Str]) -> Build {
 }
 
 // What proving the program gave: whether every function that is not a
-// property is proved, and the diagnostics.
+// property is proved, the names of those that are, and the diagnostics.
 struct Proofs {
     ok: Bool,
+    proved: [Str],
     notes: [Note],
 }
 
@@ -353,11 +359,11 @@ fn proved(io: Io, prove: [Str], path: Str, units: [load.Unit], discharge: Bool) 
     var ns = array(0, note(load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }))
     ns = []
     if len(pr.pkgs) == 0 {
-        return Proofs { ok: false, notes: ns }
+        return Proofs { ok: false, proved: [], notes: ns }
     }
     let pk = pr.pkgs[0]
     if !pk.ok {
-        return Proofs { ok: false, notes: notes_of(io, pk.diags) }
+        return Proofs { ok: false, proved: [], notes: notes_of(io, pk.diags) }
     }
     var texts = array(0, "")
     if len(pr.texts) > 0 {
@@ -379,12 +385,15 @@ fn proved(io: Io, prove: [Str], path: Str, units: [load.Unit], discharge: Bool) 
     }
     ns = dis.notes
     var ok = v.complete
+    var names: [Str] = []
     var r = 0
     while r < len(dis.reps)
         invariant 0 <= r
         decreases len(dis.reps) - r
     {
-        if dis.reps[r].kind != "property" && dis.reps[r].status != "proved" {
+        if dis.reps[r].status == "proved" {
+            names = push(names, dis.reps[r].name)
+        } else if dis.reps[r].kind != "property" {
             ok = false
         }
         r = r + 1
@@ -411,7 +420,7 @@ fn proved(io: Io, prove: [Str], path: Str, units: [load.Unit], discharge: Bool) 
         }
         g = g + 1
     }
-    return Proofs { ok: ok, notes: ns }
+    return Proofs { ok: ok, proved: names, notes: ns }
 }
 
 fn reported(reps: [Rep], name: Str) -> Bool {

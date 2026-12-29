@@ -1,5 +1,7 @@
 [
   {"name": "a run of fewer cases than asked is weak, not passed", "args": ["test", "tests/verdicts/short.kei"], "exit": 0, "stderr_has": ["weak    function `thirtieth`", "no property-based test failed, but 1 ran fewer cases than asked (1000)"]},
   {"name": "a weak run is not evidence in the certificate", "sh": "$KEI cert tests/verdicts/short.kei 2>/dev/null | grep -c '\"level\": \"proved\",'", "exit": 0, "stdout": "2\n"},
-  {"name": "-n 0 is refused", "args": ["test", "-n", "0", "tests/verdicts/short.kei"], "exit": 2, "stderr": "-n must be at least 1\n"}
+  {"name": "-n 0 is refused", "args": ["test", "-n", "0", "tests/verdicts/short.kei"], "exit": 2, "stderr": "-n must be at least 1\n"},
+  {"name": "--allow-tested accepts a short run of a function that is proved", "sh": "$KEI build tests/verdicts/unproved.kei --allow-tested -o $T/u 2>&1 | grep -c 'note: some contracts are unproven'\n$T/u", "exit": 0, "stdout": "1\n10\n"},
+  {"name": "--allow-tested refuses a short run of a function that is not proved", "sh": "sed 's/ y < 1000$/ y < 1000 \\&\\& (x * y) % 35 == 1/; s/remainder(2, 3)/remainder(2, 18)/' tests/verdicts/unproved.kei > $T/u.kei\n$KEI build $T/u.kei --allow-tested -o $T/u", "exit": 1, "stderr_has": ["error[K0302]: in `remainder`", "build refused: unproven functions also failed property-based tests, or ran fewer cases than asked"]}
 ]
