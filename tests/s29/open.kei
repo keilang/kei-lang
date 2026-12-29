@@ -1,0 +1,50 @@
+// tests/s29: an open file stays the same while another one takes its name, and
+// a closed one is refused, also when its number was given out again.
+import "std/fs"
+
+fn text(r: Result<Str, fs.Error>) -> Str {
+    return match r {
+        Ok(s) => "[" + s + "]",
+        Err(e) => fs.describe(e),
+    }
+}
+
+fn size(r: Result<fs.Info, fs.Error>) -> Str {
+    return match r {
+        Ok(i) => to_str(i.size),
+        Err(e) => fs.describe(e),
+    }
+}
+
+fn try(io: Io) -> Result<Str, fs.Error> {
+    fs.write(io, "f", "old contents")?
+    let f = fs.open(io, "f")?
+    fs.write(io, "g", "new")?
+    fs.rename(io, "g", "f")?
+    println(io, text(fs.read_open(io, f, 0, 3)) + text(fs.read_open(io, f, 4, 100)) + text(fs.read_open(io, f, 12, 1)) + text(fs.read_open(io, f, 9223372036854775807, 9)))
+    println(io, size(fs.stat_open(io, f)) + " " + text(fs.read(io, "f")))
+    fs.close(io, f)
+    fs.close(io, f)
+    println(io, text(fs.read_open(io, f, 0, 3)))
+    let g = fs.open(io, "f")?
+    println(io, text(fs.read_open(io, f, 0, 3)) + " " + size(fs.stat_open(io, f)))
+    fs.close(io, f)
+    println(io, text(fs.read_open(io, g, 0, 3)))
+    fs.close(io, g)
+    // far more than can be open at a time
+    for i in 0..5000 {
+        let h = fs.open(io, "f")?
+        if fs.read_open(io, h, 0, 10)? != "new" {
+            println(io, "other contents")
+        }
+        fs.close(io, h)
+    }
+    println(io, match fs.open(io, ".") { Ok(_) => "?", Err(e) => fs.describe(e) })
+    println(io, match fs.open(io, "pipe") { Ok(_) => "?", Err(e) => fs.describe(e) })
+    println(io, match fs.open(io, "none") { Ok(_) => "?", Err(e) => fs.describe(e) })
+    return Ok("done")
+}
+
+fn main(io: Io) {
+    println(io, text(try(io)))
+}

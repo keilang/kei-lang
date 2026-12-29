@@ -117,7 +117,7 @@ fn handle(io: Io, req: http.Request) -> http.Response {
 }
 ```
 
-なお、`serve_file`・`static_file` は `root` 内のシンボリックリンクをたどります。`root` の外を指すシンボリックリンクは配置しないでください。
+なお、`serve_file`・`static_file` は `root` 内のシンボリックリンクをたどります。`root` の外を指すシンボリックリンクは配置しないでください。リンクをたどらずに配るときは、`fs.beneath(root, name)` が作るパスでファイルを読みます。
 
 ### サーバー
 

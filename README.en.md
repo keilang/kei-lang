@@ -543,6 +543,7 @@ The detailed plan (tracks, dependencies and completion criteria, in Japanese) is
 - [x] **S26** Reading a file in pieces, cutting it off, and waiting until it is on the disk (`reader`, `truncate` and `sync` in `std/fs`)
 - [x] **S27** Receiving an HTTP body in pieces, with typed reasons for a failure (`open` and `read` in `std/http`)
 - [x] **S28** Putting an element into the middle of an array and taking one out (`insert` and `remove` in `std/arrays`)
+- [x] **S29** Paths that never leave a directory, whatever name a client sends (`beneath` in `std/fs`), and files that stay open while they are read
 - [x] **L31** `?` in the branches of an `if` or a `match` in the middle of an expression (`return Ok(match a { Some(s) => Some(num(s)?), None => None })`)
 - [x] **P12** Faster first builds: the solver is not asked again what was already shown, and only the functions of the cryptographic libraries that are used are compiled (50 s to 6.8 s for the ray tracer of the AI benchmark)
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed

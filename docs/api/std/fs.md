@@ -9,17 +9,26 @@ Paths containing a NUL byte are rejected before they reach the operating
 system, so "a\0b" can never silently mean "a". There is deliberately no
 recursive delete: removing a tree is written out with `list` and `remove`.
 
+A path that comes from somebody else, such as a client, is only safe with
+`beneath`: it cannot lead out of a directory.
+
 ## Contents
 
 - [`ErrorKind`](#errorkind)
 - [`Error`](#error)
 - [`FileKind`](#filekind)
 - [`Info`](#info)
+- [`File`](#file)
 - [`Lines`](#lines)
 - [`Reader`](#reader)
 - [`valid`](#valid)
+- [`beneath`](#beneath)
 - [`read`](#read)
 - [`read_at`](#read_at)
+- [`open`](#open)
+- [`read_open`](#read_open)
+- [`stat_open`](#stat_open)
+- [`close`](#close)
 - [`lines`](#lines-1)
 - [`next_line`](#next_line)
 - [`reader`](#reader-1)
@@ -79,7 +88,8 @@ pub enum FileKind {
 }
 ```
 
-What a path names (symbolic links are followed).
+What a path names. Symbolic links are followed; below a directory (see
+`beneath`) they are not, and are `Special`.
 
 ### `Info`
 
@@ -93,6 +103,16 @@ pub struct Info {
     mtime: Int,
 }
 ```
+
+### `File`
+
+```kei
+pub opaque struct File { .. }
+```
+
+An open file. It stays the same file, whole, when another one takes its name
+while it is read, which the functions that take a path cannot promise. Until
+`close` it takes one of the open files that the system allows a program.
 
 ### `Lines`
 
@@ -123,6 +143,26 @@ pub fn valid(p: Str) -> Bool
 
 p can be passed to the operating system: not empty and without NUL.
 
+### `beneath`
+
+```kei
+pub fn beneath(dir: Str, name: Str) -> Str {
+    return "\0" + dir + "\0" + name
+}
+```
+
+A path for the functions of this package that names what `name` means in the
+directory `dir`, and never anything outside of it: with a `..` in `name`, or
+with a symbolic link on the way or at its end, they fail (`stat` calls a link
+at the end `Special`, and `list` shows it without a `/`). They also open
+nothing but files and directories there. An empty `name` is `dir` itself.
+More can be added to the path, as in `fs.beneath(dir, name) + ".new"`.
+
+This holds even if others change the directory at the same time, which a
+look at the path beforehand cannot promise.
+
+    match fs.read(io, fs.beneath("public", name)) { .. }
+
 ### `read`
 
 ```kei
@@ -141,6 +181,46 @@ pub fn read_at(fs: Fs, p: Str, at: Int, n: Int) -> Result<Str, Error>
 
 Up to n bytes of a file from the offset at, "" at its end. A pipe or a
 terminal has no offsets, so it is an error: `read` and `next_line` read one.
+
+### `open`
+
+```kei
+pub fn open(fs: Fs, p: Str) -> Result<File, Error>
+```
+
+Opens a file for reading. Everything else, such as a directory or a pipe, is
+an error.
+
+    let f = fs.open(io, "movie.mp4")?
+    let part = fs.read_open(io, f, 0, 65536)
+    fs.close(io, f)
+
+### `read_open`
+
+```kei
+pub fn read_open(fs: Fs, f: File, at: Int, n: Int) -> Result<Str, Error>
+    requires 0 <= at && 1 <= n && n <= 1073741824
+    ensures match result { Ok(s) => len(s) <= n, Err(_) => true }
+```
+
+Up to n bytes of an open file from the offset at; fewer, or "", only where
+the file ends.
+
+### `stat_open`
+
+```kei
+pub fn stat_open(fs: Fs, f: File) -> Result<Info, Error>
+```
+
+The size of an open file and what else `stat` tells.
+
+### `close`
+
+```kei
+pub fn close(fs: Fs, f: File)
+```
+
+Closes a file. Closing it again does nothing.
 
 ### `lines`
 
