@@ -492,6 +492,45 @@ pub fn percent_decode(s: Str) -> Result<Str, DecodeError> {
     return Ok(o)
 }
 
+// ---- HTML
+
+// Without the characters that end a text or a quoted attribute in HTML.
+pub spec fn html_text(s: Str) -> Bool {
+    return forall i in 0..len(s): s[i] != '<' && s[i] != '>' && s[i] != '"' && s[i] != '\''
+}
+
+// Writes `&`, `<`, `>`, `"` and `'` as character references, so that a text
+// from somebody else is shown as it is, and is not read as markup. The result
+// belongs between tags or in a quoted attribute; the address in an `href` also
+// needs `percent_encode`.
+pub fn html_escape(s: Str) -> Str
+    ensures html_text(result)
+{
+    var o = ""
+    var i = 0
+    while i < len(s)
+        invariant 0 <= i && i <= len(s) && html_text(o)
+        decreases len(s) - i
+    {
+        let c = s[i]
+        if c == '&' {
+            o = o + "&amp;"
+        } else if c == '<' {
+            o = o + "&lt;"
+        } else if c == '>' {
+            o = o + "&gt;"
+        } else if c == '"' {
+            o = o + "&#34;"
+        } else if c == '\'' {
+            o = o + "&#39;"
+        } else {
+            o = o + from_byte(c)
+        }
+        i = i + 1
+    }
+    return o
+}
+
 // ---- whole numbers in a fixed number of bytes
 
 // How many bytes a number takes: 1, 2, 4 and 8 are common.

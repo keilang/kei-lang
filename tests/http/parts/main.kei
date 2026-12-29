@@ -1,0 +1,139 @@
+// tests/http/parts: a server whose bodies come and go in pieces (roadmap S30).
+// tests/cases/s30.json talks to it. The arguments are the port, the most bytes
+// a body may have and the read timeout.
+import "std/http"
+import "std/os"
+import "std/strconv"
+
+// Reads a body to its end: how many bytes, and their sum modulo 2^32.
+fn sum(io: Io, inout c: http.Conn) -> Result<Str, http.Status> {
+    var n = 0
+    var sum = 0
+    while true
+        invariant 0 <= n && 0 <= sum && sum < 4294967296
+        decreases *
+    {
+        let p = http.receive_part(io, &c)?
+        if p == "" {
+            return Ok(to_str(n) + " " + to_str(sum) + "\n")
+        }
+        if n > 4611686018427387904 {
+            return Err(413)
+        }
+        n = n + len(p)
+        for i in 0..len(p)
+            invariant 0 <= sum && sum < 4294967296
+        {
+            sum = (sum + p[i]) % 4294967296
+        }
+    }
+}
+
+// Sends n bytes, `size` at a time, until the client has gone.
+fn fill(io: Io, inout c: http.Conn, n: Int, size: Int)
+    requires 0 <= n && 1 <= size && size <= 1000000
+{
+    var piece = ""
+    for _ in 0..size {
+        piece = piece + "x"
+    }
+    var left = n
+    while left > 0
+        invariant left <= n
+        decreases left
+    {
+        let k = if left < size { left } else { size }
+        if !http.send_part(io, &c, substr(piece, 0, if k < len(piece) { k } else { len(piece) })) {
+            println(io, "gone")
+            return
+        }
+        left = left - k
+    }
+}
+
+fn number(s: Str) -> Int
+    ensures 0 <= result && result <= 1000000000000
+{
+    return match strconv.parse_int(s) {
+        Ok(n) => if 0 <= n && n <= 1000000000000 { n } else { 0 },
+        Err(_) => 0,
+    }
+}
+
+fn answer(io: Io, inout c: http.Conn, req: http.Request) {
+    let n = number(req.query)
+    if req.path == "/sum" {
+        match sum(io, &c) {
+            Ok(s) => { http.send(io, &c, http.text(200, s)) }
+            Err(status) => {
+                println(io, "refused " + to_str(status))
+                http.send(io, &c, http.text(status, ""))
+            }
+        }
+    } else if req.path == "/first" {
+        // answers after one piece of the body
+        let p = http.receive_part(io, &c)
+        http.send(io, &c, http.text(200, if p is Ok { "enough\n" } else { "none\n" }))
+    } else if req.path == "/refuse" {
+        http.send(io, &c, http.text(403, "no\n"))
+    } else if req.path == "/known" {
+        let _ = http.send_head(io, &c, 200, [http.Header { name: "x-a", value: "b" }], Some(n))
+        fill(io, &c, n, 10000)
+        http.send_end(io, &c)
+    } else if req.path == "/unknown" {
+        let _ = http.send_head(io, &c, 200, [], None)
+        fill(io, &c, n, 20)
+        http.send_end(io, &c)
+    } else if req.path == "/less" {
+        let _ = http.send_head(io, &c, 200, [], Some(10))
+        fill(io, &c, 5, 5)
+        http.send_end(io, &c)
+    } else if req.path == "/more" {
+        let _ = http.send_head(io, &c, 200, [], Some(10))
+        fill(io, &c, 25, 6)
+    } else if req.path == "/none" {
+        let _ = http.send_head(io, &c, 204, [http.Header { name: "x\r\nevil", value: "b" }], None)
+        fill(io, &c, 5, 5)
+        http.send_end(io, &c)
+    } else if req.path == "/forgotten" {
+        let _ = http.send_head(io, &c, 200, [], None)
+        fill(io, &c, 5, 5)
+    } else if req.path != "/silent" {
+        // a body that nobody read
+        http.send(io, &c, http.text(404, "not found\n"))
+    }
+}
+
+fn session(io: Io, conn: http.Conn) {
+    var c = conn
+    while true
+        decreases *
+    {
+        match http.receive_head(io, &c) {
+            Some(req) => { answer(io, &c, req) }
+            None => { return }
+        }
+    }
+}
+
+fn main(io: Io) {
+    let a = os.args(io)
+    var cfg = http.defaults("127.0.0.1", if len(a) > 0 { number(a[0]) % 65536 } else { 0 })
+    cfg.limits.max_body = if len(a) > 1 { number(a[1]) } else { 1000 }
+    cfg.read_timeout_ms = if len(a) > 2 { number(a[2]) % 100000 } else { 1000 }
+    cfg.max_conns = 200
+    if !http.config_ok(cfg) {
+        return
+    }
+    var srv = http.listen(io, cfg)
+    scope s {
+        while http.running(srv)
+            decreases *
+        {
+            match http.accept(io, &srv) {
+                Some(c) => { s.spawn(session, io, c) }
+                None => {}
+            }
+        }
+    }
+}

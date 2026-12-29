@@ -117,7 +117,7 @@ fn handle(io: Io, req: http.Request) -> http.Response {
 }
 ```
 
-なお、`serve_file`・`static_file` は `root` 内のシンボリックリンクをたどります。`root` の外を指すシンボリックリンクは配置しないでください。
+なお、`serve_file`・`static_file` は `root` 内のシンボリックリンクをたどります。`root` の外を指すシンボリックリンクは配置しないでください。リンクをたどらずに配るときは、`fs.beneath(root, name)` が作るパスでファイルを読みます。
 
 ### サーバー
 
@@ -138,6 +138,45 @@ fn handle(io: Io, req: http.Request) -> http.Response {
 
 SIGTERM / SIGINT を受けると listen をやめ、処理中のリクエストを終えてから `running` が false になります（グレースフルシャットダウン）。
 
+#### 大きな本文を少しずつ
+
+`serve` の代わりに `listen` と `accept` を使い、接続ごとにタスクを 1 つ動かす形では、本文を全部メモリに持たずに扱えます（[ADR 0207](adr/0207-server-bodies-in-pieces.md)）。
+
+| 関数 | 内容 |
+|---|---|
+| `receive_head(io, &c) -> Option<Request>` | リクエストのヘッダ部を受け取ります。`body` は空です |
+| `receive_part(io, &c) -> Result<Str, Status>` | 本文の次の部分（64 KiB まで）を返します。`""` は終わりです。`Err` は応答に使うステータスで、400（形が違う・途中で切れた）、408（`read_timeout_ms` の間、何も届かない）、413（`limits.max_body` を超えた）のどれかです |
+| `send_head(io, &c, status, headers, length) -> Bool` | 応答を始めます。`length` は、本文の長さが分かっていれば `Some(n)`、分からなければ `None` です |
+| `send_part(io, &c, data) -> Bool` | 本文の次の部分を送り、相手が受け取るまで待ちます。相手がいなくなったら `false` です |
+| `send_end(io, &c)` | 応答を終えます。`None` で始めたときに必要です。予告した長さに足りなければ、接続を閉じます |
+
+```kei fragment
+// ファイルを、大きさに関係なく少ないメモリで送る
+fn send_file(io: Io, inout c: http.Conn, f: fs.File, size: Int)
+    requires 0 <= size
+{
+    var at = 0
+    if http.send_head(io, &c, 200, [], Some(size)) {
+        while at < size
+            invariant 0 <= at
+            decreases size - at
+        {
+            match fs.read_open(io, f, at, 65536) {
+                Ok(p) => {
+                    let part = if len(p) > size - at { substr(p, 0, size - at) } else { p }
+                    if part == "" || !http.send_part(io, &c, part) { break }
+                    at = at + len(part)
+                }
+                Err(_) => { break }
+            }
+        }
+    }
+    http.send_end(io, &c)
+}
+```
+
+本文を読み終える前に `send` で答えることもできます。その場合、答えたあとに接続を閉じます。
+
 ### クライアント
 
 `get(io, url)` と `fetch(io, method, url, headers, body, opts)` で、新しい接続を使って 1 つのリクエストを送信し、レスポンス全体を読み込みます（`Connection: close`）。いずれも `Result<ClientResponse, Str>` を返し、失敗時は理由の文字列を持つ `Err` になります。
@@ -145,7 +184,7 @@ SIGTERM / SIGINT を受けると listen をやめ、処理中のリクエスト�
 - URL は `http://host[:port][/path][?query]` と `https://host[:port][/path][?query]` を受け付けます（IPv6 アドレスは `[::1]` のように角括弧で囲みます）。ユーザー情報（`user@`）やフラグメント（`#...`）を含む URL や、ほかのスキームでは `Err(理由)` を返します。
 - `https://` は `std/tls` で接続し、サーバーの証明書チェーンを `ClientOptions` の `roots` で検証します。`roots` が空（既定）なら OS のルートストア（`tls.system_roots`）を使います。ホスト名が一致しない、期限切れ、信頼できない発行者などの証明書では `Err(理由)` を返し、検証を省く設定はありません。
 - メソッドは `token`、ヘッダ名は `token`、ヘッダ値は `field_value` の条件を満たさなければ、何も送信せず `Err(理由)` を返します。Host・Content-Length・Connection は自動で付与し、`headers` 内のこれら（および Transfer-Encoding）は破棄します。
-- レスポンスはリクエストパーサと同じ証明済みの `fields`・`meta`・`chunked_body` で解析します。1xx の中間応答（101 を除く）は読み飛ばし、Content-Length の重複や Transfer-Encoding との矛盾は `Err` として拒否します。
+- レスポンスはリクエストパーサと同じ証明済みの `fields`・`meta`・`chunked_body` で解析します。1xx の中間応答（101 を除く）は読み飛ばしますが、大きさはヘッダ部の上限に数えるので、送り続けられても終わります。Content-Length の重複や Transfer-Encoding との矛盾は `Err` として拒否します。
 - `ClientOptions` の `timeout_ms`（名前解決を除く処理全体、既定 30 秒）または `limits`（既定はヘッダ部 64 KiB・ヘッダ数 100 個・本文 16 MiB）を超えると `Err(理由)` を返します。
 - 呼び出し元のプロセスをブロックします。`http.serve` のハンドラ内から呼ぶと、そのワーカーが扱う全接続が止まります。1 接続 1 タスクのサーバー（`http.listen`）でも、名前解決は軽量タスクに対応していないため、その間はそのスケジューラのほかのタスクが待たされます。
 

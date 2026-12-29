@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用（ロードマップ S26）。関連: [ADR 0032](0032-path-fs-time-rand.md)、[ADR 0137](0137-reading-a-file-by-lines.md)、[ADR 0198](0198-measured-against-go.md)
+採用（ロードマップ S26）。「ファイルを開いたままにする型は作らない」は [ADR 0206](0206-paths-beneath-a-directory.md) が置き換えた。関連: [ADR 0032](0032-path-fs-time-rand.md)、[ADR 0137](0137-reading-a-file-by-lines.md)、[ADR 0198](0198-measured-against-go.md)
 
 ## 背景
 

@@ -6,6 +6,9 @@
 // Paths containing a NUL byte are rejected before they reach the operating
 // system, so "a\0b" can never silently mean "a". There is deliberately no
 // recursive delete: removing a tree is written out with `list` and `remove`.
+//
+// A path that comes from somebody else, such as a client, is only safe with
+// `beneath`: it cannot lead out of a directory.
 import "std/path"
 
 // Why an operation failed.
@@ -27,7 +30,8 @@ pub struct Error {
     message: Str,
 }
 
-// What a path names (symbolic links are followed).
+// What a path names. Symbolic links are followed; below a directory (see
+// `beneath`) they are not, and are `Special`.
 pub enum FileKind {
     File,
     Dir,
@@ -61,6 +65,13 @@ extern fn fs_truncate(fs: Fs, path: Str, size: Int) -> Int
     requires 0 <= size
 extern fn fs_sync(fs: Fs, path: Str) -> Int
 extern fn fs_list(fs: Fs, path: Str) -> [Str]
+extern fn fs_open(fs: Fs, path: Str) -> Int
+extern fn fs_file_info(fs: Fs, h: Int) -> [Int]
+    ensures len(result) == 5
+extern fn fs_file_read(fs: Fs, h: Int, at: Int, n: Int) -> Str
+    requires 0 <= at && 1 <= n && n <= 1073741824
+    ensures len(result) <= n
+extern fn fs_close(fs: Fs, h: Int)
 
 fn kind_of(k: Int) -> ErrorKind {
     if k == 0 {
@@ -88,7 +99,7 @@ fn kind_of(k: Int) -> ErrorKind {
 }
 
 fn fail(op: Str, p: Str, e: Int) -> Error {
-    return Error { op: op, path: p, kind: kind_of(fs_kind(e)), message: fs_message(e) }
+    return Error { op: op, path: shown(p), kind: kind_of(fs_kind(e)), message: fs_message(e) }
 }
 
 // p can be passed to the operating system: not empty and without NUL.
@@ -112,12 +123,61 @@ pub fn valid(p: Str) -> Bool
 }
 
 fn invalid(op: Str, p: Str) -> Error {
-    return Error { op: op, path: p, kind: Invalid, message: "empty path or NUL byte in path" }
+    return Error { op: op, path: shown(p), kind: Invalid, message: "empty path or NUL byte in path" }
+}
+
+// A path for the functions of this package that names what `name` means in the
+// directory `dir`, and never anything outside of it: with a `..` in `name`, or
+// with a symbolic link on the way or at its end, they fail (`stat` calls a link
+// at the end `Special`, and `list` shows it without a `/`). They also open
+// nothing but files and directories there. An empty `name` is `dir` itself.
+// More can be added to the path, as in `fs.beneath(dir, name) + ".new"`.
+//
+// This holds even if others change the directory at the same time, which a
+// look at the path beforehand cannot promise.
+//
+//     match fs.read(io, fs.beneath("public", name)) { .. }
+pub fn beneath(dir: Str, name: Str) -> Str {
+    return "\0" + dir + "\0" + name
+}
+
+// Where the name starts in a path that `beneath` made of a directory and a name
+// that are valid, or -1 for every other path.
+fn name_at(p: Str) -> Int
+    ensures result == -1 || 3 <= result && result <= len(p)
+{
+    if len(p) == 0 || p[0] != 0 {
+        return -1
+    }
+    var i = 1
+    while i < len(p) && p[i] != 0
+        invariant 1 <= i && i <= len(p)
+        decreases len(p) - i
+    {
+        i = i + 1
+    }
+    if i == 1 || i == len(p) || i + 1 < len(p) && !valid(substr(p, i + 1, len(p))) {
+        return -1
+    }
+    return i + 1
+}
+
+fn usable(p: Str) -> Bool {
+    return valid(p) || name_at(p) >= 0
+}
+
+// p for a message.
+fn shown(p: Str) -> Str {
+    let i = name_at(p)
+    if i < 0 {
+        return p
+    }
+    return substr(p, 1, i - 1) + "/" + substr(p, i, len(p))
 }
 
 // The whole contents of a file.
 pub fn read(fs: Fs, p: Str) -> Result<Str, Error> {
-    if !valid(p) {
+    if !usable(p) {
         return Err(invalid("read", p))
     }
     let data = fs_read(fs, p)
@@ -134,7 +194,7 @@ pub fn read_at(fs: Fs, p: Str, at: Int, n: Int) -> Result<Str, Error>
     requires 0 <= at && 1 <= n && n <= 1073741824
     ensures match result { Ok(s) => len(s) <= n, Err(_) => true }
 {
-    if !valid(p) {
+    if !usable(p) {
         return Err(invalid("read", p))
     }
     let data = fs_read_at(fs, p, at, n)
@@ -143,6 +203,52 @@ pub fn read_at(fs: Fs, p: Str, at: Int, n: Int) -> Result<Str, Error>
         return Err(fail("read", p, e))
     }
     return Ok(data)
+}
+
+// An open file. It stays the same file, whole, when another one takes its name
+// while it is read, which the functions that take a path cannot promise. Until
+// `close` it takes one of the open files that the system allows a program.
+pub opaque struct File { h: Int, path: Str }
+
+// Opens a file for reading. Everything else, such as a directory or a pipe, is
+// an error.
+//
+//     let f = fs.open(io, "movie.mp4")?
+//     let part = fs.read_open(io, f, 0, 65536)
+//     fs.close(io, f)
+pub fn open(fs: Fs, p: Str) -> Result<File, Error> {
+    if !usable(p) {
+        return Err(invalid("open", p))
+    }
+    let h = fs_open(fs, p)
+    if h < 0 {
+        return Err(fail("open", p, fs_error(fs)))
+    }
+    return Ok(File { h: h, path: p })
+}
+
+// Up to n bytes of an open file from the offset at; fewer, or "", only where
+// the file ends.
+pub fn read_open(fs: Fs, f: File, at: Int, n: Int) -> Result<Str, Error>
+    requires 0 <= at && 1 <= n && n <= 1073741824
+    ensures match result { Ok(s) => len(s) <= n, Err(_) => true }
+{
+    let data = fs_file_read(fs, f.h, at, n)
+    let e = fs_error(fs)
+    if e != 0 {
+        return Err(fail("read", f.path, e))
+    }
+    return Ok(data)
+}
+
+// The size of an open file and what else `stat` tells.
+pub fn stat_open(fs: Fs, f: File) -> Result<Info, Error> {
+    return info_of("stat", f.path, fs_file_info(fs, f.h))
+}
+
+// Closes a file. Closing it again does nothing.
+pub fn close(fs: Fs, f: File) {
+    fs_close(fs, f.h)
 }
 
 // A file that is read line by line, and how far. Nothing stays open between
@@ -302,7 +408,7 @@ pub fn next(fs: Fs, inout r: Reader, n: Int) -> Result<Str, Error>
 // Creates or truncates a file and writes data to it; the result is the
 // number of bytes written.
 pub fn write(fs: Fs, p: Str, data: Str) -> Result<Int, Error> {
-    if !valid(p) {
+    if !usable(p) {
         return Err(invalid("write", p))
     }
     let e = fs_write(fs, p, data)
@@ -315,7 +421,7 @@ pub fn write(fs: Fs, p: Str, data: Str) -> Result<Int, Error> {
 // Appends data to a file, creating it if needed; the result is the number of
 // bytes written.
 pub fn append(fs: Fs, p: Str, data: Str) -> Result<Int, Error> {
-    if !valid(p) {
+    if !usable(p) {
         return Err(invalid("append", p))
     }
     let e = fs_append(fs, p, data)
@@ -327,12 +433,17 @@ pub fn append(fs: Fs, p: Str, data: Str) -> Result<Int, Error> {
 
 // What p names, following symbolic links.
 pub fn stat(fs: Fs, p: Str) -> Result<Info, Error> {
-    if !valid(p) {
+    if !usable(p) {
         return Err(invalid("stat", p))
     }
-    let v = fs_stat(fs, p)
+    return info_of("stat", p, fs_stat(fs, p))
+}
+
+fn info_of(op: Str, p: Str, v: [Int]) -> Result<Info, Error>
+    requires len(v) == 5
+{
     if v[0] != 0 {
-        return Err(fail("stat", p, v[0]))
+        return Err(fail(op, p, v[0]))
     }
     var kind = Special
     if v[1] == 0 {
@@ -345,7 +456,7 @@ pub fn stat(fs: Fs, p: Str) -> Result<Info, Error> {
 
 // p names an existing regular file.
 pub fn is_file(fs: Fs, p: Str) -> Bool {
-    if !valid(p) {
+    if !usable(p) {
         return false
     }
     let v = fs_stat(fs, p)
@@ -354,7 +465,7 @@ pub fn is_file(fs: Fs, p: Str) -> Bool {
 
 // p names an existing directory.
 pub fn is_dir(fs: Fs, p: Str) -> Bool {
-    if !valid(p) {
+    if !usable(p) {
         return false
     }
     let v = fs_stat(fs, p)
@@ -363,7 +474,7 @@ pub fn is_dir(fs: Fs, p: Str) -> Bool {
 
 // Creates the directory p; its parent must exist. The result is p.
 pub fn mkdir(fs: Fs, p: Str) -> Result<Str, Error> {
-    if !valid(p) {
+    if !usable(p) {
         return Err(invalid("mkdir", p))
     }
     let e = fs_mkdir(fs, p)
@@ -376,11 +487,13 @@ pub fn mkdir(fs: Fs, p: Str) -> Result<Str, Error> {
 // Creates the directory p and any missing parents. An existing directory is
 // not an error; an existing file in the way is. The result is p cleaned.
 pub fn mkdir_all(fs: Fs, p: Str) -> Result<Str, Error> {
-    if !valid(p) {
+    if !usable(p) {
         return Err(invalid("mkdir", p))
     }
-    let c = path.clean(p)
-    var k = 0
+    let i = name_at(p)
+    let from = if i < 0 { 0 } else { i }
+    let c = substr(p, 0, from) + path.clean(substr(p, from, len(p)))
+    var k = from
     while k < len(c)
         invariant 0 <= k && k <= len(c)
         decreases len(c) - k
@@ -402,7 +515,7 @@ pub fn mkdir_all(fs: Fs, p: Str) -> Result<Str, Error> {
 
 // Removes a file or an empty directory. The result is p.
 pub fn remove(fs: Fs, p: Str) -> Result<Str, Error> {
-    if !valid(p) {
+    if !usable(p) {
         return Err(invalid("remove", p))
     }
     let e = fs_remove(fs, p)
@@ -415,10 +528,10 @@ pub fn remove(fs: Fs, p: Str) -> Result<Str, Error> {
 // Renames (moves) a file or directory, replacing `to` if it is a file on
 // systems that allow it. The result is `to`.
 pub fn rename(fs: Fs, from: Str, to: Str) -> Result<Str, Error> {
-    if !valid(from) {
+    if !usable(from) {
         return Err(invalid("rename", from))
     }
-    if !valid(to) {
+    if !usable(to) {
         return Err(invalid("rename", to))
     }
     let e = fs_rename(fs, from, to)
@@ -433,7 +546,7 @@ pub fn rename(fs: Fs, from: Str, to: Str) -> Result<Str, Error> {
 pub fn truncate(fs: Fs, p: Str, size: Int) -> Result<Int, Error>
     requires 0 <= size
 {
-    if !valid(p) {
+    if !usable(p) {
         return Err(invalid("truncate", p))
     }
     let e = fs_truncate(fs, p, size)
@@ -450,7 +563,7 @@ pub fn truncate(fs: Fs, p: Str, size: Int) -> Result<Int, Error>
 // To replace a file so that it always has the old or the new contents: `write`
 // another file, `sync` it, `rename` it, and `sync` the directory.
 pub fn sync(fs: Fs, p: Str) -> Result<Str, Error> {
-    if !valid(p) {
+    if !usable(p) {
         return Err(invalid("sync", p))
     }
     let e = fs_sync(fs, p)
@@ -463,7 +576,7 @@ pub fn sync(fs: Fs, p: Str) -> Result<Str, Error> {
 // The entries of a directory, sorted by name, without `.` and `..`; names
 // of subdirectories end with `/`.
 pub fn list(fs: Fs, p: Str) -> Result<[Str], Error> {
-    if !valid(p) {
+    if !usable(p) {
         return Err(invalid("list", p))
     }
     let names = fs_list(fs, p)
