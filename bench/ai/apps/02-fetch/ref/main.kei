@@ -1,24 +1,20 @@
 // The reference in Kei: `main` alone decides what to start and what to write,
 // and every attempt is a task that reports its outcome over a channel.
 import "std/fs"
+import "std/http"
+import "std/math"
 import "std/net"
 import "std/os"
 import "std/strconv"
 import "std/strings"
 import "std/time"
 
-type Port = Int where 1 <= self && self <= 65535
-
 type Millis = Int where 1 <= self && self <= 86400000
 
 type Instant = Int where 0 <= self && self <= 4700000000000000000
 
-type Count = Int where 0 <= self && self <= 1000000000000000
-
-struct Url { port: Port, path: Str }
-
 enum Outcome {
-    Page(Int, Count, U32),
+    Page(Int, Int, U32),
     Timeout,
     Broken,
 }
@@ -27,162 +23,32 @@ struct Report { url: Int, attempt: Int, outcome: Outcome }
 
 // ---- one attempt
 
-struct Head { status: Int, length: Option<Count> }
-
-fn digit(c: Int) -> Bool {
-    return '0' <= c && c <= '9'
-}
-
-fn number(s: Str) -> Option<Count> {
-    if len(s) == 0 {
-        return None
-    }
-    var n = 0
-    for c in s
-        invariant 0 <= n && n <= 1000000000000000
-    {
-        if !digit(c) || n > 99999999999999 {
-            return None
-        }
-        n = n * 10 + (c - '0')
-    }
-    return Some(n)
-}
-
-// Reads the status line and the headers, without the empty line after them.
-fn parse_head(text: Str) -> Option<Head> {
-    let lines = strings.split(text, "\r\n")
-    let first = lines[0]
-    if len(first) < 12 || !strings.has_prefix(first, "HTTP/1.") || first[8] != ' ' || len(first) > 12 && first[12] != ' ' {
-        return None
-    }
-    let status = number(substr(first, 9, 12))?
-    var length: Option<Count> = None
-    for i in 1..len(lines) {
-        let h = strings.cut(lines[i], ":")?
-        if strings.equal_fold(h.before, "content-length") {
-            length = Some(number(strings.trim_space(h.after))?)
-        }
-    }
-    return Some(Head { status: status, length: length })
-}
-
-fn add_bytes(sum: U32, s: Str, n: Int) -> U32
-    requires n <= len(s)
-{
-    var t = sum
-    for i in 0..n {
-        t = wrapping_add(t, wrap_u32(s[i]))
-    }
-    return t
-}
-
-enum Read { Some_(Str), End, Late, Lost }
-
-fn read(io: Io, c: net.Conn, deadline: Instant) -> Read {
-    while true
-        decreases *
-    {
-        let left = deadline - time.monotonic_millis(io)
-        if left < 1 {
-            return Late
-        }
-        match net.recv_wait(io, c, 65536, if left > 86400000 { 86400000 } else { left }) {
-            net.Data(s) => { return Some_(s) }
-            net.Pending => {}
-            net.Closed => { return End }
-            net.RecvFailed => { return Lost }
-        }
-    }
-}
-
-fn request(io: Io, c: net.Conn, url: Url, deadline: Instant) -> Bool {
-    let text = "GET " + url.path + " HTTP/1.1\r\nHost: 127.0.0.1:" + to_str(url.port) + "\r\nConnection: close\r\n\r\n"
-    var sent = 0
-    while sent < len(text)
-        invariant 0 <= sent && sent <= len(text)
-        decreases *
-    {
-        let n = net.send(io, c, text, sent)
-        let left = deadline - time.monotonic_millis(io)
-        if n < 0 || left < 0 {
-            return false
-        }
-        if n == 0 {
-            let _ = net.ready(io, c, true, left)
-        }
-        sent = sent + n
-    }
-    return true
-}
-
-fn response(io: Io, c: net.Conn, deadline: Instant) -> Outcome {
-    var text = ""
-    var head: Option<Head> = None
-    // the part of the body that came with the head
-    var chunk = ""
-    while head is None
-        decreases *
-    {
-        match read(io, c, deadline) {
-            Some_(s) => { text = text + s }
-            Late => { return Timeout }
-            _ => { return Broken }
-        }
-        match strings.index(text, "\r\n\r\n") {
-            Some(i) => {
-                head = parse_head(substr(text, 0, i))
-                if head is None {
-                    return Broken
-                }
-                chunk = substr(text, i + 4, len(text))
-            }
-            None => {
-                if len(text) > 100000 {
-                    return Broken
-                }
-            }
-        }
-    }
-    let h = match head { Some(h) => h, None => Head { status: 0, length: None } }
-    var got: Count = 0
+// Downloads a page; it can be larger than the memory, so only its length and
+// its sum are kept.
+fn page(io: Io, url: Str, opt: http.ClientOptions) -> Result<Outcome, http.Failure> {
+    var a = http.open(io, "GET", url, [], "", opt)?
+    var size: Int = 0
     var sum: U32 = 0
     while true
         decreases *
     {
-        let left = match h.length { Some(n) => n - got, None => 999000000000000 - got }
-        let n = if len(chunk) < left { len(chunk) } else { left }
-        if n < 0 {
-            return Broken
-        }
-        sum = add_bytes(sum, chunk, n)
-        got = got + n
-        if n == left {
-            return if h.length is None { Broken } else { Page(h.status, got, sum) }
-        }
-        match read(io, c, deadline) {
-            Some_(s) => { chunk = s }
-            End => { return if h.length is None { Page(h.status, got, sum) } else { Broken } }
-            Late => { return Timeout }
-            Lost => { return Broken }
+        match http.read(io, &a.body)? {
+            Some(s) => {
+                size = math.saturating_add(size, len(s))
+                for c in s {
+                    sum = wrapping_add(sum, wrap_u32(c))
+                }
+            }
+            None => { return Ok(Page(a.status, size, sum)) }
         }
     }
 }
 
-fn attempt(io: Io, reports: Send<Report>, i: Int, n: Int, url: Url, timeout: Millis) {
-    let deadline = time.monotonic_millis(io) + timeout
-    var outcome = Broken
-    match net.dial(io, "127.0.0.1", url.port, timeout) {
-        Ok(c) => {
-            if request(io, c, url, deadline) {
-                outcome = response(io, c, deadline)
-            }
-            net.close(io, c)
-        }
-        Err(_) => {}
-    }
-    if outcome is Broken && time.monotonic_millis(io) >= deadline {
-        outcome = Timeout
+fn attempt(io: Io, reports: Send<Report>, i: Int, n: Int, url: Str, timeout: Millis) {
+    let opt = http.client_defaults() with { timeout_ms = timeout }
+    let outcome = match page(io, url, opt) {
+        Ok(p) => p,
+        Err(f) => if f.reason is http.TimedOut { Timeout } else { Broken },
     }
     let _ = reports.send(Report { url: i, attempt: n, outcome: outcome })
 }
@@ -208,35 +74,24 @@ fn argument(io: Io, s: Str, hi: Int) -> Int
     }
 }
 
-fn parse_url(s: Str) -> Option<Url> {
-    if !strings.has_prefix(s, "http://127.0.0.1:") {
-        return None
-    }
-    let h = strings.cut(substr(s, 17, len(s)), "/")?
-    let port = number(h.before)?
-    for c in h.after {
-        if c < '!' || c > '~' {
-            return None
-        }
-    }
-    if port < 1 || port > 65535 {
-        return None
-    }
-    return Some(Url { port: port, path: "/" + h.after })
+// Whether s has the form http://127.0.0.1:PORT/PATH.
+fn is_url(s: Str) -> Bool {
+    let port = match http.parse_url(s) { Ok(u) => u.port, Err(_) => 0 }
+    return 1 <= port && port <= 65535 && strings.has_prefix(s, "http://127.0.0.1:" + to_str(port) + "/")
 }
 
-fn read_urls(io: Io, name: Str) -> [Url] {
+fn read_urls(io: Io, name: Str) -> [Str] {
     match fs.read(io, name) {
         Ok(text) => {
-            var urls: [Url] = []
+            var urls: [Str] = []
             if len(text) == 0 {
                 return urls
             }
             for l in strings.split(strings.trim_suffix(text, "\n"), "\n") {
-                match parse_url(l) {
-                    Some(u) => { urls = push(urls, u) }
-                    None => { usage(io) }
+                if !is_url(l) {
+                    usage(io)
                 }
+                urls = push(urls, l)
             }
             return urls
         }

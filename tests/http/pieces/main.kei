@@ -1,0 +1,61 @@
+// Reads responses in pieces, for tests/cases/net.json: `pieces URL [STOP]`
+// prints the status, the length and a checksum of the body, or the reason of
+// the failure. With STOP it closes the body after that many bytes.
+import "std/hash"
+import "std/http"
+import "std/math"
+import "std/os"
+import "std/strconv"
+
+struct Got { status: Int, size: Int, sum: U32 }
+
+fn get(io: Io, url: Str, stop: Int) -> Result<Got, http.Failure> {
+    let opt = http.client_defaults() with { timeout_ms = 1500 }
+    var a = http.open(io, "GET", url, [], "", opt)?
+    var got = Got { status: a.status, size: 0, sum: 0 }
+    while got.size < stop
+        decreases *
+    {
+        match http.read(io, &a.body)? {
+            Some(s) => {
+                got.size = math.saturating_add(got.size, len(s))
+                got.sum = hash.crc32_more(got.sum, s)
+            }
+            None => { return Ok(got) }
+        }
+    }
+    http.close_body(io, &a.body)
+    // nothing comes from a closed body
+    return if http.read(io, &a.body)? is None { Ok(got) } else { Ok(got with { status = 0 }) }
+}
+
+fn name(r: http.Reason) -> Str {
+    return match r {
+        http.BadRequest => "bad request",
+        http.Unreachable => "unreachable",
+        http.TimedOut => "timed out",
+        http.Broken => "broken",
+        http.NotHttp => "not HTTP",
+    }
+}
+
+fn main(io: Io) {
+    let a = os.args(io)
+    if len(a) < 1 {
+        os.eprint(io, "usage: pieces URL [STOP]\n")
+        os.exit(io, 2)
+    }
+    var stop: Int = 9223372036854775807
+    if len(a) > 1 {
+        match strconv.parse_int(a[1]) {
+            Ok(n) => { stop = n }
+            Err(_) => {}
+        }
+    }
+    match get(io, a[0], stop) {
+        Ok(g) => {
+            os.print(io, to_str(g.status) + " " + (if len(a) > 1 { "stopped" } else { to_str(g.size) + " " + to_str(g.sum) }) + "\n")
+        }
+        Err(f) => { os.print(io, name(f.reason) + ": " + f.message + "\n") }
+    }
+}

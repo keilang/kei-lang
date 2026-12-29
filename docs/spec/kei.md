@@ -859,11 +859,11 @@ Everything is proved except calls of the OS and the bundled verified C cryptogra
 | `std/time` | `unix_seconds`, `unix_millis`, `monotonic_millis`, `sleep_millis`; `utc`, `unix_of`, `weekday`, `format`, `parse` (RFC 3339) |
 | `std/rand` | `bytes`, `below`, `range`, `shuffle` (secure) |
 | `std/os` | `read_stdin`, `print`, `eprint`, `args` (no program name), `exit`, `real_path`, `run`, `env` (an `Option<Str>`), `environ` |
-| `std/net` | non-blocking TCP (`listen`, `accept`, `recv`, `send`, `close`, `dial`), a poller (`watch`, `wait`), `workers`, `stopping` |
-| `std/http` | HTTP/1.1 server (`serve`, `next`, `reply`, `with_tls` for HTTPS), parser, responses (`text`, `html`, `json`, `with_header`), `SafePath`, `static_file`, `query_get`, `route_match`, router (`route`, `match_route` returning `Matched`/`NoRoute`/`NotAllowed`), `security_headers`, `allow_origin`, `access_line`, client (`get`, `fetch`, also `https://`) |
+| `std/net` | non-blocking TCP (`listen`, `accept`, `recv`, `send`, `close`, `dial`), `watch`, `wait`, `workers`, `stopping` |
+| `std/http` | HTTP/1.1 server (`serve`, `next`, `reply`, `with_tls` for HTTPS), parser, responses (`text`, `html`, `json`, `with_header`), `SafePath`, `static_file`, `query_get`, `route_match`, router (`route`, `match_route` returning `Matched`/`NoRoute`/`NotAllowed`), `security_headers`, `allow_origin`, `access_line`, client (`get`, `fetch`, also `https://`); `open`, then `read(io, &a.body)` for large bodies, typed failures |
 | `std/crypto` | SHA-2, SHA3-256, HMAC, HKDF, ChaCha20-Poly1305 (`seal`, `open`), X25519, Ed25519, ML-KEM-768/1024, ML-DSA-44/65/87 (`MlDsa`, `mldsa_sign`, `mldsa_verify`), certificate signatures, constant-time `equal`, `random` (`Rand`); keys, shared secrets, plaintexts and random bytes are `Secret<Str>` |
-| `std/tls` | TLS 1.3 only, ChaCha20-Poly1305, X25519MLKEM768 preferred with X25519 fallback; client `dial`, `dial_pinned`, server `identity`, `accept` |
-| `std/x509` | strict DER certificate parsing, PEM, private keys, `verify(chain, roots, host, now)` |
+| `std/tls` | TLS 1.3 only, X25519MLKEM768 preferred; client `dial`, `dial_pinned`, server `identity`, `accept` |
+| `std/x509` | DER, PEM, private keys, `verify(chain, roots, host, now)` |
 
 ## Commands
 
