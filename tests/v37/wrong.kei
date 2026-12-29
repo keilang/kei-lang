@@ -1,0 +1,57 @@
+// Lemmas that take functions and are false.
+
+import "std/arrays"
+
+fn one(x: Int) -> Int {
+    return 1
+}
+
+fn same(x: Int) -> Int {
+    return x
+}
+
+lemma fn wrong_zero<T>(xs: [T], value: fn(T) -> Int)
+    ensures forall i in 0..len(xs): value(xs[i]) == 0
+{
+}
+
+// Its induction does not end.
+lemma fn wrong_down(n: Int, value: fn(Int) -> Int)
+    ensures value(n) == 0
+    decreases n
+{
+    wrong_down(n - 1, value)
+}
+
+lemma fn right_one(x: Int, value: fn(Int) -> Int)
+    requires value(x) == 1
+    ensures value(x) != 0
+{
+}
+
+// The lemma asks for more than is known.
+fn wrong_asked(x: Int) {
+    right_one(x, same)
+}
+
+// The sum of one array says nothing of another.
+fn wrong_sum(xs: [Int], ys: [Int])
+    requires len(xs) == len(ys)
+    ensures arrays.sum_of(xs, len(xs), same) == arrays.sum_of(ys, len(ys), same)
+{
+}
+
+fn wrong_push(xs: [Int], x: Int)
+    ensures arrays.sum_of(push(xs, x), len(xs) + 1, same) == arrays.sum_of(xs, len(xs), same)
+{
+    arrays.sum_push(xs, x, same)
+}
+
+fn main(io: Io) {
+    wrong_zero([1], one)
+    wrong_down(1, one)
+    right_one(1, one)
+    wrong_asked(2)
+    wrong_sum([1], [2])
+    wrong_push([], 1)
+}

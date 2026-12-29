@@ -542,7 +542,7 @@ fn pass_on(xs: [Int]) -> Int
 
 ### lemma fn
 
-A lemma is a proof written as a function: it takes data (no capabilities, no `inout`), returns nothing and starts no tasks (`K0213`). In it an `Int` is any integer and nothing overflows, but what it binds or passes on must satisfy the `where` of its type. Its body may call `spec fn`s, and other functions as an `assert` does. Calling it as a statement makes its `requires` an obligation and its `ensures` a fact from then on; it cannot be called inside an expression (`K0208`). Induction is recursion with `decreases`. Lemmas, their calls and `reveal` statements are erased before code generation.
+A proof written as a function: it takes data and pure functions, returns nothing and starts no tasks (`K0213`). In it an `Int` is any integer and nothing overflows, but what it binds or passes on must satisfy the `where` of its type. Its body may call `spec fn`s, and other functions as an `assert` does. Calling it as a statement makes its `requires` an obligation and its `ensures` a fact. Induction is recursion with `decreases`. Lemmas, their calls and `reveal` statements are erased before code generation.
 
 ```kei
 spec fn sum_to(n: Int) -> Int
@@ -858,7 +858,7 @@ Bundled with the compiler; everything is proved except the calls of the OS and t
 |---|---|
 | `std/core` | `Option`, `Result` (prelude), `unwrap_or`, `ok`, `ok_or`, `map_err`; `Byte`, `U16`, `U32`, `I32`, `U64` (prelude) |
 | `std/math` | `Nat`, `abs`, `min`, `max`, `clamp`, `checked_add`, `checked_add_f64` (also `sub`, `mul`, and `div` of floats; `None`: too large), `saturating_add`, `gcd` |
-| `std/arrays` | `sorted`, `sorted_by`, `is_permutation`, `occurrences` (spec), `sort`, `sort_by_key`, `contains_spec` (spec), `contains`, `index_of` (`Option<Int>`), `fill`, `slice`, `concat`, `pop(&xs)` (takes the last element), `truncate(&xs, n)`, `map`, `filter`, `fold`, `any`, `all`, `par_map`, `count_where`, `folded` (spec) |
+| `std/arrays` | `sorted`, `sorted_by`, `is_permutation`, `occurrences` (spec), `sort`, `sort_by_key`, `contains_spec`, `contains`, `index_of` (`Option<Int>`), `fill`, `slice`, `concat`, `pop(&xs)` (takes the last), `truncate(&xs, n)`, `map`, `filter`, `fold`, `any`, `all`, `par_map`, `count_where`, `folded`, `sum_of(xs, n, f)` (spec), lemmas `sum_same`, `sum_push`, `sum_set`, `sum_between` |
 | `std/strings` | `has_prefix`, `index` (`Option<Int>`), `contains`, `count`, `split`, `cut`, `join`, `trim_space`, `trim_prefix`, `fields`, `replace_all`, `to_lower`, `to_upper`, `equal_fold`, `repeat` |
 | `std/strconv` | `parse_int`, `parse_float` (strict, `Result`), `format_int`, `parse_bool`, `quote`, `unquote` |
 | `std/bigint` | `BigInt`, integers of any size: `from_int`, `to_int` (`Option<Int>`), `parse`, `format`, `add`, `sub`, `mul`, `div_rem`, `pow`, `compare`; contracts use `bigint.value(x)` |

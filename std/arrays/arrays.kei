@@ -159,6 +159,64 @@ pub fn fold<T, A>(xs: [T], init: A, f: fn(A, T) -> A) -> A
     return acc
 }
 
+// The sum of value(x) for the first n elements of xs: what a `where` says of a
+// total. The lemmas below say how it changes with the array.
+pub spec fn sum_of<T>(xs: [T], n: Int, value: fn(T) -> Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 0 } else { sum_of(xs, n - 1, value) + value(xs[n - 1]) }
+}
+
+// Arrays that start with the same n elements have the same sum of them.
+pub lemma fn sum_same<T>(xs: [T], ys: [T], n: Int, value: fn(T) -> Int)
+    requires 0 <= n && n <= len(xs) && n <= len(ys) && forall i in 0..n: xs[i] == ys[i]
+    ensures sum_of(xs, n, value) == sum_of(ys, n, value)
+    decreases n
+{
+    if n > 0 {
+        sum_same(xs, ys, n - 1, value)
+    }
+}
+
+// One more element adds its value.
+pub lemma fn sum_push<T>(xs: [T], x: T, value: fn(T) -> Int)
+    ensures sum_of(push(xs, x), len(xs) + 1, value) == sum_of(xs, len(xs), value) + value(x)
+{
+    sum_same(xs, push(xs, x), len(xs), value)
+}
+
+// Another element in place i takes the old value away and adds its own.
+pub lemma fn sum_set<T>(xs: [T], i: Int, x: T, value: fn(T) -> Int)
+    requires 0 <= i && i < len(xs)
+    ensures sum_of(xs with { [i] = x }, len(xs), value) == sum_of(xs, len(xs), value) - value(xs[i]) + value(x)
+{
+    sum_set_to(xs, i, x, len(xs), value)
+}
+
+lemma fn sum_set_to<T>(xs: [T], i: Int, x: T, n: Int, value: fn(T) -> Int)
+    requires 0 <= i && i < n && n <= len(xs)
+    ensures sum_of(xs with { [i] = x }, n, value) == sum_of(xs, n, value) - value(xs[i]) + value(x)
+    decreases n
+{
+    if n == i + 1 {
+        sum_same(xs, xs with { [i] = x }, i, value)
+    } else {
+        sum_set_to(xs, i, x, n - 1, value)
+    }
+}
+
+// Values between lo and hi have a sum between n * lo and n * hi.
+pub lemma fn sum_between<T>(xs: [T], n: Int, lo: Int, hi: Int, value: fn(T) -> Int)
+    requires 0 <= n && n <= len(xs) && forall i in 0..n: lo <= value(xs[i]) && value(xs[i]) <= hi
+    ensures n * lo <= sum_of(xs, n, value) && sum_of(xs, n, value) <= n * hi
+    decreases n
+{
+    if n > 0 {
+        sum_between(xs, n - 1, lo, hi, value)
+        assert (n - 1) * lo + lo == n * lo && (n - 1) * hi + hi == n * hi
+    }
+}
+
 // Removes the last element of xs and returns it. In place, so a stack costs
 // O(1) a step, unless xs shares its elements with a copy.
 pub fn pop<T>(inout xs: [T]) -> T

@@ -1,0 +1,5 @@
+lemma fn told(f: fn(Console, Int) -> Int, n: Int) {
+}
+
+lemma fn changed(f: fn(inout Int) -> Int, n: Int) {
+}
