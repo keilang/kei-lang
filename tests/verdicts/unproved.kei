@@ -1,0 +1,21 @@
+// `kei build --allow-tested` accepts a function that is not proved when its
+// tests ran as many cases as asked. `thirtieth` is proved, so its short run
+// takes nothing away.
+
+fn remainder(x: Int, y: Int) -> Int
+    requires 0 < x && x < 1000 && 0 < y && y < 1000
+    ensures result != 5
+{
+    return (x * x * x + y * y * y) % 9
+}
+
+fn thirtieth(x: Int) -> Int
+    requires -1000000 <= x && x <= 1000000 && x % 30 == 0
+    ensures result * 30 == x
+{
+    return x / 30
+}
+
+fn main(io: Io) {
+    println(io, remainder(2, 3) + thirtieth(60))
+}

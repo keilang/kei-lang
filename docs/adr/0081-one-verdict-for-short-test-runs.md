@@ -34,3 +34,4 @@ PBT のハーネスは、関数ごとに `pass`・`weak`・`gave_up`・`timeout`
 - `tests/verdicts/short.kei` で、`weak` の表示、最後の行、`kei cert` の水準（`proved` のまま）、`-n 0` の拒否を確かめる（`tests/cases/verdicts.json`）。
 - 既存のテスト（740 件）は、変更なしにすべて通った。`--allow-tested` で `weak` を受け入れていたものは見つからなかった。
 - 証明とテストの食い違いを、`kei cert` 以外（`kei verify` の要約、MCP）でも異常として報告することと、`gave_up` を減らす生成の改善は、ロードマップ X11 で扱う。
+- `kei build --allow-tested` は、はじめ、証明できた関数の `weak`・`gave_up`・`timeout` でもビルドを断っていた。上の決定と合わないので、断るのは証明できていない関数だけにした。毎晩のファズで見つかった: 40 万個に 1 個ほどある証明できない関数と、テストの入力を作りにくい関数が、同じまとまりに入ったときに落ちた。
