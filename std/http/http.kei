@@ -1047,10 +1047,11 @@ fn hex(c: Int) -> Int
 fn trailers(buf: Str, t: Int, max: Int) -> Int
     requires small(buf) && 0 <= t && t <= len(buf) && 0 <= max
     ensures result == -1 || result == -2 || (t + 2 <= result && result <= len(buf))
+    ensures result == -1 ==> len(buf) - t <= max + 2
 {
     var p = t
     while p < len(buf)
-        invariant t <= p && p <= len(buf)
+        invariant t <= p && p <= len(buf) && p - t <= max + 2
         decreases len(buf) - p
     {
         var q = p
@@ -3643,11 +3644,12 @@ fn send_request(io: tls.Transport, inout s: Stream, data: Str) -> Result<Int, Fa
 // connection.
 fn receive_more(io: tls.Transport, inout s: Stream) -> Result<Bool, Failure>
     ensures match result { Ok(more) => more ==> len(old(s).held) < len(s.held), Err(_) => true }
+    ensures s.part == old(s).part && s.max_head == old(s).max_head
 {
     match s.wire {
         Plain(c) => {
             while true
-                invariant s.held == old(s).held
+                invariant s == old(s)
                 decreases *
             {
                 let t = left(io, s.deadline)
@@ -3762,11 +3764,20 @@ pub fn read(io: tls.Transport, inout s: Stream) -> Result<Option<Str>, Failure>
     return p
 }
 
+// How often `next_piece` can still go round when n bytes are held: between two
+// pieces come the break after a chunk, the line in front of the next one and,
+// after the last, the trailer, and each of them has a longest length.
+spec fn rounds(p: Part, n: Int, max_head: Int) -> Int {
+    return (match p { ChunkBreak => 2, ChunkLine => 1, _ => 0 }) * (max_head + 2051)
+        + (if n < max_head + 2050 { max_head + 2050 - n } else { 0 })
+}
+
 fn next_piece(io: tls.Transport, inout s: Stream) -> Result<Option<Str>, Failure>
     ensures match result { Ok(p) => match p { Some(d) => 0 < len(d), None => true }, Err(_) => true }
 {
     while true
-        decreases *
+        invariant s.max_head == old(s).max_head
+        decreases rounds(s.part, len(s.held), s.max_head)
     {
         if s.part is Over {
             return Ok(None)
@@ -3836,7 +3847,8 @@ fn next_piece(io: tls.Transport, inout s: Stream) -> Result<Option<Str>, Failure
 // Takes up to n of the bytes that are held.
 fn taken(inout s: Stream, n: Int) -> Str
     requires 0 < n && 0 < len(s.held)
-    ensures 0 < len(result) && len(result) <= n && s.part == old(s).part
+    ensures 0 < len(result) && len(result) <= n
+    ensures s.part == old(s).part && s.max_head == old(s).max_head
 {
     let k = if len(s.held) < n { len(s.held) } else { n }
     let d = substr(s.held, 0, k)
