@@ -2826,7 +2826,7 @@ fn note_tries(inout c: Ck, k: Int, fuel: Int)
     }
     let n = nd(c, k)
     let nodes = cur_p(c).nodes
-    if n.kind == "try" || parse.passes_inout(nodes, k) {
+    if parse.is_step(nodes, k) {
         c.tries = push(c.tries, k)
     }
     // `g(fn.. x .., f(&x))`: the function value is made first, but it reads
@@ -3055,7 +3055,7 @@ fn expr_apply(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
         return ""
     }
     if !ok {
-        errh(&c, "K0217", k, q(bn.text + ".apply(...)") + " can only stand where a statement always computes it: not to the right of `&&` or `||`, in a branch of an `if` or a `match` expression, or in the condition of a loop",
+        errh(&c, "K0217", k, q(bn.text + ".apply(...)") + " can only stand where a statement always computes it: not to the right of `&&` or `||`, in a function value or in the condition of a loop",
             "write `let r = " + bn.text + ".apply(...)` on its own line, where it is known that the call is needed")
     }
     if len(n.kids) < 2 || g == 0 {
@@ -3291,7 +3291,7 @@ fn stmt_assign(inout c: Ck, k: Int, s: parse.Node, h: Int)
 {
     let v = kid(s, 0)
     let nodes = cur_p(c).nodes
-    if contains(parse.arm_changes(nodes, v, small(len(nodes))), s.text) {
+    if contains(parse.changes(nodes, v, small(len(nodes))), s.text) {
         err(&c, "K0217", v, q(s.text) + " is both passed as " + q("&" + s.text) + " and assigned the result")
     }
     let lv = lookup(c, s.text)
@@ -4408,7 +4408,7 @@ fn expr_try(inout c: Ck, k: Int, n: parse.Node, want0: Str, md: Int, g: Int) -> 
     let t = expr(&c, kid(n, 0), md, g)
     c.args_first = false
     if !allowed || md != 0 {
-        errh(&c, "K0225", k, "`?` can only stand where a statement always computes it: not to the right of `&&` or `||`, in a branch of an `if` or a `match` that is only a part of the value, in a function value or in the condition of a loop",
+        errh(&c, "K0225", k, "`?` can only stand where a statement always computes it: not to the right of `&&` or `||`, in a function value or in the condition of a loop",
             "write `let v = f()?` as a statement of its own, where it is known that the value is needed")
         return ""
     }
@@ -6205,13 +6205,17 @@ fn expr_match(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, never_ok: 
 {
     let whole = c.whole == k && md == 0
     c.whole = -1
+    // a part of the value that is always computed: compiler/mono gives it a
+    // `let` of its own when an arm has a step
+    let outer = c.tries
+    let steps = md == 0 && (whole || has_int(outer, k))
     let en = scrut_enum(&c, kid(n, 0), md, g)
     if en == "" {
         return ""
     }
     let arms = arms_of(n)
     check_exhaustive(&c, en, arms, k)
-    let as_statement = whole && parse.arms_step(cur_p(c).nodes, k, small(len(cur_p(c).nodes)))
+    let as_statement = steps && parse.arms_step(cur_p(c).nodes, k, small(len(cur_p(c).nodes)))
     var out = ""
     var nevers = 0
     var i = 0
@@ -6237,16 +6241,16 @@ fn expr_match(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, never_ok: 
             leaving_arm(&c, body, whole, g)
             t = "Never"
         } else {
-            if whole {
+            if steps {
                 whole_value(&c, body)
-                c.whole = body
+                c.whole = if whole { body } else { -1 }
             }
             c.never_ok = md == 0
             t = expr(&c, body, md, g)
             c.never_ok = false
             c.whole = -1
-            if whole {
-                c.tries = []
+            if steps {
+                c.tries = outer
                 c.inout_ok = false
             }
             if t == "Never" && as_statement {
@@ -7148,7 +7152,7 @@ fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_step: Bool
         return
     }
     if !ok_step {
-        errh(&c, "K0217", a, "a call that passes " + q("&" + n) + " can only stand where a statement always computes it: not to the right of `&&` or `||`, in a branch of an `if` or a `match` that is only a part of the value, in a function value, in the condition of a loop or in a contract",
+        errh(&c, "K0217", a, "a call that passes " + q("&" + n) + " can only stand where a statement always computes it: not to the right of `&&` or `||`, in a function value, in the condition of a loop or in a contract",
             "write " + q("let r = " + name + "(&" + n + ", ...)") + " on its own line, where it is known that the call is needed")
     }
     let v = lookup(c, root)

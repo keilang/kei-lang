@@ -1456,14 +1456,14 @@ pub fn passes_inout(nodes: [Node], k: Int) -> Bool {
     return false
 }
 
-// Whether node k ends the function or changes a variable: a `?`, or a call
-// that passes `&x`.
+// Whether node k ends the function or changes a variable: a `?`, a call that
+// passes `&x`, or a `match` with one of these in an arm.
 pub fn is_step(nodes: [Node], k: Int) -> Bool {
-    return 0 <= k && k < len(nodes) && nodes[k].kind == "try" || passes_inout(nodes, k)
+    return 0 <= k && k < len(nodes) && nodes[k].kind == "try" || passes_inout(nodes, k) || arms_step(nodes, k, len(nodes))
 }
 
-// Whether a step (see is_step) is always reached in expression k, k itself
-// included.
+// Whether a step (see is_step) is reached in expression k, k itself included,
+// outside of the places where `?` cannot stand.
 pub fn has_step(nodes: [Node], k: Int, fuel: Int) -> Bool
     requires 0 <= fuel
     decreases fuel
@@ -1472,7 +1472,7 @@ pub fn has_step(nodes: [Node], k: Int, fuel: Int) -> Bool
         return false
     }
     let n = nodes[k]
-    if is_step(nodes, k) {
+    if n.kind == "try" || passes_inout(nodes, k) {
         return true
     }
     for i in 0..always(n) {
@@ -1480,7 +1480,7 @@ pub fn has_step(nodes: [Node], k: Int, fuel: Int) -> Bool
             return true
         }
     }
-    return false
+    return arms_step(nodes, k, fuel - 1)
 }
 
 // Whether expression k is a `match` (or an `if`) whose arms have a step or
@@ -1496,31 +1496,11 @@ pub fn arms_step(nodes: [Node], k: Int, fuel: Int) -> Bool
     let kids = nodes[k].kids
     for i in 1..len(kids) {
         let body = if 0 <= kids[i] && kids[i] < len(nodes) { kid(nodes[kids[i]], 1) } else { -1 }
-        if 0 <= body && body < len(nodes)
-            && (leaves(nodes[body]) || has_step(nodes, body, fuel) || arms_step(nodes, body, fuel - 1)) {
+        if 0 <= body && body < len(nodes) && (leaves(nodes[body]) || has_step(nodes, body, fuel - 1)) {
             return true
         }
     }
     return false
-}
-
-// `changes` for expression k and, if it is a `match`, for each arm of it.
-pub fn arm_changes(nodes: [Node], k: Int, fuel: Int) -> [Str]
-    requires 0 <= fuel
-    decreases fuel
-{
-    var out = changes(nodes, k, fuel)
-    if k < 0 || k >= len(nodes) || nodes[k].kind != "match" || fuel == 0 {
-        return out
-    }
-    for i, a in nodes[k].kids {
-        if 0 < i && 0 <= a && a < len(nodes) {
-            for v in arm_changes(nodes, kid(nodes[a], 1), fuel - 1) {
-                out = push(out, v)
-            }
-        }
-    }
-    return out
 }
 
 // Whether the arm n of a `match` that gives a value leaves instead of giving
@@ -1529,8 +1509,8 @@ pub fn leaves(n: Node) -> Bool {
     return n.kind == "return" || n.kind == "block"
 }
 
-// The variables that computing expression k changes: those that the calls in
-// it, k included, are passed as `&x` where they are always computed.
+// The variables that computing expression k can change: those that the calls
+// in it, k included, are passed as `&x`, also in the arms of a `match`.
 pub fn changes(nodes: [Node], k: Int, fuel: Int) -> [Str]
     requires 0 <= fuel
     decreases fuel
@@ -1549,6 +1529,15 @@ pub fn changes(nodes: [Node], k: Int, fuel: Int) -> [Str]
     for i in 0..always(nodes[k]) {
         for v in changes(nodes, nodes[k].kids[i], fuel - 1) {
             out = push(out, v)
+        }
+    }
+    if nodes[k].kind == "match" {
+        for i, a in nodes[k].kids {
+            if 0 < i && 0 <= a && a < len(nodes) {
+                for v in changes(nodes, kid(nodes[a], 1), fuel - 1) {
+                    out = push(out, v)
+                }
+            }
         }
     }
     return out

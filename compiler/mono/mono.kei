@@ -438,7 +438,7 @@ fn is_live(live: [Bool], k: Int) -> Bool {
 //   var $arm1: T = unset   match e { P => { $arm1 = a } Q => { return b } }
 //   let v = $arm1
 // and `x = match ..` and `return match ..` have `x = a` and `return a` in the
-// arms. `unset` is a value of T of which nothing is known: every arm that goes
+// arms. Where the `match` is a part of the value, it gets a `let` before. `unset` is a value of T of which nothing is known: every arm that goes
 // on gives the variable another.
 fn lower_arms(inout p: parse.P, live: [Bool]) {
     var nodes = p.nodes
@@ -461,7 +461,8 @@ fn lower_arms(inout p: parse.P, live: [Bool]) {
         let b = queue[qi]
         if 0 <= b && b < len(nodes) {
             var out: [Int] = []
-            for s in nodes[b].kids
+            // `Ok(match e { P => f()?, .. })`: the `match` gets a `let` first
+            for s in lifted(&nodes, nodes[b].kids, &temps, true)
                 invariant 0 <= temps
             {
                 lower_arms_of(&nodes, s, &temps, &out, &queue, fuel)
@@ -1074,7 +1075,7 @@ fn lift_out(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int
     {
         if i <= last && 0 <= c && c < len(nodes) {
             // `f(&x)?` is one step, `f()??` is two
-            let step = parse.is_step(nodes, c) && (n.kind != "try" || nodes[c].kind == "try")
+            let step = parse.is_step(nodes, c) && (n.kind != "try" || nodes[c].kind == "try" || nodes[c].kind == "match")
             var changed: [Str] = []
             for j in i + 1..len(n.kids) {
                 if j <= last {
@@ -1117,36 +1118,94 @@ fn lift_tries(inout p: parse.P, live: [Bool]) {
         invariant n0 <= len(nodes) && 0 <= temps
     {
         if nodes[k].kind == "block" && is_live(live, k) {
-            let kids = nodes[k].kids
-            var out = array(0, 0)
-            // the statements that read the places of a nested assignment:
-            // they stay right before it
-            var held = array(0, 0)
-            for i in 0..len(kids)
-                invariant n0 <= len(nodes) && 0 <= temps
-            {
-                let s = kids[i]
-                if reads_place(nodes, s) {
-                    held = push(held, s)
-                    continue
-                }
-                if 0 <= s && s < len(nodes) {
-                    let n = nodes[s]
-                    if n.kind == "assign-field" || n.kind == "assign-index" {
-                        lift_assign(&nodes, held, n, &temps, &out)
-                    } else {
-                        let fuel = small(len(nodes))
-                        lift_out(&nodes, value_kid(n), &temps, &out, false, fuel)
-                    }
-                }
-                out = push(cat(out, held), s)
-                held = []
-            }
-            nodes[k].kids = cat(out, held)
+            let kids = lifted(&nodes, nodes[k].kids, &temps, false)
+            nodes[k].kids = kids
         }
     }
     p.nodes = nodes
     p.temps = temps
+}
+
+// The statements `kids` with a `let` before each for what lift_out finds in
+// it. With `arms`, only the statements that have a `match` with a step in an
+// arm somewhere below their value change.
+fn lifted(inout nodes: [parse.Node], kids: [Int], inout temps: Int, arms: Bool) -> [Int]
+    requires 0 <= temps
+    ensures 0 <= temps && len(old(nodes)) <= len(nodes)
+{
+    let n0 = len(nodes)
+    var out = array(0, 0)
+    // the statements that read the places of a nested assignment: they stay
+    // right before it
+    var held = array(0, 0)
+    for s in kids
+        invariant n0 <= len(nodes) && 0 <= temps
+    {
+        if reads_place(nodes, s) {
+            held = push(held, s)
+            continue
+        }
+        if 0 <= s && s < len(nodes) && (!arms || arms_below(nodes, held, nodes[s])) {
+            let n = nodes[s]
+            if n.kind == "assign-field" || n.kind == "assign-index" {
+                lift_assign(&nodes, held, n, &temps, &out)
+            } else {
+                let fuel = small(len(nodes))
+                lift_out(&nodes, value_kid(n), &temps, &out, false, fuel)
+            }
+        }
+        out = push(cat(out, held), s)
+        held = []
+    }
+    return out
+}
+
+// Whether a `match` with a step in an arm is a part of the value of the
+// statement n, or of a place that the statements `held` lead to.
+fn arms_below(nodes: [parse.Node], held: [Int], n: parse.Node) -> Bool {
+    let fuel = small(len(nodes))
+    if n.kind == "assign-field" || n.kind == "assign-index" {
+        for h in held {
+            if 0 <= h && h < len(nodes) && arms_in(nodes, value_kid(nodes[h]), fuel) {
+                return true
+            }
+        }
+        for v in n.kids {
+            if arms_in(nodes, v, fuel) {
+                return true
+            }
+        }
+        return false
+    }
+    let v = value_kid(n)
+    if 0 <= v && v < len(nodes) {
+        for i in 0..parse.always(nodes[v]) {
+            if arms_in(nodes, nodes[v].kids[i], fuel) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// Whether expression k is, or always computes, a `match` with a step in an
+// arm.
+fn arms_in(nodes: [parse.Node], k: Int, fuel: Int) -> Bool
+    requires 0 <= fuel
+    decreases fuel
+{
+    if k < 0 || k >= len(nodes) || fuel == 0 {
+        return false
+    }
+    if parse.arms_step(nodes, k, fuel) {
+        return true
+    }
+    for i in 0..parse.always(nodes[k]) {
+        if arms_in(nodes, nodes[k].kids[i], fuel - 1) {
+            return true
+        }
+    }
+    return false
 }
 
 // lift_out for the assignment n to a place that the statements `held` lead to: its
@@ -1168,7 +1227,7 @@ fn lift_assign(inout nodes: [parse.Node], held: [Int], n: parse.Node, inout temp
         idxs = push(idxs, n.kids[0])
     }
     let value = if len(n.kids) > 0 { n.kids[len(n.kids) - 1] } else { -1 }
-    let whole = parse.passes_inout(nodes, value) || 0 <= value && value < len(nodes) && nodes[value].kind == "try"
+    let whole = parse.is_step(nodes, value)
     var any = whole || parse.has_step(nodes, value, fuel)
     for x in idxs {
         any = any || parse.has_step(nodes, x, fuel)
