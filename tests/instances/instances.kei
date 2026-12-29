@@ -82,7 +82,9 @@ pub fn first_of(rs: [Route]) -> Int {
     }
     let last = arrays.pop(&left)
     arrays.truncate(&left, 1)
-    return len(last.stops) + len(left)
+    arrays.insert(&left, 0, last)
+    let first = arrays.remove(&left, 0)
+    return len(first.stops) + len(left)
 }
 
 pub fn either(o: Option<Place>, r: Result<Place, Str>, d: Place) -> Result<Place, Str> {
