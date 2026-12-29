@@ -1,0 +1,324 @@
+// share: lets people read and add the files of one directory over HTTP/1.1.
+import "std/arrays"
+import "std/core"
+import "std/encoding"
+import "std/fs"
+import "std/http"
+import "std/os"
+import "std/rand"
+import "std/strconv"
+import "std/strings"
+
+// What the path of a request names: a directory if it ends with a slash.
+struct Target {
+    names: [Str],
+    slash: Bool,
+}
+
+fn is_name(s: Str) -> Bool {
+    if len(s) == 0 || len(s) > 255 || s[0] == '.' {
+        return false
+    }
+    for i in 0..len(s) {
+        if s[i] < 32 || s[i] == 127 || s[i] == '/' || s[i] == '\\' {
+            return false
+        }
+    }
+    return true
+}
+
+// The names in the path of a request, or None if one of them is no NAME.
+fn target(path: Str) -> Option<Target> {
+    if len(path) == 0 || path[0] != '/' {
+        return None
+    }
+    var names: [Str] = []
+    var from = 1
+    for i in 1..len(path) + 1
+        invariant 1 <= from && from <= i
+    {
+        if i == len(path) || path[i] == '/' {
+            if i == len(path) && from == i {
+                return Some(Target { names: names, slash: true })
+            }
+            match encoding.percent_decode(substr(path, from, i)) {
+                Ok(name) => {
+                    if !is_name(name) {
+                        return None
+                    }
+                    names = push(names, name)
+                }
+                Err(_) => { return None }
+            }
+            from = i + 1
+        }
+    }
+    return Some(Target { names: names, slash: false })
+}
+
+// The names as a path for `fs.beneath`.
+fn joined(names: [Str]) -> Str {
+    var o = ""
+    for n in names {
+        o = o + "/" + n
+    }
+    return o
+}
+
+fn extra() -> [http.Header] {
+    return [http.Header { name: "x-content-type-options", value: "nosniff" }]
+}
+
+fn with_type(value: Str) -> [http.Header] {
+    return push(extra(), http.Header { name: "content-type", value: value })
+}
+
+// Answers with a short text that says what the status means.
+fn say(io: Io, inout c: http.Conn, status: http.Status, more: [http.Header]) {
+    let headers = with_type("text/plain; charset=utf-8")
+    http.send(io, &c, http.Response { status: status, headers: arrays.concat(headers, more), body: http.reason(status) + "\n" })
+}
+
+// A line on the page of a directory.
+struct Entry {
+    name: Str,
+    dir: Bool,
+}
+
+fn name_of(e: Entry) -> Str {
+    return e.name
+}
+
+// What a directory shows, sorted by name. Nobody sees anything but files and
+// directories with a NAME.
+fn entries(io: Io, root: Str, dir: Str) -> Result<[Entry], fs.Error> {
+    var out: [Entry] = []
+    for e in fs.list(io, fs.beneath(root, dir))? {
+        if len(e) > 0 && e[len(e) - 1] == '/' {
+            let name = substr(e, 0, len(e) - 1)
+            if is_name(name) {
+                out = push(out, Entry { name: name, dir: true })
+            }
+        } else if is_name(e) && fs.is_file(io, fs.beneath(root, dir + "/" + e)) {
+            out = push(out, Entry { name: e, dir: false })
+        }
+    }
+    return Ok(arrays.sort_by_key(out, name_of))
+}
+
+fn page(dir: Str, es: [Entry]) -> Str {
+    var o = "<!doctype html>\n<title>" + encoding.html_escape(dir + "/") + "</title>\n<ul>\n"
+    for e in es {
+        let slash = if e.dir { "/" } else { "" }
+        o = o + "<li><a href=\"" + encoding.percent_encode(e.name) + slash + "\">" + encoding.html_escape(e.name) + slash + "</a></li>\n"
+    }
+    return o + "</ul>\n"
+}
+
+fn send_file(io: Io, inout c: http.Conn, f: fs.File, size: Int)
+    requires 0 <= size
+{
+    var at = 0
+    if http.send_head(io, &c, 200, with_type("application/octet-stream"), Some(size)) {
+        while at < size
+            invariant 0 <= at
+            decreases size - at
+        {
+            match fs.read_open(io, f, at, 65536) {
+                Ok(p) => {
+                    let part = if len(p) > size - at { substr(p, 0, size - at) } else { p }
+                    // shorter now than when it was opened
+                    if part == "" {
+                        break
+                    }
+                    if !http.send_part(io, &c, part) {
+                        break
+                    }
+                    at = at + len(part)
+                }
+                Err(_) => { break }
+            }
+        }
+    }
+    http.send_end(io, &c)
+}
+
+fn get(io: Io, inout c: http.Conn, root: Str, t: Target, only_head: Bool) {
+    let path = joined(t.names)
+    let at = fs.beneath(root, path)
+    if fs.is_dir(io, at) {
+        if !t.slash {
+            var to = ""
+            for n in t.names {
+                to = to + "/" + encoding.percent_encode(n)
+            }
+            say(io, &c, 301, [http.Header { name: "location", value: to + "/" }])
+            return
+        }
+        match entries(io, root, path) {
+            Ok(es) => { http.send(io, &c, http.Response { status: 200, headers: with_type("text/html; charset=utf-8"), body: page(path, es) }) }
+            Err(_) => { say(io, &c, 404, []) }
+        }
+        return
+    }
+    if t.slash {
+        say(io, &c, 404, [])
+        return
+    }
+    match fs.open(io, at) {
+        Ok(f) => {
+            match fs.stat_open(io, f) {
+                Ok(i) => { send_file(io, &c, f, if i.size < 0 { 0 } else { i.size }) }
+                Err(_) => { say(io, &c, 404, []) }
+            }
+            fs.close(io, f)
+        }
+        Err(_) => { say(io, &c, 404, []) }
+    }
+}
+
+// Reads the rest of a body and forgets it, so that the next request can come.
+fn skip(io: Io, inout c: http.Conn) -> Result<Bool, http.Status> {
+    while true
+        decreases *
+    {
+        if http.receive_part(io, &c)? == "" {
+            return Ok(true)
+        }
+    }
+}
+
+// Writes the body to a new file.
+fn save(io: Io, inout c: http.Conn, new: Str) -> Result<Bool, http.Status> {
+    if fs.write(io, new, "") is Err {
+        return Err(500)
+    }
+    while true
+        decreases *
+    {
+        let p = http.receive_part(io, &c)?
+        if p == "" {
+            return Ok(true)
+        }
+        if fs.append(io, new, p) is Err {
+            return Err(500)
+        }
+    }
+}
+
+// Why the body cannot become the file, as a status.
+fn obstacle(io: Io, root: Str, dir: Str, at: Str, slash: Bool) -> Option<http.Status> {
+    if slash {
+        return Some(409)
+    }
+    if !fs.is_dir(io, fs.beneath(root, dir)) {
+        return Some(404)
+    }
+    return match fs.stat(io, at) {
+        Ok(i) => if i.kind is fs.File { None } else { Some(409) },
+        Err(_) => None,
+    }
+}
+
+fn put(io: Io, inout c: http.Conn, root: Str, t: Target) {
+    let n = len(t.names)
+    let dir = joined(if n > 0 { arrays.slice(t.names, 0, n - 1) } else { [] })
+    let at = fs.beneath(root, joined(t.names))
+    match obstacle(io, root, dir, at, t.slash) {
+        Some(status) => {
+            say(io, &c, match skip(io, &c) { Ok(_) => status, Err(e) => e }, [])
+            return
+        }
+        None => {}
+    }
+    let new = fs.beneath(root, dir + "/.share-" + encoding.hex_encode(rand.bytes(io, 16)))
+    var status: http.Status = 500
+    match save(io, &c, new) {
+        Ok(_) => {
+            let known = fs.is_file(io, at)
+            if fs.rename(io, new, at) is Ok {
+                status = if known { 204 } else { 201 }
+            }
+        }
+        Err(e) => { status = e }
+    }
+    if status >= 400 {
+        let _ = fs.remove(io, new)
+        say(io, &c, status, [])
+        return
+    }
+    http.send(io, &c, http.Response { status: status, headers: extra(), body: "" })
+}
+
+fn answer(io: Io, inout c: http.Conn, root: Str, req: http.Request) {
+    let write = req.method == "PUT"
+    let read = req.method == "GET" || req.method == "HEAD"
+    let t = target(match strings.cut(req.target, "?") { Some(x) => x.before, None => req.target })
+    if write && t is Some {
+        match t {
+            Some(to) => { put(io, &c, root, to) }
+            None => {}
+        }
+        return
+    }
+    match skip(io, &c) {
+        Ok(_) => {}
+        Err(status) => {
+            say(io, &c, status, [])
+            return
+        }
+    }
+    if !write && !read {
+        say(io, &c, 405, [http.Header { name: "allow", value: "GET, HEAD, PUT" }])
+        return
+    }
+    match t {
+        Some(from) => { get(io, &c, root, from, req.method == "HEAD") }
+        None => { say(io, &c, 400, []) }
+    }
+}
+
+fn session(io: Io, conn: http.Conn, root: Str) {
+    var c = conn
+    while true
+        decreases *
+    {
+        match http.receive_head(io, &c) {
+            Some(req) => { answer(io, &c, root, req) }
+            None => { return }
+        }
+    }
+}
+
+fn main(io: Io) {
+    let a = os.args(io)
+    let port = if len(a) == 2 { core.unwrap_or(core.ok(strconv.parse_int(a[0])), -1) } else { -1 }
+    if len(a) != 2 || port < 0 || port > 65535 {
+        os.eprint(io, "usage: share PORT DIR\n")
+        os.exit(io, 2)
+    }
+    var cfg = http.defaults("127.0.0.1", port)
+    cfg.limits.max_head = 65536
+    cfg.limits.max_body = 67108864
+    cfg.read_timeout_ms = 5000
+    cfg.write_timeout_ms = 60000
+    cfg.max_conns = 2000
+    var srv = http.listen(io, cfg)
+    if http.error(srv) != "" {
+        os.eprint(io, http.error(srv) + "\n")
+        os.exit(io, 1)
+    }
+    println(io, "ready")
+    scope s {
+        while http.running(srv)
+            decreases *
+        {
+            match http.accept(io, &srv) {
+                Some(c) => { s.spawn(session, io, c, a[1]) }
+                None => {}
+            }
+        }
+        // what is under way may take as long as its client likes
+        os.exit(io, 0)
+    }
+}

@@ -248,5 +248,35 @@
   "fails": [
    "files"
   ]
+ },
+ {
+  "what": "looks for a file again for each piece that it sends",
+  "from": "main.go",
+  "replace": [
+   [
+    "\t\t\t\tn, err := f.Read(buf[:min(left, int64(len(buf)))])\n",
+    "\t\t\t\tg, err := os.Open(at)\n\t\t\t\tif err != nil {\n\t\t\t\t\tpanic(http.ErrAbortHandler)\n\t\t\t\t}\n\t\t\t\tn, err := g.ReadAt(buf[:min(left, int64(len(buf)))], info.Size()-left)\n\t\t\t\tg.Close()\n\t\t\t\tif err == io.EOF {\n\t\t\t\t\terr = nil\n\t\t\t\t}\n"
+   ]
+  ],
+  "fails": [
+   "replaced_while_read"
+  ]
+ },
+ {
+  "what": "sorts directories by their names with the slash",
+  "from": "main.go",
+  "replace": [
+   [
+    "\tfor _, e := range entries {\n\t\tend := \"\"\n",
+    "\tsort.SliceStable(entries, func(i, j int) bool {\n\t\tkey := func(e os.DirEntry) string {\n\t\t\tif e.IsDir() {\n\t\t\t\treturn e.Name() + \"/\"\n\t\t\t}\n\t\t\treturn e.Name()\n\t\t}\n\t\treturn key(entries[i]) < key(entries[j])\n\t})\n\tfor _, e := range entries {\n\t\tend := \"\"\n"
+   ],
+   [
+    "\t\"strconv\"\n",
+    "\t\"sort\"\n\t\"strconv\"\n"
+   ]
+  ],
+  "fails": [
+   "names"
+  ]
  }
 ]

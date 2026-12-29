@@ -125,7 +125,7 @@ class Share:
             lines.append(f"Content-Length: {len(body)}")
         got, _, _ = self.raw("\r\n".join(lines).encode("utf-8", "surrogateescape") + b"\r\nConnection: close\r\n\r\n" + (body or b""), method, seconds)
         expect(got is not None, f"no answer to {method} {short(target)}")
-        if got[0] < 400 or "content-length" in got[1]:
+        if got[0] != 400:  # one that closes the connection may go without
             expect_equal(got[1].get("x-content-type-options"), "nosniff", f"X-Content-Type-Options of {method} {short(target)}")
         return got
 
@@ -208,8 +208,12 @@ def test_names(app):
     names = ["<img src=x onerror=alert(1)>", "\"'&amp;", "100%", "%41", "a+b", "日本語", "x" * 255, "a:b", "A", "~", "q?x#y"]
     s = Share(app, {n: n.encode() for n in names})
     s.write("<b>/'\"/f", b"deep")
-    order = sorted(names + ["<b>"], key=lambda n: n.encode())
-    expect_equal(s.ask("GET", "/")[2], page("/", [n + "/" if n == "<b>" else n for n in order]), "GET /")
+    # a directory before the names that go on after its own
+    for n in ("d/x", "d!", "d-", "d0"):
+        s.write("sorted/" + n, b"")
+    expect_equal(s.ask("GET", "/sorted/")[2], page("/sorted/", ["d/", "d!", "d-", "d0"]), "GET /sorted/")
+    order = sorted(names + ["<b>", "sorted"], key=lambda n: n.encode())
+    expect_equal(s.ask("GET", "/")[2], page("/", [n + "/" if n in ("<b>", "sorted") else n for n in order]), "GET /")
     for n in names:
         s.file("/" + encode(n), n.encode())
         s.status("PUT", "/" + encode(n), 204, b"new")
@@ -499,6 +503,19 @@ def test_large_file(app):
             held = held if total == 0 else b"\r\n\r\n" + data[-8:]
         expect(total == 600 * MB and held.endswith(b"end"), f"a file of 600 MB came as {total} bytes that end with {held[-3:]!r}")
     s.small()
+
+
+def test_replaced_while_read(app):
+    s = Share(app, {"a": b"o" * 30 * MB})
+    with s.connect(20) as c:
+        c.sendall(head("GET", "/a"))
+        r = Reader(c)
+        while len(r.held) < 100000:
+            r.more()
+        s.status("PUT", "/a", 204, b"n" * 30 * MB)
+        got = r.answer()
+    expect(got[2] == b"o" * 30 * MB, f"a file that was replaced while a client read it came as {got[2].count(b'o')} old bytes and {got[2].count(b'n')} new ones")
+    s.file("/a", b"n" * 30 * MB)
 
 
 def test_many_connections(app):
