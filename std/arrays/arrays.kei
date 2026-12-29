@@ -239,6 +239,49 @@ pub fn truncate<T>(inout xs: [T], n: Int)
     xs = __keep(xs, n)
 }
 
+// Puts x in front of xs[i], or at the end when i is len(xs).
+pub fn insert<T>(inout xs: [T], i: Int, x: T)
+    requires 0 <= i && i <= len(xs)
+    ensures len(xs) == len(old(xs)) + 1
+    ensures xs[i] == x
+    ensures forall j in 0..i: xs[j] == old(xs)[j]
+    ensures forall j in i + 1..len(xs): xs[j] == old(xs)[j - 1]
+{
+    xs = push(xs, x)
+    var k = len(xs) - 1
+    while k > i
+        invariant i <= k && k < len(xs) && len(xs) == len(old(xs)) + 1
+        invariant forall j in 0..k: xs[j] == old(xs)[j]
+        invariant forall j in k + 1..len(xs): xs[j] == old(xs)[j - 1]
+        decreases k
+    {
+        xs[k] = xs[k - 1]
+        k = k - 1
+    }
+    xs[i] = x
+}
+
+// Takes xs[i] out; what follows it moves up.
+pub fn remove<T>(inout xs: [T], i: Int) -> T
+    requires 0 <= i && i < len(xs)
+    ensures len(xs) == len(old(xs)) - 1
+    ensures result == old(xs)[i]
+    ensures forall j in 0..i: xs[j] == old(xs)[j]
+    ensures forall j in i..len(xs): xs[j] == old(xs)[j + 1]
+{
+    let x = xs[i]
+    for k in i + 1..len(xs)
+        invariant len(xs) == len(old(xs))
+        invariant forall j in 0..i: xs[j] == old(xs)[j]
+        invariant forall j in i..k - 1: xs[j] == old(xs)[j + 1]
+        invariant forall j in k..len(xs): xs[j] == old(xs)[j]
+    {
+        xs[k - 1] = xs[k]
+    }
+    xs = __keep(xs, len(xs) - 1)
+    return x
+}
+
 // The elements of xs from index lo up to (not including) hi.
 pub fn slice<T>(xs: [T], lo: Int, hi: Int) -> [T]
     requires 0 <= lo && lo <= hi && hi <= len(xs)

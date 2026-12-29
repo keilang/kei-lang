@@ -1,0 +1,71 @@
+// `arrays.insert` and `arrays.remove` (roadmap S28), against a model that
+// builds a new array each time.
+import "std/arrays"
+
+struct Item { name: Str, n: Int }
+
+fn text(xs: [Item]) -> Str {
+    var out = ""
+    for x in xs {
+        out = out + x.name + to_str(x.n) + " "
+    }
+    return out
+}
+
+fn sorted_in(inout xs: [Int], x: Int)
+    requires arrays.sorted(xs)
+    ensures arrays.sorted(xs) && len(xs) == len(old(xs)) + 1
+{
+    var i = 0
+    while i < len(xs) && xs[i] < x
+        invariant 0 <= i && i <= len(xs)
+        invariant forall j in 0..i: xs[j] < x
+        decreases len(xs) - i
+    {
+        i = i + 1
+    }
+    arrays.insert(&xs, i, x)
+}
+
+fn main(io: Io) {
+    var xs: [Item] = []
+    var seed = 5
+    var differs = 0
+    for round in 0..2000
+        invariant 0 <= seed && seed < 65536 && differs <= 2 * round
+    {
+        seed = (seed * 1103 + 12345) % 65536
+        let before = xs
+        if len(xs) > 0 && seed % 5 < 2 {
+            let i = seed / 5 % len(xs)
+            let x = arrays.remove(&xs, i)
+            let model = arrays.concat(arrays.slice(before, 0, i), arrays.slice(before, i + 1, len(before)))
+            if text(xs) != text(model) || x.n != before[i].n {
+                differs = differs + 1
+            }
+        } else {
+            let i = seed / 5 % (len(xs) + 1)
+            let x = Item { name: "x" + to_str(round), n: round }
+            arrays.insert(&xs, i, x)
+            let model = arrays.concat(push(arrays.slice(before, 0, i), x), arrays.slice(before, i, len(before)))
+            if text(xs) != text(model) {
+                differs = differs + 1
+            }
+        }
+        // the copy does not change
+        if len(before) > 0 && len(xs) == len(before) {
+            differs = differs + 1
+        }
+    }
+    var ys: [Int] = []
+    for y in [5, 1, 9, 1, 7]
+        invariant arrays.sorted(ys)
+    {
+        sorted_in(&ys, y)
+    }
+    var line = to_str(differs) + " differences"
+    for y in ys {
+        line = line + " " + to_str(y)
+    }
+    println(io, line)
+}
