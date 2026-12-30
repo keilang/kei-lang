@@ -552,6 +552,7 @@ The detailed plan (tracks, dependencies and completion criteria, in Japanese) is
 - [x] **V39** The ranges of `F64` results are computed from the numbers in types and contracts
 - [x] **L33** An arm of a `match` statement can be one statement without braces (`None => return,`), and the result of `is` can be compared without parentheses
 - [x] **V40** Proofs about recursive `spec fn`s need fewer lemmas: the definitions are opened only at the calls that the question names
+- [x] **D26** An error about a name that a package, a struct or an enum lacks lists the names that it has, and one about a `spec fn` in code names the function that computes it
 - [x] **L31** `?` in the branches of an `if` or a `match` in the middle of an expression (`return Ok(match a { Some(s) => Some(num(s)?), None => None })`)
 - [x] **P12** Faster first builds: the solver is not asked again what was already shown, and only the functions of the cryptographic libraries that are used are compiled (50 s to 6.8 s for the ray tracer of the AI benchmark)
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed

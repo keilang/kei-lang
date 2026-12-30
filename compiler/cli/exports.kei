@@ -1,0 +1,172 @@
+// What a program can write instead of a name that a package lacks (ADR 0215).
+import "github.com/keilang/kei-lang/compiler/stdlib"
+
+// The most names that a hint lists; of a larger package, those that share a
+// word with the one that was written.
+fn most_names() -> Int {
+    return 45
+}
+
+// The names that lines of a source declare after `head`, such as "pub fn ".
+fn declared_names(src: Str, head: Str) -> [Str] {
+    var out: [Str] = []
+    for l in lines(src) {
+        if starts(l, head) {
+            var n = ""
+            for b in substr(l, len(head), len(l)) {
+                if !is_word(from_byte(b)) {
+                    break
+                }
+                n = n + from_byte(b)
+            }
+            if n != "" && !has(out, n) {
+                out = push(out, n)
+            }
+        }
+    }
+    return out
+}
+
+// The parts of a name between its `_`, in small letters.
+fn name_parts(n: Str) -> [Str] {
+    var out: [Str] = []
+    var cur = ""
+    for b in lower_ascii(n) {
+        if b == '_' {
+            out = push(out, cur)
+            cur = ""
+        } else {
+            cur = cur + from_byte(b)
+        }
+    }
+    return push(out, cur)
+}
+
+fn share_word(x: Str, y: Str) -> Bool {
+    let ys = name_parts(y)
+    for w in name_parts(x) {
+        if len(w) > 1 && has(ys, w) {
+            return true
+        }
+    }
+    return false
+}
+
+fn listed(names: [Str]) -> Str {
+    var out = ""
+    for i, n in names {
+        out = out + (if i == 0 { "" } else { ", " }) + "`" + n + "`"
+    }
+    return out
+}
+
+// What the standard package `path` has, for a program that asked it for `w`.
+fn package_has(path: Str, w: Str, names: [Str]) -> Str {
+    var near: [Str] = []
+    for n in names {
+        if share_word(n, w) {
+            near = push(near, n)
+        }
+    }
+    if len(names) <= most_names() {
+        return "`" + path + "` has " + listed(names)
+    }
+    let all = "`kei doc " + path + "` shows what it has"
+    return if len(near) == 0 { all } else { "`" + path + "` has " + listed(near) + "; " + all }
+}
+
+// "`std/strmap` has" if the hint lists what a package has, else "".
+fn list_start(hint: Str) -> Str {
+    let at = find(hint, "` has `")
+    return if starts(hint, "`std/") && 5 <= at && at + 5 <= len(hint) { substr(hint, 0, at + 5) } else { "" }
+}
+
+// The function of a source whose contract says that its result is that of the
+// `spec fn` named `def`, or "".
+fn computes(src: Str, def: Str) -> Str {
+    var at = ""
+    for l in lines(src) {
+        if starts(l, "pub fn ") || starts(l, "fn ") {
+            at = l
+        } else if at != "" && starts(trim(l), "ensures result == " + def + "(") {
+            let names = append(declared_names(at, "pub fn "), declared_names(at, "fn "))
+            if len(names) > 0 {
+                return names[0]
+            }
+        } else if l == "}" {
+            at = ""
+        }
+    }
+    return ""
+}
+
+// Where the last `.` of a name is, or -1.
+fn dot_at(n: Str) -> Int
+    ensures -1 <= result && result < len(n)
+{
+    var at = -1
+    for i, b in n
+        invariant -1 <= at && at < i
+    {
+        if b == '.' {
+            at = i
+        }
+    }
+    return at
+}
+
+// The hint for a function or type that a standard package lacks, "" if the
+// name `w`, as written in the file `src`, is not of one.
+fn lacking(w: Str, src: Str, types: Bool) -> Str {
+    let dot = dot_at(w)
+    if dot < 0 {
+        return ""
+    }
+    let alias = substr(w, 0, dot)
+    for imp in import_lines(lines(src)) {
+        if imp.alias == alias && starts(imp.path, "std/") {
+            let text = stdlib.source(imp.path)
+            var names = declared_names(text, "pub fn ")
+            if types {
+                names = []
+                for head in ["pub struct ", "pub opaque struct ", "pub enum ", "pub type ", "pub capability "] {
+                    names = append(names, declared_names(text, head))
+                }
+            }
+            return if len(names) == 0 { "" } else { package_has(imp.path, substr(w, dot + 1, len(w)), names) }
+        }
+    }
+    return ""
+}
+
+// The hint for the `spec fn` named `w` (with its package's path) that code
+// calls: the function that computes it, or "".
+fn computed_by(w: Str, src: Str) -> Str {
+    let dot = dot_at(w)
+    if dot < 0 {
+        let f = computes(src, w)
+        return if f == "" { "" } else { "`" + f + "` computes it" }
+    }
+    let path = substr(w, 0, dot)
+    let f = if starts(path, "std/") { computes(stdlib.source(path), substr(w, dot + 1, len(w))) } else { "" }
+    let alias = alias_of(import_lines(lines(src)), path)
+    return if f == "" || alias == "" { "" } else { "`" + alias + "." + f + "` computes it" }
+}
+
+// What stands for a function that other languages have and Kei has in another
+// form, or "".
+fn instead(w: Str) -> Str {
+    if has(["panic", "abort", "fatal", "die", "raise", "throw"], w) {
+        return "a function that can fail returns a `Result`; one that must not be called so says it in `requires`; `os.exit(io, 1)` ends the program"
+    }
+    if has(["int", "to_int", "i64", "Int"], w) {
+        return "`strconv.parse_int(s)` reads an `Int` from a `Str`, `f64_to_int(x)` cuts an `F64`, and a narrower integer already is an `Int`"
+    }
+    if has(["format", "sprintf", "printf", "fmt"], w) {
+        return "join the parts with `+`: `\"n = \" + to_str(n)`; `std/fmt` pads them"
+    }
+    if has(["print", "puts", "echo"], w) {
+        return "`println(io, x)` prints a value and a line break, and `os.print(io, s)` a `Str` as it is"
+    }
+    return ""
+}
