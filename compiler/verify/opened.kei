@@ -1,0 +1,173 @@
+// ---- definitions opened at the terms of the question (roadmap V40, ADR 0214)
+//
+// What a recursive definition says of a call, `sum(xs, n)` say, is an equation.
+// Mostly a proof needs only the equations of the calls that the question names,
+// and no others. Z3 can take those of a `define-funs-rec` as well, but it goes
+// on to the calls that they name, and to those that these name; and the more
+// terms there are, the less it finds. So a question can declare the functions
+// and state the equations itself, each once. All that it asserts is true of the
+// definitions, so what it proves is proved; it does not know everything, so
+// only a proof counts.
+
+// A recursive definition: the name of the function, what it is equal to, and
+// what is true of its values: a string or an array has a length of at least 0
+// (`real_length`), which the definition says only of one call after another.
+struct Opening { name: Str, body: Str, law: Str }
+
+// The end of the token that begins at s[i]: a parenthesis, a space, a name or
+// a number.
+fn token_end(s: Str, i: Int) -> Int
+    requires 0 <= i && i < len(s)
+    ensures i < result && result <= len(s)
+{
+    if s[i] == '(' || s[i] == ')' || ws(s[i]) {
+        return i + 1
+    }
+    let quoted = s[i] == '|'
+    for j in i + 1..len(s) {
+        if quoted && s[j] == '|' {
+            return j + 1
+        }
+        if !quoted && (ws(s[j]) || s[j] == '(' || s[j] == ')') {
+            return j
+        }
+    }
+    return len(s)
+}
+
+// The terms that follow the name in the application t.
+fn arguments_of(t: Str) -> [Str] {
+    var out: [Str] = []
+    var i = if len(t) > 1 { token_end(t, 1) } else { len(t) }
+    while i < len(t)
+        invariant 0 <= i && i <= len(t)
+        decreases len(t) - i
+    {
+        if ws(t[i]) || t[i] == ')' {
+            i = i + 1
+        } else {
+            let a = if t[i] == '(' { term_at(t, i) } else { substr(t, i, token_end(t, i)) }
+            out = push(out, a)
+            i = if len(a) > 0 && i + len(a) <= len(t) { i + len(a) } else { len(t) }
+        }
+    }
+    return out
+}
+
+// Whether t names a variable that something around it binds, or a parameter of
+// a definition. They have a `$` after a letter, such as `q$0`, and so do the
+// goal's values, `v$0` and so on (see `refuting`), which are constants.
+fn names_bound(t: Str) -> Bool {
+    for i in 1..len(t) {
+        if t[i] == '$' && 'a' <= t[i - 1] && t[i - 1] <= 'z' && t[i - 1] != 'v' {
+            return true
+        }
+    }
+    return false
+}
+
+// The body of a definition for the arguments xs: `a$0`, `a$1` and so on are the
+// parameters of a spec fn, `x$` that of what is defined for a type.
+fn body_at(body: Str, xs: [Str]) -> Str {
+    var out = ""
+    // out is the body up to here
+    var from = 0
+    var i = 0
+    while i < len(body)
+        invariant 0 <= from && from <= i && i <= len(body)
+        decreases len(body) - i
+    {
+        let end = token_end(body, i)
+        if end - i >= 2 && body[i + 1] == '$' && (body[i] == 'a' || body[i] == 'x') {
+            let k = if body[i] == 'x' { 0 } else { number(substr(body, i + 2, end)) }
+            if 0 <= k && k < len(xs) {
+                out = out + substr(body, from, i) + xs[k]
+                from = end
+            }
+        }
+        i = end
+    }
+    return out + substr(body, from, len(body))
+}
+
+// How much text the equations of a question may take. More of them would not
+// make a proof likelier.
+fn most_opened() -> Int {
+    return 400000
+}
+
+// The equations of the calls in `asserted` of the functions defs, each stated
+// once, `depth` levels of them.
+fn opened(defs: [Opening], asserted: Str, depth: Int) -> Str {
+    var index = ix_new()
+    for k in 0..len(defs) {
+        ix_put(&index, defs[k].name, k)
+    }
+    var seen = ix_new()
+    var out = ""
+    var text = asserted
+    for d in 0..depth {
+        var more = ""
+        for i in 0..len(text) {
+            if text[i] == '(' && i + 1 < len(text) && text[i + 1] == '|' && len(out) + len(more) < most_opened() {
+                let k = ix_get(index, substr(text, i + 1, token_end(text, i + 1)))
+                if 0 <= k && k < len(defs) {
+                    let t = term_at(text, i)
+                    if ix_get(seen, t) < 0 && !names_bound(t) {
+                        ix_put(&seen, t, 0)
+                        let xs = arguments_of(t)
+                        more = more + "(assert (= " + t + " " + body_at(defs[k].body, xs) + "))\n"
+                        if defs[k].law != "" {
+                            more = more + "(assert " + body_at(defs[k].law, xs) + ")\n"
+                        }
+                    }
+                }
+            }
+        }
+        out = out + more
+        text = more
+    }
+    return out
+}
+
+// ---- strings that are put together
+
+// The strings of a question are functions from a place to a byte, and `+` makes
+// such a function of two others. That `(a + b) + c` is `a + (b + c)` can be
+// calculated from that, but only where the strings themselves are put together
+// in the question, and not where something equal to them is. So a question can
+// have `str_cc x y` for what the characters of x and y in a row are, and is told
+// that it is what `+` gives, and that it does not matter where one begins.
+fn together_laws() -> Str {
+    let real = "(and (<= 0 (ln_Str a)) (<= 0 (ln_Str b)) (<= 0 (ln_Str c)))"
+    let same = "(= (str_cc (str_cc a b) c) (str_cc a (str_cc b c)))"
+    let empty = "(str_canon (mk_Str ((as const (Array Int Int)) 0) 0))"
+    let after = "(str_cc (str_canon a) " + empty + ")"
+    let before = "(str_cc " + empty + " (str_canon a))"
+    return "(declare-fun str_cc (Str Str) Str)\n(assert (forall ((a Str) (b Str) (c Str)) (! (=> " + real + " " + same + ") :pattern ((str_cc (str_cc a b) c)) :pattern ((str_cc a (str_cc b c))))))\n(assert (forall ((a Str)) (! (= " + after + " (str_canon a)) :pattern (" + after + "))))\n(assert (forall ((a Str)) (! (= " + before + " (str_canon a)) :pattern (" + before + "))))\n"
+}
+
+// What `together_laws` needs to know of each `+` of strings in `asserted`, or ""
+// if there is none.
+fn put_together(asserted: Str) -> Str {
+    var seen = ix_new()
+    var out = ""
+    for i in 0..len(asserted) {
+        if asserted[i] == '(' && i + 9 < len(asserted) && substr(asserted, i, i + 9) == "(str_cat " && len(out) < most_opened() {
+            let t = term_at(asserted, i)
+            let xs = arguments_of(t)
+            if len(xs) == 2 && ix_get(seen, t) < 0 && !names_bound(t) {
+                ix_put(&seen, t, 0)
+                out = out + "(assert (= (str_canon " + t + ") (str_cc (str_canon " + xs[0] + ") (str_canon " + xs[1] + "))))\n"
+            }
+        }
+    }
+    return if out == "" { "" } else { together_laws() + out }
+}
+
+// What a question that asserts `known` can say of the definitions defs and of
+// strings, "" if it speaks of neither.
+fn equations_for(defs: [Opening], known: Str) -> Str {
+    let calls = opened(defs, known, 1)
+    return calls + put_together(known + calls)
+}

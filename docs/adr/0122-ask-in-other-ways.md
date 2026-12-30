@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用。[ADR 0088](0088-solver-resource-limit.md) の上限の配分（高速パスは 10 分の 1、厳密パスは全部）を改める。決定 2・4 の長い回の順番は [ADR 0180](0180-one-hard-obligation-at-a-time.md) で改めた。関連: [ADR 0020](0020-proof-stability.md)、[ADR 0110](0110-answers-after-an-error.md)
+採用。[ADR 0088](0088-solver-resource-limit.md) の上限の配分（高速パスは 10 分の 1、厳密パスは全部）を改める。決定 2・4 の長い回の順番は [ADR 0180](0180-one-hard-obligation-at-a-time.md) で改めた。再帰する定義が出てくる義務では、[ADR 0214](0214-open-definitions-at-the-calls.md) の 2 回を足す。関連: [ADR 0020](0020-proof-stability.md)、[ADR 0110](0110-answers-after-an-error.md)
 
 ## 背景
 

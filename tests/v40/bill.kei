@@ -1,0 +1,52 @@
+// A bill in parts that add up to it: AI models wrote these proofs first, and they were not found (ADR 0214).
+type Amount = Int where 0 <= self && self <= 1000000000
+
+spec fn sum_to(xs: [Amount], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 0 } else { sum_to(xs, n - 1) + xs[n - 1] }
+}
+
+// Appending a part does not change the sum of the parts before it.
+lemma fn sum_push(xs: [Amount], v: Amount, n: Int)
+    requires 0 <= n && n <= len(xs)
+    ensures sum_to(push(xs, v), n) == sum_to(xs, n)
+    decreases n
+{
+    if n > 0 {
+        sum_push(xs, v, n - 1)
+    }
+}
+
+pub fn split(bill: Amount, n: Int) -> [Amount]
+    requires 1 <= n && n <= 100
+    ensures len(result) == n
+    ensures sum_to(result, n) == bill
+    ensures forall i in 0..n: forall j in 0..n: result[i] - result[j] <= 1
+    ensures forall i in 0..n: result[i] == bill / n + (if i < bill % n { 1 } else { 0 })
+{
+    let q = bill / n
+    let r = bill % n
+    assert bill == n * q + r
+    assert 0 <= r && r < n
+    assert r > 0 ==> q < bill
+    var out: [Amount] = []
+    for i in 0..n
+        invariant len(out) == i
+        invariant sum_to(out, i) == i * q + (if i < r { i } else { r })
+        invariant forall j in 0..i: out[j] == q + (if j < r { 1 } else { 0 })
+    {
+        let part: Amount = if i < r { q + 1 } else { q }
+        sum_push(out, part, i)
+        out = push(out, part)
+        assert sum_to(out, i + 1) == sum_to(out, i) + part
+        assert (i + 1) * q == i * q + q
+    }
+    return out
+}
+
+fn main(io: Io) {
+    for x in split(100, 7) {
+        println(io, x)
+    }
+}
