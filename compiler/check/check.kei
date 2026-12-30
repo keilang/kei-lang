@@ -1698,6 +1698,24 @@ fn check_type_names(inout c: Ck) {
     }
 }
 
+// The types that a `type` without a `where` names. Every use of the name is
+// the type itself by now (ADR 0210), so an error in it is reported here alone.
+fn check_named_types(inout c: Ck) {
+    let units = c.prog.units
+    for u, unit in units {
+        for d in unit.p.decls {
+            let n = parse.node(unit.p, d)
+            if n.kind == "alias" {
+                let t = tstr(unit.p, kid(n, 0))
+                c.cur = u
+                if !is_fn_type(t) && !is_chan(t) && !is_chan_end(t) && !is_shared(t) && !is_cap(t) && t != "Never" && t != "()" {
+                    check_value_type(&c, t, kid(n, 0))
+                }
+            }
+        }
+    }
+}
+
 fn check_aliases(inout c: Ck) {
     let g = c.prog
     var i = 0
@@ -7520,6 +7538,11 @@ pub fn check_all(units: [load.Unit]) -> Checked {
         chan_args: array(0, 0), held: -1, ch_names: array(0, ""), ch_scopes: array(0, ""), ch_depths: array(0, 0), scope_depths: array(0, 0),
         timed: array(0, ""), pure_uses: array(0, PureUse { unit: 0, node: 0, name: "", in_spec: false }) }
     check_type_names(&c)
+    let named = len(c.diags)
+    check_named_types(&c)
+    if len(c.diags) > named {
+        return Checked { diags: c.diags, ann_u: c.ann_u, ann_k: c.ann_k, ann_t: c.ann_t }
+    }
     check_generics(&c)
     check_constraints(&c)
     check_aliases(&c)

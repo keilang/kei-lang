@@ -35,7 +35,7 @@ import    = "import" [name] string
 decl      = ["spec" | "opaque" "spec" | "lemma"] "fn" sig block | "extern" "fn" sig
           | "property" sig block | "example" name block
           | "const" name ":" type "=" expr
-          | "type" name "=" type "where" expr | "capability" name "=" qname { "+" qname }
+          | "type" name "=" type ["where" expr] | "capability" name "=" qname { "+" qname }
           | ["opaque"] "struct" name [tparams] [":" has] "{" [field { "," field } [","]] "}" ["where" expr]
           | "enum" name [tparams] [":" has] "{" [variant { "," variant } [","]] "}"
           | protocol | actor
@@ -145,7 +145,7 @@ replace github.com/alice/vec => ../vec
 | `[T]` | Array with value semantics (reference counted, copied on write). The elements can be arrays: each row of a `[[Int]]` has a length of its own, and `g[y][x] = v` changes one cell. |
 | `struct S { f: T, ... }` | Struct, a value type. `struct Span { lo: Int, hi: Int } where self.lo <= self.hi`: the condition holds of every `Span`. |
 | `enum E { A(T, ...), B }` | Enum (algebraic data type). |
-| `type T = B where P` | Refinement type: a base type (`Int`, `Bool`, `Str`, `F64`, `U64` or another refinement) restricted by a predicate over `self`. Storing a value into it is a proof obligation. |
+| `type T = B where P` | Refinement type: `Int`, `Bool`, `Str`, `F64`, `U64` or another refinement, with a condition on `self`. Storing into it is a proof obligation. Without `where`, `T` only names `B`. |
 | `Byte`, `U16`, `U32`, `I32` | Fixed-width integers: refinements of `Int` from the prelude. |
 | `U64` | 64-bit unsigned integer stored as a bit pattern, never an `Int`. |
 | `Option<T>`, `Result<T, E>` | From `std/core`, available without import: `Some(x)`, `None`, `Ok(x)`, `Err(e)`. |

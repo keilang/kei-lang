@@ -1,0 +1,62 @@
+// `type` without `where`: another way to write a type (ADR 0210).
+import "std/strmap"
+import "example.com/names/shapes"
+
+type Table = [Int]
+type Grid = [Table]
+type Counts = strmap.Map<Count>
+type Count = Int where 0 <= self && self < 1000
+type Pred = fn(Int) -> Bool
+type Place = shapes.Point
+type Way = shapes.Path
+type Log = Console
+type Small = Number where self < 10
+type Number = Int
+
+struct Sheet { grid: Grid, seen: Counts }
+
+fn total(t: Table) -> Int
+    requires len(t) < 100 && forall i in 0..len(t): 0 <= t[i] && t[i] < 1000
+    ensures 0 <= result
+{
+    var s = 0
+    for i, x in t
+        invariant 0 <= s && s <= i * 1000
+    {
+        s = s + x
+    }
+    return s
+}
+
+fn how_many(t: Table, p: Pred) -> Int {
+    var n = 0
+    for x in t
+        invariant 0 <= n
+    {
+        if p(x) && n < 1000 {
+            n = n + 1
+        }
+    }
+    return n
+}
+
+fn small(n: Number) -> Option<Small> {
+    return if n < 10 { Some(n) } else { None }
+}
+
+fn note(log: Log, w: Way) {
+    println(log, len(w))
+}
+
+fn main(io: Io) {
+    let row: Table = [1, 2, 3]
+    var s = Sheet { grid: [row, [40]], seen: strmap.new() }
+    strmap.put(&s.seen, "a", 7)
+    println(io, total(row))
+    println(io, how_many(row, fn(x: Int) -> Bool { return x > 1 }))
+    println(io, strmap.get_or(s.seen, "a", 0) + len(s.grid))
+    println(io, small(12) is None)
+    let at = Place { x: 3, y: 4 }
+    note(io, [at, at with { x = 5 }])
+    println(io, shapes.first([]) is None)
+}
