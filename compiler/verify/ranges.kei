@@ -562,19 +562,27 @@ fn int_of(g: G, c: Str) -> Str {
     return ""
 }
 
-// That the Int t is in the range r, whose bounds are whole numbers.
+// That the Int t is in the range r, whose bounds are whole numbers, as
+// conditions in a row. Nothing satisfies a bound that is too large to be known
+// for exact.
 fn in_int_bounds(t: Str, r: Bounds) -> Str {
-    let low = if r.low { " (<= " + int_term(r.lo) + " " + t + ")" } else { "" }
-    let high = if r.high { " (<= " + t + " " + int_term(r.hi) + ")" } else { "" }
+    let lo = int_term(r.lo)
+    let hi = int_term(r.hi)
+    let low = if !r.low { "" } else if lo == "" { " false" } else { " (<= " + lo + " " + t + ")" }
+    let high = if !r.high { "" } else if hi == "" { " false" } else { " (<= " + t + " " + hi + ")" }
     return low + high
 }
 
+// The Int that is x, or "" if x is large.
 fn int_term(x: F64) -> Str {
     if x < -1.0e15 || x > 1.0e15 {
-        return "0"
+        return ""
     }
     let n = f64_to_int(x)
-    return if n < 0 { "(- " + to_str(0 - n) + ")" } else { to_str(n) }
+    if n >= 0 {
+        return to_str(n)
+    }
+    return if n > -9000000000000000000 { "(- " + to_str(-n) + ")" } else { "" }
 }
 
 fn float_term(x: F64) -> Str {
