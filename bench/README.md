@@ -103,50 +103,50 @@ not depend on the machine, so they compare well across commits ([ADR 0077](../do
 <!-- bench:results:begin -->
 | bench | what it measures | Kei | C | Go | Rust | Zig | Kei copies | Kei binary (bytes) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| sieve | array loops (sieve of Eratosthenes) | 0.27 s | 0.22 s | 0.29 s | 0.22 s | 0.25 s | 0 | 9264 |
-| records | in-place updates on an array of structs | 0.23 s | 0.27 s | 0.29 s | 0.20 s | 0.18 s | 0 | 12128 |
-| strings | string building and scanning | 0.25 s | 1.20 s | 0.71 s | 0.75 s | 0.57 s | 0 | 11920 |
-| maps | hash maps with string and integer keys | 0.37 s | — | 0.35 s | — | — | 0 | 24896 |
-| hashmap | generic hash map with struct keys | 0.31 s | — | 0.35 s | — | — | 0 | 24112 |
-| trees | allocating and walking recursive trees | 0.06 s | 0.18 s | 0.14 s | — | — | 0 | 8272 |
-| msort | merge sort of a million integers | 0.41 s | 0.39 s | 0.45 s | — | — | 0 | 10096 |
-| collatz | integer arithmetic (Collatz chains) | 0.56 s | 0.45 s | 0.59 s | — | — | 0 | 5344 |
-| json | parsing and encoding JSON (std/json) | 0.50 s | — | 0.58 s | — | — | 1 | 38952 |
-| http | parsing requests and writing responses (std/http) | 0.24 s | — | 0.85 s | — | — | 0 | 39832 |
-| undo | editing a document while keeping its last 100 versions | 0.64 s | — | 1.76 s | — | — | 150,000 | 11704 |
-| graph | searches that share one graph (breadth-first) | 0.12 s | — | 0.14 s | — | — | 0 | 13232 |
-| versions | a search tree that keeps every version | 0.10 s | — | 0.11 s | — | — | 0 | 12352 |
+| sieve | array loops (sieve of Eratosthenes) | 0.24 s | 0.18 s | 0.22 s | 0.19 s | 0.18 s | 0 | 9264 |
+| records | in-place updates on an array of structs | 0.17 s | 0.22 s | 0.21 s | 0.14 s | 0.13 s | 0 | 12128 |
+| strings | string building and scanning | 0.21 s | 0.92 s | 0.54 s | 0.52 s | 0.42 s | 0 | 11920 |
+| maps | hash maps with string and integer keys | 0.36 s | — | 0.49 s | — | — | 0 | 24896 |
+| hashmap | generic hash map with struct keys | 0.31 s | — | 0.54 s | — | — | 0 | 24112 |
+| trees | allocating and walking recursive trees | 0.05 s | 0.13 s | 0.12 s | — | — | 0 | 8272 |
+| msort | merge sort of a million integers | 0.41 s | 0.40 s | 0.41 s | — | — | 0 | 10096 |
+| collatz | integer arithmetic (Collatz chains) | 0.46 s | 0.46 s | 0.58 s | — | — | 0 | 5344 |
+| json | parsing and encoding JSON (std/json) | 0.35 s | — | 0.44 s | — | — | 1 | 38952 |
+| http | parsing requests and writing responses (std/http) | 0.16 s | — | 0.63 s | — | — | 0 | 39832 |
+| undo | editing a document while keeping its last 100 versions | 0.53 s | — | 1.24 s | — | — | 150,000 | 11704 |
+| graph | searches that share one graph (breadth-first) | 0.08 s | — | 0.10 s | — | — | 0 | 13232 |
+| versions | a search tree that keeps every version | 0.18 s | — | 0.21 s | — | — | 0 | 12352 |
 | nested | updating one number deep inside nested structs | 0.01 s | — | 0.01 s | — | — | 49 | 12464 |
 
-Run time, median of 7 interleaved runs on a GitHub Actions `ubuntu-latest` runner, at commit `c5bc12b56627`. A dash means there is no reference in that language. "Kei copies" counts the shared arrays and strings that were copied before a write.
+Run time, median of 7 interleaved runs on a GitHub Actions `ubuntu-latest` runner, at commit `938d38a97cd7`. A dash means there is no reference in that language. "Kei copies" counts the shared arrays and strings that were copied before a write.
 
 The time of `kei verify` on each package of the compiler, with the proofs of the last run in the cache (median of 3 runs on the same machine):
 
 | package | nothing changed | one function added |
 |---|---:|---:|
-| compiler/check | 0.22 s | 0.24 s |
-| compiler/cli | 0.84 s | 0.85 s |
-| compiler/decls | 0.05 s | 0.05 s |
-| compiler/derive | 0.09 s | 0.09 s |
-| compiler/doc | 0.08 s | 0.08 s |
-| compiler/fmt | 0.08 s | 0.08 s |
-| compiler/gen | 0.53 s | 0.53 s |
-| compiler/genrt | 0.05 s | 0.05 s |
-| compiler/index | 0.04 s | 0.04 s |
-| compiler/keic | 0.53 s | 0.54 s |
-| compiler/keicheck | 0.22 s | 0.22 s |
-| compiler/keifront | 0.86 s | 0.88 s |
-| compiler/keigen | 0.54 s | 0.54 s |
-| compiler/keilex | 0.05 s | 0.05 s |
-| compiler/keiload | 0.11 s | 0.11 s |
-| compiler/keiparse | 0.08 s | 0.09 s |
-| compiler/lex | 0.04 s | 0.04 s |
-| compiler/load | 0.11 s | 0.11 s |
-| compiler/migrate | 0.04 s | 0.04 s |
-| compiler/mono | 0.16 s | 0.16 s |
-| compiler/parse | 0.08 s | 0.08 s |
-| compiler/specdoc | 0.04 s | 0.04 s |
-| compiler/stdlib | 0.04 s | 0.04 s |
-| compiler/testrun | 0.08 s | 0.08 s |
-| compiler/verify | 0.42 s | 0.42 s |
+| compiler/check | 0.17 s | 0.19 s |
+| compiler/cli | 0.68 s | 0.68 s |
+| compiler/decls | 0.04 s | 0.04 s |
+| compiler/derive | 0.06 s | 0.06 s |
+| compiler/doc | 0.06 s | 0.06 s |
+| compiler/fmt | 0.06 s | 0.06 s |
+| compiler/gen | 0.39 s | 0.39 s |
+| compiler/genrt | 0.04 s | 0.04 s |
+| compiler/index | 0.03 s | 0.03 s |
+| compiler/keic | 0.43 s | 0.41 s |
+| compiler/keicheck | 0.17 s | 0.16 s |
+| compiler/keifront | 0.70 s | 0.68 s |
+| compiler/keigen | 0.42 s | 0.44 s |
+| compiler/keilex | 0.04 s | 0.04 s |
+| compiler/keiload | 0.08 s | 0.08 s |
+| compiler/keiparse | 0.06 s | 0.06 s |
+| compiler/lex | 0.03 s | 0.03 s |
+| compiler/load | 0.08 s | 0.08 s |
+| compiler/migrate | 0.03 s | 0.03 s |
+| compiler/mono | 0.13 s | 0.12 s |
+| compiler/parse | 0.06 s | 0.06 s |
+| compiler/specdoc | 0.03 s | 0.03 s |
+| compiler/stdlib | 0.03 s | 0.03 s |
+| compiler/testrun | 0.06 s | 0.06 s |
+| compiler/verify | 0.32 s | 0.31 s |
 <!-- bench:results:end -->
