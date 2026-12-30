@@ -430,9 +430,10 @@ fn range_of_type(g: Prog, ty: Str, fuel: Int) -> Bounds
 
 // The range of the term t of type ty: from its type, from the assumptions that
 // compare it, and from how it was calculated. `more` is how often a bound may
-// come from the range of another variable (`i < n`).
+// come from the range of another variable (`i < n`): few times, as each may ask
+// about all the others.
 fn bounds_at(g: G, assume: [Int], t: Str, ty: Str, more: Int) -> Bounds
-    requires 0 <= more && more <= 100
+    requires 0 <= more && more <= 2
     decreases more * 2 + 1
 {
     match number_of(t) {
@@ -469,7 +470,7 @@ fn bounds_at(g: G, assume: [Int], t: Str, ty: Str, more: Int) -> Bounds
 
 // The bounds of a value that is at most t, and of one that is at least t.
 fn below(g: G, assume: [Int], t: Str, more: Int) -> Bounds
-    requires 0 <= more && more <= 100
+    requires 0 <= more && more <= 2
     decreases more * 2
 {
     let r = match number_of(t) {
@@ -480,7 +481,7 @@ fn below(g: G, assume: [Int], t: Str, more: Int) -> Bounds
 }
 
 fn above(g: G, assume: [Int], t: Str, more: Int) -> Bounds
-    requires 0 <= more && more <= 100
+    requires 0 <= more && more <= 2
     decreases more * 2
 {
     let r = match number_of(t) {
