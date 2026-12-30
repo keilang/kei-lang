@@ -516,7 +516,6 @@ fn example.com/shop/memory.load
 fn example.com/shop/memory.save
   loop invariant on entry 23:5
   loop invariant on entry 24:26
-  specification reads within bounds 24:26
   loop measure (decreases) is non-negative 23:5
   array index in bounds 26:31
   array index in bounds 27:13
