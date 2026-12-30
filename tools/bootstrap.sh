@@ -65,7 +65,7 @@ compile() {
     shift 2
     if [ -n "$darwin" ]; then unused=-Wl,-dead_strip; else unused=-Wl,--gc-sections; fi
     if ! grep -q '^#if KEI_CHUNK(' "$c"; then
-        cc "$@" "$unused" -o "$o" "$c"
+        cc "$@" "$unused" -o "$o" "$c" -lm
         return
     fi
     pids=
@@ -78,7 +78,9 @@ compile() {
         wait "$pid" || failed=1
     done
     [ -z "$failed" ] || exit 1
-    cc -O2 -s "$unused" -o "$o" "$o.0.o" "$o.1.o" "$o.2.o" "$o.3.o"
+    # `floor` and others are in a file of their own in the C library of
+    # compilers other than zig
+    cc -O2 -s "$unused" -o "$o" "$o.0.o" "$o.1.o" "$o.2.o" "$o.3.o" -lm
 }
 
 work=$(mktemp -d)
