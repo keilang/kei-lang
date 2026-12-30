@@ -2295,6 +2295,12 @@ fn check_c(cond: Str, what: Str, ln: Str) -> Str {
     return "kei_spec_begin(); kei_spec_end((" + cond + "), " + c_str(what) + ", " + ln + ");"
 }
 
+// The same for a step of a proof, such as a loop invariant. When the check
+// says nothing, what the contracts say of the case still counts (ADR 0209).
+fn aside_c(cond: Str, what: Str, ln: Str) -> Str {
+    return "{ int kei_was = kei_spec_open; kei_spec_begin(); kei_spec_aside(kei_was, (" + cond + "), " + c_str(what) + ", " + ln + "); }"
+}
+
 // Checks a condition that the program computes itself.
 fn code_check(inout g: Cg, ind: Int, cond: Str, what: Str, ln: Int) {
     emit(&g, ind, "if (!(" + cond + ")) kei_fail(" + c_str(what) + ", " + to_str(ln) + ");")
@@ -3499,7 +3505,7 @@ fn stmt_while(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
         {
             let c = expr(&g, invs.kids[i], true, f)
             let a1556_3 = nd(g, invs.kids[i]).line
-            check(&g, deeper(ind, 1), c.c, "loop invariant", a1556_3)
+            emit(&g, deeper(ind, 1), aside_c(c.c, "loop invariant", to_str(a1556_3)))
             i = i + 1
         }
     }

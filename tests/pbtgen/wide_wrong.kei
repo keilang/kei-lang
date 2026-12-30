@@ -20,3 +20,48 @@ fn last(x: Int) -> Int
 {
     return x
 }
+
+// An invariant that says nothing hides neither a wrong contract
+fn grown(x: Int) -> Int
+    requires 0 <= x && x < 100
+    ensures result == x
+{
+    var i = 0
+    while i <= x
+        invariant 0 <= i && i <= x + 1
+        invariant forall v in 5000..9223372036854775807: v != i
+        decreases x + 1 - i
+    {
+        i = i + 1
+    }
+    return i
+}
+
+// nor another invariant that is wrong
+fn step(x: Int) -> Int
+    requires 0 <= x && x < 100
+{
+    var i = 0
+    while i < x
+        invariant forall v in 5000..9223372036854775807: v != i
+        invariant i < 1
+        decreases x - i
+    {
+        i = i + 1
+    }
+    return i
+}
+
+// and it is wrong itself where a number settles it
+fn low(x: Int) -> Int
+    requires 0 <= x && x < 100
+{
+    var i = 0
+    while i < x
+        invariant forall v in 1..9223372036854775807: v != i
+        decreases x - i
+    {
+        i = i + 1
+    }
+    return i
+}

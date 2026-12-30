@@ -37,3 +37,21 @@ fn whole(x: Int) -> Int
 {
     return x
 }
+
+// An invariant is a step of the proof. When no number settles it, the
+// contract still says whether the result is right (ADR 0209).
+fn kept(xs: [Int]) -> [Int]
+    ensures len(result) == len(xs)
+{
+    var out = xs
+    var i = 0
+    while i < len(xs)
+        invariant 0 <= i && i <= len(xs) && len(out) == len(xs)
+        invariant forall v in -9223372036854775807..9223372036854775807: count(out, v, len(out)) == count(xs, v, len(xs))
+        decreases len(xs) - i
+    {
+        out = xs
+        i = i + 1
+    }
+    return out
+}
