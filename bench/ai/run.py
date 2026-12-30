@@ -136,9 +136,10 @@ def check(out_dir, n, source):
     if clean:
         test, text, more = kei_json(["test", "--strict", "--json", "answer.kei"], d)
         seconds += more
-        # a function whose tests never end has not been tested, though none failed
-        ended = all(r.get("status") != "timeout" for r in (test or {}).get("results", []))
-        clean = bool(test and test.get("ok")) and ended
+        # a function whose tests never end, or can judge no input, has not been
+        # tested, though none failed
+        idle = [r for r in (test or {}).get("results", []) if r.get("status") == "timeout" or r.get("status") == "gave_up" and not r.get("tests") and r.get("unchecked")]
+        clean = bool(test and test.get("ok")) and not idle
         parts.append("kei test --strict --json answer.kei\n" + text)
     with open(os.path.join(d, "output.txt"), "w") as f:
         f.write("\n".join(parts))

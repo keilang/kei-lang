@@ -105,7 +105,7 @@ pub fn test_cmd(io: Io, args: [Str]) -> Int {
         } else if st != "pass" {
             short = short + 1
         }
-        res = push(res, v)
+        res = push(res, if as_json { with_why(v) } else { v })
         i2 = i2 + 1
     }
     let failed_any = !ok
@@ -1824,6 +1824,48 @@ fn many(n: Int, what: Str) -> Str {
     return to_str(n) + " " + what + "s"
 }
 
+// Why a function ran fewer cases than asked, and what to do about it.
+struct Why {
+    reason: Str,
+    hint: Str,
+}
+
+fn why_short(v: json.Json) -> Why {
+    if member_text(v, "status") == "timeout" {
+        var what = "ran longer than " + field_shown(v, "seconds") + " s"
+        var end = "finishes quickly"
+        if has_key(v, "stack") {
+            what = "recursed until the stack ran out"
+            end = "stays shallow"
+        } else if has_key(v, "memory") {
+            what = "ran out of memory"
+            end = "stays small"
+        }
+        return Why { reason: "the next input " + what, hint: "bound the inputs with `requires` (e.g. a fuel or size limit) so every case " + end }
+    }
+    var hint = "add a property with simpler inputs, or loosen the precondition"
+    if counted(v, "tests") == 0 && counted(v, "unchecked") > 0 {
+        hint = "a proof does not depend on this. To test it, write a contract or a property that stays within 64 bits and whose `forall` goes through the indexes or the elements of the input"
+    } else if has_key(v, "seconds") {
+        hint = "add a property with smaller inputs, as these take long"
+    }
+    return Why { reason: left_out(v), hint: hint }
+}
+
+// A result for `--json`: one with fewer cases than asked says why, as the
+// text does.
+fn with_why(v: json.Json) -> json.Json {
+    let st = member_text(v, "status")
+    if st != "weak" && st != "gave_up" && st != "timeout" {
+        return v
+    }
+    let w = why_short(v)
+    return match v {
+        json.Obj(ms) => json.Obj(put(put(ms, "reason", text(w.reason)), "hint", text(w.hint))),
+        _ => v
+    }
+}
+
 // One result as the Rust command shows it on standard error. The command
 // `again` runs the tests again.
 fn result_line(v: json.Json, infos: [verify.FnInfo], again: Str) -> Str {
@@ -1844,31 +1886,14 @@ fn result_line(v: json.Json, infos: [verify.FnInfo], again: Str) -> Str {
     if st == "weak" {
         return "  weak    " + kind + " `" + name + "` (only " + cases + "; " + left_out(v) + ")"
     }
-    if st == "timeout" {
-        var what = "ran longer than " + field_shown(v, "seconds") + " s"
-        var end = "finishes quickly"
-        if has_key(v, "stack") {
-            what = "recursed until the stack ran out"
-            end = "stays shallow"
-        } else if has_key(v, "memory") {
-            what = "ran out of memory"
-            end = "stays small"
-        }
+    if st == "timeout" || st == "gave_up" {
+        let w = why_short(v)
         var input = ""
-        if has_key(v, "input") {
+        if st == "timeout" && has_key(v, "input") {
             input = "\n    input: " + cut_to(field_shown(v, "input"), 200)
         }
-        return "  warning " + kind + " `" + name + "`: testing stopped after " + cases + ": the next input " + what
-            + " (reproduce: " + again + ")" + input + "\n    hint: bound the inputs with `requires` (e.g. a fuel or size limit) so every case " + end
-    }
-    if st == "gave_up" {
-        var hint = "add a property with simpler inputs, or loosen the precondition"
-        if counted(v, "tests") == 0 && counted(v, "unchecked") > 0 {
-            hint = "a proof does not depend on this. To test it, write a contract or a property that stays within 64 bits and whose `forall` goes through the indexes or the elements of the input"
-        } else if has_key(v, "seconds") {
-            hint = "add a property with smaller inputs, as these take long"
-        }
-        return "  warning " + kind + " `" + name + "`: not tested (only " + cases + "; " + left_out(v) + ")\n    hint: " + hint
+        return "  warning " + kind + " `" + name + "`: " + (if st == "timeout" { "testing stopped after " + cases + ": " + w.reason + " (reproduce: " + again + ")" } else { "not tested (only " + cases + "; " + w.reason + ")" })
+            + input + "\n    hint: " + w.hint
     }
     var file = ""
     var i = 0

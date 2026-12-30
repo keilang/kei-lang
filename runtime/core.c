@@ -139,6 +139,12 @@ static inline void kei_spec_end(bool holds, const char *what, int line) {
     if (kei_spec_ovf) kei_spec_open = 1;
     else if (!holds) kei_fail(what, line);
 }
+/* The same for a step of a proof, such as a loop invariant: when it says
+   nothing, kei_spec_open stays `was`, what the checks before it left (ADR 0209). */
+static inline void kei_spec_aside(int was, bool holds, const char *what, int line) {
+    kei_spec_end(holds, what, line);
+    kei_spec_open = was;
+}
 static inline int64_t kei_ck_add(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_add_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
 static inline int64_t kei_ck_sub(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_sub_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
 static inline int64_t kei_ck_mul(int64_t a, int64_t b, int line) { int64_t r; if (__builtin_mul_overflow(a, b, &r)) kei_fail("integer overflow", line); return r; }
