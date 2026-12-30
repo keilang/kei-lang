@@ -1,0 +1,13 @@
+// tests/s30: text of somebody else in a page.
+import "std/encoding"
+
+fn item(name: Str) -> Str
+    ensures forall i in 0..len(result): result[i] != '<'
+{
+    return encoding.html_escape(name)
+}
+
+fn main(io: Io) {
+    println(io, item("<b a=\"x\" c='y'>&amp;</b>\n日本"))
+    println(io, item("") + "|" + item("plain") + "|" + item("''"))
+}

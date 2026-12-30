@@ -138,6 +138,46 @@ fn handle(io: Io, req: http.Request) -> http.Response {
 
 SIGTERM / SIGINT を受けると listen をやめ、処理中のリクエストを終えてから `running` が false になります（グレースフルシャットダウン）。
 
+#### 大きな本文を少しずつ
+
+`serve` の代わりに `listen` と `accept` を使い、接続ごとにタスクを 1 つ動かす形では、本文を全部メモリに持たずに扱えます（[ADR 0207](adr/0207-server-bodies-in-pieces.md)）。
+
+| 関数 | 内容 |
+|---|---|
+| `receive_head(io, &c) -> Option<Request>` | リクエストのヘッダ部を受け取ります。`body` は空です |
+| `receive_part(io, &c) -> Result<Str, Status>` | 本文の次の部分（64 KiB まで）を返します。`""` は終わりです。`Err` は応答に使うステータスで、400（形が違う・途中で切れた）、408（`read_timeout_ms` の間、何も届かない）、413（`limits.max_body` を超えた）のどれかです |
+| `send_head(io, &c, status, headers, length) -> Bool` | 応答を始めます。`length` は、本文の長さが分かっていれば `Some(n)`、分からなければ `None` です |
+| `send_part(io, &c, data) -> Bool` | 本文の次の部分を送り、相手が受け取るまで待ちます。相手がいなくなったら `false` です |
+| `send_end(io, &c)` | 応答を終えます。`None` で始めたときに必要です。予告した長さに足りなければ、接続を閉じます |
+
+```kei fragment
+// ファイルを、大きさに関係なく少ないメモリで送る
+fn send_file(io: Io, inout c: http.Conn, f: fs.File, size: Int)
+    requires 0 <= size
+{
+    var at = 0
+    if http.send_head(io, &c, 200, [], Some(size)) {
+        while at < size
+            invariant 0 <= at
+            decreases size - at
+        {
+            match fs.read_open(io, f, at, 65536) {
+                Ok(p) => {
+                    let part = if len(p) > size - at { substr(p, 0, size - at) } else { p }
+                    if part == "" { break }
+                    if !http.send_part(io, &c, part) { break }
+                    at = at + len(part)
+                }
+                Err(_) => { break }
+            }
+        }
+    }
+    http.send_end(io, &c)
+}
+```
+
+本文を読み終える前に `send` で答えることもできます。その場合、答えたあとに接続を閉じます。
+
 ### クライアント
 
 `get(io, url)` と `fetch(io, method, url, headers, body, opts)` で、新しい接続を使って 1 つのリクエストを送信し、レスポンス全体を読み込みます（`Connection: close`）。いずれも `Result<ClientResponse, Str>` を返し、失敗時は理由の文字列を持つ `Err` になります。

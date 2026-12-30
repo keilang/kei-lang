@@ -82,7 +82,12 @@ of out-of-bounds accesses and overflow, and every loop terminates.
 - [`accept`](#accept)
 - [`close`](#close)
 - [`receive`](#receive)
+- [`receive_head`](#receive_head)
+- [`receive_part`](#receive_part)
 - [`send`](#send)
+- [`send_head`](#send_head)
+- [`send_part`](#send_part)
+- [`send_end`](#send_end)
 - [`bad_segment_at`](#bad_segment_at)
 - [`is_path_poison`](#is_path_poison)
 - [`path_byte_ok`](#path_byte_ok)
@@ -843,13 +848,37 @@ stays open (and counts against `max_conns`).
 ### `receive`
 
 ```kei
-pub fn receive(io: Serve, inout c: Conn) -> Option<Request>
+pub fn receive(io: Serve, inout c: Conn) -> Option<Request> {
+    return next_request(io, &c, true)
+}
 ```
 
 Waits for the next request on the connection and returns it, or None
 once the connection is finished (it is then closed). Answer each request
 with `send` before asking for the next; a request left unanswered gets
 500 and the connection is closed.
+
+### `receive_head`
+
+```kei
+pub fn receive_head(io: Serve, inout c: Conn) -> Option<Request>
+```
+
+Like `receive`, but returns when the head of the request has come. The `body`
+is empty: `receive_part` reads it. Its length may be up to `limits.max_body`,
+which can be more than the memory.
+
+### `receive_part`
+
+```kei
+pub fn receive_part(io: Serve, inout c: Conn) -> Result<Str, Status>
+```
+
+The next piece of the body of the request that `receive_head` returned last,
+of at most 64 KiB; "" when the body is complete. `Err(status)` says why there
+will be no whole body, with the status for the answer: 400 if it is malformed
+or the client has gone, 408 if nothing came for the read timeout, 413 if it is
+longer than `limits.max_body`.
 
 ### `send`
 
@@ -861,6 +890,47 @@ Sends the response to the request `receive` returned last, waiting until
 it is written (within the write timeout). The connection is kept alive if
 the client allows it and the server is not stopping. Does nothing if no
 request is waiting for a response.
+
+It can also answer a request of `receive_head` before all of its body has
+been read; the connection is then closed.
+
+### `send_head`
+
+```kei
+pub fn send_head(io: Serve, inout c: Conn, status: Status, headers: [Header], length: Option<Int>) -> Bool
+    requires match length { Some(n) => 0 <= n, None => true }
+```
+
+Begins the answer to the request that was received last, without its body:
+`send_part` sends that in pieces. With `Some(n)` the body has n bytes, and the
+answer is complete once they are sent; with `None` nobody knows yet how many
+it has, and `send_end` completes it. False if the client has gone or no
+request waits for an answer.
+
+    let f = fs.open(io, path)?
+    if http.send_head(io, &conn, 200, [], Some(size)) { .. http.send_part(io, &conn, piece) .. }
+
+### `send_part`
+
+```kei
+pub fn send_part(io: Serve, inout c: Conn, data: Str) -> Bool
+```
+
+Sends the next piece of the body that `send_head` announced, and waits until
+the client has taken it (each piece within the write timeout). Nothing is sent
+where the answer has no body, as for `HEAD`. False if the client has gone; so
+it has after more bytes than were announced, because the connection is then
+closed.
+
+### `send_end`
+
+```kei
+pub fn send_end(io: Serve, inout c: Conn)
+```
+
+Completes the answer that `send_head` began. If fewer bytes were sent than
+announced, the connection is closed, so that the client can tell. After an
+answer of known length that is complete it does nothing.
 
 ### `bad_segment_at`
 

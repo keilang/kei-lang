@@ -1185,6 +1185,129 @@ pub fn chunked_body(buf: Str, from: Int, lim: Limits) -> Body
 
 // ---- responses
 
+// What the next bytes of a response are.
+enum Part {
+    // nothing: the body is complete
+    Over,
+    // that many bytes of the body, and nothing after them
+    Bytes(Int),
+    // everything until the connection closes
+    UntilClosed,
+    // the line in front of a chunk
+    ChunkLine,
+    // that many bytes of a chunk, and the line break after it
+    ChunkBytes(Int),
+    ChunkBreak,
+    // what follows the last chunk
+    Trailer,
+}
+
+fn part_ok(p: Part) -> Bool {
+    return match p { Bytes(n) => 0 < n, ChunkBytes(n) => 0 < n, _ => true }
+}
+
+// What the bytes that have come say about a body that comes in pieces.
+enum Decoded {
+    // its next bytes, at least one
+    Piece(Str),
+    // more bytes are needed
+    Hungry,
+    // it is complete
+    Finished,
+    Unreadable,
+}
+
+// How often `decode` can still go round when n bytes are held: between two
+// pieces come the break after a chunk, the line in front of the next one and,
+// after the last, the trailer, and each of them has a longest length.
+spec fn rounds(p: Part, n: Int, max_head: Int) -> Int {
+    return (match p { ChunkBreak => 2, ChunkLine => 1, _ => 0 }) * (max_head + 2051)
+        + (if n < max_head + 2050 { max_head + 2050 - n } else { 0 })
+}
+
+// Takes the next piece of a body from the front of what is held.
+fn decode(inout part: Part, inout held: Str, max_head: Int) -> Decoded
+    requires part_ok(part) && 0 <= max_head
+    ensures part_ok(part) && len(held) <= len(old(held))
+    ensures match result {
+        Piece(d) => 0 < len(d) && len(d) + len(held) <= len(old(held)),
+        Hungry => len(held) < max_head + 2050 && rounds(part, len(held), max_head) <= rounds(old(part), len(old(held)), max_head),
+        _ => true,
+    }
+{
+    while true
+        invariant part_ok(part) && len(held) <= len(old(held))
+        invariant rounds(part, len(held), max_head) <= rounds(old(part), len(old(held)), max_head)
+        decreases rounds(part, len(held), max_head)
+    {
+        if part is Over {
+            return Finished
+        }
+        if held == "" {
+            return Hungry
+        }
+        match part {
+            Over => { return Finished }
+            Bytes(n) => {
+                let d = take(&held, n)
+                part = if len(d) < n { Bytes(n - len(d)) } else { Over }
+                return Piece(d)
+            }
+            ChunkBytes(n) => {
+                let d = take(&held, n)
+                part = if len(d) < n { ChunkBytes(n - len(d)) } else { ChunkBreak }
+                return Piece(d)
+            }
+            UntilClosed => { return Piece(take(&held, len(held))) }
+            ChunkBreak => {
+                if len(held) < 2 {
+                    return Hungry
+                }
+                if held[0] != 13 || held[1] != 10 {
+                    return Unreadable
+                }
+                let _ = take(&held, 2)
+                part = ChunkLine
+            }
+            ChunkLine => {
+                match if small(held) { chunk_head(held, 0) } else { ChunkRejected } {
+                    ChunkOf(n, d) => {
+                        let _ = take(&held, d)
+                        part = if n > 0 { ChunkBytes(n) } else { Trailer }
+                    }
+                    ChunkRejected => { return Unreadable }
+                    // a length has no reason to be longer than this
+                    ChunkIncomplete => { return if len(held) > 2048 { Unreadable } else { Hungry } }
+                }
+            }
+            Trailer => {
+                let t = if small(held) { trailers(held, 0, max_head) } else { -2 }
+                if t == -1 {
+                    return Hungry
+                }
+                if t == -2 {
+                    return Unreadable
+                }
+                let _ = take(&held, t)
+                part = Over
+                return Finished
+            }
+        }
+    }
+}
+
+// Takes up to n of the bytes that are held.
+fn take(inout held: Str, n: Int) -> Str
+    requires 0 < n && 0 < len(held)
+    ensures 0 < len(result) && len(result) <= n && len(result) + len(held) == len(old(held))
+    ensures n <= len(old(held)) ==> len(result) == n
+{
+    let k = if len(held) < n { len(held) } else { n }
+    let d = substr(held, 0, k)
+    held = substr(held, k, len(held))
+    return d
+}
+
 pub type Status = Int where 100 <= self && self <= 599
 
 pub struct Response {
@@ -1307,10 +1430,27 @@ pub fn serialize(r: Response, head_only: Bool, keep_alive: Bool) -> Str {
 // `serialize` with a line of the server's own after the headers: `date` is a
 // result of `date_line`, or empty.
 fn wire(r: Response, head_only: Bool, keep_alive: Bool, date: Str) -> Str {
-    let hs = r.headers
+    var o = front(r.status, r.headers, date)
+    if bodiless(r.status) {
+        return o + (if keep_alive { "\r\n" } else { "connection: close\r\n\r\n" })
+    }
+    if keep_alive {
+        o = o + "content-length: " + to_str(len(r.body)) + "\r\n\r\n"
+    } else {
+        o = o + "content-length: " + to_str(len(r.body)) + "\r\nconnection: close\r\n\r\n"
+    }
+    if !head_only {
+        o = o + r.body
+    }
+    return o
+}
+
+// The status line and the headers of an answer, without those that say how
+// long the body is and whether the connection stays open.
+fn front(status: Status, hs: [Header], date: Str) -> Str {
     var o = ""
     var k = 0
-    if r.status == 200 {
+    if status == 200 {
         if len(hs) == 1 && hs[0].name == "content-type" {
             if hs[0].value == "application/json" {
                 o = o + "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n"
@@ -1327,10 +1467,10 @@ fn wire(r: Response, head_only: Bool, keep_alive: Bool, date: Str) -> Str {
         } else {
             o = o + "HTTP/1.1 200 OK\r\n"
         }
-    } else if r.status == 404 {
+    } else if status == 404 {
         o = o + "HTTP/1.1 404 Not Found\r\n"
     } else {
-        o = o + "HTTP/1.1 " + to_str(r.status) + " " + reason(r.status) + "\r\n"
+        o = o + "HTTP/1.1 " + to_str(status) + " " + reason(status) + "\r\n"
     }
     while k < len(hs)
         invariant 0 <= k && k <= len(hs)
@@ -1345,23 +1485,7 @@ fn wire(r: Response, head_only: Bool, keep_alive: Bool, date: Str) -> Str {
         }
         k = k + 1
     }
-    o = o + date
-    let has_body = !bodiless(r.status)
-    if has_body {
-        if keep_alive {
-            o = o + "content-length: " + to_str(len(r.body)) + "\r\n\r\n"
-        } else {
-            o = o + "content-length: " + to_str(len(r.body)) + "\r\nconnection: close\r\n\r\n"
-        }
-        if !head_only {
-            o = o + r.body
-        }
-    } else if !keep_alive {
-        o = o + "connection: close\r\n\r\n"
-    } else {
-        o = o + "\r\n"
-    }
-    return o
+    return o + date
 }
 
 // ---- dates (RFC 9110 section 5.6.7: IMF-fixdate)
@@ -1536,6 +1660,8 @@ struct Slot {
     deadline: Int,
     head_only: Bool,
     keep: Bool,
+    // the request was refused before all of it may have come
+    cut: Bool,
     // the TLS session of an HTTPS connection; `inbuf` then holds decrypted
     // bytes and `out` encrypted ones
     sess: Option<tls.Session>,
@@ -1574,7 +1700,7 @@ fn blank_request() -> Request {
 
 fn blank_slot() -> Slot {
     return Slot { st: 0, conn: net.no_conn(), id: -1, inbuf: "", scanned: 0, req: blank_request(), hlen: 0, used: 0, want: 0, out: "",
-        sent: 0, deadline: 0, head_only: false, keep: false, sess: None }
+        sent: 0, deadline: 0, head_only: false, keep: false, cut: false, sess: None }
 }
 
 // A slot for a newly accepted connection, or None if its TLS session cannot
@@ -1725,6 +1851,7 @@ fn fail(inout s: Slot, status: Status, cfg: Config, now: Int, date: Str)
 {
     queue_out(&s, wire(text(status, reason(status) + "\n"), false, false, date))
     s.st = 6
+    s.cut = true
     s.deadline = after(now, cfg.write_timeout_ms)
 }
 
@@ -2417,6 +2544,18 @@ fn send_response(io: Serve, inout s: Slot, resp: Response, draining: Bool, cfg: 
 //         }
 //     }
 //
+// A body that is too large to be held in memory comes and goes in pieces:
+// `receive_head` returns a request before its body has come, `receive_part`
+// the next piece of that body, and `send_head`, `send_part` and `send_end`
+// answer without having the whole answer at hand. A piece is only asked for,
+// or taken, when the one before it is done with, so neither a fast client nor
+// a slow one makes the server hold more than one piece.
+//
+//     match http.receive_part(io, &conn) {
+//         Ok(p) => { if p == "" { .. the body is complete .. } else { .. } }
+//         Err(status) => { http.send(io, &conn, http.text(status, "")) }
+//     }
+//
 // `receive` returns None once the connection is finished (closed by the
 // client, an error answered, a deadline passed, or the server stopping),
 // and has then closed it; a task that stops earlier calls `http.close`.
@@ -2432,6 +2571,24 @@ pub opaque struct Conn {
     // the Date header and the second it was made for
     date_t: Int,
     date: Str,
+    // what is still to come of the body that `receive_part` reads, and how much
+    // of it there was
+    up: Part,
+    got: Int,
+    // what is still to go of the body that `send_part` writes
+    down: Down,
+} where part_ok(self.up) && 0 <= self.got
+
+// How an answer in pieces ends.
+enum Down {
+    // after so many more bytes
+    Counted(Int),
+    // with a chunk of length 0
+    Chunked,
+    // with the connection
+    ToClose,
+    // at once: the client expects no body
+    Unsent,
 }
 
 // Listens and starts the worker processes, like `serve`, for a server that
@@ -2488,7 +2645,7 @@ pub fn accept(io: Serve, inout srv: Server) -> Option<Conn> {
             tick(io, &srv)
             match open_slot(io, c, net.conn_id(c), srv.cfg, srv.now) {
                 Some(s) => {
-                    return Some(Conn { s: s, cfg: srv.cfg, date_t: srv.date_t, date: srv.date })
+                    return Some(Conn { s: s, cfg: srv.cfg, date_t: srv.date_t, date: srv.date, up: Over, got: 0, down: Unsent })
                 }
                 None => {
                     net.close(io, c)
@@ -2554,10 +2711,28 @@ pub fn close(io: Net, inout c: Conn) {
 
 fn conn_close(io: Net, inout c: Conn) {
     if c.s.st != 0 {
+        if c.s.st == 6 && c.s.sent >= len(c.s.out) && (c.s.cut || !(c.up is Over)) {
+            linger(io, c)
+        }
         var s = c.s
         c.s = blank_slot()
         drop_conn(io, &s)
         c.s = s
+    }
+}
+
+// An answer that comes while the client still sends its request is lost if the
+// connection is closed with bytes of it unread: the system then tells the client
+// that the connection has failed. So the server reads on, but not for long.
+fn linger(io: Net, c: Conn) {
+    for _ in 0..256 {
+        if net.stopping(io) {
+            return
+        }
+        match net.recv_wait(io, c.s.conn, 65536, 300) {
+            net.Data(_) => {}
+            _ => { return }
+        }
     }
 }
 
@@ -2581,7 +2756,7 @@ fn conn_step(io: Net, inout c: Conn, now: Int) -> Bool
         } else if r == 1 {
             alive = flush(io, &s, cfg, now, c.date)
         }
-    } else if s.st == 1 || s.st == 2 {
+    } else if s.st == 1 || s.st == 2 || s.st == 7 {
         // sleeps in the read itself: one system call per arrival
         let got = net.recv_wait(io, s.conn, 65536, wait_ms(s.deadline, now))
         alive = on_recv(&s, got, cfg, now, c.date)
@@ -2600,10 +2775,56 @@ fn conn_step(io: Net, inout c: Conn, now: Int) -> Bool
 // with `send` before asking for the next; a request left unanswered gets
 // 500 and the connection is closed.
 pub fn receive(io: Serve, inout c: Conn) -> Option<Request> {
+    return next_request(io, &c, true)
+}
+
+// Like `receive`, but returns when the head of the request has come. The `body`
+// is empty: `receive_part` reads it. Its length may be up to `limits.max_body`,
+// which can be more than the memory.
+pub fn receive_head(io: Serve, inout c: Conn) -> Option<Request> {
+    let r = next_request(io, &c, false)
+    if !conn_ok(c) {
+        return None
+    }
+    match r {
+        Some(q) => {
+            var req = q
+            req.body = ""
+            var s = c.s
+            c.s = blank_slot()
+            // what has come of the body stays, for `receive_part`
+            s.inbuf = substr(s.inbuf, s.hlen, len(s.inbuf))
+            s.hlen = 0
+            s.used = 0
+            s.scanned = 0
+            s.req = req
+            s.st = 7
+            c.s = s
+            c.got = 0
+            c.up = if req.chunked { ChunkLine } else if req.content_length > 0 { Bytes(req.content_length) } else { Over }
+            touch(io, &c, c.cfg.read_timeout_ms)
+            return Some(req)
+        }
+        None => { return None }
+    }
+}
+
+// Gives the client that much more time.
+fn touch(io: Clock, inout c: Conn, ms: Int)
+    requires conn_ok(c) && 0 <= ms && ms <= 86400000
+    ensures conn_ok(c) && c.s.st == old(c).s.st && c.up == old(c).up && c.got == old(c).got && c.down == old(c).down
+{
+    let k = tick_of(io, c.date_t, c.date)
+    c.date_t = k.t
+    c.date = k.date
+    c.s.deadline = after(k.now, ms)
+}
+
+fn next_request(io: Serve, inout c: Conn, whole: Bool) -> Option<Request> {
     while true
         decreases *
     {
-        if !conn_ok(c) || c.s.st == 0 {
+        if !conn_ok(c) || c.s.st == 0 || c.s.st == 8 {
             conn_close(io, &c)
             return None
         }
@@ -2611,11 +2832,11 @@ pub fn receive(io: Serve, inout c: Conn) -> Option<Request> {
         c.date_t = k.t
         c.date = k.date
         let now = k.now
-        if c.s.st == 3 {
+        if c.s.st == 3 || !whole && c.s.st == 2 && c.s.sent >= len(c.s.out) {
             c.s.st = 4
             return Some(c.s.req)
         }
-        if c.s.st == 4 {
+        if c.s.st == 4 || c.s.st == 7 {
             var s = c.s
             c.s = blank_slot()
             fail(&s, 500, c.cfg, now, c.date)
@@ -2634,38 +2855,233 @@ pub fn receive(io: Serve, inout c: Conn) -> Option<Request> {
     return None
 }
 
+// The next piece of the body of the request that `receive_head` returned last,
+// of at most 64 KiB; "" when the body is complete. `Err(status)` says why there
+// will be no whole body, with the status for the answer: 400 if it is malformed
+// or the client has gone, 408 if nothing came for the read timeout, 413 if it is
+// longer than `limits.max_body`.
+pub fn receive_part(io: Serve, inout c: Conn) -> Result<Str, Status> {
+    while true
+        decreases *
+    {
+        if !conn_ok(c) || c.s.st != 7 {
+            return if c.up is Over { Ok("") } else { Err(400) }
+        }
+        var held = c.s.inbuf
+        c.s.inbuf = ""
+        let step = decode(&c.up, &held, c.cfg.limits.max_head)
+        c.s.inbuf = held
+        match step {
+            Piece(d) => {
+                if c.got > c.cfg.limits.max_body - len(d) {
+                    return Err(413)
+                }
+                c.got = c.got + len(d)
+                if conn_ok(c) {
+                    touch(io, &c, c.cfg.read_timeout_ms)
+                }
+                return Ok(d)
+            }
+            Finished => { return Ok("") }
+            Unreadable => { return Err(400) }
+            Hungry => {}
+        }
+        if !conn_ok(c) {
+            return Err(400)
+        }
+        let now = tick_of(io, c.date_t, c.date).now
+        if now >= c.s.deadline {
+            return Err(408)
+        }
+        let alive = conn_step(io, &c, now)
+        if !alive || c.s.st != 7 {
+            conn_close(io, &c)
+            return Err(400)
+        }
+    }
+}
+
 // Sends the response to the request `receive` returned last, waiting until
 // it is written (within the write timeout). The connection is kept alive if
 // the client allows it and the server is not stopping. Does nothing if no
 // request is waiting for a response.
+//
+// It can also answer a request of `receive_head` before all of its body has
+// been read; the connection is then closed.
 pub fn send(io: Serve, inout c: Conn, resp: Response) {
-    if !conn_ok(c) || c.s.st != 4 {
+    if !conn_ok(c) || c.s.st != 4 && c.s.st != 7 {
         return
     }
     let k = tick_of(io, c.date_t, c.date)
     c.date_t = k.t
     c.date = k.date
-    let now = k.now
     var s = c.s
     c.s = blank_slot()
-    let alive = send_response(io, &s, resp, net.stopping(io), c.cfg, now, c.date)
+    let alive = send_response(io, &s, resp, net.stopping(io) || !(c.up is Over), c.cfg, k.now, c.date)
     c.s = s
     if !alive {
         conn_close(io, &c)
         return
     }
+    let _ = drained(io, &c)
+}
+
+// Waits until everything that is queued is written; false if the connection is
+// finished.
+fn drained(io: Serve, inout c: Conn) -> Bool {
     while conn_ok(c) && c.s.sent < len(c.s.out)
         decreases *
     {
-        let k2 = tick_of(io, c.date_t, c.date)
-        c.date_t = k2.t
-        c.date = k2.date
-        let more = conn_step(io, &c, k2.now)
+        let k = tick_of(io, c.date_t, c.date)
+        c.date_t = k.t
+        c.date = k.date
+        let more = conn_step(io, &c, k.now)
         if !more {
+            conn_close(io, &c)
+            return false
+        }
+    }
+    return conn_ok(c) && c.s.st != 0
+}
+
+// Begins the answer to the request that was received last, without its body:
+// `send_part` sends that in pieces. With `Some(n)` the body has n bytes, and the
+// answer is complete once they are sent; with `None` nobody knows yet how many
+// it has, and `send_end` completes it. False if the client has gone or no
+// request waits for an answer.
+//
+//     let f = fs.open(io, path)?
+//     if http.send_head(io, &conn, 200, [], Some(size)) { .. http.send_part(io, &conn, piece) .. }
+pub fn send_head(io: Serve, inout c: Conn, status: Status, headers: [Header], length: Option<Int>) -> Bool
+    requires match length { Some(n) => 0 <= n, None => true }
+{
+    if !conn_ok(c) || c.s.st != 4 && c.s.st != 7 {
+        return false
+    }
+    touch(io, &c, c.cfg.write_timeout_ms)
+    var s = c.s
+    c.s = blank_slot()
+    var o = front(status, headers, c.date)
+    s.keep = s.keep && !net.stopping(io) && c.up is Over
+    c.down = Unsent
+    if !bodiless(status) {
+        match length {
+            Some(n) => {
+                o = o + "content-length: " + to_str(n) + "\r\n"
+                c.down = if n > 0 { Counted(n) } else { Unsent }
+            }
+            None => {
+                if s.req.minor > 0 {
+                    o = o + "transfer-encoding: chunked\r\n"
+                    c.down = Chunked
+                } else {
+                    s.keep = false
+                    c.down = ToClose
+                }
+            }
+        }
+        if s.head_only {
+            c.down = Unsent
+        }
+    }
+    s.st = 8
+    queue_out(&s, o + (if s.keep { "\r\n" } else { "connection: close\r\n\r\n" }))
+    c.s = s
+    if length is Some && c.down is Unsent {
+        return sent_all(io, &c)
+    }
+    return true
+}
+
+// Sends the next piece of the body that `send_head` announced, and waits until
+// the client has taken it (each piece within the write timeout). Nothing is sent
+// where the answer has no body, as for `HEAD`. False if the client has gone; so
+// it has after more bytes than were announced, because the connection is then
+// closed.
+pub fn send_part(io: Serve, inout c: Conn, data: Str) -> Bool {
+    if !conn_ok(c) || c.s.st == 0 {
+        return false
+    }
+    if data == "" || c.down is Unsent {
+        return true
+    }
+    if c.s.st != 8 {
+        return false
+    }
+    touch(io, &c, c.cfg.write_timeout_ms)
+    var s = c.s
+    c.s = blank_slot()
+    var last = false
+    match c.down {
+        Counted(n) => {
+            if len(data) > n {
+                c.s = s
+                conn_close(io, &c)
+                return false
+            }
+            queue_out(&s, data)
+            last = len(data) == n
+            c.down = if last { Unsent } else { Counted(n - len(data)) }
+        }
+        Chunked => { queue_out(&s, hex_text(len(data)) + "\r\n" + data + "\r\n") }
+        _ => { queue_out(&s, data) }
+    }
+    c.s = s
+    return if last { sent_all(io, &c) } else { drained(io, &c) }
+}
+
+// Completes the answer that `send_head` began. If fewer bytes were sent than
+// announced, the connection is closed, so that the client can tell. After an
+// answer of known length that is complete it does nothing.
+pub fn send_end(io: Serve, inout c: Conn) {
+    if !conn_ok(c) || c.s.st != 8 {
+        return
+    }
+    match c.down {
+        Counted(_) => {
             conn_close(io, &c)
             return
         }
+        Chunked => {
+            var s = c.s
+            c.s = blank_slot()
+            queue_out(&s, "0\r\n\r\n")
+            c.s = s
+        }
+        _ => {}
     }
+    let _ = sent_all(io, &c)
+}
+
+// n in base 16.
+fn hex_text(n: Int) -> Str
+    requires 0 <= n
+    decreases n
+{
+    let d = n % 16
+    let last = from_byte(if d < 10 { '0' + d } else { 'a' + d - 10 })
+    return if n < 16 { last } else { hex_text(n / 16) + last }
+}
+
+// Waits until the answer is written, and makes the connection ready for what
+// follows it.
+fn sent_all(io: Serve, inout c: Conn) -> Bool {
+    if !conn_ok(c) || c.s.st != 8 {
+        return false
+    }
+    touch(io, &c, c.cfg.write_timeout_ms)
+    c.down = Unsent
+    c.s.st = if c.s.keep { 5 } else { 6 }
+    let now = tick_of(io, c.date_t, c.date).now
+    if c.s.sent >= len(c.s.out) {
+        let alive = conn_step(io, &c, now)
+        if !alive {
+            conn_close(io, &c)
+        }
+        return true
+    }
+    let _ = drained(io, &c)
+    return true
 }
 
 // ---- paths, queries, routes and static files
@@ -3512,23 +3928,6 @@ fn failed<T>(reason: Reason, message: Str) -> Result<T, Failure> {
 // The connection that a response comes on.
 enum Wire { Plain(net.Conn), Sealed(tls.Conn), Hung }
 
-// What the next bytes of a response are.
-enum Part {
-    // nothing: the body is complete
-    Over,
-    // that many bytes of the body, and nothing after them
-    Bytes(Int),
-    // everything until the connection closes
-    UntilClosed,
-    // the line in front of a chunk
-    ChunkLine,
-    // that many bytes of a chunk, and the line break after it
-    ChunkBytes(Int),
-    ChunkBreak,
-    // what follows the last chunk
-    Trailer,
-}
-
 // The body of a response that comes in pieces, for `read`.
 pub opaque struct Stream {
     wire: Wire,
@@ -3538,7 +3937,7 @@ pub opaque struct Stream {
     part: Part,
     max_head: Int,
 } where 0 <= self.max_head && match self.wire { Sealed(c) => tls.session_ok(tls.session(c)), _ => true }
-    && match self.part { Bytes(n) => 0 < n, ChunkBytes(n) => 0 < n, _ => true }
+    && part_ok(self.part)
 
 pub struct Answer {
     status: Int,
@@ -3764,14 +4163,6 @@ pub fn read(io: tls.Transport, inout s: Stream) -> Result<Option<Str>, Failure>
     return p
 }
 
-// How often `next_piece` can still go round when n bytes are held: between two
-// pieces come the break after a chunk, the line in front of the next one and,
-// after the last, the trailer, and each of them has a longest length.
-spec fn rounds(p: Part, n: Int, max_head: Int) -> Int {
-    return (match p { ChunkBreak => 2, ChunkLine => 1, _ => 0 }) * (max_head + 2051)
-        + (if n < max_head + 2050 { max_head + 2050 - n } else { 0 })
-}
-
 fn next_piece(io: tls.Transport, inout s: Stream) -> Result<Option<Str>, Failure>
     ensures match result { Ok(p) => match p { Some(d) => 0 < len(d), None => true }, Err(_) => true }
 {
@@ -3779,60 +4170,17 @@ fn next_piece(io: tls.Transport, inout s: Stream) -> Result<Option<Str>, Failure
         invariant s.max_head == old(s).max_head
         decreases rounds(s.part, len(s.held), s.max_head)
     {
-        if s.part is Over {
-            return Ok(None)
-        }
-        if len(s.held) > 0 {
-            match s.part {
-                Over => {}
-                Bytes(n) => {
-                    let d = taken(&s, n)
-                    s.part = if len(d) < n { Bytes(n - len(d)) } else { Over }
-                    return Ok(Some(d))
-                }
-                ChunkBytes(n) => {
-                    let d = taken(&s, n)
-                    s.part = if len(d) < n { ChunkBytes(n - len(d)) } else { ChunkBreak }
-                    return Ok(Some(d))
-                }
-                UntilClosed => { return Ok(Some(taken(&s, len(s.held)))) }
-                ChunkBreak => {
-                    if len(s.held) >= 2 {
-                        if s.held[0] != 13 || s.held[1] != 10 {
-                            return failed(NotHttp, "malformed or too large chunked body")
-                        }
-                        let _ = taken(&s, 2)
-                        s.part = ChunkLine
-                        continue
-                    }
-                }
-                ChunkLine => {
-                    match if small(s.held) { chunk_head(s.held, 0) } else { ChunkRejected } {
-                        ChunkOf(n, d) => {
-                            let _ = taken(&s, d)
-                            s.part = if n > 0 { ChunkBytes(n) } else { Trailer }
-                            continue
-                        }
-                        ChunkRejected => { return failed(NotHttp, "malformed or too large chunked body") }
-                        ChunkIncomplete => {
-                            // a length has no reason to be longer than this
-                            if len(s.held) > 2048 {
-                                return failed(NotHttp, "malformed or too large chunked body")
-                            }
-                        }
-                    }
-                }
-                Trailer => {
-                    let t = if small(s.held) { trailers(s.held, 0, s.max_head) } else { -2 }
-                    if t == -2 {
-                        return failed(NotHttp, "malformed or too large chunked body")
-                    }
-                    if t >= 0 {
-                        s.part = Over
-                        return Ok(None)
-                    }
-                }
-            }
+        var part = s.part
+        var held = s.held
+        s.held = ""
+        let step = decode(&part, &held, s.max_head)
+        s.held = held
+        s.part = part
+        match step {
+            Piece(d) => { return Ok(Some(d)) }
+            Finished => { return Ok(None) }
+            Unreadable => { return failed(NotHttp, "malformed or too large chunked body") }
+            Hungry => {}
         }
         if !receive_more(io, &s)? {
             if s.part is UntilClosed {
@@ -3842,18 +4190,6 @@ fn next_piece(io: tls.Transport, inout s: Stream) -> Result<Option<Str>, Failure
             return failed(Broken, "connection closed before the response was complete")
         }
     }
-}
-
-// Takes up to n of the bytes that are held.
-fn taken(inout s: Stream, n: Int) -> Str
-    requires 0 < n && 0 < len(s.held)
-    ensures 0 < len(result) && len(result) <= n
-    ensures s.part == old(s).part && s.max_head == old(s).max_head
-{
-    let k = if len(s.held) < n { len(s.held) } else { n }
-    let d = substr(s.held, 0, k)
-    s.held = substr(s.held, k, len(s.held))
-    return d
 }
 
 // Closes the connection of a body that is not wanted any more.

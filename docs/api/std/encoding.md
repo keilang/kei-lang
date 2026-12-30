@@ -16,6 +16,7 @@ different encodings never decode to the same bytes by accident.
 - [`lower_hex`](#lower_hex)
 - [`base64_text`](#base64_text)
 - [`percent_text`](#percent_text)
+- [`html_text`](#html_text)
 - [`highest`](#highest)
 - [`be_value`](#be_value)
 - [`le_value`](#le_value)
@@ -35,6 +36,7 @@ different encodings never decode to the same bytes by accident.
 - [`is_unreserved`](#is_unreserved)
 - [`percent_encode`](#percent_encode)
 - [`percent_decode`](#percent_decode)
+- [`html_escape`](#html_escape)
 - [`be_bytes`](#be_bytes)
 - [`le_bytes`](#le_bytes)
 - [`be_int`](#be_int)
@@ -87,6 +89,16 @@ pub spec fn percent_text(s: Str) -> Bool {
     return forall i in 0..len(s): is_unreserved(s[i]) || s[i] == '%' || is_upper_hex(s[i])
 }
 ```
+
+### `html_text`
+
+```kei
+pub spec fn html_text(s: Str) -> Bool {
+    return forall i in 0..len(s): s[i] != '<' && s[i] != '>' && s[i] != '"' && s[i] != '\''
+}
+```
+
+Without the characters that end a text or a quoted attribute in HTML.
 
 ### `highest`
 
@@ -273,6 +285,18 @@ pub fn percent_decode(s: Str) -> Result<Str, DecodeError>
 
 Decodes `%XX` (either case). A `%` not followed by two hex digits is
 rejected; every other byte is kept as it is (`+` stays `+`).
+
+### `html_escape`
+
+```kei
+pub fn html_escape(s: Str) -> Str
+    ensures html_text(result)
+```
+
+Writes `&`, `<`, `>`, `"` and `'` as character references, so that a text
+from somebody else is shown as it is, and is not read as markup. The result
+belongs between tags or in a quoted attribute; the address in an `href` also
+needs `percent_encode`.
 
 ### `be_bytes`
 
