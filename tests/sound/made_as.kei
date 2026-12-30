@@ -1,0 +1,178 @@
+// A value is not asked again whether it satisfies its type when every part of
+// it was shown to where it was given. The `wrong_` functions give a value of
+// which some part was not: it is only the type that is false of it.
+
+type Pos = Int where self > 0
+
+type Share = F64 where 0.0 <= self && self <= 1.0
+
+struct Box { n: Pos, m: Int, xs: [Pos], s: Share }
+
+struct Pair { a: Int, b: Int } where self.a < self.b
+
+enum Tree { Leaf(Pos), Two(Pos, Pos), Nothing }
+
+fn one(n: Pos) -> Pos {
+    return n
+}
+
+fn any(n: Int) -> Int {
+    return n
+}
+
+fn right_parts(b: Box, c: Bool) -> Pos {
+    return if c { one(b.n) } else { b.n }
+}
+
+fn right_match(t: Tree) -> Option<Tree> {
+    return match t { Leaf(n) => Some(Two(n, n)), Two(a, _) => Some(Leaf(a)), Nothing => None }
+}
+
+fn right_push(b: Box) -> [Pos] {
+    return push(push(b.xs, b.n), 3)
+}
+
+// a part of another type
+
+fn wrong_field(b: Box) -> Pos
+{
+    return b.m
+}
+
+fn wrong_element(xs: [Int]) -> Pos
+    requires len(xs) > 0
+{
+    return xs[0]
+}
+
+fn wrong_call(n: Int) -> Pos
+{
+    return any(n)
+}
+
+fn wrong_variable(n: Int) -> Pos
+{
+    let m = n
+    return m
+}
+
+fn wrong_float(b: Box, x: F64) -> Box
+{
+    var c = b
+    c.s = x
+    return c
+}
+
+// a branch of another type
+
+fn wrong_then(p: Pos, n: Int, c: Bool) -> Pos
+{
+    return if c { n } else { one(p) }
+}
+
+fn wrong_else(p: Pos, n: Int, c: Bool) -> Pos
+{
+    return if c { one(p) } else { any(n) }
+}
+
+fn wrong_arm(o: Option<Int>) -> Pos
+{
+    return match o { Some(n) => n, None => 1 }
+}
+
+fn wrong_let(p: Pos, n: Int, c: Bool) -> Int
+    ensures result > 0
+{
+    let m = if c { any(n) } else { one(p) }
+    return m
+}
+
+fn wrong_let_then(p: Pos, n: Int, c: Bool) -> Int
+    ensures result > 0
+{
+    let m = if c { one(p) } else { any(n) }
+    return m
+}
+
+// a value of the right shape with a wrong part
+
+fn wrong_variant(n: Int) -> Option<Pos>
+{
+    return Some(n)
+}
+
+fn wrong_variant_of(n: Int, c: Bool) -> Tree
+{
+    return if c { Two(1, 1) } else { Leaf(n) }
+}
+
+fn wrong_literal(b: Box, n: Int) -> Box
+{
+    return Box { n: n, m: 1, xs: b.xs, s: 0.5 }
+}
+
+fn wrong_literal_of(b: Box, n: Int, c: Bool) -> Box
+{
+    return if c { Box { n: n, m: 1, xs: b.xs, s: 0.5 } } else { Box { n: 1, m: 1, xs: b.xs, s: 0.5 } }
+}
+
+fn wrong_where(a: Int, b: Int) -> Pair
+{
+    return Pair { a: a, b: b }
+}
+
+fn wrong_where_of(a: Int, b: Int, c: Bool) -> Pair
+{
+    return if c { Pair { a: a, b: b } } else { Pair { a: 1, b: 2 } }
+}
+
+fn wrong_where_in(a: Int, b: Int, c: Bool) -> Option<Pair>
+{
+    return if c { Some(Pair { a: a, b: b }) } else { None }
+}
+
+fn wrong_with(p: Pair, a: Int, c: Bool) -> Pair
+{
+    return if c { p with { a = a } } else { Pair { a: 1, b: 2 } }
+}
+
+fn wrong_with_part(b: Box, n: Int) -> Box
+{
+    return b with { n = n }
+}
+
+fn wrong_open(p: Pair, a: Int, c: Bool) -> Option<Pair>
+{
+    var q = p
+    q.a = a
+    return if c { Some(q) } else { None }
+}
+
+// an array
+
+fn wrong_push(b: Box, n: Int) -> [Pos]
+{
+    return push(b.xs, n)
+}
+
+fn wrong_push_twice(b: Box, n: Int) -> [Pos]
+{
+    return push(push(b.xs, n), 3)
+}
+
+fn wrong_array(n: Int) -> [Pos]
+{
+    return [n]
+}
+
+fn wrong_push_array(n: Int) -> [Pos]
+{
+    return push([n], 3)
+}
+
+fn wrong_stored(b: Box, n: Int) -> Box
+{
+    var c = b
+    c.xs = push(c.xs, n)
+    return c
+}

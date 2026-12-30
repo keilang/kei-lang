@@ -1635,7 +1635,9 @@ struct Var { user: Str, smt: Str, ty: Str }
 // unit: the unit of the node the obligation points at
 // in_loop: the obligation is in a loop body, where the proof knows of the
 // variables the loop changes only what its invariants say
-struct Vc { kind: Str, unit: Int, line: Int, col: Int, assume: [Int], goal: Str, vars: [Var], in_loop: Bool, ret_line: Int }
+// (`sizes`: "", or a condition from which the goal follows and that the solver
+// decides without the circuit of an operation; see `without_exact`)
+struct Vc { kind: Str, unit: Int, line: Int, col: Int, assume: [Int], goal: Str, sizes: Str, vars: [Var], in_loop: Bool, ret_line: Int }
 struct Decl { name: Str, sort: Str, ty: Str }
 struct Bind { name: Str, t: Str, ty: Str }
 // A term and its type.
@@ -1779,7 +1781,7 @@ struct SlitF { cid: Int, lenf: Int, full: Int }
 
 fn new_gen(prog: Prog) -> G {
     return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), facts: array(0, Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
-        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, paths: 1, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, goal: false, side: Holds, mgrp: -1, mterm: "", defining: false, below: [], ghost: false, math: false, whole: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
+        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", sizes: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, paths: 1, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, goal: false, side: Holds, mgrp: -1, mterm: "", defining: false, below: [], ghost: false, math: false, whole: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
         pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), coded: [], alike: [], fa_vals: array(0, ""), unfold: false, wf_body: false, in_def: false, def_lits: [], rec_defs: "", rec_defs_proof: "", fits_sels: [], asks_all: [],
         told_all: array(0, ""), revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }), open: false }), part_facts: array(0, 0), reveal_facts: array(0, 0),
         spawn_facts: array(0, 0), tasks: array(0, TaskF { t: "", facts: array(0, 0) }), skip: "", vunit: 0 }
@@ -2647,7 +2649,7 @@ fn push_def(inout g: G, inout assume: [Int], lhs: Int, text: Str) {
 }
 
 fn vc(inout g: G, kind: Str, line: Int, col: Int, assume: [Int], goal: Str) {
-    g.vcs = push(g.vcs, Vc { kind: kind, unit: g.vunit, line: line, col: col, assume: append(assume, g.reveal_facts), goal: goal, vars: g.cur_vars, in_loop: g.in_loop, ret_line: g.ret_line })
+    g.vcs = push(g.vcs, Vc { kind: kind, unit: g.vunit, line: line, col: col, assume: append(assume, g.reveal_facts), goal: goal, sizes: "", vars: g.cur_vars, in_loop: g.in_loop, ret_line: g.ret_line })
 }
 
 // The name an opaque spec fn is revealed by: its instances share it.
@@ -4551,7 +4553,7 @@ fn eval_node(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspe
             if !inspec {
                 let a_snap = assume
                 let xn = parse.node(p, x)
-                check_code(&g, u, x, env, sd.fields[j].ty, v.t, "field `" + sd.fields[j].name + "` satisfies its type", xn.line, xn.col, a_snap, fuel - 1)
+                check_code(&g, u, x, env, sd.fields[j].ty, v, "field `" + sd.fields[j].name + "` satisfies its type", xn.line, xn.col, a_snap, fuel - 1)
             }
             vals = vals + " " + v.t
             j = j + 1
@@ -4640,6 +4642,12 @@ fn eval_node(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspe
         let op = n.text
         if tbase(g.prog, a.ty) == "Str" && (op == "+" || op == "==" || op == "!=") {
             let b = eval(&g, u, kid(n, 1), env, &assume, inspec, fuel - 1)
+            let one = if b.t == literal("") { a.t } else { b.t }
+            if op != "+" && (a.t == literal("") || b.t == literal("")) && !g.in_def && g.qdepth == 0 {
+                // that only the empty string has no bytes takes the
+                // extensionality of arrays, which the solver is slow to try
+                push_fact(&g, &assume, "(=> (= (ln_Str " + one + ") 0) (= (str_canon " + a.t + ") (str_canon " + b.t + ")))")
+            }
             if op == "==" {
                 return t2("(= (str_canon " + a.t + ") (str_canon " + b.t + "))", "Bool")
             }
@@ -4934,17 +4942,16 @@ fn finite(t: Str) -> Str {
 // up to 2^k and 2^(1022 - k), or a quotient of which the divisor is at least
 // 1, or at least 2^-k and the dividend up to 2^(1022 - k). The k are 16, 64
 // and 511.
-fn finite_result(op: Str, a: Str, b: Str, t: Str) -> Str {
+fn finite_sizes(op: Str, a: Str, b: Str) -> Str {
     let x = "(fp.abs " + a + ")"
     let y = "(fp.abs " + b + ")"
-    let sizes = if op == "*" {
+    return if op == "*" {
         up_to(x, "01111111111") + " " + up_to(y, "01111111111") + both_up_to(x, y, "11111101101", "10000001111") + both_up_to(y, x, "11111101101", "10000001111") + both_up_to(x, y, "11110111101", "10000111111") + both_up_to(y, x, "11110111101", "10000111111") + both_up_to(x, y, "10111111110", "10111111110")
     } else if op == "/" {
         from_on(y, "01111111111") + up_to_over(x, y, "11111101101", "01111101111") + up_to_over(x, y, "11110111101", "01110111111") + up_to_over(x, y, "10111111110", "01000000000")
     } else {
         up_to(x, "11111001000") + " " + up_to(y, "11111001000") + both_up_to(x, y, "11111111101", "11111111101")
     }
-    return "(or " + sizes + " " + finite(t) + ")"
 }
 
 // Both x up to one power of two and y up to another.
@@ -5011,7 +5018,12 @@ fn f64_bin(inout g: G, op: Str, ta: Str, tb: Str, line: Int, col: Int, inout ass
     if inspec {
         return t2(t, "F64")
     }
-    vc(&g, "floating-point result is finite", line, col, assume, finite_result(op, ta, tb, t))
+    let sizes = finite_sizes(op, ta, tb)
+    vc(&g, "floating-point result is finite", line, col, assume, "(or " + sizes + " " + finite(t) + ")")
+    let last = len(g.vcs) - 1
+    if 0 <= last {
+        g.vcs[last].sizes = "(or " + sizes + ")"
+    }
     let c = f64_result(&g, &assume, t)
     push_type_fact(&g, &assume, size_of_result(op, ta, tb, c))
     return t2(c, "F64")
@@ -5024,15 +5036,15 @@ fn f64_bin(inout g: G, op: Str, ta: Str, tb: Str, line: Int, col: Int, inout ass
 // ratios and distances mostly need no more than this to be finite.
 fn size_of_result(op: Str, a: Str, b: Str, c: Str) -> Str {
     let one = "01111111111"
-    if op == "+" {
-        return "(=> (and " + positive(a) + " " + positive(b) + ") (and (fp.leq " + a + " " + c + ") (fp.leq " + b + " " + c + ")))"
-    }
-    if op == "-" {
-        return "(=> (fp.leq " + b + " " + a + ") " + positive(c) + ")"
-    }
     let x = "(fp.abs " + a + ")"
     let y = "(fp.abs " + b + ")"
     let z = "(fp.abs " + c + ")"
+    if op == "+" || op == "-" {
+        // of two up to 2^254, 2^510 or 2^1021: twice that
+        let twice = doubled(x, y, z, "10011111101", "10011111110") + doubled(x, y, z, "10111111101", "10111111110") + doubled(x, y, z, "11111111100", "11111111101")
+        let order = if op == "+" { "(=> (and " + positive(a) + " " + positive(b) + ") (and (fp.leq " + a + " " + c + ") (fp.leq " + b + " " + c + ")))" } else { "(=> (fp.leq " + b + " " + a + ") " + positive(c) + ")" }
+        return "(and " + order + twice + ")"
+    }
     let signs = "(=> (and " + positive(a) + " " + positive(b) + ") " + positive(c) + ")"
     if op == "/" {
         return "(and " + signs + " (=> " + from_on(y, one) + " (fp.leq " + z + " " + x + ")) (=> (and " + up_to(x, "10111111110") + " " + from_on(y, "01000000000") + ") " + up_to(z, "11111111101") + "))"
@@ -5044,6 +5056,11 @@ fn size_of_result(op: Str, a: Str, b: Str, c: Str) -> Str {
         return "(and " + positive(c) + " (=> " + up_to(x, one) + " (fp.leq " + z + " " + x + ")) " + large + " " + small + ")"
     }
     return "(and " + signs + " (=> " + up_to(y, one) + " (fp.leq " + z + " " + x + ")) (=> " + up_to(x, one) + " (fp.leq " + z + " " + y + ")) " + large + " " + small + ")"
+}
+
+// x and y up to one power of two, and z up to the next.
+fn doubled(x: Str, y: Str, z: Str, d: Str, e: Str) -> Str {
+    return " (=>" + both_up_to(x, y, d, d) + " " + up_to(z, e) + ")"
 }
 
 // 0 <= t.
@@ -6976,7 +6993,7 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             decreases len(f.params) - j
         {
             if !is_cap(f.params[j].ty) {
-                check_code(&g, u, kid(n, j), env, f.params[j].ty, targs[j].t, "argument `" + f.params[j].name + "` of `" + name + "` satisfies its type", n.line, n.col, a_snap, fuel - 1)
+                check_code(&g, u, kid(n, j), env, f.params[j].ty, targs[j], "argument `" + f.params[j].name + "` of `" + name + "` satisfies its type", n.line, n.col, a_snap, fuel - 1)
             }
             j = j + 1
         }
@@ -7246,7 +7263,7 @@ fn builtin_call(inout g: G, u: Int, k: Int, env: [Bind], targs: [T2], inout assu
         if !inspec {
             let a_snap = assume
             let vn = parse.node(p, n.kids[1])
-            check_code(&g, u, n.kids[1], env, elem, targs[1].t, "pushed element satisfies its type", vn.line, vn.col, a_snap, fuel - 1)
+            check_code(&g, u, n.kids[1], env, elem, targs[1], "pushed element satisfies its type", vn.line, vn.col, a_snap, fuel - 1)
         }
         let an = arr_name(g.prog, elem)
         let t = "(mk_" + an + " (store (dat_" + an + " " + xs + ") (ln_" + an + " " + xs + ") " + targs[1].t + ") (+ (ln_" + an + " " + xs + ") 1))"
@@ -7333,7 +7350,7 @@ fn builtin_call(inout g: G, u: Int, k: Int, env: [Bind], targs: [T2], inout assu
                 decreases len(targs) - j
             {
                 let an = parse.node(p, n.kids[j])
-                check_code(&g, u, kid(n, j), env, vd.fields[j], targs[j].t, "argument of `" + name + "` satisfies its type", an.line, an.col, a_snap, fuel - 1)
+                check_code(&g, u, kid(n, j), env, vd.fields[j], targs[j], "argument of `" + name + "` satisfies its type", an.line, an.col, a_snap, fuel - 1)
                 j = j + 1
             }
         }
@@ -7512,7 +7529,7 @@ fn check_place(inout g: G, u: Int, k: Int, env: [Bind], ty: Str, x: T2, what: St
     } else if g.ghost {
         settle(&g, u, k, env, ty, x, what, line, col, assume, fuel - 1)
     } else {
-        check_code(&g, u, k, env, ty, x.t, what, line, col, assume, fuel - 1)
+        check_code(&g, u, k, env, ty, x, what, line, col, assume, fuel - 1)
     }
 }
 
@@ -7572,10 +7589,10 @@ fn close(inout g: G, x: Bind, what: Str, line: Int, col: Int, assume: [Int], fue
     }
 }
 
-// The obligation that t, the value of node k of the code, is one of type want.
+// The obligation that x, the value of node k of the code, is one of type want.
 // The fields of a struct literal and those of a variable are shown to satisfy
 // their types where they are given: what is left is the `where` of the struct.
-fn check_code(inout g: G, u: Int, k: Int, env: [Bind], want: Str, t: Str, what: Str, line: Int, col: Int, assume: [Int], fuel: Int)
+fn check_code(inout g: G, u: Int, k: Int, env: [Bind], want: Str, x: T2, what: Str, line: Int, col: Int, assume: [Int], fuel: Int)
     requires fuel >= 0
     decreases fuel
 {
@@ -7583,33 +7600,66 @@ fn check_code(inout g: G, u: Int, k: Int, env: [Bind], want: Str, t: Str, what: 
         unported(&g, "nesting too deep")
         return
     }
-    if !g.ghost && conditional(g.prog, want) {
+    if !g.ghost && has_where(g.prog, want) {
         let p = unit_p(g.prog, u)
         let n = parse.node(p, k)
         let i = env_get(env, n.text)
         // `x` or `&x`
-        let named = (n.kind == "var" || n.kind == "inout") && i >= 0 && env[i].t == t
-        let open = named && is_open(g, t, want)
+        let named = (n.kind == "var" || n.kind == "inout") && i >= 0 && env[i].t == x.t
+        let open = named && is_open(g, x.t, want)
         if bare_of(g.prog, want) != "" && (n.kind == "lit" || open) {
-            check_conditions(&g, want, t, what, line, col, assume, fuel - 1)
+            check_conditions(&g, want, x.t, what, line, col, assume, fuel - 1)
             return
         }
-        if !open && (names_value(g, p, k, env, fuel - 1) || (named && known_type(g, t) == want) || made_as(g.prog, n, want)) {
+        if !open && ((named && known_type(g, x.t) == want) || made_as(g, p, k, env, x.ty, want, fuel - 1)) {
             return
         }
     }
-    check_refinement(&g, want, t, what, line, col, assume, fuel - 1)
+    check_refinement(&g, want, x.t, what, line, col, assume, fuel - 1)
 }
 
-// Whether node n of the code only gives values of type want: a call of a
-// function that returns one has it from there, and the fields of a literal were
-// shown to satisfy their types (what a `where` of its own says is asked apart).
-fn made_as(g: Prog, n: parse.Node, want: Str) -> Bool {
-    if n.kind == "lit" {
-        return n.text == want
+// Whether every value of node k of the code, which has type ty ("" if that is
+// not known), is one of type want because of what it is made of: each part of
+// it was shown to satisfy its type where it was given. So it is of
+// - a variable or a part of one;
+// - a call of a function that returns a want;
+// - a literal, unless the struct has a `where` of its own, and a variant;
+// - an array of these to which an element was pushed;
+// - a `match` or an `if` that gives only such values.
+fn made_as(g: G, p: parse.P, k: Int, env: [Bind], ty: Str, want: Str, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        return false
     }
-    let f = if n.kind == "call" { find_fn(g, n.text) } else { -1 }
-    return f >= 0 && f < len(g.fns) && g.fns[f].kind == "function" && g.fns[f].ret == want
+    let n = parse.node(p, k)
+    if n.kind == "lit" {
+        return n.text == want && bare_of(g.prog, want) == ""
+    }
+    if n.kind == "match" {
+        for i in 1..len(n.kids) {
+            // the names of the pattern are not in env: no arm is a variable
+            let arm = parse.node(p, n.kids[i])
+            let made = made_as(g, p, kid(arm, 1), [], "", want, fuel - 1)
+            if !made {
+                return false
+            }
+        }
+        return len(n.kids) > 1
+    }
+    if n.kind == "call" && n.text == "push" {
+        return ty == want && made_as(g, p, kid(n, 0), env, ty, want, fuel - 1)
+    }
+    let e = variant_of(g.prog, n.text).e
+    if (n.kind == "call" || n.kind == "var") && e >= 0 && env_get(env, n.text) < 0 {
+        return e == enum_of(g.prog, want)
+    }
+    if n.kind == "call" {
+        let f = find_fn(g.prog, n.text)
+        return f >= 0 && f < len(g.prog.fns) && g.prog.fns[f].kind == "function" && g.prog.fns[f].ret == want
+    }
+    return (is_also(g.prog, ty, want) || conditional(g.prog, want)) && names_value(g, p, k, env, fuel - 1)
 }
 
 // The obligations of the `where` of the struct type want for t, one for each
@@ -7928,7 +7978,7 @@ fn bind(inout g: G, inout st: State, name: Str, ty: Str, term: Str, fuel: Int)
 
 // at: the node of the value `res` that is returned, or -1
 // at_return: the path ends at a `return` on `line` (else at the body's end)
-fn check_ensures(inout g: G, f: FDecl, st: State, at: Int, res: Str, has_result: Bool, at_return: Bool, line: Int, col: Int, fuel: Int)
+fn check_ensures(inout g: G, f: FDecl, st: State, at: Int, res: T2, has_result: Bool, at_return: Bool, line: Int, col: Int, fuel: Int)
     requires fuel >= 0
     decreases fuel
 {
@@ -7938,7 +7988,7 @@ fn check_ensures(inout g: G, f: FDecl, st: State, at: Int, res: Str, has_result:
     }
     var env = st.env
     if has_result {
-        env_set(&env, "result", res, f.ret)
+        env_set(&env, "result", res.t, f.ret)
         check_code(&g, f.unit, at, st.env, f.ret, res, "return value satisfies its type", line, col, st.assume, fuel - 1)
     }
     // the obligations name the statement that ends this path
@@ -9060,13 +9110,13 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         return out
     }
     if s.kind == "return" {
-        var r = ""
+        var r = t2("", "")
         let has_r = kid(s, 0) >= 0
         if has_r {
             var a = st.assume
             let x = value(&g, u, kid(s, 0), st.env, &a, fuel - 1)
             st.assume = a
-            r = x.t
+            r = x
         }
         check_ensures(&g, f, st, kid(s, 0), r, has_r, true, s.line, s.col, fuel - 1)
         st.left = "return"
@@ -10311,7 +10361,7 @@ fn obligations(inout g: G, fi: Int, probe: Str, k: Int, fuel: Int)
     let ends = exec(&g, f, f.body, one(st), fuel)
     if g.forget_args {
         // only the assertions: they hold whatever the example passes
-        var keep = array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 })
+        var keep = array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", sizes: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 })
         var i = 0
         while i < len(g.vcs)
             invariant 0 <= i && i <= len(g.vcs)
@@ -10333,7 +10383,7 @@ fn obligations(inout g: G, fi: Int, probe: Str, k: Int, fuel: Int)
         {
             if ends[i].left == "" {
                 let fnode = parse.node(unit_p(prog, f.unit), f.node)
-                check_ensures(&g, f, ends[i], -1, "", false, false, fnode.line, fnode.col, fuel)
+                check_ensures(&g, f, ends[i], -1, t2("", ""), false, false, fnode.line, fnode.col, fuel)
             }
             i = i + 1
         }

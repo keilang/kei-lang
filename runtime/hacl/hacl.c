@@ -3,6 +3,23 @@
    under the MIT license (see runtime/hacl/LICENSE). Verified with F* / Low*:
    memory safety, functional correctness against the specification, and
    secret independence (no branches or memory accesses on secrets). */
+/* Everything below is for the wrappers after it, in the same file. The library
+   has more functions than they call: said to be local to the file, the others
+   are dropped before the C compiler spends its time on them. The standard
+   headers come first, because what they declare is not local. */
+#include <assert.h>
+#include <inttypes.h>
+#include <limits.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#ifdef __clang__
+#pragma clang attribute push(__attribute__((internal_linkage)), apply_to = function)
+#endif
 #define sha256_update kei_Hacl_Hash_SHA2_sha256_update
 #define sha512_update kei_Hacl_Hash_SHA2_sha512_update
 #define update_224_256 kei_Hacl_Hash_SHA2_update_224_256
@@ -693,7 +710,7 @@ inline static void store64(uint8_t *b, uint64_t i) {
 #ifndef KRML_HEADER_TARGET_H
 #define KRML_HEADER_TARGET_H
 
-#include <assert.h>
+/* assert.h: included above */
 #include <inttypes.h>
 #include <limits.h>
 #include <stdbool.h>
@@ -1466,7 +1483,7 @@ inline static void store64(uint8_t *b, uint64_t i) {
 #ifndef KRML_HEADER_TARGET_H
 #define KRML_HEADER_TARGET_H
 
-#include <assert.h>
+/* assert.h: included above */
 #include <inttypes.h>
 #include <limits.h>
 #include <stdbool.h>
@@ -2927,7 +2944,7 @@ inline static void store64(uint8_t *b, uint64_t i) {
 #ifndef KRML_HEADER_TARGET_H
 #define KRML_HEADER_TARGET_H
 
-#include <assert.h>
+/* assert.h: included above */
 #include <inttypes.h>
 #include <limits.h>
 #include <stdbool.h>
@@ -3700,7 +3717,7 @@ inline static void store64(uint8_t *b, uint64_t i) {
 #ifndef KRML_HEADER_TARGET_H
 #define KRML_HEADER_TARGET_H
 
-#include <assert.h>
+/* assert.h: included above */
 #include <inttypes.h>
 #include <limits.h>
 #include <stdbool.h>
@@ -4640,7 +4657,7 @@ inline static void store64(uint8_t *b, uint64_t i) {
 #ifndef KRML_HEADER_TARGET_H
 #define KRML_HEADER_TARGET_H
 
-#include <assert.h>
+/* assert.h: included above */
 #include <inttypes.h>
 #include <limits.h>
 #include <stdbool.h>
@@ -5510,7 +5527,7 @@ inline static void store64(uint8_t *b, uint64_t i) {
 #ifndef KRML_HEADER_TARGET_H
 #define KRML_HEADER_TARGET_H
 
-#include <assert.h>
+/* assert.h: included above */
 #include <inttypes.h>
 #include <limits.h>
 #include <stdbool.h>
@@ -6175,7 +6192,7 @@ typedef uint8_t FStar_UInt8_byte;
 #ifndef KRML_HEADER_TARGET_H
 #define KRML_HEADER_TARGET_H
 
-#include <assert.h>
+/* assert.h: included above */
 #include <inttypes.h>
 #include <limits.h>
 #include <stdbool.h>
@@ -7223,7 +7240,7 @@ inline static void store64(uint8_t *b, uint64_t i) {
 #ifndef KRML_HEADER_TARGET_H
 #define KRML_HEADER_TARGET_H
 
-#include <assert.h>
+/* assert.h: included above */
 #include <inttypes.h>
 #include <limits.h>
 #include <stdbool.h>
@@ -23596,3 +23613,6 @@ Hacl_RSAPSS_mgf_hash(
 #undef mgf_hash
 #undef pss_encode
 #undef pss_verify
+#ifdef __clang__
+#pragma clang attribute pop
+#endif

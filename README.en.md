@@ -107,7 +107,7 @@ curl -fsSL https://raw.githubusercontent.com/keilang/kei-lang/main/install.sh | 
 
 The first time Zig compiles for a target and CPU level, it builds the C library (musl on Linux) into its cache. `kei build` and `kei test` share it, and on Linux a kernel update does not make Zig build it again. On a 4-core Linux machine, the first `kei verify` in a new environment (running a counterexample included) took about 22 s, nearly all of it for this; later runs take 0.4 s. `install.sh` does this step at the end (`KEI_NO_WARM=1` skips it), and `kei` prints `note: zig is building the C library ...` on standard error whenever the step is needed.
 
-In programs that use `std/crypto`, the cryptographic C libraries are also compiled only once and then reused. On a 4-core Linux machine, compiling the C of the TLS server `examples/webserver` takes about 9 s the first time and about 2 s afterwards ([ADR 0109](docs/adr/0109-c-libraries-apart.md), Japanese).
+In programs that use `std/crypto`, the cryptographic C libraries are also compiled only once and then reused. On a 4-core Linux machine, compiling the C of the TLS server `examples/webserver` takes about 5 s the first time and about 2 s afterwards ([ADR 0109](docs/adr/0109-c-libraries-apart.md), Japanese).
 
 Release archives are reproducible: building the same tag twice produces the same bytes, and every release checks this. Each archive comes with an SBOM describing its contents (`kei-VERSION-TARGET.spdx.json`, SPDX 2.3) and attestations of its build provenance and SBOM, signed with Sigstore (roadmap R4, [ADR 0074](docs/adr/0074-reproducible-signed-releases.md), Japanese; since v0.4.0). With the GitHub CLI, you can check that a downloaded archive was built by this repository's release workflow:
 
@@ -544,6 +544,7 @@ The detailed plan (tracks, dependencies and completion criteria, in Japanese) is
 - [x] **S27** Receiving an HTTP body in pieces, with typed reasons for a failure (`open` and `read` in `std/http`)
 - [x] **S28** Putting an element into the middle of an array and taking one out (`insert` and `remove` in `std/arrays`)
 - [x] **L31** `?` in the branches of an `if` or a `match` in the middle of an expression (`return Ok(match a { Some(s) => Some(num(s)?), None => None })`)
+- [x] **P12** Faster first builds: the solver is not asked again what was already shown, and only the functions of the cryptographic libraries that are used are compiled (50 s to 6.8 s for the ray tracer of the AI benchmark)
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D18** a forgotten `import` is named in the error and `kei fix` adds it; a call written as a method, `xs.len()`, becomes `len(xs)`
