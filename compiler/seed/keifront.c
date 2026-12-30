@@ -1,4 +1,4 @@
-/* keifront, compiled by itself from compiler/ (sources d239bc54e9014788); `kei __seed` writes it */
+/* keifront, compiled by itself from compiler/ (sources 09b7ff904f36cdb4); `kei __seed` writes it */
 #define KEI_THREADS 1
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE /* accept4 */
@@ -166793,7 +166793,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_decls_x
 }
 
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_specdoc_x2e_version(void) {
-    kei_arr * kl_ret30645 = KEI_LIT("1.1.1", 5);
+    kei_arr * kl_ret30645 = KEI_LIT("1.2.0", 5);
     return kl_ret30645;
 }
 
