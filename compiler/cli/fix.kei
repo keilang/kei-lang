@@ -286,7 +286,9 @@ fn keywords() -> [Str] {
 }
 
 fn builtin_fns() -> [Str] {
-    return ["len", "println", "print", "to_str", "push", "array", "substr", "char_at", "assert"]
+    return ["len", "println", "to_str", "push", "array", "substr", "from_byte", "hash_of", "f64_from", "f64_to_int", "f64_floor", "f64_ceil", "f64_sqrt",
+        "f64_abs", "bit_and", "bit_or", "bit_xor", "bit_not", "shl", "shr", "rotl", "rotr", "wrap_byte", "wrap_u16", "wrap_u32", "wrap_i32",
+        "wrapping_add", "wrapping_sub", "wrapping_mul"]
 }
 
 // The function that converts a number or makes a string, by the names that it
@@ -298,7 +300,22 @@ fn conversion(w: Str) -> Str {
     if has(["f64_to_i64", "float_to_int", "f64_trunc", "f64_as_int"], w) {
         return "f64_to_int"
     }
-    return if has(["str", "string", "to_string", "itoa", "format"], w) { "to_str" } else { "" }
+    if has(["sqrt", "floor", "ceil", "fabs"], w) {
+        return if w == "fabs" { "f64_abs" } else { "f64_" + w }
+    }
+    if has(["chr", "char_from", "from_char", "byte_to_str"], w) {
+        return "from_byte"
+    }
+    if has(["shift_left", "bit_shl", "bit_shift_left", "lshift"], w) {
+        return "shl"
+    }
+    if has(["shift_right", "bit_shr", "bit_shift_right", "rshift"], w) {
+        return "shr"
+    }
+    if has(["substring", "slice_str"], w) {
+        return "substr"
+    }
+    return if has(["str", "string", "to_string", "itoa"], w) { "to_str" } else { "" }
 }
 
 fn builtin_types() -> [Str] {
@@ -900,10 +917,23 @@ fn std_hint(d: load.Diag, src: Str) -> Str {
         let path = std_named(match quoted(d.msg) { Some(x) => x, None => "" })
         return if path == "" { d.hint } else { "add `import \"" + path + "\"` at the top of the file" }
     }
+    let w = match quoted(d.msg) { Some(x) => x, None => "" }
+    if d.code == "K0208" && starts(d.msg, "spec fn ") {
+        let by = computed_by(w, src)
+        return if by == "" { d.hint } else { by }
+    }
+    if d.code == "K0201" && (starts(d.msg, "unknown function") || starts(d.msg, "unknown type")) {
+        let has = lacking(w, src, starts(d.msg, "unknown type"))
+        if has != "" {
+            return has
+        }
+    }
     if d.code != "K0201" || d.hint != "" || !starts(d.msg, "unknown function") {
         return d.hint
     }
-    let w = match quoted(d.msg) { Some(x) => x, None => "" }
+    if instead(w) != "" {
+        return instead(w)
+    }
     let imps = import_lines(lines(src))
     let has = std_with(w, imps)
     if len(has) < 2 {
@@ -1457,6 +1487,9 @@ fn unknown_name(d: load.Diag, src: Str, ls: [Str], l: Int, col: Int) -> Option<F
                 return did_you_mean(line, n, col, w, append(["true", "false"], identifiers(src)))
             }
             if starts(d.msg, "unknown function") {
+                if instead(w) != "" {
+                    return None
+                }
                 match std_function(ls, l, col, w) {
                     Some(f) => {
                         return Some(f)

@@ -3895,9 +3895,69 @@ fn after_slash(n: Str) -> Str {
     return substr(n, from, len(n))
 }
 
+// "it has `a`, `b`", for the names of what a type has.
+fn has_these(names: [Str]) -> Str {
+    var out = ""
+    for i, n in names {
+        if i == 40 {
+            return out + ", .."
+        }
+        out = out + (if i == 0 { "it has " } else { ", " }) + q(n)
+    }
+    return out
+}
+
+// A name without `std/core.`, which no program writes.
+fn plain(n: Str) -> Str {
+    var out = ""
+    var from = 0
+    for i in 0..len(n)
+        invariant 0 <= from && from <= i + 9
+    {
+        if i >= from && i + 9 <= len(n) && substr(n, i, i + 9) == "std/core." {
+            from = i + 9
+        } else if i >= from {
+            out = out + from_byte(n[i])
+        }
+    }
+    return out
+}
+
+fn plain_types(ts: [Str]) -> Str {
+    var out = ""
+    for i, t in ts {
+        out = out + (if i == 0 { "" } else { ", " }) + plain(show_type(t))
+    }
+    return out
+}
+
+// What a call of f has to give, as its declaration says.
+fn shown_head(f: FDecl) -> Str {
+    var out = type_param(f.name) + "("
+    for i, p in f.params {
+        out = out + (if i == 0 { "" } else { ", " }) + (if p.byref { "inout " } else { "" }) + p.name + ": " + plain(show_type(p.ty))
+    }
+    return out + ")" + (if f.ret == "()" { "" } else { " -> " + plain(show_type(f.ret)) })
+}
+
+fn field_names(s: SDecl) -> [Str] {
+    var names: [Str] = []
+    for f in s.fields {
+        names = push(names, f.name)
+    }
+    return names
+}
+
 // Says at k that `name` is no variant of the enum en.
 fn no_variant(inout c: Ck, k: Int, name: Str, en: Str) {
-    err(&c, "K0201", k, q(as_written(c, name)) + " is not a variant of " + q(en))
+    let e = find_enum(c.prog, if mono.has_args(en) { mono.head(en) } else { en })
+    var names: [Str] = []
+    if e >= 0 {
+        for v in c.prog.enums[e].variants {
+            names = push(names, plain(as_written(c, v.name)))
+        }
+    }
+    errh(&c, "K0201", k, q(as_written(c, name)) + " is not a variant of " + q(en), has_these(names))
 }
 
 // The variant of the type ty that `name` stands for in a pattern, or "". The
@@ -4183,7 +4243,7 @@ fn field_type(inout c: Ck, t: Str, field: Str, k: Int) -> Str {
         }
         i = i + 1
     }
-    err(&c, "K0201", k, "struct " + q(b) + " has no field " + q(field))
+    errh(&c, "K0201", k, "struct " + q(b) + " has no field " + q(field), has_these(field_names(s)))
     return ""
 }
 
@@ -5879,7 +5939,7 @@ fn expr_lit(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, g: Int) -> S
         if fty != "" {
             expect_ty(&c, v, fty, md, g)
         } else {
-            err(&c, "K0201", v, "struct " + q(name) + " has no field " + q(fnode.text))
+            errh(&c, "K0201", v, "struct " + q(name) + " has no field " + q(fnode.text), has_these(field_names(s)))
         }
         if contains(given, fnode.text) {
             err(&c, "K0205", v, "field " + q(fnode.text) + " given twice")
@@ -7036,7 +7096,7 @@ fn call_variant(inout c: Ck, k: Int, name: Str, e0: EDecl, args: [Int], want: St
     }
     let v = e.variants[vi]
     if len(v.fields) != len(args) {
-        err(&c, "K0204", k, q(name) + " expects " + to_str(len(v.fields)) + " arguments, got " + to_str(len(args)))
+        errh(&c, "K0204", k, q(name) + " expects " + to_str(len(v.fields)) + " arguments, got " + to_str(len(args)), "it holds " + q("(" + plain_types(v.fields) + ")"))
     }
     var i = 0
     while i < len(v.fields) && i < len(args)
@@ -7110,7 +7170,7 @@ fn call_rules(inout c: Ck, k: Int, f: FDecl, nargs: Int, md: Int) {
         c.pure_uses = push(c.pure_uses, PureUse { unit: c.cur, node: k, name: name, in_spec: md != 0 })
     }
     if len(f.params) != nargs {
-        err(&c, "K0204", k, q(name) + " expects " + to_str(len(f.params)) + " arguments, got " + to_str(nargs))
+        errh(&c, "K0204", k, q(name) + " expects " + to_str(len(f.params)) + " arguments, got " + to_str(nargs), "it is " + q(shown_head(f)))
     }
     if has_inout(f) && md != 0 {
         errq(&c, "K0208", "impure_in_spec", k, q(name) + " changes its `inout` arguments and cannot be used in a specification")

@@ -91,6 +91,7 @@ pub fn with_sources(io: Io, ns: [Note]) -> [Note] {
     var file = ""
     var src = ""
     var readable = false
+    var listed: [Str] = []
     var i = 0
     while i < len(out)
         invariant 0 <= i
@@ -112,6 +113,15 @@ pub fn with_sources(io: Io, ns: [Note]) -> [Note] {
             }
             if readable {
                 n.d.hint = std_hint(d, src)
+                // what a package has is listed once
+                let start = list_start(n.d.hint)
+                if start != "" {
+                    if has(listed, n.d.hint) {
+                        n.d.hint = start + " no such name either: see the names listed above"
+                    } else {
+                        listed = push(listed, n.d.hint)
+                    }
+                }
                 let ls = lines(src)
                 if 0 < d.line && d.line <= len(ls) {
                     n.has_source = true
