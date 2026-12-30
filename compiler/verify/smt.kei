@@ -800,7 +800,7 @@ fn asked_texts(g: G, pvs: [PV]) -> [Str] {
 // consist of `texts`: its options, the `limit` it sets, and the types,
 // definitions and constants (those `used`) that they need; fp: whether they
 // are to be solved by the strategy for floating-point terms.
-fn fast_start(g: G, texts: [Str], used: [Bool], limit: Str, seed: Int, fp: Bool) -> FastStart {
+fn fast_start(g: G, texts: [Str], used: [Bool], limit: Str, seed: Int, fp: Bool, by: Search) -> FastStart {
     var nd = need_none(g.prog)
     var decl_buf = ""
     var i = 1
@@ -824,13 +824,13 @@ fn fast_start(g: G, texts: [Str], used: [Bool], limit: Str, seed: Int, fp: Bool)
             need_str = true
         }
     }
-    var hdr = "(reset)\n(set-option :produce-models false)\n" + limit + search_options(false, seed_of(g, seed))
+    var hdr = "(reset)\n(set-option :produce-models false)\n" + limit + search_options(by, seed_of(g, seed))
     if need_str {
         hdr = hdr + "(set-option :smt.mbqi false)\n(set-option :smt.array.extensional false)\n"
     } else {
         hdr = hdr + "(set-option :smt.array.extensional true)\n"
     }
-    let defs = definition_literals(g, false) + fapp_decls(g) + g.rec_defs_proof
+    let defs = definition_literals(g, false) + fapp_decls(g) + (if by is Opened { g.rec_decls } else { g.rec_defs_proof })
     need_prelude = need_prelude || contains(defs, "tdiv") || contains(defs, "tmod")
     need_str = need_str || uses_str_ops(defs)
     nd.str = nd.str || need_str
@@ -886,7 +886,7 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, share: Int, limi
 {
     let texts = asked_texts(g, pvs0)
     let fp = any_fp(texts)
-    let start = fast_start(g, texts, used, fast_limits(timeout_ms, fp, share), 0, fp)
+    let start = fast_start(g, texts, used, fast_limits(timeout_ms, fp, share), 0, fp, First)
     if len(pvs0) == 1 {
         return [start.text + alone(g, pvs0[0]) + "(echo \"@@VC " + to_str(pvs0[0].i) + "\")\n" + start.ask]
     }
@@ -923,16 +923,18 @@ fn fast_chunks(g: G, pvs0: [PV], used: [Bool], timeout_ms: Int, share: Int, limi
 // What the fast pass asks for obligation i of g, on its own and in the way
 // `way` (see `ways`), or "" if it asks nothing for it; fp: whether g has
 // floating-point terms.
-fn first_question(g: G, p: Pruning, i: Int, way: Way, seed: Int, timeout_ms: Int, fp: Bool) -> Str
+fn first_question(g: G, p: Pruning, i: Int, way: Way, timeout_ms: Int, fp: Bool) -> Str
     requires 1 <= way.share && way.share <= 100
 {
     let original = if 0 <= i && i < len(p.dup_of) && p.dup_of[i] >= 0 { p.dup_of[i] } else { i }
     for k in 0..len(p.pruned) {
         let pv = p.pruned[k]
         if pv.i == original {
-            let asserted = alone(g, pv)
+            let known = alone(g, pv)
+            let equations = if way.by is Opened { opened(g.openings, known, 1) } else { "" }
+            let asserted = known + equations
             let limit = limits(timeout_ms, fp, way.share, bit_work(asserted))
-            let start = fast_start(g, asked_texts(g, [pv]), p.used, limit, seed, fp)
+            let start = fast_start(g, push(asked_texts(g, [pv]), equations), p.used, limit, way.seed, fp, way.by)
             return start.text + scope(way) + asserted + start.ask + "(get-info :reason-unknown)\n"
         }
     }
@@ -1239,10 +1241,10 @@ fn uses_fp(g: G) -> Bool {
 // for the terms that match the fact's pattern, as other verifiers of programs
 // have it; otherwise it also looks for a model of all the facts, from which a
 // counterexample is made. The two have different solvers for arithmetic, too.
-fn search_options(patterns: Bool, seed: Int) -> Str {
+fn search_options(by: Search, seed: Int) -> Str {
     let r = to_str(if seed > 0 { seed % 1000000007 } else { 0 })
-    let how = if patterns {
-        "(set-option :smt.auto_config false)\n(set-option :smt.mbqi false)\n(set-option :smt.case_split 3)\n(set-option :smt.arith.solver 2)\n"
+    let how = if by is Patterns || by is Opened {
+        "(set-option :smt.auto_config false)\n(set-option :smt.mbqi false)\n(set-option :smt.case_split 3)\n(set-option :smt.arith.solver " + (if by is Opened { "6" } else { "2" }) + ")\n"
     } else {
         "(set-option :smt.auto_config true)\n(set-option :smt.mbqi true)\n(set-option :smt.case_split 1)\n(set-option :smt.arith.solver 6)\n"
     }
@@ -1252,32 +1254,39 @@ fn search_options(patterns: Bool, seed: Int) -> Str {
 // What the exact pass asks for an obligation, and how Z3 searches (see
 // `search_options`): with every fact, looking for a model as well (`Models`) or
 // only by the patterns (`Patterns`); or `First`, what the fast pass asks for
-// it, which has only the facts that it finds for the goal (see `pruning`).
-enum Search { First, Models, Patterns }
+// it, which has only the facts that it finds for the goal (see `pruning`); or
+// `Opened`, the same without the recursive definitions, but with what they say
+// of the calls in it (see `opened`).
+enum Search { First, Opened, Models, Patterns }
 
 // One way to ask for an obligation on its own: the search; inside `(push 1)`,
 // where Z3 does not rewrite the question as a whole before it searches, or
-// not; and how many hundredths of the limit it may spend.
-struct Way { by: Search, inside: Bool, share: Int }
+// not; how many hundredths of the limit it may spend; and its seed.
+struct Way { by: Search, inside: Bool, share: Int, seed: Int }
 
 // The ways in which the exact pass asks for an obligation, one after another
 // until it is settled, each with a seed of its own (ADR 0122). Whether Z3
 // finds a proof depends on how it searches and on what it happens to try
 // first. A proof that one search misses another mostly finds at once, and it
 // seldom helps to search on: so short searches come first, then longer ones of
-// every kind, and the whole limit last.
+// every kind, and the whole limit last. Where there are recursive definitions,
+// what they say of the calls in the question is mostly enough, and that is
+// asked first (ADR 0214); the other ways are asked in the same words as without
+// them.
 fn ways() -> [Way] {
     return [
-        Way { by: Models, inside: false, share: 1 },
-        Way { by: Patterns, inside: false, share: 1 },
-        Way { by: Models, inside: true, share: 1 },
-        Way { by: First, inside: true, share: 10 },
-        Way { by: Patterns, inside: false, share: 10 },
-        Way { by: Models, inside: false, share: 10 },
-        Way { by: Models, inside: true, share: 10 },
-        Way { by: First, inside: false, share: 10 },
-        Way { by: Models, inside: false, share: 30 },
-        Way { by: Models, inside: true, share: 100 },
+        Way { by: Opened, inside: false, share: 5, seed: 10 },
+        Way { by: Models, inside: false, share: 1, seed: 0 },
+        Way { by: Patterns, inside: false, share: 1, seed: 1 },
+        Way { by: Models, inside: true, share: 1, seed: 2 },
+        Way { by: Opened, inside: false, share: 30, seed: 11 },
+        Way { by: First, inside: true, share: 10, seed: 3 },
+        Way { by: Patterns, inside: false, share: 10, seed: 4 },
+        Way { by: Models, inside: false, share: 10, seed: 5 },
+        Way { by: Models, inside: true, share: 10, seed: 6 },
+        Way { by: First, inside: false, share: 10, seed: 7 },
+        Way { by: Models, inside: false, share: 30, seed: 8 },
+        Way { by: Models, inside: true, share: 100, seed: 9 },
     ]
 }
 
@@ -1297,7 +1306,7 @@ fn seed_of(g: G, seed: Int) -> Int {
 fn exact_start(g: G, patterns: Bool, seed: Int, share: Int, extra: Int, timeout_ms: Int, fp: Bool) -> Str
     requires 1 <= share && share <= 100 && 0 <= extra && extra <= 2000000000
 {
-    return "(reset)\n(set-option :produce-models true)\n" + limits(timeout_ms, fp, share, extra) + search_options(patterns, seed_of(g, seed)) + "(set-option :smt.array.extensional false)\n" + prelude(patterns)
+    return "(reset)\n(set-option :produce-models true)\n" + limits(timeout_ms, fp, share, extra) + search_options(if patterns { Patterns } else { Models }, seed_of(g, seed)) + "(set-option :smt.array.extensional false)\n" + prelude(patterns)
 }
 
 // What a question of the exact pass begins with, when it is asked once, with

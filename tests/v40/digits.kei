@@ -1,0 +1,113 @@
+// Products and powers in recursive definitions: AI models wrote these proofs first, and they were not found (ADR 0214).
+spec fn pow10(n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 1 } else { 10 * pow10(n - 1) }
+}
+
+// The number that the first n digits stand for.
+spec fn value(ds: [Int], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(ds) { 0 } else { value(ds, n - 1) + ds[n - 1] * pow10(n - 1) }
+}
+
+spec fn digits(ds: [Int]) -> Bool {
+    return forall i in 0..len(ds): 0 <= ds[i] && ds[i] <= 9
+}
+
+lemma fn value_same(xs: [Int], ys: [Int], n: Int)
+    requires 0 <= n && n <= len(xs) && n <= len(ys)
+    requires forall i in 0..n: xs[i] == ys[i]
+    ensures value(xs, n) == value(ys, n)
+    decreases n
+{
+    if n > 0 {
+        value_same(xs, ys, n - 1)
+    }
+}
+
+lemma fn value_push(xs: [Int], ys: [Int], k: Int)
+    requires 0 <= k && len(xs) == k && len(ys) == k + 1
+    requires forall i in 0..k: xs[i] == ys[i]
+    ensures value(ys, k + 1) == value(xs, k) + ys[k] * pow10(k)
+{
+    value_same(xs, ys, k)
+}
+
+lemma fn digit_product(x: Int, y: Int)
+    requires 0 <= x && x <= 9 && 0 <= y && y <= 9
+    ensures 0 <= x * y && x * y <= 81
+{
+}
+
+lemma fn column(vo: Int, c: Int, q: Int, c2: Int, rk: Int, d: Int, bj: Int, pk: Int, pj: Int, ps: Int, vr: Int, vb: Int)
+    requires q + 10 * c2 == rk + d * bj + c
+    requires pk == pj * ps
+    requires vo + c * pk == vr + d * vb * ps
+    ensures vo + q * pk + c2 * (10 * pk) == vr + rk * pk + d * (vb + bj * pj) * ps
+{
+}
+
+lemma fn pow_add(s: Int, j: Int)
+    requires 0 <= s && 0 <= j
+    ensures pow10(s + j) == pow10(j) * pow10(s)
+    decreases j
+{
+    if j > 0 {
+        pow_add(s, j - 1)
+        assert pow10(s + j) == 10 * pow10(s + j - 1)
+        assert pow10(j) == 10 * pow10(j - 1)
+    }
+}
+
+// r + d * b * 10^s, one digit longer than r
+fn add_row(r: [Int], b: [Int], d: Int, s: Int) -> [Int]
+    requires 0 <= s && s <= 100 && len(b) <= 100 && len(r) == s + len(b)
+    requires digits(r) && digits(b) && 0 <= d && d <= 9
+    ensures len(result) == len(r) + 1
+    ensures digits(result)
+    ensures value(result, len(result)) == value(r, len(r)) + d * value(b, len(b)) * pow10(s)
+{
+    var out: [Int] = []
+    for i in 0..s
+        invariant len(out) == i
+        invariant forall h in 0..i: out[h] == r[h]
+        invariant digits(out)
+    {
+        out = push(out, r[i])
+    }
+    value_same(out, r, s)
+    var c = 0
+    for j in 0..len(b)
+        invariant len(out) == s + j
+        invariant digits(out)
+        invariant 0 <= c && c <= 9
+        invariant value(out, s + j) + c * pow10(s + j) == value(r, s + j) + d * value(b, j) * pow10(s)
+    {
+        let k = s + j
+        digit_product(d, b[j])
+        let t = r[k] + d * b[j] + c
+        let q = t % 10
+        let c2 = t / 10
+        let before = out
+        out = push(out, q)
+        value_push(before, out, k)
+        pow_add(s, j)
+        column(value(before, k), c, q, c2, r[k], d, b[j], pow10(k), pow10(j), pow10(s), value(r, k), value(b, j))
+        assert pow10(k + 1) == 10 * pow10(k)
+        assert value(r, k + 1) == value(r, k) + r[k] * pow10(k)
+        assert value(b, j + 1) == value(b, j) + b[j] * pow10(j)
+        c = c2
+    }
+    let body = out
+    out = push(out, c)
+    value_push(body, out, len(r))
+    return out
+}
+
+fn main(io: Io) {
+    for x in add_row([1, 2, 3], [9, 9], 7, 1) {
+        println(io, x)
+    }
+}

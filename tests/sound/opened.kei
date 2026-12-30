@@ -1,0 +1,159 @@
+// False contracts about recursive definitions, each one step from a true one:
+// the question states what the definitions say of the calls that it names
+// (ADR 0214), and nothing more.
+enum Tree {
+    Leaf,
+    Node(Tree, Int, Tree),
+}
+
+type Small = Int where 0 <= self && self <= 9
+
+spec fn sum_to(xs: [Int], n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(xs) { 0 } else { sum_to(xs, n - 1) + xs[n - 1] }
+}
+
+spec fn power(n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 1 } else { 10 * power(n - 1) }
+}
+
+spec fn height(t: Tree) -> Int
+    decreases t
+{
+    return match t {
+        Leaf => 0,
+        Node(l, v, r) => 1 + if height(l) > height(r) { height(l) } else { height(r) },
+    }
+}
+
+spec fn even(n: Int) -> Bool
+    decreases if n > 0 { 2 * n } else { 0 }
+{
+    return if n <= 0 { true } else { odd(n - 1) }
+}
+
+spec fn odd(n: Int) -> Bool
+    decreases if n > 0 { 2 * n } else { 0 }
+{
+    return if n <= 0 { false } else { even(n - 1) }
+}
+
+// The order of the arguments, and a parameter that is not a number, matter.
+spec fn mixed(up: Bool, a: Int, b: Int, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { if up { a - b } else { b - a } } else { mixed(!up, a, b, n - 1) }
+}
+
+spec fn digits(d: Small, n: Int) -> Int
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { 0 } else { 10 * digits(d, n - 1) + d }
+}
+
+// A definition with a quantifier of its own, for an argument that is a
+// variable of another one.
+spec fn below(xs: [Int], n: Int, most: Int) -> Bool
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { forall i in 0..len(xs): xs[i] <= most } else { below(xs, n - 1, most + 1) }
+}
+
+lemma fn wrong_last(xs: [Int], n: Int)
+    requires 0 < n && n <= len(xs)
+    ensures sum_to(xs, n) == sum_to(xs, n - 1)
+{
+}
+
+lemma fn wrong_past_the_end(xs: [Int], n: Int)
+    requires 0 < n
+    ensures sum_to(xs, n) == 0 || sum_to(xs, n) == sum_to(xs, n - 1) + xs[n - 1] + 1
+{
+}
+
+lemma fn wrong_start(n: Int)
+    ensures power(n) == 10 * power(n - 1)
+{
+}
+
+lemma fn wrong_two_steps(n: Int)
+    requires n > 0
+    ensures power(n) == 100 * power(n - 2)
+{
+}
+
+lemma fn wrong_height(l: Tree, v: Int, r: Tree)
+    ensures height(Node(l, v, r)) == 1 + height(l)
+{
+}
+
+lemma fn wrong_leaf(t: Tree)
+    ensures height(t) > 0
+{
+}
+
+lemma fn wrong_other(n: Int)
+    requires n > 0
+    ensures even(n) == odd(n)
+{
+}
+
+lemma fn wrong_same(n: Int)
+    ensures even(n) == even(n - 1)
+{
+}
+
+lemma fn wrong_order(a: Int, b: Int, n: Int)
+    ensures mixed(true, a, b, n) == mixed(true, b, a, n)
+{
+}
+
+lemma fn wrong_flag(a: Int, b: Int, n: Int)
+    requires n == 1
+    ensures mixed(true, a, b, n) == a - b
+{
+}
+
+lemma fn wrong_digit(d: Small, n: Int)
+    requires n > 0
+    ensures digits(d, n) == 10 * digits(d, n - 1)
+{
+}
+
+lemma fn wrong_most(xs: [Int], most: Int)
+    ensures below(xs, 1, most) == below(xs, 0, most)
+{
+}
+
+lemma fn wrong_every(xs: [Int])
+    ensures forall i in 0..len(xs): sum_to(xs, i) <= sum_to(xs, i + 1)
+{
+}
+
+lemma fn wrong_some(xs: [Int], n: Int)
+    requires 0 < n && n <= len(xs)
+    ensures exists i in 0..n: sum_to(xs, i + 1) > sum_to(xs, i)
+{
+}
+
+lemma fn wrong_bound(xs: [Int], m: Int)
+    requires len(xs) > 2 && (forall i in 0..len(xs): below(xs, i, m))
+    ensures xs[1] < m
+{
+}
+
+// Its own `ensures` says nothing of a call that is not smaller.
+lemma fn wrong_circle(xs: [Int], n: Int)
+    requires 0 <= n && n <= len(xs)
+    ensures sum_to(xs, n) == n
+    decreases n
+{
+    if n > 0 {
+        wrong_circle(xs, n - 1)
+    }
+}
+
+fn main() {}

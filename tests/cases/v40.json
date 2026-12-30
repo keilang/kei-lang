@@ -1,0 +1,6 @@
+[
+  {"name": "sums over a window of a list, each from the one before it", "args": ["run", "tests/v40/sums.kei"], "exit": 0, "stdout": "3\n5\n7\n14\n"},
+  {"name": "parts that add up to a bill", "args": ["run", "tests/v40/bill.kei"], "exit": 0, "stdout": "15\n15\n14\n14\n14\n14\n14\n"},
+  {"name": "products of powers and of sums of digits", "args": ["run", "tests/v40/digits.kei"], "exit": 0, "stdout": "1\n5\n2\n7\n"},
+  {"name": "a function on a recursive type calls others for the parts", "args": ["run", "tests/v40/tree.kei"], "exit": 0, "stdout": "1\n-1\n2\n"}
+]

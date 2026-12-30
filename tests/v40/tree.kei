@@ -1,0 +1,109 @@
+// Contracts about a recursive type: AI models wrote these proofs first, and they were not found (ADR 0214).
+enum Tree {
+    Leaf,
+    Node(Tree, Int, Tree),
+}
+
+spec fn height(t: Tree) -> Int
+    decreases t
+{
+    return match t {
+        Leaf => 0,
+        Node(l, v, r) => 1 + if height(l) > height(r) { height(l) } else { height(r) },
+    }
+}
+
+spec fn balanced(t: Tree) -> Bool
+    decreases t
+{
+    return match t {
+        Leaf => true,
+        Node(l, v, r) => -1 <= height(l) - height(r) && height(l) - height(r) <= 1 && balanced(l) && balanced(r),
+    }
+}
+
+// Every key of t is strictly between lo and hi, and the keys are in order.
+spec fn within(t: Tree, lo: Int, hi: Int) -> Bool
+    decreases t
+{
+    return match t {
+        Leaf => true,
+        Node(l, v, r) => lo < v && v < hi && within(l, lo, v) && within(r, v, hi),
+    }
+}
+
+spec fn has(t: Tree, x: Int) -> Bool
+    decreases t
+{
+    return match t {
+        Leaf => false,
+        Node(l, v, r) => v == x || has(l, x) || has(r, x),
+    }
+}
+
+fn measure(t: Tree) -> Int
+    requires height(t) <= 100
+    ensures result == height(t) && 0 <= result
+    decreases t
+{
+    match t {
+        Leaf => {
+            return 0
+        }
+        Node(l, v, r) => {
+            let a = measure(l)
+            let b = measure(r)
+            return if a > b { a + 1 } else { b + 1 }
+        }
+    }
+}
+
+// Adds x at a leaf.
+fn add(t: Tree, x: Int, lo: Int, hi: Int) -> Tree
+    requires within(t, lo, hi) && height(t) <= 60
+    requires lo < x && x < hi
+    ensures within(result, lo, hi)
+    ensures height(t) <= height(result) && height(result) <= height(t) + 1
+    ensures forall y in -1000..1001: has(result, y) == (has(t, y) || y == x)
+    decreases t
+{
+    match t {
+        Leaf => {
+            return Node(Leaf, x, Leaf)
+        }
+        Node(l, v, r) => {
+            if x < v {
+                return Node(add(l, x, lo, v), v, r)
+            }
+            if x > v {
+                return Node(l, v, add(r, x, v, hi))
+            }
+            return t
+        }
+    }
+}
+
+// How much deeper the left side is than the right one, for a tree that is
+// balanced: at most 1 on every level.
+fn leans(t: Tree) -> Int
+    requires balanced(t) && height(t) <= 60
+    ensures -1 <= result && result <= 1
+    decreases t
+{
+    match t {
+        Leaf => {
+            return 0
+        }
+        Node(l, v, r) => {
+            let deeper = leans(l)
+            assert deeper <= 1
+            return measure(l) - measure(r)
+        }
+    }
+}
+
+fn main(io: Io) {
+    println(io, leans(Node(Node(Leaf, 3, Leaf), 5, Leaf)))
+    println(io, leans(Node(Leaf, 5, Node(Leaf, 9, Leaf))))
+    println(io, measure(add(Node(Leaf, 5, Leaf), 4, -1000, 1000)))
+}

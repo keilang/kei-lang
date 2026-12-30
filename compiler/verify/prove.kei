@@ -207,9 +207,9 @@ struct Job { name: Str, kind: Str, g: G, p: Pruning, st: [Str], context: Str, fp
 // header, and what asking for the values adds.
 struct Query { j: Int, i: Int, q: Str, values: Str }
 
-// What is asked for the query q of the job jb in the w-th way, `way`, or "" if
-// that way says nothing about it.
-fn question(jb: Job, q: Query, way: Way, w: Int, timeout: Int) -> Str
+// What is asked for the query q of the job jb in the way `way`, or "" if that
+// way says nothing about it.
+fn question(jb: Job, q: Query, way: Way, timeout: Int) -> Str
     requires 1 <= way.share && way.share <= 100
 {
     // Z3's strategy for floating-point terms does not work inside a scope:
@@ -217,17 +217,20 @@ fn question(jb: Job, q: Query, way: Way, w: Int, timeout: Int) -> Str
     if way.inside && jb.fp && way.share < 100 {
         return ""
     }
-    if way.by == First {
+    if way.by == First || way.by == Opened {
         // the fast pass may know already that these facts do not prove it
+        if way.by == Opened && len(jb.g.openings) == 0 {
+            return ""
+        }
         if 0 <= q.i && q.i < len(jb.st) && jb.st[q.i] == "sat" {
             return ""
         }
-        return first_question(jb.g, jb.p, q.i, way, w, timeout, jb.fp)
+        return first_question(jb.g, jb.p, q.i, way, timeout, jb.fp)
     }
     let inner = if jb.fp { "" } else { scope(way) }
     // nor does it work by patterns, whose steps are no cheaper than elsewhere
     let fp = jb.fp && way.by != Patterns
-    return exact_start(jb.g, way.by == Patterns, w, way.share, bit_work(q.q), timeout, fp) + jb.context + inner + q.q + "(get-info :reason-unknown)\n" + q.values
+    return exact_start(jb.g, way.by == Patterns, way.seed, way.share, bit_work(q.q), timeout, fp) + jb.context + inner + q.q + "(get-info :reason-unknown)\n" + q.values
 }
 
 // Whether what the solver wrote settles an obligation: a proof, a
@@ -291,7 +294,7 @@ fn ask_way(proc: Proc, inout solver: Solver, jobs: [Job], qs: [Query], asked: [B
         if k < len(asked) && asked[k] && k < len(answers) && !settled(answers[k].out) && 0 <= q.j && q.j < len(jobs)
             && 1 <= way.share && way.share <= 100
         {
-            let text = question(jobs[q.j], q, way, w, timeout)
+            let text = question(jobs[q.j], q, way, timeout)
             if text != "" {
                 script = script + marker("@@Q", k) + text
             }
@@ -311,7 +314,7 @@ fn ask_way(proc: Proc, inout solver: Solver, jobs: [Job], qs: [Query], asked: [B
                 answers[k].doubtful = true
             }
             // without some of the facts, only a proof says anything
-            if way.by != First || first_answer(segs[k]) == "unsat" {
+            if (way.by != First && way.by != Opened) || first_answer(segs[k]) == "unsat" {
                 answers[k].out = segs[k]
             }
         }
@@ -330,7 +333,7 @@ fn exact_answers(proc: Proc, inout solver: Solver, jobs: [Job], qs: [Query], tim
     let ws = ways()
     var answers = array(len(qs), Answer { out: "", doubtful: false, suspect: "", spent: false, brief: false })
     var long = 0
-    while long < len(ws) && ws[long].share <= 1
+    while long < len(ws) && ws[long].share <= 5
         invariant 0 <= long && long <= len(ws)
         decreases len(ws) - long
     {

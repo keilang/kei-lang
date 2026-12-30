@@ -1750,6 +1750,10 @@ struct G {
     // its defining equation as an axiom
     rec_defs: Str,
     rec_defs_proof: Str,
+    // the same functions, only declared, and the definitions of each (see
+    // `opened`)
+    rec_decls: Str,
+    openings: [Opening],
     // the selectors that the definitions of `wf_T`, `cw_T` and `mw_T` read
     fits_sels: [Str],
     // the recursive spec fns with a quantifier in their definition, each with
@@ -1788,7 +1792,7 @@ struct SlitF { cid: Int, lenf: Int, full: Int }
 fn new_gen(prog: Prog) -> G {
     return G { prog: prog, qdepth: 0, ranges: no_ranges(), orders: [], of_ints: [], decls: array(1, Decl { name: "", sort: "", ty: "" }), facts: array(0, Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
         cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", sizes: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, paths: 1, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, goal: false, side: Holds, mgrp: -1, mterm: "", defining: false, below: [], ghost: false, math: false, whole: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
-        pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), coded: [], alike: [], fa_vals: array(0, ""), unfold: false, wf_body: false, in_def: false, def_lits: [], rec_defs: "", rec_defs_proof: "", fits_sels: [], asks_all: [],
+        pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), coded: [], alike: [], fa_vals: array(0, ""), unfold: false, wf_body: false, in_def: false, def_lits: [], rec_defs: "", rec_defs_proof: "", rec_decls: "", openings: [], fits_sels: [], asks_all: [],
         told_all: array(0, ""), revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }), open: false }), part_facts: array(0, 0), reveal_facts: array(0, 0),
         spawn_facts: array(0, 0), tasks: array(0, TaskF { t: "", facts: array(0, 0) }), skip: "", vunit: 0 }
 }
@@ -9771,6 +9775,7 @@ struct Def {
     // recursive definition, Z3 fails to settle facts that follow by
     // congruence, and does not look for the value at which a `forall` in the
     // definition is false.)
+    // `declared` is there for each that has a body.
     declared: Str,
     equation: Str,
 }
@@ -9820,6 +9825,8 @@ fn prepare_rec(inout g: G, own: Int, said: [Str], fuel: Int)
     let hidden = hidden_promises(g.prog)
     g.rec_defs = ""
     g.rec_defs_proof = ""
+    g.rec_decls = ""
+    g.openings = []
     if len(rts) == 0 && len(specs) == 0 && len(hidden) == 0 {
         return
     }
@@ -9893,6 +9900,8 @@ fn prepare_rec(inout g: G, own: Int, said: [Str], fuel: Int)
     var heads = ""
     var bodies = ""
     var declared = ""
+    var all_declared = ""
+    var openings: [Opening] = []
     var equations = ""
     var heads_proof = ""
     var bodies_proof = ""
@@ -9900,18 +9909,23 @@ fn prepare_rec(inout g: G, own: Int, said: [Str], fuel: Int)
         let d = def_of(defs, order[i])
         before = before + d.before
         axioms = axioms + d.axioms
-        declared = declared + d.declared
         equations = equations + d.equation
         if d.body != "" {
             heads = heads + d.head
             bodies = bodies + " " + d.body
+            all_declared = all_declared + d.declared
+            openings = push(openings, Opening { name: d.name, body: d.body })
             if d.equation == "" {
                 heads_proof = heads_proof + d.head
                 bodies_proof = bodies_proof + " " + d.body
+            } else {
+                declared = declared + d.declared
             }
         }
     }
     g.rec_defs = before + rec_block(heads, bodies) + axioms
+    g.rec_decls = before + all_declared + axioms
+    g.openings = openings
     g.rec_defs_proof = before + declared + rec_block(heads_proof, bodies_proof) + equations + axioms
 }
 
@@ -9963,14 +9977,15 @@ fn define(inout g: G, own: Int, name: Str, fuel: Int) -> Def
         let law = promise(&g, f, name, "", fuel)
         return Def { name: name, head: "", body: "", before: "", axioms: "(assert " + law + ")\n", declared: "", equation: "" }
     }
-    let x = " ((x$ " + sort(g.prog, n) + "))"
+    let so = sort(g.prog, n)
+    let x = " ((x$ " + so + "))"
     if kind == "ks" && is_arr(n) {
         return array_size(g, name, n)
     }
     if kind == "ks" {
         let app = "(" + name + " x$)"
         let axiom = "(assert (forall" + x + " (! (<= 0 " + app + ") :pattern (" + app + "))))\n"
-        return Def { name: name, head: " (" + name + x + " Int)", body: size_body(g, n, "x$"), before: "", axioms: axiom, declared: "", equation: "" }
+        return Def { name: name, head: " (" + name + x + " Int)", body: size_body(g, n, "x$"), before: "", axioms: axiom, declared: "(declare-fun " + name + " (" + so + ") Int)\n", equation: "" }
     }
     // unlike `wf_T`, the other two say everything that makes x$ a T, also of
     // the elements of its arrays: a value that a specification makes is
@@ -9980,7 +9995,7 @@ fn define(inout g: G, own: Int, name: Str, fuel: Int) -> Def
     let body = unfolded(&g, n, fuel)
     g.math = false
     g.whole = false
-    return Def { name: name, head: " (" + name + x + " Bool)", body: body, before: "", axioms: "", declared: "", equation: "" }
+    return Def { name: name, head: " (" + name + x + " Bool)", body: body, before: "", axioms: "", declared: "(declare-fun " + name + " (" + so + ") Bool)\n", equation: "" }
 }
 
 // The parameters of a recursive spec fn in its definition.
@@ -10154,14 +10169,12 @@ fn define_spec(inout g: G, own: Int, n: Str, fuel: Int) -> Def
         before = "(declare-fun " + un + signature
         def = "(ite (not " + all_of(facts) + ") (" + un + vars + ") " + body.t + ")"
     }
-    var declared = ""
     var equation = ""
     if bool_param(g.prog, f.params) || has_quantifier(body.t) {
         let app = "(" + sf + vars + ")"
-        declared = "(declare-fun " + sf + signature
         equation = "(assert (forall (" + ps + ") (! (= " + app + " " + def + ") :pattern (" + app + "))))\n"
     }
-    return Def { name: sf, head: " (" + sf + " (" + ps + ") " + sort(g.prog, f.ret) + ")", body: def, before: before, axioms: axioms, declared: declared, equation: equation }
+    return Def { name: sf, head: " (" + sf + " (" + ps + ") " + sort(g.prog, f.ret) + ")", body: def, before: before, axioms: axioms, declared: "(declare-fun " + sf + signature, equation: equation }
 }
 
 // What is true of `eq`, the `==` of a recursive type of sort `so`, or of its
