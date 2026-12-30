@@ -1,0 +1,609 @@
+// How large the floats of a function can be (ADR 0212).
+//
+// `a.x * b.x + a.y * b.y` with coordinates from -2 to 2 is from -8 to 8.
+// Rounding keeps the order of the exact results, so the bounds of a result are
+// the rounded results of the bounds of its operands: this file calculates them
+// with the same operations, and the solver gets
+//
+//     -2 <= a && a <= 2 && -2 <= b && b <= 2 ==> -4 <= a * b && a * b <= 4
+//
+// It would have to go through the bits of the operation for that. Such a fact
+// is true of all floats. Where the bounds of the operands come from (the
+// `where` of a type, and the comparisons among the assumptions: a `requires`,
+// an `if`, an `invariant`, what a function that was called ensures) only
+// decides which fact is worth stating: a wrong bound makes a fact whose
+// condition the solver cannot show, not a false one.
+import "github.com/keilang/kei-lang/compiler/parse"
+import "std/strconv"
+
+// The floats up to 1e150: a product of two is finite. A bound beyond that is
+// taken as none.
+type Mid = F64 where -1.0e150 <= self && self <= 1.0e150
+
+// Bounds of a value; `lo` counts only if `low`, and `hi` only if `high`.
+struct Bounds {
+    low: Bool,
+    lo: Mid,
+    high: Bool,
+    hi: Mid,
+}
+
+// The ranges of terms, by their text.
+struct AllBounds {
+    ix: Ix,
+    of: [Bounds],
+}
+
+fn no_ranges() -> AllBounds {
+    return AllBounds { ix: ix_new(), of: [] }
+}
+
+fn no_bounds() -> Bounds {
+    return Bounds { low: false, lo: 0.0, high: false, hi: 0.0 }
+}
+
+fn is_mid(x: F64) -> Bool
+    ensures result == (-1.0e150 <= x && x <= 1.0e150)
+{
+    return -1.0e150 <= x && x <= 1.0e150
+}
+
+fn bounds(low: Bool, lo: F64, high: Bool, hi: F64) -> Bounds {
+    var r = no_bounds()
+    if low && is_mid(lo) {
+        r.low = true
+        r.lo = lo
+    }
+    if high && is_mid(hi) {
+        r.high = true
+        r.hi = hi
+    }
+    return r
+}
+
+fn full(r: Bounds) -> Bool {
+    return r.low && r.high
+}
+
+// What two ranges of one value say together.
+fn both_bounds(a: Bounds, b: Bounds) -> Bounds {
+    var r = a
+    if b.low && (!a.low || a.lo < b.lo) {
+        r.low = true
+        r.lo = b.lo
+    }
+    if b.high && (!a.high || b.hi < a.hi) {
+        r.high = true
+        r.hi = b.hi
+    }
+    return r
+}
+
+fn lesser(a: F64, b: F64) -> F64
+    ensures result == a || result == b
+{
+    return if a < b { a } else { b }
+}
+
+fn greater(a: F64, b: F64) -> F64
+    ensures result == a || result == b
+{
+    return if a < b { b } else { a }
+}
+
+// The least and the greatest of four values at the corners of two ranges.
+fn corners(a: F64, b: F64, c: F64, d: F64) -> Bounds {
+    return bounds(true, lesser(lesser(a, b), lesser(c, d)), true, greater(greater(a, b), greater(c, d)))
+}
+
+// The range of a op b. `same` says that both are one value.
+fn range_of_bin(op: Str, a: Bounds, b: Bounds, same: Bool) -> Bounds {
+    if op == "+" {
+        return bounds(a.low && b.low, a.lo + b.lo, a.high && b.high, a.hi + b.hi)
+    }
+    if op == "-" {
+        return bounds(a.low && b.high, a.lo - b.hi, a.high && b.low, a.hi - b.lo)
+    }
+    if op == "*" {
+        if full(a) && full(b) {
+            let r = corners(a.lo * b.lo, a.lo * b.hi, a.hi * b.lo, a.hi * b.hi)
+            if same && r.low && r.lo < 0.0 {
+                return bounds(true, 0.0, r.high, r.hi)
+            }
+            return r
+        }
+        return bounds(a.low && b.low && a.lo >= 0.0 && b.lo >= 0.0, a.lo * b.lo, false, 0.0)
+    }
+    if op == "/" && full(a) && full(b) && (b.lo >= 1.0e-150 || b.hi <= -1.0e-150) && b.lo <= b.hi {
+        return quotients(a, b.lo, b.hi)
+    }
+    return no_bounds()
+}
+
+fn quotients(a: Bounds, lo: Mid, hi: Mid) -> Bounds {
+    if (lo >= 1.0e-150 || lo <= -1.0e-150) && (hi >= 1.0e-150 || hi <= -1.0e-150) {
+        return corners(a.lo / lo, a.lo / hi, a.hi / lo, a.hi / hi)
+    }
+    return no_bounds()
+}
+
+// The range of a built-in function of a float.
+fn range_of_call(op: Str, x: Bounds) -> Bounds {
+    if op == "f64_sqrt" {
+        return bounds(true, if x.low && x.lo > 0.0 { f64_sqrt(x.lo) } else { 0.0 }, x.high && x.hi >= 0.0, if x.hi >= 0.0 { f64_sqrt(x.hi) } else { 0.0 })
+    }
+    if op == "f64_floor" {
+        return bounds(x.low, f64_floor(x.lo), x.high, f64_floor(x.hi))
+    }
+    if op == "f64_ceil" {
+        return bounds(x.low, f64_ceil(x.lo), x.high, f64_ceil(x.hi))
+    }
+    if op == "f64_abs" {
+        let least = if x.low && x.lo > 0.0 { x.lo } else if x.high && x.hi < 0.0 { -x.hi } else { 0.0 }
+        return bounds(true, least, full(x), greater(f64_abs(x.lo), f64_abs(x.hi)))
+    }
+    return no_bounds()
+}
+
+fn negated(r: Bounds) -> Bounds {
+    return Bounds { low: r.high, lo: -r.hi, high: r.low, hi: -r.lo }
+}
+
+// ---- where the bounds of the operands come from
+
+// That `low` is at most `high`, as an assumption says.
+struct Order { low: Str, high: Str }
+
+// What a fact says about the order of values, once it has been read.
+struct Orders { read: Bool, of: [Order] }
+
+// The parts of the term t, a list in parentheses.
+fn parts_of(t: Str) -> [Str] {
+    var out: [Str] = []
+    var depth = 0
+    var from = 0
+    for i in 0..len(t)
+        invariant -i <= depth && depth <= i && 0 <= from && from <= i + 1
+    {
+        let c = t[i]
+        if c == ')' {
+            depth = depth - 1
+        }
+        if (c == ' ' && depth == 1 || c == ')' && depth == 0) && from <= i {
+            out = push(out, substr(t, from, i))
+            from = i + 1
+        }
+        if c == '(' {
+            depth = depth + 1
+            if depth == 1 {
+                from = i + 1
+            }
+        }
+    }
+    return out
+}
+
+// The orders that t says, or its negation if not `holds`.
+fn orders_of(t: Str, holds: Bool, fuel: Int) -> [Order]
+    requires 0 <= fuel
+    decreases fuel
+{
+    if fuel == 0 || !starts(t, "(") || starts(t, "(=> ") || starts(t, "(forall ") || len(t) > 4000 {
+        return []
+    }
+    let ps = parts_of(t)
+    if len(ps) == 2 && ps[0] == "not" {
+        return orders_of(ps[1], !holds, fuel - 1)
+    }
+    if len(ps) > 0 && ps[0] == (if holds { "and" } else { "or" }) {
+        var out: [Order] = []
+        for i in 1..len(ps) {
+            for o in orders_of(ps[i], holds, fuel - 1) {
+                out = push(out, o)
+            }
+        }
+        return out
+    }
+    if len(ps) != 3 {
+        return []
+    }
+    let op = ps[0]
+    let up = Order { low: ps[1], high: ps[2] }
+    let down = Order { low: ps[2], high: ps[1] }
+    if op == "=" || op == "fp.eq" {
+        return if holds { [up, down] } else { [] }
+    }
+    if op == "<=" || op == "<" || op == "fp.leq" || op == "fp.lt" {
+        return if holds { [up] } else { [down] }
+    }
+    if op == ">=" || op == ">" || op == "fp.geq" || op == "fp.gt" {
+        return if holds { [down] } else { [up] }
+    }
+    return []
+}
+
+// Reads what the assumptions say about the order of values.
+fn read_orders(inout g: G, assume: [Int]) {
+    while len(g.orders) < len(g.facts)
+        decreases len(g.facts) - len(g.orders)
+    {
+        g.orders = push(g.orders, Orders { read: false, of: [] })
+    }
+    for f in assume {
+        if 0 <= f && f < len(g.orders) && !g.orders[f].read {
+            g.orders[f] = Orders { read: true, of: orders_of(fact_text(g, f), true, 8) }
+        }
+    }
+}
+
+// Whether an assumption says that x <= y.
+fn ordered(g: G, assume: [Int], x: Str, y: Str) -> Bool {
+    for f in assume {
+        if 0 <= f && f < len(g.orders) {
+            for o in g.orders[f].of {
+                if o.low == x && o.high == y {
+                    return true
+                }
+            }
+        }
+    }
+    return false
+}
+
+// The number that the term t is: a literal of an Int or an F64.
+fn number_of(t: Str) -> Option<F64> {
+    if starts(t, "(_ +zero") {
+        return Some(0.0)
+    }
+    if starts(t, "(fp.neg ") || starts(t, "(- ") {
+        let ps = parts_of(t)
+        if len(ps) != 2 {
+            return None
+        }
+        return match plain_number(ps[1]) {
+            Some(x) => Some(-x),
+            None => None,
+        }
+    }
+    return plain_number(t)
+}
+
+fn plain_number(t: Str) -> Option<F64> {
+    if starts(t, "(fp #b0 #b") {
+        let ps = parts_of(t)
+        if len(ps) == 4 && len(ps[2]) == 13 && len(ps[3]) == 54 {
+            return float_of(binary(ps[2]), binary(ps[3]))
+        }
+        return None
+    }
+    if len(t) == 0 || len(t) > 15 {
+        return None
+    }
+    var n = 0
+    for i in 0..len(t)
+        invariant 0 <= n && n <= 1000000000000000
+    {
+        if t[i] < '0' || t[i] > '9' || n > 99999999999999 {
+            return None
+        }
+        n = n * 10 + (t[i] - '0')
+    }
+    return Some(f64_from(n))
+}
+
+// The number that `#b..` writes in up to 60 bits.
+fn binary(t: Str) -> Int
+    ensures 0 <= result && result < 1152921504606846976
+{
+    var n = 0
+    for i in 2..len(t)
+        invariant 0 <= n && n < 1152921504606846976
+    {
+        if n < 576460752303423488 {
+            n = n * 2 + (if t[i] == '1' { 1 } else { 0 })
+        }
+    }
+    return n
+}
+
+// The float with the 11 bits e and the 52 bits m, if it is 0 or from about
+// 1e-150 to 1e150.
+fn float_of(e: Int, m: Int) -> Option<F64>
+    requires 0 <= m && m < 1152921504606846976
+{
+    if e == 0 && m == 0 {
+        return Some(0.0)
+    }
+    if e < 525 || e > 1521 || m >= 4503599627370496 {
+        return None
+    }
+    var x: Mid = f64_from(4503599627370496 + m)
+    // 2^52 <= x < 2^53, times 2^(e - 1075)
+    var k = e
+    while k > 1075
+        decreases k
+    {
+        let y = x * 2.0
+        if !is_mid(y) {
+            return None
+        }
+        x = y
+        k = k - 1
+    }
+    while k < 1075
+        decreases 1075 - k
+    {
+        x = x / 2.0
+        k = k + 1
+    }
+    return Some(x)
+}
+
+// The number that the expression k of a type's `where` is: a literal, the
+// negative of one, or a constant that is one.
+fn number_at(g: Prog, u: Int, k: Int, fuel: Int) -> Option<F64>
+    requires 0 <= fuel
+    decreases fuel
+{
+    if fuel == 0 {
+        return None
+    }
+    let p = unit_p(g, u)
+    let n = parse.node(p, k)
+    if n.kind == "float" {
+        return match strconv.parse_float(n.text) {
+            Ok(x) => Some(x),
+            Err(e) => None,
+        }
+    }
+    if n.kind == "neg" {
+        return match number_at(g, u, kid(n, 0), fuel - 1) {
+            Some(x) => Some(-x),
+            None => None,
+        }
+    }
+    if n.kind == "call" && len(n.kids) == 0 {
+        let i = find_fn(g, n.text)
+        if i >= 0 && len(g.fns[i].params) == 0 {
+            let f = g.fns[i]
+            let body = parse.node(unit_p(g, f.unit), f.body)
+            let last = parse.node(unit_p(g, f.unit), kid(body, 0))
+            if len(body.kids) == 1 && last.kind == "return" {
+                return number_at(g, f.unit, kid(last, 0), fuel - 1)
+            }
+        }
+    }
+    return None
+}
+
+// What the condition k of unit u says by itself of the variable `name`: the
+// comparisons with numbers that it joins with `&&`.
+fn said_of(g: Prog, u: Int, k: Int, name: Str, fuel: Int) -> Bounds
+    requires 0 <= fuel
+    decreases fuel
+{
+    if fuel == 0 {
+        return no_bounds()
+    }
+    let p = unit_p(g, u)
+    let n = parse.node(p, k)
+    if n.kind != "bin" {
+        return no_bounds()
+    }
+    if n.text == "&&" {
+        return both_bounds(said_of(g, u, kid(n, 0), name, fuel - 1), said_of(g, u, kid(n, 1), name, fuel - 1))
+    }
+    let a = parse.node(p, kid(n, 0))
+    let b = parse.node(p, kid(n, 1))
+    let less = n.text == "<" || n.text == "<="
+    if !less && n.text != ">" && n.text != ">=" {
+        return no_bounds()
+    }
+    if a.kind == "var" && a.text == name {
+        return match number_at(g, u, kid(n, 1), 8) {
+            Some(x) => bounds(!less, x, less, x),
+            None => no_bounds(),
+        }
+    }
+    if b.kind == "var" && b.text == name {
+        return match number_at(g, u, kid(n, 0), 8) {
+            Some(x) => bounds(less, x, !less, x),
+            None => no_bounds(),
+        }
+    }
+    return no_bounds()
+}
+
+// What the `where` of the type ty says, and of the types that it refines.
+fn range_of_type(g: Prog, ty: Str, fuel: Int) -> Bounds
+    requires 0 <= fuel
+    decreases fuel
+{
+    let i = ix_get(g.tix, ty)
+    if fuel == 0 || i < 0 || i >= len(g.types) {
+        return no_bounds()
+    }
+    let d = g.types[i]
+    let own = if d.pred >= 0 { said_of(g, d.unit, d.pred, "self", 100) } else { no_bounds() }
+    return both_bounds(own, range_of_type(g, d.base, fuel - 1))
+}
+
+// The range of the term t of type ty: from its type, from the assumptions that
+// compare it, and from how it was calculated. `more` is how often a bound may
+// come from the range of another variable (`i < n`).
+fn bounds_at(g: G, assume: [Int], t: Str, ty: Str, more: Int) -> Bounds
+    requires 0 <= more && more <= 100
+    decreases more * 2 + 1
+{
+    match number_of(t) {
+        Some(x) => {
+            return bounds(true, x, true, x)
+        }
+        None => {}
+    }
+    var r = range_of_type(g.prog, ty, 8)
+    let i = ix_get(g.ranges.ix, t)
+    if 0 <= i && i < len(g.ranges.of) {
+        r = both_bounds(r, g.ranges.of[i])
+    }
+    if starts(t, "(fp.neg ") {
+        let ps = parts_of(t)
+        if len(ps) == 2 && more > 0 {
+            r = both_bounds(r, negated(bounds_at(g, assume, ps[1], ty, more - 1)))
+        }
+    }
+    for f in assume {
+        if 0 <= f && f < len(g.orders) {
+            for o in g.orders[f].of {
+                if o.low == t {
+                    r = both_bounds(r, below(g, assume, o.high, more))
+                }
+                if o.high == t {
+                    r = both_bounds(r, above(g, assume, o.low, more))
+                }
+            }
+        }
+    }
+    return r
+}
+
+// The bounds of a value that is at most t, and of one that is at least t.
+fn below(g: G, assume: [Int], t: Str, more: Int) -> Bounds
+    requires 0 <= more && more <= 100
+    decreases more * 2
+{
+    let r = match number_of(t) {
+        Some(x) => bounds(true, x, true, x),
+        None => if more > 0 { bounds_at(g, assume, t, "", more - 1) } else { no_bounds() },
+    }
+    return bounds(false, 0.0, r.high, r.hi)
+}
+
+fn above(g: G, assume: [Int], t: Str, more: Int) -> Bounds
+    requires 0 <= more && more <= 100
+    decreases more * 2
+{
+    let r = match number_of(t) {
+        Some(x) => bounds(true, x, true, x),
+        None => if more > 0 { bounds_at(g, assume, t, "", more - 1) } else { no_bounds() },
+    }
+    return bounds(r.low, r.lo, false, 0.0)
+}
+
+// From now on the term t is known to be in the range r.
+fn note_range(inout g: G, t: Str, r: Bounds) {
+    if !r.low && !r.high {
+        return
+    }
+    let i = ix_get(g.ranges.ix, t)
+    if 0 <= i && i < len(g.ranges.of) {
+        g.ranges.of[i] = both_bounds(g.ranges.of[i], r)
+        return
+    }
+    ix_put(&g.ranges.ix, t, len(g.ranges.of))
+    g.ranges.of = push(g.ranges.of, r)
+}
+
+// ---- the facts
+
+// Assumes the range of c, the F64 result of a op b.
+fn assume_bin(inout g: G, inout assume: [Int], op: Str, a: T2, b: T2, c: Str) {
+    read_orders(&g, assume)
+    let ra = bounds_at(g, assume, a.t, a.ty, 1)
+    let rb = bounds_at(g, assume, b.t, b.ty, 1)
+    var r = range_of_bin(op, ra, rb, a.t == b.t)
+    if op == "/" && ra.low && ra.lo >= 0.0 && rb.low && rb.lo > 0.0 && float_order(g, assume, a.t, b.t) {
+        // a part of a whole
+        push_type_fact(&g, &assume, "(=> (and " + positive(a.t) + " (fp.lt (_ +zero 11 53) " + b.t + ") (fp.leq " + a.t + " " + b.t + ")) (fp.leq " + c + " " + power("01111111111") + "))")
+        note_range(&g, c, bounds(true, 0.0, true, 1.0))
+    }
+    assume_range(&g, &assume, in_bounds(a.t, ra) + in_bounds(b.t, rb), c, r)
+}
+
+// Assumes the range of c, the F64 result of the built-in function op.
+fn assume_call(inout g: G, inout assume: [Int], op: Str, x: T2, c: Str) {
+    read_orders(&g, assume)
+    let r = bounds_at(g, assume, x.t, x.ty, 1)
+    if op != "f64_from" {
+        assume_range(&g, &assume, in_bounds(x.t, r), c, range_of_call(op, r))
+        return
+    }
+    // converting an Int keeps the order as well
+    assume_range(&g, &assume, in_int_bounds(x.t, r), c, r)
+    let ints = g.of_ints
+    let n = len(ints)
+    for i in (if n > 8 { n - 8 } else { 0 })..n {
+        let o = ints[i]
+        if o.low != x.t {
+            push_type_fact(&g, &assume, "(and (=> (<= " + x.t + " " + o.low + ") (fp.leq " + c + " " + o.high + ")) (=> (<= " + o.low + " " + x.t + ") (fp.leq " + o.high + " " + c + ")))")
+        }
+    }
+    g.of_ints = push(g.of_ints, Order { low: x.t, high: c })
+}
+
+// Whether the float a is known to be at most b: directly, or as they are Ints
+// converted.
+fn float_order(g: G, assume: [Int], a: Str, b: Str) -> Bool {
+    if ordered(g, assume, a, b) {
+        return true
+    }
+    let x = int_of(g, a)
+    let y = int_of(g, b)
+    return x != "" && y != "" && ordered(g, assume, x, y)
+}
+
+// The Int that c is the F64 of, or "".
+fn int_of(g: G, c: Str) -> Str {
+    for o in g.of_ints {
+        if o.high == c {
+            return o.low
+        }
+    }
+    return ""
+}
+
+// That the Int t is in the range r, whose bounds are whole numbers, as
+// conditions in a row. Nothing satisfies a bound that is too large to be known
+// for exact.
+fn in_int_bounds(t: Str, r: Bounds) -> Str {
+    let lo = int_term(r.lo)
+    let hi = int_term(r.hi)
+    let low = if !r.low { "" } else if lo == "" { " false" } else { " (<= " + lo + " " + t + ")" }
+    let high = if !r.high { "" } else if hi == "" { " false" } else { " (<= " + t + " " + hi + ")" }
+    return low + high
+}
+
+// The Int that is x, or "" if x is large.
+fn int_term(x: F64) -> Str {
+    if x < -1.0e15 || x > 1.0e15 {
+        return ""
+    }
+    let n = f64_to_int(x)
+    if n >= 0 {
+        return to_str(n)
+    }
+    return if n > -9000000000000000000 { "(- " + to_str(-n) + ")" } else { "" }
+}
+
+fn float_term(x: F64) -> Str {
+    let t = fp_lit(to_str(f64_abs(x)))
+    return if x < 0.0 { "(fp.neg " + t + ")" } else { t }
+}
+
+// That t is in the range r, as conditions in a row; "" if nothing is known.
+fn in_bounds(t: Str, r: Bounds) -> Str {
+    let low = if r.low { " (fp.leq " + float_term(r.lo) + " " + t + ")" } else { "" }
+    let high = if r.high { " (fp.leq " + t + " " + float_term(r.hi) + ")" } else { "" }
+    return low + high
+}
+
+// Assumes that c, the result of an operation, is in the range r if its
+// operands are in theirs (`operands`), and notes it.
+fn assume_range(inout g: G, inout assume: [Int], operands: Str, c: Str, r: Bounds) {
+    let result = in_bounds(c, r)
+    if result == "" {
+        return
+    }
+    push_type_fact(&g, &assume, "(=> (and true" + operands + ") (and true" + result + "))")
+    note_range(&g, c, r)
+}

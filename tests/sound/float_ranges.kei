@@ -1,0 +1,236 @@
+// The ranges of floats (ADR 0212): each bound here is wrong by a little, or
+// holds only where the prover must not think that it does.
+type Unit = F64 where -2.0 <= self && self <= 2.0
+type Share = F64 where 0.0 <= self && self <= 1.0
+type Some = F64 where 0.5 <= self && self <= 4.0
+type Low = F64 where self >= 1.0
+type Narrow = Unit where self <= 1.0
+
+struct Dir { x: Unit, y: Unit, z: Unit }
+
+fn wrong_dot(a: Dir, b: Dir) -> F64
+    ensures result <= 11.99
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+fn wrong_low(a: Dir, b: Dir) -> F64
+    ensures -11.99 <= result
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+fn wrong_strict(a: Share, b: Share) -> F64
+    ensures result < 2.0
+{
+    return a + b
+}
+
+fn wrong_difference(a: Share, b: Share) -> F64
+    ensures 0.0 <= result
+{
+    return a - b
+}
+
+fn wrong_quotient(a: Unit, b: Some) -> F64
+    ensures result <= 3.9
+{
+    return a / b
+}
+
+fn wrong_sign(a: Unit, b: Some) -> F64
+    ensures 0.0 <= result
+{
+    return a / b
+}
+
+fn wrong_square(a: Unit) -> F64
+    ensures result <= 3.9
+{
+    return a * a
+}
+
+fn wrong_root(a: Some) -> F64
+    ensures result <= 1.9
+{
+    return f64_sqrt(a)
+}
+
+fn wrong_root_low(a: Share) -> F64
+    ensures 0.1 <= result
+{
+    return f64_sqrt(a)
+}
+
+fn wrong_floor(a: Some) -> F64
+    ensures 1.0 <= result
+{
+    return f64_floor(a)
+}
+
+fn wrong_ceil(a: Some) -> F64
+    ensures result <= 3.0
+{
+    return f64_ceil(a)
+}
+
+fn wrong_abs(a: Unit) -> F64
+    ensures result <= 1.0
+{
+    return f64_abs(a)
+}
+
+fn wrong_negated(a: Share) -> F64
+    ensures 0.0 <= result
+{
+    return -a - 0.0
+}
+
+fn wrong_one_side(a: Low, b: Low) -> F64
+    requires a <= 100.0 && b <= 100.0
+    ensures result <= 199.0
+{
+    return a + b
+}
+
+fn wrong_no_top(a: Low) -> F64
+    requires a <= 1.0e300
+    ensures result <= 1.0e200
+{
+    return a + 1.0
+}
+
+fn wrong_narrow(a: Narrow, b: Narrow) -> F64
+    ensures result <= 3.0
+{
+    return a * b
+}
+
+// what a `requires` says of one parameter says nothing of the other
+fn wrong_other(a: F64, b: F64) -> F64
+    requires 0.0 <= a && a <= 1.0 && -9.0 <= b && b <= 9.0
+    ensures result <= 9.0
+{
+    return a + b
+}
+
+// a condition with `||` bounds nothing
+fn wrong_or(a: F64) -> F64
+    requires a <= 1.0 || a <= 5.0
+    requires -5.0 <= a
+    ensures result <= 2.0
+{
+    return a + 1.0
+}
+
+// the range of a variable is that of its value now
+fn wrong_later(a: Share, n: Int) -> F64
+    ensures result <= 1.5
+{
+    var x: F64 = a
+    for i in 0..n
+        invariant 0.0 <= x && x <= 2.0
+    {
+        x = f64_sqrt(x) + 0.5
+        if x > 2.0 {
+            x = 2.0
+        }
+    }
+    return x + 0.0
+}
+
+fn thrice(a: Share) -> F64
+    ensures 0.0 <= result && result <= 3.0
+{
+    return a * 3.0
+}
+
+fn wrong_called(a: Share) -> F64
+    ensures result <= 2.0
+{
+    return thrice(a) * 1.0
+}
+
+// rounding: 0.1 + 0.2 is more than 0.3
+fn wrong_rounded(a: F64, b: F64) -> F64
+    requires 0.0 <= a && a <= 0.1 && 0.0 <= b && b <= 0.2
+    ensures result <= 0.3
+{
+    return a + b
+}
+
+// nothing says that the part is not more than the whole
+fn wrong_share(part: Int, whole: Int) -> F64
+    requires 0 <= part && part <= 10 && 1 <= whole && whole <= 10
+    ensures result <= 1.0
+{
+    return f64_from(part) / f64_from(whole)
+}
+
+// the other way round
+fn wrong_turned(part: Int, whole: Int) -> F64
+    requires 1 <= part && part <= whole && whole <= 10
+    ensures result <= 1.0
+{
+    return f64_from(whole) / f64_from(part)
+}
+
+// a part below 0 can be far from it
+fn wrong_below(part: Int, whole: Int) -> F64
+    requires part <= whole && -10 <= part && 1 <= whole && whole <= 10
+    ensures -1.0 <= result
+{
+    return f64_from(part) / f64_from(whole)
+}
+
+// converted Ints can be equal floats
+fn wrong_apart(x: Int, y: Int) -> F64
+    requires 0 <= x && x < y
+    ensures 0.0 < result
+{
+    return f64_from(y) - f64_from(x)
+}
+
+// what holds in one branch says nothing in the other
+fn wrong_branch(x: F64) -> F64
+    requires -100.0 <= x && x <= 100.0
+    ensures result <= 11.0
+{
+    if x > 10.0 {
+        return x + 1.0
+    }
+    return x + 1.0
+}
+
+// nor after it
+fn wrong_after(x: F64, y: F64) -> F64
+    requires -100.0 <= x && x <= 100.0
+    ensures result <= 11.0
+{
+    var n = 0
+    if x <= 10.0 {
+        n = 1
+    }
+    return x + 1.0
+}
+
+// one of two conditions holds, not both
+fn wrong_either(x: F64, y: F64) -> F64
+    requires -100.0 <= x && x <= 100.0 && -100.0 <= y && y <= 100.0
+    ensures result <= 2.0
+{
+    if x > 1.0 && y > 1.0 {
+        return 0.0
+    }
+    return x + y
+}
+
+// the bound of the index is the length, whose own bound is another
+fn wrong_index(i: Int, xs: [Int]) -> F64
+    requires 0 <= i && i < len(xs) && len(xs) <= 100
+    ensures result <= 98.0
+{
+    return f64_from(i) * 1.0
+}
+
+fn main() {}

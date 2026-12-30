@@ -291,7 +291,7 @@ fn big0(x: U32) -> U32 {
 
 ### Floating point
 
-`+ - * /` round to nearest, and each result being finite is a proof obligation, so division by zero and overflow are caught. `==` is IEEE equality (`-0.0 == 0.0`) and there is no `NaN`. There is no `%`. Functions: `f64_from(n)` (nearest `F64`), `f64_to_int(x)` (truncates; the result fitting in `Int` is an obligation), `f64_floor`, `f64_ceil`, `f64_abs`, `f64_sqrt` (`0.0 <= x` is an obligation). `println` prints the shortest digits that read back to the same value. Nonlinear facts are often `unknown` to the solver: split them with `assert`s.
+`+ - * /` round to nearest, and each result being finite is a proof obligation, so division by zero and overflow are caught. `==` is IEEE equality (`-0.0 == 0.0`); there is no `NaN` and no `%`. Functions: `f64_from(n)` (nearest `F64`), `f64_to_int(x)` (truncates; must fit in `Int`), `f64_floor`, `f64_ceil`, `f64_abs`, `f64_sqrt` (needs `0.0 <= x`). `println` prints the shortest digits that read back to the same value. Give bounds as numbers (`where`, `requires`): ranges of results follow. Split what stays `unknown` with `assert`s.
 
 ```kei
 type Unit = F64 where 0.0 <= self && self <= 1.0
