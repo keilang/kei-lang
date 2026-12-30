@@ -1,5 +1,5 @@
-// Bounds come from a type, a `requires`, an `invariant`, an `ensures` and a
-// constant (ADR 0212).
+// Bounds come from a type, a `requires`, an `if`, an `invariant`, an `ensures`,
+// a constant and the Ints that were converted (ADR 0212).
 const TOP: F64 = 250.0
 
 type Level = F64 where 0.0 <= self && self <= TOP
@@ -34,9 +34,38 @@ fn distance(x: F64, y: F64) -> F64
     return f64_sqrt(x * x + y * y)
 }
 
+type Size = Int where 1 <= self && self <= 4000
+
+fn percent(part: Int, whole: Int) -> F64
+    requires 0 <= part && part <= whole && 1 <= whole
+    ensures 0.0 <= result && result <= 100.0
+{
+    return f64_from(part) / f64_from(whole) * 100.0
+}
+
+// from -1 at the left edge of a picture to 1 at the right one
+fn across(x: Int, w: Size) -> F64
+    requires 0 <= x && x < w
+    ensures -1.0 <= result && result <= 1.0
+{
+    return 2.0 * (f64_from(x) / f64_from(w)) - 1.0
+}
+
+fn clamped(x: F64) -> F64
+    ensures 0.0 <= result && result <= 20.0
+{
+    if x < 0.0 || x > 10.0 {
+        return 0.0
+    }
+    return x + x
+}
+
 fn main(io: Io) {
     println(io, grey(250.0, 250.0, 250.0))
     println(io, scaled(3.0, 0.5))
     println(io, smoothed([100.0, 200.0]))
     println(io, distance(3.0, -4.0))
+    println(io, percent(3, 8))
+    println(io, across(0, 640))
+    println(io, clamped(2.5))
 }
