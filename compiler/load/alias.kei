@@ -1,0 +1,211 @@
+// Names for types (ADR 0210): `type Table = [U32]`, a `type` without a
+// `where`.
+//
+// Such a name is another way to write the type, not a type of its own. After
+// loading, every use of the (qualified) name becomes the type itself, as the
+// name of a capability set does, so the checker, the generator and the
+// verifier never see it.
+import "github.com/keilang/kei-lang/compiler/index"
+import "github.com/keilang/kei-lang/compiler/parse"
+
+// The most parts a type may have once the names in it are written out. It
+// keeps `type A = Pair<B, B>`, `type B = Pair<C, C>`, .. from growing without
+// a limit.
+fn most_parts() -> Int
+    ensures result == 1000
+{
+    return 1000
+}
+
+struct TypeName { name: Str, unit: Int, node: Int, base: Int }
+
+struct TypeNames {
+    all: [TypeName],
+    // the index of each name in `all`
+    at: index.Index,
+    // the units of the main package begin here
+    main_from: Int,
+}
+
+fn type_names(units: [Unit], main_from: Int) -> TypeNames {
+    var all: [TypeName] = []
+    var at = index.new()
+    for u in 0..len(units) {
+        let p = units[u].p
+        for d in p.decls {
+            let n = parse.node(p, d)
+            if n.kind == "alias" && len(n.kids) == 1 {
+                index.add(&at, n.text, len(all))
+                all = push(all, TypeName { name: n.text, unit: u, node: d, base: n.kids[0] })
+            }
+        }
+    }
+    return TypeNames { all: all, at: at, main_from: main_from }
+}
+
+// Which declaration the name of node n in unit u stands for, or -1. As with
+// capability sets, only the main package has names without a package.
+fn named_by(ts: TypeNames, u: Int, n: parse.Node) -> Int
+    ensures -1 <= result && result < len(ts.all)
+{
+    if !(n.kind == "ty" && len(n.kids) == 0 || n.kind == "lit") {
+        return -1
+    }
+    if u < ts.main_from && find(n.text, '.') < 0 {
+        return -1
+    }
+    let e = index.get(ts.at, n.text)
+    return if 0 <= e && e < len(ts.all) { e } else { -1 }
+}
+
+fn node_of(units: [Unit], u: Int, k: Int) -> parse.Node {
+    if u < 0 || u >= len(units) {
+        return parse.Node { kind: "", text: "", aux: "", num: 0, line: 0, col: 0, kids: [] }
+    }
+    return parse.node(units[u].p, k)
+}
+
+// How much of `left` remains after the parts of the type n of unit u, with
+// the names in it written out; 0 if they are too many. `around` becomes true
+// if the declaration `start` is among them.
+fn parts_left(units: [Unit], ts: TypeNames, n: parse.Node, u: Int, start: Int, left: Int, inout around: Bool) -> Int
+    requires 0 <= left
+    ensures 0 <= result && result <= left
+    decreases left
+{
+    if left == 0 {
+        return 0
+    }
+    let e = named_by(ts, u, n)
+    if e >= 0 {
+        if e == start {
+            around = true
+            return 0
+        }
+        return parts_left(units, ts, node_of(units, ts.all[e].unit, ts.all[e].base), ts.all[e].unit, start, left - 1, &around)
+    }
+    var rest = left - 1
+    for k in n.kids
+        invariant 0 <= rest && rest <= left - 1
+    {
+        rest = parts_left(units, ts, node_of(units, u, k), u, start, rest, &around)
+    }
+    return rest
+}
+
+// The errors in the declarations: names that are taken, and types that
+// contain themselves or are too large.
+fn type_name_errors(units: [Unit], ts: TypeNames) -> [Diag] {
+    var out: [Diag] = []
+    var taken = index.new()
+    for u in units {
+        for d in u.p.decls {
+            let n = parse.node(u.p, d)
+            if n.kind == "fn" || n.kind == "type" || n.kind == "struct" || n.kind == "enum" {
+                index.add(&taken, n.text, 1)
+            }
+        }
+    }
+    for i, t in ts.all {
+        if t.unit < 0 || t.unit >= len(units) {
+            continue
+        }
+        let file = units[t.unit].file
+        let at = node_of(units, t.unit, t.node)
+        let shown = "`" + last_name(t.name) + "`"
+        if is_builtin_type(last_name(t.name)) {
+            out = push(out, diag("K0205", file, at.line, at.col, shown + " is a built-in type and cannot be declared"))
+        } else if index.get(ts.at, t.name) != i || index.get(taken, t.name) >= 0 {
+            out = push(out, diag("K0205", file, at.line, at.col, "duplicate type " + shown))
+        }
+        var around = false
+        let left = parts_left(units, ts, node_of(units, t.unit, t.base), t.unit, i, most_parts(), &around)
+        if around {
+            var d = diag("K0202", file, at.line, at.col, "type " + shown + " is defined in terms of itself")
+            d.hint = "`type` without `where` only names another type; a type that contains itself is a `struct` or an `enum`"
+            out = push(out, d)
+        } else if left == 0 {
+            out = push(out, diag("K0202", file, at.line, at.col, "type " + shown + " has more than " + to_str(most_parts()) + " parts"))
+        }
+    }
+    return out
+}
+
+// The type n of unit u, with the names in it written out, for a use at the
+// place of the node `at`. Its parts are added to `nodes`.
+fn written_out(units: [Unit], ts: TypeNames, inout nodes: [parse.Node], n: parse.Node, u: Int, at: parse.Node, left: Int) -> parse.Node
+    requires 0 <= left
+    decreases left
+{
+    if left == 0 {
+        return n
+    }
+    let e = named_by(ts, u, n)
+    if e >= 0 {
+        return written_out(units, ts, &nodes, node_of(units, ts.all[e].unit, ts.all[e].base), ts.all[e].unit, at, left - 1)
+    }
+    var kids: [Int] = []
+    for k in n.kids {
+        let part = written_out(units, ts, &nodes, node_of(units, u, k), u, at, left - 1)
+        nodes = push(nodes, part)
+        kids = push(kids, len(nodes) - 1)
+    }
+    return n with { line = at.line, col = at.col, kids = kids }
+}
+
+// Checks every `type` without a `where`, and replaces each use of its name by
+// the type. The declarations of the used ones are marked (`aux`), as those of
+// capability sets are.
+fn expand_type_names(inout l: L) {
+    let units = l.units
+    let ts = type_names(units, l.main_from)
+    if len(ts.all) == 0 {
+        return
+    }
+    let errs = type_name_errors(units, ts)
+    if len(errs) > 0 {
+        l.diags = errs
+        return
+    }
+    var used = array(len(ts.all), false)
+    var out: [Unit] = []
+    for u, unit in units
+        invariant len(used) == len(ts.all)
+    {
+        var p = unit.p
+        var nodes = p.nodes
+        for k, n in unit.p.nodes
+            invariant len(used) == len(ts.all)
+        {
+            let e = named_by(ts, u, n)
+            if e >= 0 {
+                used[e] = true
+                let whole = written_out(units, ts, &nodes, node_of(units, ts.all[e].unit, ts.all[e].base), ts.all[e].unit, n, most_parts())
+                if n.kind == "ty" {
+                    if k < len(nodes) {
+                        nodes[k] = whole
+                    }
+                } else if whole.kind == "ty" && k < len(nodes) {
+                    // `Name { .. }`, a value of the struct that it names
+                    nodes[k] = n with { text = whole.text }
+                }
+            }
+        }
+        p.nodes = nodes
+        out = push(out, Unit { file: unit.file, p: p })
+    }
+    for i, t in ts.all
+        invariant len(used) == len(ts.all)
+    {
+        if used[i] && 0 <= t.unit && t.unit < len(out) {
+            var p = out[t.unit].p
+            var nodes = p.nodes
+            if 0 <= t.node && t.node < len(nodes) {
+                nodes[t.node] = nodes[t.node] with { aux = "used" }
+            }
+            p.nodes = nodes
+            out[t.unit] = out[t.unit] with { p = p }
+        }
+    }
+    l.units = out
+}

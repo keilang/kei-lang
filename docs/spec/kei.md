@@ -35,7 +35,7 @@ import    = "import" [name] string
 decl      = ["spec" | "opaque" "spec" | "lemma"] "fn" sig block | "extern" "fn" sig
           | "property" sig block | "example" name block
           | "const" name ":" type "=" expr
-          | "type" name "=" type "where" expr | "capability" name "=" qname { "+" qname }
+          | "type" name "=" type ["where" expr] | "capability" name "=" qname { "+" qname }
           | ["opaque"] "struct" name [tparams] [":" has] "{" [field { "," field } [","]] "}" ["where" expr]
           | "enum" name [tparams] [":" has] "{" [variant { "," variant } [","]] "}"
           | protocol | actor
@@ -145,7 +145,7 @@ replace github.com/alice/vec => ../vec
 | `[T]` | Array with value semantics (reference counted, copied on write). The elements can be arrays: each row of a `[[Int]]` has a length of its own, and `g[y][x] = v` changes one cell. |
 | `struct S { f: T, ... }` | Struct, a value type. `struct Span { lo: Int, hi: Int } where self.lo <= self.hi`: the condition holds of every `Span`. |
 | `enum E { A(T, ...), B }` | Enum (algebraic data type). |
-| `type T = B where P` | Refinement type: a base type (`Int`, `Bool`, `Str`, `F64`, `U64` or another refinement) restricted by a predicate over `self`. Storing a value into it is a proof obligation. |
+| `type T = B where P` | Refinement type: `Int`, `Bool`, `Str`, `F64`, `U64` or another refinement, with a condition on `self`. Storing into it is a proof obligation. Without `where`, `T` only names `B`. |
 | `Byte`, `U16`, `U32`, `I32` | Fixed-width integers: refinements of `Int` from the prelude. |
 | `U64` | 64-bit unsigned integer stored as a bit pattern, never an `Int`. |
 | `Option<T>`, `Result<T, E>` | From `std/core`, available without import: `Some(x)`, `None`, `Ok(x)`, `Err(e)`. |
@@ -384,7 +384,7 @@ The check covers the Kei source: what the C compiler and the processor make of i
 
 ### Loops
 
-A `while` has zero or more `invariant` clauses and a `decreases` clause, optional if the condition compares `Int`s (`a < b` gives `b - a`), else `K0210`. The prover checks that each invariant holds on entry and is preserved by the body, and that `decreases` is non-negative and smaller after each iteration. After the loop it knows the negated condition, the invariants, how far a variable changed only by constants (`v = v + 1`) or a length changed only by `push` has moved, which fields it leaves alone, and where `i < n` stops `i`: invariants must say the rest about what it modifies.
+A `while` has zero or more `invariant` clauses and a `decreases` clause, optional if the condition compares `Int`s (`a < b` gives `b - a`), else `K0210`. Each invariant must hold on entry and after the body, and `decreases` must be non-negative and get smaller. After the loop the prover knows the negated condition, the invariants, how far a variable changed only by constants (`v = v + 1`) or a length changed only by `push` has moved, which fields it leaves alone, and where `i < n` stops `i`: invariants must say the rest about what it modifies.
 
 `for i in lo..hi` runs its block for `i` from `lo` up to `hi - 1`, reading the bounds once. `lo <= i <= hi` (for a non-empty range) and its end are known. `for x in xs` visits the elements that an array has at the start (or the bytes of a `Str`), and `for i, x in xs` also names the index, for invariants (`x == xs[i]`). `i` and `x` cannot be assigned (`K0203`).
 
