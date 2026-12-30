@@ -2967,6 +2967,7 @@ fn step_of(g: Cg, s: parse.Node) -> Step {
 // The way from a variable to the place that statement i + h of block b holds:
 // the place it takes a step from may be held by a statement before it.
 fn way_to(g: Cg, b: parse.Node, i: Int, h: Int, fuel: Int) -> Place
+    requires 0 <= i && 0 <= h && i + h <= len(b.kids)
     decreases fuel
 {
     let r = nd(g, kid(b, i + h))

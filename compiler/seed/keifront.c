@@ -1,4 +1,4 @@
-/* keifront, compiled by itself from compiler/ (sources 0754525896b16e59); `kei __seed` writes it */
+/* keifront, compiled by itself from compiler/ (sources 6b4a8e9ab85094fc); `kei __seed` writes it */
 #define KEI_THREADS 1
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE /* accept4 */
@@ -153451,17 +153451,17 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place k_
             {
                 bool kl_c27200 = true;
                 if (kl_c27200) {
-                    int64_t v__x24_lo_2975_9 = INT64_C(0);
-                    int64_t v__x24_hi_2975_9 = v_h;
-                    int64_t v_e = v__x24_lo_2975_9;
+                    int64_t v__x24_lo_2976_9 = INT64_C(0);
+                    int64_t v__x24_hi_2976_9 = v_h;
+                    int64_t v_e = v__x24_lo_2976_9;
                     for (;;) {
-                        bool kl_c27201 = (v_e < v__x24_hi_2975_9);
+                        bool kl_c27201 = (v_e < v__x24_hi_2976_9);
                         if (!kl_c27201) break;
                         {
                             bool kl_c27202 = kei_str_eq((k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_nd(v_g, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_b, (v_i + v_e)))).f_text, v_from);
                             if (kl_c27202) {
                                 kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place v_p = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_way_to(v_g, v_b, v_i, v_e, (v_fuel - INT64_C(1)));
-                                { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step kl_v27203 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_step_of(v_g, v_r)); kei_push(&v_p.f_steps, &kl_v27203, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step, 2978); }
+                                { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step kl_v27203 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_step_of(v_g, v_r)); kei_push(&v_p.f_steps, &kl_v27203, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step, 2979); }
                                 kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place kl_ret27204 = v_p;
                                 return kl_ret27204;
                             }
@@ -153472,7 +153472,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place k_
             }
         }
     }
-    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place kl_ret27206 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place){ .f_root = kei_share(v_from), .f_steps = ({ kei_arr *kl_a27205 = kei_arr_alloc(1, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step), 2983); ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step *)kl_a27205->data)[0] = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_step_of(v_g, v_r)); kl_a27205; }) });
+    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place kl_ret27206 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place){ .f_root = kei_share(v_from), .f_steps = ({ kei_arr *kl_a27205 = kei_arr_alloc(1, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step), 2984); ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step *)kl_a27205->data)[0] = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_step_of(v_g, v_r)); kl_a27205; }) });
     return kl_ret27206;
 }
 
@@ -153481,16 +153481,16 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place k_
 void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt_lend_places(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg *pp_g, int64_t v_fi, kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node v_b, int64_t v_i, int64_t v_holders, int64_t v_ind, int64_t v_f) {
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg v_g = *pp_g;
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node v_s = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_nd(v_g, (((int64_t *)((v_b).f_kids)->data)[(v_i + v_holders)])));
-    kei_arr * v_ways = ({ int64_t kl_n27212 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place kl_v27213 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place){ .f_root = KEI_LIT("", 0), .f_steps = ({ int64_t kl_n27208 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step kl_v27209 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step){ .f_field = KEI_LIT("", 0), .f_idx = INT64_C(0) }); kei_arr *kl_a27207 = kl_n27208 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step)) : kei_arr_alloc(kl_n27208, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step), 2997); for (int64_t kl_i27210 = 0; kl_i27210 < kl_n27208; kl_i27210++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step *)kl_a27207->data)[kl_i27210] = kl_i27210 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step(kl_v27209) : kl_v27209; if (kl_n27208 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step(kl_v27209); } kl_a27207; }) }); kei_arr *kl_a27211 = kl_n27212 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place)) : kei_arr_alloc(kl_n27212, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place), 2997); for (int64_t kl_i27214 = 0; kl_i27214 < kl_n27212; kl_i27214++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place *)kl_a27211->data)[kl_i27214] = kl_i27214 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place(kl_v27213) : kl_v27213; if (kl_n27212 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place(kl_v27213); } kl_a27211; });
-    kei_arr * v_ends = ({ int64_t kl_n27216 = INT64_C(0); kei_arr * kl_v27217 = KEI_LIT("", 0); kei_arr *kl_a27215 = kl_n27216 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27216, sizeof(kei_arr *), 2998); for (int64_t kl_i27218 = 0; kl_i27218 < kl_n27216; kl_i27218++) ((kei_arr * *)kl_a27215->data)[kl_i27218] = kl_i27218 ? kei_share(kl_v27217) : kl_v27217; if (kl_n27216 == 0) { kei_release(kl_v27217, 0); } kl_a27215; });
+    kei_arr * v_ways = ({ int64_t kl_n27212 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place kl_v27213 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place){ .f_root = KEI_LIT("", 0), .f_steps = ({ int64_t kl_n27208 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step kl_v27209 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step){ .f_field = KEI_LIT("", 0), .f_idx = INT64_C(0) }); kei_arr *kl_a27207 = kl_n27208 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step)) : kei_arr_alloc(kl_n27208, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step), 2998); for (int64_t kl_i27210 = 0; kl_i27210 < kl_n27208; kl_i27210++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step *)kl_a27207->data)[kl_i27210] = kl_i27210 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step(kl_v27209) : kl_v27209; if (kl_n27208 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step(kl_v27209); } kl_a27207; }) }); kei_arr *kl_a27211 = kl_n27212 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place)) : kei_arr_alloc(kl_n27212, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place), 2998); for (int64_t kl_i27214 = 0; kl_i27214 < kl_n27212; kl_i27214++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place *)kl_a27211->data)[kl_i27214] = kl_i27214 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place(kl_v27213) : kl_v27213; if (kl_n27212 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place(kl_v27213); } kl_a27211; });
+    kei_arr * v_ends = ({ int64_t kl_n27216 = INT64_C(0); kei_arr * kl_v27217 = KEI_LIT("", 0); kei_arr *kl_a27215 = kl_n27216 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27216, sizeof(kei_arr *), 2999); for (int64_t kl_i27218 = 0; kl_i27218 < kl_n27216; kl_i27218++) ((kei_arr * *)kl_a27215->data)[kl_i27218] = kl_i27218 ? kei_share(kl_v27217) : kl_v27217; if (kl_n27216 == 0) { kei_release(kl_v27217, 0); } kl_a27215; });
     {
         bool kl_c27219 = true;
         if (kl_c27219) {
-            int64_t v__x24_lo_2999_5 = INT64_C(0);
-            int64_t v__x24_hi_2999_5 = v_holders;
-            int64_t v_h = v__x24_lo_2999_5;
+            int64_t v__x24_lo_3000_5 = INT64_C(0);
+            int64_t v__x24_hi_3000_5 = v_holders;
+            int64_t v_h = v__x24_lo_3000_5;
             for (;;) {
-                bool kl_c27220 = (v_h < v__x24_hi_2999_5);
+                bool kl_c27220 = (v_h < v__x24_hi_3000_5);
                 if (!kl_c27220) break;
                 kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node v_r = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_nd(v_g, (((int64_t *)((v_b).f_kids)->data)[(v_i + v_h)]));
                 kei_arr * v_from = (k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_nd(v_g, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_nd(v_g, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_r, INT64_C(1))), INT64_C(0)))).f_text;
@@ -153501,8 +153501,8 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
                         int64_t v__x24_idx1 = (v_n - INT64_C(1));
                         {
                             int64_t kl_i27222 = v__x24_idx1;
-                            kei_arr * kl_v27223 = ({ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step kl_v27224 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_step_of(v_g, v_r)); kei_pushed(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place *)(v_ways)->data)[(v_n - INT64_C(1))])).f_steps, &kl_v27224, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step, 3004); });
-                            v_ways = kei_unique(v_ways, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place, 3004);
+                            kei_arr * kl_v27223 = ({ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step kl_v27224 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_step_of(v_g, v_r)); kei_pushed(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place *)(v_ways)->data)[(v_n - INT64_C(1))])).f_steps, &kl_v27224, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step, 3005); });
+                            v_ways = kei_unique(v_ways, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place, 3005);
                             kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place *kl_p27225 = &(((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place *)(v_ways)->data)[kl_i27222]);
                             kei_release((*kl_p27225).f_steps, kre_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step);
                             (*kl_p27225).f_steps = kl_v27223;
@@ -153510,31 +153510,31 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
                         {
                             int64_t kl_i27226 = (v_n - INT64_C(1));
                             kei_arr * kl_v27227 = kei_share((v_r).f_text);
-                            v_ends = kei_unique_arrs(v_ends, 3005);
+                            v_ends = kei_unique_arrs(v_ends, 3006);
                             kei_release((((kei_arr * *)(v_ends)->data)[kl_i27226]), 0);
                             (((kei_arr * *)(v_ends)->data)[kl_i27226]) = kl_v27227;
                         }
                     } else {
-                        { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place kl_v27228 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_way_to(v_g, v_b, v_i, v_h, v_holders); kei_push(&v_ways, &kl_v27228, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place, 3007); }
-                        { kei_arr * kl_v27229 = kei_share((v_r).f_text); kei_push(&v_ends, &kl_v27229, kse_str, 3008); }
+                        { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place kl_v27228 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_way_to(v_g, v_b, v_i, v_h, v_holders); kei_push(&v_ways, &kl_v27228, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place, 3008); }
+                        { kei_arr * kl_v27229 = kei_share((v_r).f_text); kei_push(&v_ends, &kl_v27229, kse_str, 3009); }
                     }
                 }
                 v_h = (v_h + INT64_C(1));
             }
         }
     }
-    kei_arr * v_checks = ({ int64_t kl_n27235 = INT64_C(0); kei_arr * kl_v27236 = ({ int64_t kl_n27231 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_v27232 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE){ .f_c = KEI_LIT("", 0), .f_t = KEI_LIT("", 0) }); kei_arr *kl_a27230 = kl_n27231 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE)) : kei_arr_alloc(kl_n27231, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE), 3011); for (int64_t kl_i27233 = 0; kl_i27233 < kl_n27231; kl_i27233++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE *)kl_a27230->data)[kl_i27233] = kl_i27233 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(kl_v27232) : kl_v27232; if (kl_n27231 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(kl_v27232); } kl_a27230; }); kei_arr *kl_a27234 = kl_n27235 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27235, sizeof(kei_arr *), 3011); for (int64_t kl_i27237 = 0; kl_i27237 < kl_n27235; kl_i27237++) ((kei_arr * *)kl_a27234->data)[kl_i27237] = kl_i27237 ? kei_share(kl_v27236) : kl_v27236; if (kl_n27235 == 0) { kei_release(kl_v27236, kre_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE); } kl_a27234; });
+    kei_arr * v_checks = ({ int64_t kl_n27235 = INT64_C(0); kei_arr * kl_v27236 = ({ int64_t kl_n27231 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_v27232 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE){ .f_c = KEI_LIT("", 0), .f_t = KEI_LIT("", 0) }); kei_arr *kl_a27230 = kl_n27231 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE)) : kei_arr_alloc(kl_n27231, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE), 3012); for (int64_t kl_i27233 = 0; kl_i27233 < kl_n27231; kl_i27233++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE *)kl_a27230->data)[kl_i27233] = kl_i27233 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(kl_v27232) : kl_v27232; if (kl_n27231 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(kl_v27232); } kl_a27230; }); kei_arr *kl_a27234 = kl_n27235 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27235, sizeof(kei_arr *), 3012); for (int64_t kl_i27237 = 0; kl_i27237 < kl_n27235; kl_i27237++) ((kei_arr * *)kl_a27234->data)[kl_i27237] = kl_i27237 ? kei_share(kl_v27236) : kl_v27236; if (kl_n27235 == 0) { kei_release(kl_v27236, kre_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE); } kl_a27234; });
     {
         bool kl_c27238 = true;
         if (kl_c27238) {
-            kei_arr * v__x24_in_3012_5 = v_ways;
-            int64_t v__x24_lo_3012_5 = INT64_C(0);
-            int64_t v__x24_hi_3012_5 = kei_len(v__x24_in_3012_5);
-            int64_t v_w = v__x24_lo_3012_5;
+            kei_arr * v__x24_in_3013_5 = v_ways;
+            int64_t v__x24_lo_3013_5 = INT64_C(0);
+            int64_t v__x24_hi_3013_5 = kei_len(v__x24_in_3013_5);
+            int64_t v_w = v__x24_lo_3013_5;
             for (;;) {
-                bool kl_c27239 = (v_w < v__x24_hi_3012_5);
+                bool kl_c27239 = (v_w < v__x24_hi_3013_5);
                 if (!kl_c27239) break;
-                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place v_p = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place *)(v__x24_in_3012_5)->data)[v_w]);
+                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place v_p = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place *)(v__x24_in_3013_5)->data)[v_w]);
                 kei_arr * v_at_idx = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_place_indexes((&v_g), v_ind, v_p, v_f);
                 kei_arr * v_parts = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_go_down((&v_g), v_ind, v_p, v_at_idx, (v_s).f_line);
                 {
@@ -153547,19 +153547,19 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
                         kei_arr * kl_t27243 = {0};
                         kei_arr * kl_t27244 = {0};
                         kei_arr * kl_t27245 = {0};
-                        kei_arr * v_decl = kei_str_cat((kl_t27245 = kei_str_cat((kl_t27244 = kei_str_cat((kl_t27243 = kei_str_cat((kl_t27242 = kei_str_cat((kl_t27241 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_end).f_t)), KEI_LIT(" *", 2), 3018)), v_tp, 3018)), KEI_LIT(" = &", 4), 3018)), (v_end).f_c, 3018)), KEI_LIT(";", 1), 3018);
+                        kei_arr * v_decl = kei_str_cat((kl_t27245 = kei_str_cat((kl_t27244 = kei_str_cat((kl_t27243 = kei_str_cat((kl_t27242 = kei_str_cat((kl_t27241 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_end).f_t)), KEI_LIT(" *", 2), 3019)), v_tp, 3019)), KEI_LIT(" = &", 4), 3019)), (v_end).f_c, 3019)), KEI_LIT(";", 1), 3019);
                         kei_release(kl_t27241, 0);
                         kei_release(kl_t27242, 0);
                         kei_release(kl_t27243, 0);
                         kei_release(kl_t27244, 0);
                         kei_release(kl_t27245, 0);
                         (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, v_decl));
-                        { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached kl_v27246 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached){ .f_name = kei_share((((kei_arr * *)(v_ends)->data)[v_w])), .f_ptr = kei_share(v_tp), .f_ty = kei_share((v_end).f_t) }); kei_push(&v_g.f_places, &kl_v27246, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached, 3020); }
+                        { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached kl_v27246 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached){ .f_name = kei_share((((kei_arr * *)(v_ends)->data)[v_w])), .f_ptr = kei_share(v_tp), .f_ty = kei_share((v_end).f_t) }); kei_push(&v_g.f_places, &kl_v27246, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached, 3021); }
                         kei_release(v_tp, 0);
                         kei_release(v_decl, 0);
                     }
                 }
-                { kei_arr * kl_v27247 = kei_share(v_parts); kei_push(&v_checks, &kl_v27247, kse_str, 3022); }
+                { kei_arr * kl_v27247 = kei_share(v_parts); kei_push(&v_checks, &kl_v27247, kse_str, 3023); }
                 v_w = (v_w + INT64_C(1));
                 kei_release_strs(v_at_idx);
                 kei_release(v_parts, kre_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE);
@@ -153567,18 +153567,18 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
         }
     }
     (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt((&v_g), v_fi, (((int64_t *)((v_b).f_kids)->data)[(v_i + v_holders)]), v_ind, v_f));
-    { kei_arr * kl_v27252 = ({ int64_t kl_n27249 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached kl_v27250 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached){ .f_name = KEI_LIT("", 0), .f_ptr = KEI_LIT("", 0), .f_ty = KEI_LIT("", 0) }); kei_arr *kl_a27248 = kl_n27249 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached)) : kei_arr_alloc(kl_n27249, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached), 3025); for (int64_t kl_i27251 = 0; kl_i27251 < kl_n27249; kl_i27251++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached *)kl_a27248->data)[kl_i27251] = kl_i27251 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached(kl_v27250) : kl_v27250; if (kl_n27249 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached(kl_v27250); } kl_a27248; }); kei_release(v_g.f_places, kre_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached); v_g.f_places = kl_v27252; }
+    { kei_arr * kl_v27252 = ({ int64_t kl_n27249 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached kl_v27250 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached){ .f_name = KEI_LIT("", 0), .f_ptr = KEI_LIT("", 0), .f_ty = KEI_LIT("", 0) }); kei_arr *kl_a27248 = kl_n27249 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached)) : kei_arr_alloc(kl_n27249, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached), 3026); for (int64_t kl_i27251 = 0; kl_i27251 < kl_n27249; kl_i27251++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached *)kl_a27248->data)[kl_i27251] = kl_i27251 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached(kl_v27250) : kl_v27250; if (kl_n27249 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached(kl_v27250); } kl_a27248; }); kei_release(v_g.f_places, kre_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached); v_g.f_places = kl_v27252; }
     {
         bool kl_c27253 = true;
         if (kl_c27253) {
-            kei_arr * v__x24_in_3026_5 = v_ways;
-            int64_t v__x24_lo_3026_5 = INT64_C(0);
-            int64_t v__x24_hi_3026_5 = kei_len(v__x24_in_3026_5);
-            int64_t v_w = v__x24_lo_3026_5;
+            kei_arr * v__x24_in_3027_5 = v_ways;
+            int64_t v__x24_lo_3027_5 = INT64_C(0);
+            int64_t v__x24_hi_3027_5 = kei_len(v__x24_in_3027_5);
+            int64_t v_w = v__x24_lo_3027_5;
             for (;;) {
-                bool kl_c27254 = (v_w < v__x24_hi_3026_5);
+                bool kl_c27254 = (v_w < v__x24_hi_3027_5);
                 if (!kl_c27254) break;
-                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place v_p = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place *)(v__x24_in_3026_5)->data)[v_w]);
+                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place v_p = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place *)(v__x24_in_3027_5)->data)[v_w]);
                 {
                     bool kl_c27255 = (v_w < kei_len(v_checks));
                     if (kl_c27255) {
@@ -153600,17 +153600,17 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
 #if KEI_CHUNK(144)
 void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt_assign_nested(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg *pp_g, kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node v_b, int64_t v_i, int64_t v_holders, int64_t v_ind, int64_t v_f) {
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg v_g = *pp_g;
-    kei_arr * v_steps = ({ int64_t kl_n27257 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step kl_v27258 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step){ .f_field = KEI_LIT("", 0), .f_idx = INT64_C(0) }); kei_arr *kl_a27256 = kl_n27257 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step)) : kei_arr_alloc(kl_n27257, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step), 3039); for (int64_t kl_i27259 = 0; kl_i27259 < kl_n27257; kl_i27259++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step *)kl_a27256->data)[kl_i27259] = kl_i27259 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step(kl_v27258) : kl_v27258; if (kl_n27257 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step(kl_v27258); } kl_a27256; });
+    kei_arr * v_steps = ({ int64_t kl_n27257 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step kl_v27258 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step){ .f_field = KEI_LIT("", 0), .f_idx = INT64_C(0) }); kei_arr *kl_a27256 = kl_n27257 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step)) : kei_arr_alloc(kl_n27257, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step), 3040); for (int64_t kl_i27259 = 0; kl_i27259 < kl_n27257; kl_i27259++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step *)kl_a27256->data)[kl_i27259] = kl_i27259 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step(kl_v27258) : kl_v27258; if (kl_n27257 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step(kl_v27258); } kl_a27256; });
     {
         bool kl_c27260 = true;
         if (kl_c27260) {
-            int64_t v__x24_lo_3040_5 = INT64_C(0);
-            int64_t v__x24_hi_3040_5 = v_holders;
-            int64_t v_h = v__x24_lo_3040_5;
+            int64_t v__x24_lo_3041_5 = INT64_C(0);
+            int64_t v__x24_hi_3041_5 = v_holders;
+            int64_t v_h = v__x24_lo_3041_5;
             for (;;) {
-                bool kl_c27261 = (v_h < v__x24_hi_3040_5);
+                bool kl_c27261 = (v_h < v__x24_hi_3041_5);
                 if (!kl_c27261) break;
-                { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step kl_v27262 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_step_of(v_g, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_nd(v_g, (((int64_t *)((v_b).f_kids)->data)[(v_i + v_h)])))); kei_push(&v_steps, &kl_v27262, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step, 3041); }
+                { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step kl_v27262 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_step_of(v_g, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_nd(v_g, (((int64_t *)((v_b).f_kids)->data)[(v_i + v_h)])))); kei_push(&v_steps, &kl_v27262, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step, 3042); }
                 v_h = (v_h + INT64_C(1));
             }
         }
@@ -153620,12 +153620,12 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
     {
         bool kl_c27263 = kei_str_eq((v_s).f_kind, KEI_LIT("assign-field", 12));
         if (kl_c27263) {
-            { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step kl_v27264 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step){ .f_field = kei_share((v_s).f_aux), .f_idx = (-INT64_C(1)) }); kei_push(&v_steps, &kl_v27264, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step, 3046); }
+            { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step kl_v27264 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step){ .f_field = kei_share((v_s).f_aux), .f_idx = (-INT64_C(1)) }); kei_push(&v_steps, &kl_v27264, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step, 3047); }
             kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place kl_t27265 = {0};
             (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_assign_place((&v_g), v_ind, (kl_t27265 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place){ .f_root = kei_share(v_root), .f_steps = kei_share(v_steps) })), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_s, INT64_C(0)), (v_s).f_line, v_f));
             kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place(kl_t27265);
         } else {
-            { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step kl_v27266 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step){ .f_field = KEI_LIT("", 0), .f_idx = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_s, INT64_C(0)) }); kei_push(&v_steps, &kl_v27266, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step, 3049); }
+            { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step kl_v27266 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step){ .f_field = KEI_LIT("", 0), .f_idx = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_s, INT64_C(0)) }); kei_push(&v_steps, &kl_v27266, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step, 3050); }
             kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place kl_t27267 = {0};
             (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_assign_place((&v_g), v_ind, (kl_t27267 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place){ .f_root = kei_share(v_root), .f_steps = kei_share(v_steps) })), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_s, INT64_C(1)), (v_s).f_line, v_f));
             kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place(kl_t27267);
@@ -153641,23 +153641,23 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
 #if KEI_CHUNK(144)
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_place_indexes(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg *pp_g, int64_t v_ind, kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place v_p, int64_t v_f) {
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg v_g = *pp_g;
-    kei_arr * v_at_idx = ({ int64_t kl_n27269 = INT64_C(0); kei_arr * kl_v27270 = KEI_LIT("", 0); kei_arr *kl_a27268 = kl_n27269 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27269, sizeof(kei_arr *), 3058); for (int64_t kl_i27271 = 0; kl_i27271 < kl_n27269; kl_i27271++) ((kei_arr * *)kl_a27268->data)[kl_i27271] = kl_i27271 ? kei_share(kl_v27270) : kl_v27270; if (kl_n27269 == 0) { kei_release(kl_v27270, 0); } kl_a27268; });
+    kei_arr * v_at_idx = ({ int64_t kl_n27269 = INT64_C(0); kei_arr * kl_v27270 = KEI_LIT("", 0); kei_arr *kl_a27268 = kl_n27269 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27269, sizeof(kei_arr *), 3059); for (int64_t kl_i27271 = 0; kl_i27271 < kl_n27269; kl_i27271++) ((kei_arr * *)kl_a27268->data)[kl_i27271] = kl_i27271 ? kei_share(kl_v27270) : kl_v27270; if (kl_n27269 == 0) { kei_release(kl_v27270, 0); } kl_a27268; });
     {
         bool kl_c27272 = true;
         if (kl_c27272) {
-            kei_arr * v__x24_in_3059_5 = (v_p).f_steps;
-            int64_t v__x24_lo_3059_5 = INT64_C(0);
-            int64_t v__x24_hi_3059_5 = kei_len(v__x24_in_3059_5);
-            int64_t v__x24_at_3059_5 = v__x24_lo_3059_5;
+            kei_arr * v__x24_in_3060_5 = (v_p).f_steps;
+            int64_t v__x24_lo_3060_5 = INT64_C(0);
+            int64_t v__x24_hi_3060_5 = kei_len(v__x24_in_3060_5);
+            int64_t v__x24_at_3060_5 = v__x24_lo_3060_5;
             for (;;) {
-                bool kl_c27273 = (v__x24_at_3059_5 < v__x24_hi_3059_5);
+                bool kl_c27273 = (v__x24_at_3060_5 < v__x24_hi_3060_5);
                 if (!kl_c27273) break;
-                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step v_st = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step *)(v__x24_in_3059_5)->data)[v__x24_at_3059_5]);
+                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step v_st = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step *)(v__x24_in_3060_5)->data)[v__x24_at_3060_5]);
                 {
                     bool kl_c27274 = (!kei_str_eq((v_st).f_field, KEI_LIT("", 0)));
                     if (kl_c27274) {
-                        { kei_arr * kl_v27275 = KEI_LIT("", 0); kei_push(&v_at_idx, &kl_v27275, kse_str, 3061); }
-                        v__x24_at_3059_5 = (v__x24_at_3059_5 + INT64_C(1));
+                        { kei_arr * kl_v27275 = KEI_LIT("", 0); kei_push(&v_at_idx, &kl_v27275, kse_str, 3062); }
+                        v__x24_at_3060_5 = (v__x24_at_3060_5 + INT64_C(1));
                         continue;
                     }
                 }
@@ -153667,13 +153667,13 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                 kei_arr * kl_t27277 = {0};
                 kei_arr * kl_t27278 = {0};
                 kei_arr * kl_t27279 = {0};
-                (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit((&v_g), v_ind, (kl_t27279 = kei_str_cat((kl_t27278 = kei_str_cat((kl_t27277 = kei_str_cat((kl_t27276 = kei_str_cat(KEI_LIT("int64_t ", 8), v_ti, 3066)), KEI_LIT(" = ", 3), 3066)), (v_i).f_c, 3066)), KEI_LIT(";", 1), 3066))));
+                (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit((&v_g), v_ind, (kl_t27279 = kei_str_cat((kl_t27278 = kei_str_cat((kl_t27277 = kei_str_cat((kl_t27276 = kei_str_cat(KEI_LIT("int64_t ", 8), v_ti, 3067)), KEI_LIT(" = ", 3), 3067)), (v_i).f_c, 3067)), KEI_LIT(";", 1), 3067))));
                 kei_release(kl_t27276, 0);
                 kei_release(kl_t27277, 0);
                 kei_release(kl_t27278, 0);
                 kei_release(kl_t27279, 0);
-                { kei_arr * kl_v27280 = kei_share(v_ti); kei_push(&v_at_idx, &kl_v27280, kse_str, 3067); }
-                v__x24_at_3059_5 = (v__x24_at_3059_5 + INT64_C(1));
+                { kei_arr * kl_v27280 = kei_share(v_ti); kei_push(&v_at_idx, &kl_v27280, kse_str, 3068); }
+                v__x24_at_3060_5 = (v__x24_at_3060_5 + INT64_C(1));
                 kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(v_i);
                 kei_release(v_ti, 0);
             }
@@ -153689,25 +153689,25 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
 #if KEI_CHUNK(144)
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_go_down(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg *pp_g, int64_t v_ind, kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place v_p, kei_arr * v_at_idx, int64_t v_ln) {
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg v_g = *pp_g;
-    kei_arr * v_at = kei_str_cat(KEI_LIT("v_", 2), (v_p).f_root, 3076);
+    kei_arr * v_at = kei_str_cat(KEI_LIT("v_", 2), (v_p).f_root, 3077);
     kei_arr * v_ty = kei_share(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_lookup(v_g, (v_p).f_root));
-    kei_arr * v_parts = ({ int64_t kl_n27283 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_v27284 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE){ .f_c = KEI_LIT("", 0), .f_t = KEI_LIT("", 0) }); kei_arr *kl_a27282 = kl_n27283 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE)) : kei_arr_alloc(kl_n27283, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE), 3078); for (int64_t kl_i27285 = 0; kl_i27285 < kl_n27283; kl_i27285++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE *)kl_a27282->data)[kl_i27285] = kl_i27285 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(kl_v27284) : kl_v27284; if (kl_n27283 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(kl_v27284); } kl_a27282; });
+    kei_arr * v_parts = ({ int64_t kl_n27283 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_v27284 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE){ .f_c = KEI_LIT("", 0), .f_t = KEI_LIT("", 0) }); kei_arr *kl_a27282 = kl_n27283 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE)) : kei_arr_alloc(kl_n27283, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE), 3079); for (int64_t kl_i27285 = 0; kl_i27285 < kl_n27283; kl_i27285++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE *)kl_a27282->data)[kl_i27285] = kl_i27285 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(kl_v27284) : kl_v27284; if (kl_n27283 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(kl_v27284); } kl_a27282; });
     {
         bool kl_c27286 = true;
         if (kl_c27286) {
-            kei_arr * v__x24_in_3079_5 = (v_p).f_steps;
-            int64_t v__x24_lo_3079_5 = INT64_C(0);
-            int64_t v__x24_hi_3079_5 = kei_len(v__x24_in_3079_5);
-            int64_t v_k = v__x24_lo_3079_5;
+            kei_arr * v__x24_in_3080_5 = (v_p).f_steps;
+            int64_t v__x24_lo_3080_5 = INT64_C(0);
+            int64_t v__x24_hi_3080_5 = kei_len(v__x24_in_3080_5);
+            int64_t v_k = v__x24_lo_3080_5;
             for (;;) {
-                bool kl_c27287 = (v_k < v__x24_hi_3079_5);
+                bool kl_c27287 = (v_k < v__x24_hi_3080_5);
                 if (!kl_c27287) break;
-                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step v_st = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step *)(v__x24_in_3079_5)->data)[v_k]);
+                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step v_st = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step *)(v__x24_in_3080_5)->data)[v_k]);
                 {
                     bool kl_c27288 = (!kei_str_eq((v_st).f_field, KEI_LIT("", 0)));
                     if (kl_c27288) {
-                        kei_str_append_bytes(&v_at, ".f_", 3, 3081);
-                        kei_str_append(&v_at, (v_st).f_field, 3081);
+                        kei_str_append_bytes(&v_at, ".f_", 3, 3082);
+                        kei_str_append(&v_at, (v_st).f_field, 3082);
                         { kei_arr * kl_v27289 = kei_share(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_field_type((v_g).f_prog, v_ty, (v_st).f_field)); kei_release(v_ty, 0); v_ty = kl_v27289; }
                     } else {
                         kei_arr * v_e = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_elem_of((v_g).f_prog, v_ty);
@@ -153736,7 +153736,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                                 kei_arr * kl_t27297 = {0};
                                 kei_arr * kl_t27298 = {0};
                                 kei_arr * kl_t27299 = {0};
-                                kei_arr * v_decl = kei_str_cat((kl_t27299 = kei_str_cat((kl_t27298 = kei_str_cat((kl_t27297 = kei_str_cat((kl_t27296 = kei_str_cat((kl_t27295 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_e)), KEI_LIT(" *", 2), 3094)), v_tp, 3094)), KEI_LIT(" = &", 4), 3094)), v_at, 3094)), KEI_LIT(";", 1), 3094);
+                                kei_arr * v_decl = kei_str_cat((kl_t27299 = kei_str_cat((kl_t27298 = kei_str_cat((kl_t27297 = kei_str_cat((kl_t27296 = kei_str_cat((kl_t27295 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_e)), KEI_LIT(" *", 2), 3095)), v_tp, 3095)), KEI_LIT(" = &", 4), 3095)), v_at, 3095)), KEI_LIT(";", 1), 3095);
                                 kei_release(kl_t27295, 0);
                                 kei_release(kl_t27296, 0);
                                 kei_release(kl_t27297, 0);
@@ -153744,7 +153744,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                                 kei_release(kl_t27299, 0);
                                 (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, v_decl));
                                 kei_arr * kl_t27300 = {0};
-                                { kei_arr * kl_v27301 = kei_str_cat((kl_t27300 = kei_str_cat(KEI_LIT("(*", 2), v_tp, 3096)), KEI_LIT(")", 1), 3096); kei_release(v_at, 0); v_at = kl_v27301; }
+                                { kei_arr * kl_v27301 = kei_str_cat((kl_t27300 = kei_str_cat(KEI_LIT("(*", 2), v_tp, 3097)), KEI_LIT(")", 1), 3097); kei_release(v_at, 0); v_at = kl_v27301; }
                                 kei_release(kl_t27300, 0);
                                 kei_release(v_tp, 0);
                                 kei_release(v_decl, 0);
@@ -153753,7 +153753,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                         { kei_arr * kl_v27302 = v_e; kei_release(v_ty, 0); v_ty = kl_v27302; }
                     }
                 }
-                { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_v27303 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ce(v_at, v_ty)); kei_push(&v_parts, &kl_v27303, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE, 3100); }
+                { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_v27303 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ce(v_at, v_ty)); kei_push(&v_parts, &kl_v27303, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE, 3101); }
                 v_k = (v_k + INT64_C(1));
             }
         }
@@ -153773,11 +153773,11 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chec
     {
         bool kl_c27305 = true;
         if (kl_c27305) {
-            int64_t v__x24_lo_3108_5 = INT64_C(1);
-            int64_t v__x24_hi_3108_5 = kei_len(v_parts);
-            int64_t v_k = v__x24_lo_3108_5;
+            int64_t v__x24_lo_3109_5 = INT64_C(1);
+            int64_t v__x24_hi_3109_5 = kei_len(v_parts);
+            int64_t v_k = v__x24_lo_3109_5;
             for (;;) {
-                bool kl_c27306 = (v_k < v__x24_hi_3108_5);
+                bool kl_c27306 = (v_k < v__x24_hi_3109_5);
                 if (!kl_c27306) break;
                 kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE v_out = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE *)(v_parts)->data)[((kei_len(v_parts) - INT64_C(1)) - v_k)]);
                 kei_arr * kl_t27307 = {0};
@@ -153810,7 +153810,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_assi
             kei_arr * kl_t27311 = {0};
             kei_arr * kl_t27312 = {0};
             kei_arr * kl_t27313 = {0};
-            kei_arr * v_decl = kei_str_cat((kl_t27313 = kei_str_cat((kl_t27312 = kei_str_cat((kl_t27311 = kei_str_cat((kl_t27310 = kei_str_cat((kl_t27309 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_t)), KEI_LIT(" ", 1), 3129)), v_tv, 3129)), KEI_LIT(" = ", 3), 3129)), (v_v).f_c, 3129)), KEI_LIT(";", 1), 3129);
+            kei_arr * v_decl = kei_str_cat((kl_t27313 = kei_str_cat((kl_t27312 = kei_str_cat((kl_t27311 = kei_str_cat((kl_t27310 = kei_str_cat((kl_t27309 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_t)), KEI_LIT(" ", 1), 3130)), v_tv, 3130)), KEI_LIT(" = ", 3), 3130)), (v_v).f_c, 3130)), KEI_LIT(";", 1), 3130);
             kei_release(kl_t27309, 0);
             kei_release(kl_t27310, 0);
             kei_release(kl_t27311, 0);
@@ -153828,13 +153828,13 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_assi
     }
     kei_arr * v_parts = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_go_down((&v_g), v_deep, v_p, v_at_idx, v_ln);
     kei_arr * kl_t27317 = {0};
-    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE v_end = ({ bool kl_m27315 = (kei_len(v_parts) > INT64_C(0)); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_r27316; if (kl_m27315) { kl_r27316 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE *)(v_parts)->data)[(kei_len(v_parts) - INT64_C(1))])); } else { kl_r27316 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ce((kl_t27317 = kei_str_cat(KEI_LIT("v_", 2), (v_p).f_root, 3135)), v_t)); } kl_r27316; });
+    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE v_end = ({ bool kl_m27315 = (kei_len(v_parts) > INT64_C(0)); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_r27316; if (kl_m27315) { kl_r27316 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE *)(v_parts)->data)[(kei_len(v_parts) - INT64_C(1))])); } else { kl_r27316 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ce((kl_t27317 = kei_str_cat(KEI_LIT("v_", 2), (v_p).f_root, 3136)), v_t)); } kl_r27316; });
     kei_release(kl_t27317, 0);
     {
         bool kl_c27318 = v_appends;
         if (kl_c27318) {
             kei_arr * kl_t27319 = {0};
-            bool v__x24__3137_13 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_append_to((&v_g), v_deep, v_p, (v_end).f_c, (v_end).f_t, v_value, (kl_t27319 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_part_name(v_p, kei_len((v_p).f_steps))), v_ln, v_f);
+            bool v__x24__3138_13 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_append_to((&v_g), v_deep, v_p, (v_end).f_c, (v_end).f_t, v_value, (kl_t27319 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_part_name(v_p, kei_len((v_p).f_steps))), v_ln, v_f);
             kei_release(kl_t27319, 0);
         } else {
             kei_arr * v_r = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_release((v_g).f_prog, (v_end).f_c, (v_end).f_t);
@@ -153847,7 +153847,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_assi
             kei_arr * kl_t27321 = {0};
             kei_arr * kl_t27322 = {0};
             kei_arr * kl_t27323 = {0};
-            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_deep, (kl_t27323 = kei_str_cat((kl_t27322 = kei_str_cat((kl_t27321 = kei_str_cat((v_end).f_c, KEI_LIT(" = ", 3), 3143)), v_tv, 3143)), KEI_LIT(";", 1), 3143))));
+            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_deep, (kl_t27323 = kei_str_cat((kl_t27322 = kei_str_cat((kl_t27321 = kei_str_cat((v_end).f_c, KEI_LIT(" = ", 3), 3144)), v_tv, 3144)), KEI_LIT(";", 1), 3144))));
             kei_release(kl_t27321, 0);
             kei_release(kl_t27322, 0);
             kei_release(kl_t27323, 0);
@@ -153871,14 +153871,14 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
     {
         bool kl_c27324 = true;
         if (kl_c27324) {
-            kei_arr * v__x24_in_3151_5 = (v_p).f_steps;
-            int64_t v__x24_lo_3151_5 = INT64_C(0);
-            int64_t v__x24_hi_3151_5 = kei_len(v__x24_in_3151_5);
-            int64_t v__x24_at_3151_5 = v__x24_lo_3151_5;
+            kei_arr * v__x24_in_3152_5 = (v_p).f_steps;
+            int64_t v__x24_lo_3152_5 = INT64_C(0);
+            int64_t v__x24_hi_3152_5 = kei_len(v__x24_in_3152_5);
+            int64_t v__x24_at_3152_5 = v__x24_lo_3152_5;
             for (;;) {
-                bool kl_c27325 = (v__x24_at_3151_5 < v__x24_hi_3151_5);
+                bool kl_c27325 = (v__x24_at_3152_5 < v__x24_hi_3152_5);
                 if (!kl_c27325) break;
-                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step v_st = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step *)(v__x24_in_3151_5)->data)[v__x24_at_3151_5]);
+                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step v_st = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step *)(v__x24_in_3152_5)->data)[v__x24_at_3152_5]);
                 {
                     bool kl_c27326 = (!kei_str_eq((v_st).f_field, KEI_LIT("", 0)));
                     if (kl_c27326) {
@@ -153887,7 +153887,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                         { kei_arr * kl_v27328 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_elem_of((v_g).f_prog, v_t); kei_release(v_t, 0); v_t = kl_v27328; }
                     }
                 }
-                v__x24_at_3151_5 = (v__x24_at_3151_5 + INT64_C(1));
+                v__x24_at_3152_5 = (v__x24_at_3152_5 + INT64_C(1));
             }
         }
     }
@@ -153902,14 +153902,14 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
     {
         bool kl_c27330 = true;
         if (kl_c27330) {
-            kei_arr * v__x24_in_3164_5 = (v_p).f_steps;
-            int64_t v__x24_lo_3164_5 = INT64_C(0);
-            int64_t v__x24_hi_3164_5 = kei_len(v__x24_in_3164_5);
-            int64_t v_k = v__x24_lo_3164_5;
+            kei_arr * v__x24_in_3165_5 = (v_p).f_steps;
+            int64_t v__x24_lo_3165_5 = INT64_C(0);
+            int64_t v__x24_hi_3165_5 = kei_len(v__x24_in_3165_5);
+            int64_t v_k = v__x24_lo_3165_5;
             for (;;) {
-                bool kl_c27331 = (v_k < v__x24_hi_3164_5);
+                bool kl_c27331 = (v_k < v__x24_hi_3165_5);
                 if (!kl_c27331) break;
-                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step v_st = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step *)(v__x24_in_3164_5)->data)[v_k]);
+                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step v_st = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Step *)(v__x24_in_3165_5)->data)[v_k]);
                 {
                     bool kl_c27332 = ((v_k + INT64_C(1)) >= v_n);
                     if (kl_c27332) {
@@ -153917,14 +153917,14 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                             bool kl_c27333 = (!kei_str_eq((v_st).f_field, KEI_LIT("", 0)));
                             if (kl_c27333) {
                                 kei_arr * kl_t27334 = {0};
-                                kei_arr * kl_ret27335 = kei_str_cat((kl_t27334 = kei_str_cat(KEI_LIT("field `", 7), (v_st).f_field, 3167)), KEI_LIT("` satisfies its type", 20), 3167);
+                                kei_arr * kl_ret27335 = kei_str_cat((kl_t27334 = kei_str_cat(KEI_LIT("field `", 7), (v_st).f_field, 3168)), KEI_LIT("` satisfies its type", 20), 3168);
                                 kei_release(kl_t27334, 0);
                                 kei_release(v_o, 0);
                                 return kl_ret27335;
                             }
                         }
                         kei_arr * kl_t27336 = {0};
-                        kei_arr * kl_ret27337 = kei_str_cat((kl_t27336 = kei_str_cat(KEI_LIT("element of `", 12), v_o, 3169)), KEI_LIT("` satisfies its type", 20), 3169);
+                        kei_arr * kl_ret27337 = kei_str_cat((kl_t27336 = kei_str_cat(KEI_LIT("element of `", 12), v_o, 3170)), KEI_LIT("` satisfies its type", 20), 3170);
                         kei_release(kl_t27336, 0);
                         kei_release(v_o, 0);
                         return kl_ret27337;
@@ -153933,10 +153933,10 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                 {
                     bool kl_c27338 = (!kei_str_eq((v_st).f_field, KEI_LIT("", 0)));
                     if (kl_c27338) {
-                        kei_str_append_bytes(&v_o, ".", 1, 3172);
-                        kei_str_append(&v_o, (v_st).f_field, 3172);
+                        kei_str_append_bytes(&v_o, ".", 1, 3173);
+                        kei_str_append(&v_o, (v_st).f_field, 3173);
                     } else {
-                        kei_str_append_bytes(&v_o, "[..]", 4, 3174);
+                        kei_str_append_bytes(&v_o, "[..]", 4, 3175);
                     }
                 }
                 v_k = (v_k + INT64_C(1));
@@ -153944,7 +153944,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
         }
     }
     kei_arr * kl_t27339 = {0};
-    kei_arr * kl_ret27340 = kei_str_cat((kl_t27339 = kei_str_cat(KEI_LIT("`", 1), v_o, 3177)), KEI_LIT("` satisfies its type", 20), 3177);
+    kei_arr * kl_ret27340 = kei_str_cat((kl_t27339 = kei_str_cat(KEI_LIT("`", 1), v_o, 3178)), KEI_LIT("` satisfies its type", 20), 3178);
     kei_release(kl_t27339, 0);
     kei_release(v_o, 0);
     return kl_ret27340;
@@ -153961,11 +153961,11 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
     kei_arr * v_ft = kei_share(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_field_type((v_g).f_prog, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_lookup(v_g, v_name), v_field));
     kei_arr * kl_t27341 = {0};
     kei_arr * kl_t27342 = {0};
-    kei_arr * v_place = kei_str_cat((kl_t27342 = kei_str_cat((kl_t27341 = kei_str_cat(KEI_LIT("v_", 2), v_name, 3188)), KEI_LIT(".f_", 3), 3188)), v_field, 3188);
+    kei_arr * v_place = kei_str_cat((kl_t27342 = kei_str_cat((kl_t27341 = kei_str_cat(KEI_LIT("v_", 2), v_name, 3189)), KEI_LIT(".f_", 3), 3189)), v_field, 3189);
     kei_release(kl_t27341, 0);
     kei_release(kl_t27342, 0);
     kei_arr * kl_t27343 = {0};
-    kei_arr * v_what = kei_str_cat((kl_t27343 = kei_str_cat(KEI_LIT("field `", 7), v_field, 3189)), KEI_LIT("` satisfies its type", 20), 3189);
+    kei_arr * v_what = kei_str_cat((kl_t27343 = kei_str_cat(KEI_LIT("field `", 7), v_field, 3190)), KEI_LIT("` satisfies its type", 20), 3190);
     kei_release(kl_t27343, 0);
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Place kl_t27344 = {0};
     bool v__x24_call9 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_append_to((&v_g), v_ind, (kl_t27344 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_field_of(v_name, v_field)), v_place, v_ft, v_x, v_what, v_ln, v_f);
@@ -153983,7 +153983,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE v_v = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_owned((&v_g), v_x, false, v_f);
     kei_arr * v_r = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_release((v_g).f_prog, v_place, v_ft);
     kei_arr * kl_t27346 = {0};
-    kei_arr * v_key = kei_str_cat((kl_t27346 = kei_str_cat(v_name, KEI_LIT(".", 1), 3195)), v_field, 3195);
+    kei_arr * v_key = kei_str_cat((kl_t27346 = kei_str_cat(v_name, KEI_LIT(".", 1), 3196)), v_field, 3196);
     kei_release(kl_t27346, 0);
     {
         bool kl_c27347 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_is_in((v_g).f_stale, v_key);
@@ -154008,7 +154008,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
             kei_arr * kl_t27360 = {0};
             kei_arr * kl_t27361 = {0};
             kei_arr * kl_t27362 = {0};
-            kei_arr * v_a1461_1 = kei_str_cat((kl_t27362 = kei_str_cat((kl_t27361 = kei_str_cat((kl_t27360 = kei_str_cat((kl_t27359 = kei_str_cat((kl_t27358 = kei_str_cat((kl_t27357 = kei_str_cat((kl_t27356 = kei_str_cat((kl_t27355 = kei_str_cat((kl_t27354 = kei_str_cat((kl_t27353 = kei_str_cat((kl_t27352 = kei_str_cat(KEI_LIT("{ ", 2), (kl_t27351 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_ft)), 3203)), KEI_LIT(" ", 1), 3203)), v_tv, 3203)), KEI_LIT(" = ", 3), 3203)), (v_v).f_c, 3203)), KEI_LIT("; ", 2), 3203)), v_r, 3203)), KEI_LIT(" ", 1), 3203)), v_place, 3203)), KEI_LIT(" = ", 3), 3203)), v_tv, 3203)), KEI_LIT("; }", 3), 3203);
+            kei_arr * v_a1461_1 = kei_str_cat((kl_t27362 = kei_str_cat((kl_t27361 = kei_str_cat((kl_t27360 = kei_str_cat((kl_t27359 = kei_str_cat((kl_t27358 = kei_str_cat((kl_t27357 = kei_str_cat((kl_t27356 = kei_str_cat((kl_t27355 = kei_str_cat((kl_t27354 = kei_str_cat((kl_t27353 = kei_str_cat((kl_t27352 = kei_str_cat(KEI_LIT("{ ", 2), (kl_t27351 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_ft)), 3204)), KEI_LIT(" ", 1), 3204)), v_tv, 3204)), KEI_LIT(" = ", 3), 3204)), (v_v).f_c, 3204)), KEI_LIT("; ", 2), 3204)), v_r, 3204)), KEI_LIT(" ", 1), 3204)), v_place, 3204)), KEI_LIT(" = ", 3), 3204)), v_tv, 3204)), KEI_LIT("; }", 3), 3204);
             kei_release(kl_t27351, 0);
             kei_release(kl_t27352, 0);
             kei_release(kl_t27353, 0);
@@ -154028,7 +154028,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
             kei_arr * kl_t27363 = {0};
             kei_arr * kl_t27364 = {0};
             kei_arr * kl_t27365 = {0};
-            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit((&v_g), v_ind, (kl_t27365 = kei_str_cat((kl_t27364 = kei_str_cat((kl_t27363 = kei_str_cat(v_place, KEI_LIT(" = ", 3), 3206)), (v_v).f_c, 3206)), KEI_LIT(";", 1), 3206))));
+            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit((&v_g), v_ind, (kl_t27365 = kei_str_cat((kl_t27364 = kei_str_cat((kl_t27363 = kei_str_cat(v_place, KEI_LIT(" = ", 3), 3207)), (v_v).f_c, 3207)), KEI_LIT(";", 1), 3207))));
             kei_release(kl_t27363, 0);
             kei_release(kl_t27364, 0);
             kei_release(kl_t27365, 0);
@@ -154059,7 +154059,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
     kei_arr * kl_t27367 = {0};
     kei_arr * kl_t27368 = {0};
     kei_arr * kl_t27369 = {0};
-    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t27369 = kei_str_cat((kl_t27368 = kei_str_cat((kl_t27367 = kei_str_cat((kl_t27366 = kei_str_cat(KEI_LIT("bool ", 5), v_kc, 3223)), KEI_LIT(" = ", 3), 3223)), (v_c).f_c, 3223)), KEI_LIT(";", 1), 3223))));
+    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t27369 = kei_str_cat((kl_t27368 = kei_str_cat((kl_t27367 = kei_str_cat((kl_t27366 = kei_str_cat(KEI_LIT("bool ", 5), v_kc, 3224)), KEI_LIT(" = ", 3), 3224)), (v_c).f_c, 3224)), KEI_LIT(";", 1), 3224))));
     kei_release(kl_t27366, 0);
     kei_release(kl_t27367, 0);
     kei_release(kl_t27368, 0);
@@ -154067,7 +154067,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
     (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_release_list((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), v_temps));
     kei_arr * kl_t27370 = {0};
     kei_arr * kl_t27371 = {0};
-    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t27371 = kei_str_cat((kl_t27370 = kei_str_cat(KEI_LIT("if (", 4), v_kc, 3225)), KEI_LIT(") {", 3), 3225))));
+    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t27371 = kei_str_cat((kl_t27370 = kei_str_cat(KEI_LIT("if (", 4), v_kc, 3226)), KEI_LIT(") {", 3), 3226))));
     kei_release(kl_t27370, 0);
     kei_release(kl_t27371, 0);
     (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmts((&v_g), v_fi, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_s, INT64_C(1)), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(2)), v_f));
@@ -154100,7 +154100,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
     int64_t v_ei = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_find_enum((v_g).f_prog, (kl_t27373 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_base((v_g).f_prog, (v_sc).f_t)));
     kei_release(kl_t27373, 0);
     kei_arr * kl_t27386 = {0};
-    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Roots v_roots = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_lenders(v_g, v_x, (kl_t27386 = ({ int64_t kl_n27383 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Alias kl_v27384 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Alias){ .f_names = ({ int64_t kl_n27375 = INT64_C(0); kei_arr * kl_v27376 = KEI_LIT("", 0); kei_arr *kl_a27374 = kl_n27375 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27375, sizeof(kei_arr *), 3249); for (int64_t kl_i27377 = 0; kl_i27377 < kl_n27375; kl_i27377++) ((kei_arr * *)kl_a27374->data)[kl_i27377] = kl_i27377 ? kei_share(kl_v27376) : kl_v27376; if (kl_n27375 == 0) { kei_release(kl_v27376, 0); } kl_a27374; }), .f_roots = ({ int64_t kl_n27379 = INT64_C(0); kei_arr * kl_v27380 = KEI_LIT("", 0); kei_arr *kl_a27378 = kl_n27379 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27379, sizeof(kei_arr *), 3249); for (int64_t kl_i27381 = 0; kl_i27381 < kl_n27379; kl_i27381++) ((kei_arr * *)kl_a27378->data)[kl_i27381] = kl_i27381 ? kei_share(kl_v27380) : kl_v27380; if (kl_n27379 == 0) { kei_release(kl_v27380, 0); } kl_a27378; }) }); kei_arr *kl_a27382 = kl_n27383 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Alias)) : kei_arr_alloc(kl_n27383, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Alias), 3249); for (int64_t kl_i27385 = 0; kl_i27385 < kl_n27383; kl_i27385++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Alias *)kl_a27382->data)[kl_i27385] = kl_i27385 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Alias(kl_v27384) : kl_v27384; if (kl_n27383 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Alias(kl_v27384); } kl_a27382; })), v_f);
+    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Roots v_roots = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_lenders(v_g, v_x, (kl_t27386 = ({ int64_t kl_n27383 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Alias kl_v27384 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Alias){ .f_names = ({ int64_t kl_n27375 = INT64_C(0); kei_arr * kl_v27376 = KEI_LIT("", 0); kei_arr *kl_a27374 = kl_n27375 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27375, sizeof(kei_arr *), 3250); for (int64_t kl_i27377 = 0; kl_i27377 < kl_n27375; kl_i27377++) ((kei_arr * *)kl_a27374->data)[kl_i27377] = kl_i27377 ? kei_share(kl_v27376) : kl_v27376; if (kl_n27375 == 0) { kei_release(kl_v27376, 0); } kl_a27374; }), .f_roots = ({ int64_t kl_n27379 = INT64_C(0); kei_arr * kl_v27380 = KEI_LIT("", 0); kei_arr *kl_a27378 = kl_n27379 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27379, sizeof(kei_arr *), 3250); for (int64_t kl_i27381 = 0; kl_i27381 < kl_n27379; kl_i27381++) ((kei_arr * *)kl_a27378->data)[kl_i27381] = kl_i27381 ? kei_share(kl_v27380) : kl_v27380; if (kl_n27379 == 0) { kei_release(kl_v27380, 0); } kl_a27378; }) }); kei_arr *kl_a27382 = kl_n27383 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Alias)) : kei_arr_alloc(kl_n27383, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Alias), 3250); for (int64_t kl_i27385 = 0; kl_i27385 < kl_n27383; kl_i27385++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Alias *)kl_a27382->data)[kl_i27385] = kl_i27385 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Alias(kl_v27384) : kl_v27384; if (kl_n27383 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Alias(kl_v27384); } kl_a27382; })), v_f);
     kei_release(kl_t27386, kre_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Alias);
     bool v_lent = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_is_lent(v_g, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_nd(v_g, v_x));
     bool v_lasts = (v_lent && (v_roots).f_ok);
@@ -154118,7 +154118,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
     kei_arr * kl_t27392 = {0};
     kei_arr * kl_t27393 = {0};
     kei_arr * kl_t27394 = {0};
-    kei_arr * v_a1492_1 = kei_str_cat((kl_t27394 = kei_str_cat((kl_t27393 = kei_str_cat((kl_t27392 = kei_str_cat((kl_t27391 = kei_str_cat((kl_t27390 = kei_str_cat(KEI_LIT("{ ", 2), (kl_t27389 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_sc).f_t)), 3257)), KEI_LIT(" ", 1), 3257)), v_m, 3257)), KEI_LIT(" = ", 3), 3257)), (v_sc).f_c, 3257)), KEI_LIT(";", 1), 3257);
+    kei_arr * v_a1492_1 = kei_str_cat((kl_t27394 = kei_str_cat((kl_t27393 = kei_str_cat((kl_t27392 = kei_str_cat((kl_t27391 = kei_str_cat((kl_t27390 = kei_str_cat(KEI_LIT("{ ", 2), (kl_t27389 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_sc).f_t)), 3258)), KEI_LIT(" ", 1), 3258)), v_m, 3258)), KEI_LIT(" = ", 3), 3258)), (v_sc).f_c, 3258)), KEI_LIT(";", 1), 3258);
     kei_release(kl_t27389, 0);
     kei_release(kl_t27390, 0);
     kei_release(kl_t27391, 0);
@@ -154131,7 +154131,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
     {
         bool kl_c27395 = v_owns;
         if (kl_c27395) {
-            { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v27396 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_add(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame(), v_m, (v_sc).f_t); kei_push(&v_g.f_owned, &kl_v27396, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame, 3262); }
+            { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v27396 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_add(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame(), v_m, (v_sc).f_t); kei_push(&v_g.f_owned, &kl_v27396, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame, 3263); }
         }
     }
     int64_t v_narms = (kei_len((v_s).f_kids) - INT64_C(1));
@@ -154142,13 +154142,13 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
         kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node v_arm = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_nd(v_g, (((int64_t *)((v_s).f_kids)->data)[v_i])));
         kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Pat v_pat = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_pattern(v_g, v_ei, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_arm, INT64_C(0)), v_m);
         kei_arr * kl_t27398 = {0};
-        kei_arr * v_head = kei_str_cat((kl_t27398 = kei_str_cat(KEI_LIT("} else if (", 11), (v_pat).f_cond, 3272)), KEI_LIT(") {", 3), 3272);
+        kei_arr * v_head = kei_str_cat((kl_t27398 = kei_str_cat(KEI_LIT("} else if (", 11), (v_pat).f_cond, 3273)), KEI_LIT(") {", 3), 3273);
         kei_release(kl_t27398, 0);
         {
             bool kl_c27399 = (v_i == INT64_C(1));
             if (kl_c27399) {
                 kei_arr * kl_t27400 = {0};
-                { kei_arr * kl_v27401 = kei_str_cat((kl_t27400 = kei_str_cat(KEI_LIT("if (", 4), (v_pat).f_cond, 3274)), KEI_LIT(") {", 3), 3274); kei_release(v_head, 0); v_head = kl_v27401; }
+                { kei_arr * kl_v27401 = kei_str_cat((kl_t27400 = kei_str_cat(KEI_LIT("if (", 4), (v_pat).f_cond, 3275)), KEI_LIT(") {", 3), 3275); kei_release(v_head, 0); v_head = kl_v27401; }
                 kei_release(kl_t27400, 0);
             } else {
                 {
@@ -154181,7 +154181,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
             kei_arr * kl_t27409 = {0};
             kei_arr * kl_t27410 = {0};
             kei_arr * kl_t27411 = {0};
-            kei_arr * v_a1519_1 = kei_str_cat((kl_t27411 = kei_str_cat((kl_t27410 = kei_str_cat((kl_t27409 = kei_str_cat((kl_t27408 = kei_str_cat((kl_t27407 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_bt)), KEI_LIT(" v_", 3), 3297)), v_bn, 3297)), KEI_LIT(" = ", 3), 3297)), v_src, 3297)), KEI_LIT(";", 1), 3297);
+            kei_arr * v_a1519_1 = kei_str_cat((kl_t27411 = kei_str_cat((kl_t27410 = kei_str_cat((kl_t27409 = kei_str_cat((kl_t27408 = kei_str_cat((kl_t27407 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_bt)), KEI_LIT(" v_", 3), 3298)), v_bn, 3298)), KEI_LIT(" = ", 3), 3298)), v_src, 3298)), KEI_LIT(";", 1), 3298);
             kei_release(kl_t27407, 0);
             kei_release(kl_t27408, 0);
             kei_release(kl_t27409, 0);
@@ -154193,7 +154193,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
                 bool kl_c27413 = (k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_rc((v_g).f_prog, v_bt) && (!v_lend));
                 if (kl_c27413) {
                     kei_arr * kl_t27414 = {0};
-                    { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v27415 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_add(v_fr, (kl_t27414 = kei_str_cat(KEI_LIT("v_", 2), v_bn, 3301)), v_bt); kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(v_fr); v_fr = kl_v27415; }
+                    { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v27415 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_add(v_fr, (kl_t27414 = kei_str_cat(KEI_LIT("v_", 2), v_bn, 3302)), v_bt); kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(v_fr); v_fr = kl_v27415; }
                     kei_release(kl_t27414, 0);
                 }
             }
@@ -154202,7 +154202,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
             kei_release(v_a1519_1, 0);
         }
         (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_push_scope((&v_g), v_sc2));
-        { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v27416 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(v_fr); kei_push(&v_g.f_owned, &kl_v27416, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame, 3306); }
+        { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v27416 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(v_fr); kei_push(&v_g.f_owned, &kl_v27416, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame, 3307); }
         (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmts((&v_g), v_fi, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_arm, INT64_C(1)), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(2)), v_f));
         kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame v_fr2 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_pop_owned((&v_g));
         {
@@ -154343,8 +154343,8 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_coll
             {
                 bool kl_c27440 = (!k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_str((v_out).f_names, (v_n).f_text));
                 if (kl_c27440) {
-                    { kei_arr * kl_v27441 = kei_share((v_n).f_text); kei_push(&v_out.f_names, &kl_v27441, kse_str, 3396); }
-                    { int64_t kl_v27442 = (v_n).f_line; kei_push(&v_out.f_lines, &kl_v27442, 0, 3397); }
+                    { kei_arr * kl_v27441 = kei_share((v_n).f_text); kei_push(&v_out.f_names, &kl_v27441, kse_str, 3397); }
+                    { int64_t kl_v27442 = (v_n).f_line; kei_push(&v_out.f_lines, &kl_v27442, 0, 3398); }
                 }
             }
             *pp_out = v_out;
@@ -154464,12 +154464,12 @@ bool k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_node
 #if KEI_CHUNK(146)
 void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_trunc_unique(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg *pp_g, int64_t v_n) {
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg v_g = *pp_g;
-    kei_arr * v_out = ({ int64_t kl_n27464 = INT64_C(0); kei_arr * kl_v27465 = KEI_LIT("", 0); kei_arr *kl_a27463 = kl_n27464 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27464, sizeof(kei_arr *), 3473); for (int64_t kl_i27466 = 0; kl_i27466 < kl_n27464; kl_i27466++) ((kei_arr * *)kl_a27463->data)[kl_i27466] = kl_i27466 ? kei_share(kl_v27465) : kl_v27465; if (kl_n27464 == 0) { kei_release(kl_v27465, 0); } kl_a27463; });
+    kei_arr * v_out = ({ int64_t kl_n27464 = INT64_C(0); kei_arr * kl_v27465 = KEI_LIT("", 0); kei_arr *kl_a27463 = kl_n27464 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27464, sizeof(kei_arr *), 3474); for (int64_t kl_i27466 = 0; kl_i27466 < kl_n27464; kl_i27466++) ((kei_arr * *)kl_a27463->data)[kl_i27466] = kl_i27466 ? kei_share(kl_v27465) : kl_v27465; if (kl_n27464 == 0) { kei_release(kl_v27465, 0); } kl_a27463; });
     int64_t v_i = INT64_C(0);
     for (;;) {
         bool kl_c27467 = ((v_i < v_n) && (v_i < kei_len((v_g).f_unique_vars)));
         if (!kl_c27467) break;
-        { kei_arr * kl_v27468 = kei_share((((kei_arr * *)((v_g).f_unique_vars)->data)[v_i])); kei_push(&v_out, &kl_v27468, kse_str, 3479); }
+        { kei_arr * kl_v27468 = kei_share((((kei_arr * *)((v_g).f_unique_vars)->data)[v_i])); kei_push(&v_out, &kl_v27468, kse_str, 3480); }
         v_i = (v_i + INT64_C(1));
     }
     { kei_arr * kl_v27469 = v_out; kei_release_strs(v_g.f_unique_vars); v_g.f_unique_vars = kl_v27469; }
@@ -154482,7 +154482,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg v_g = *pp_g;
     int64_t v_x = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_s, INT64_C(0));
     int64_t v_ufuel = (k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_small(kei_len((k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cur_p(v_g)).f_nodes)) + INT64_C(1));
-    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Hoist v_cands = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Hoist){ .f_names = ({ int64_t kl_n27471 = INT64_C(0); kei_arr * kl_v27472 = KEI_LIT("", 0); kei_arr *kl_a27470 = kl_n27471 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27471, sizeof(kei_arr *), 3493); for (int64_t kl_i27473 = 0; kl_i27473 < kl_n27471; kl_i27473++) ((kei_arr * *)kl_a27470->data)[kl_i27473] = kl_i27473 ? kei_share(kl_v27472) : kl_v27472; if (kl_n27471 == 0) { kei_release(kl_v27472, 0); } kl_a27470; }), .f_lines = ({ int64_t kl_n27475 = INT64_C(0); int64_t kl_v27476 = INT64_C(0); kei_arr *kl_a27474 = kl_n27475 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n27475, sizeof(int64_t), 3493); for (int64_t kl_i27477 = 0; kl_i27477 < kl_n27475; kl_i27477++) ((int64_t *)kl_a27474->data)[kl_i27477] = kl_i27477 ? kl_v27476 : kl_v27476; kl_a27474; }) });
+    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Hoist v_cands = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Hoist){ .f_names = ({ int64_t kl_n27471 = INT64_C(0); kei_arr * kl_v27472 = KEI_LIT("", 0); kei_arr *kl_a27470 = kl_n27471 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27471, sizeof(kei_arr *), 3494); for (int64_t kl_i27473 = 0; kl_i27473 < kl_n27471; kl_i27473++) ((kei_arr * *)kl_a27470->data)[kl_i27473] = kl_i27473 ? kei_share(kl_v27472) : kl_v27472; if (kl_n27471 == 0) { kei_release(kl_v27472, 0); } kl_a27470; }), .f_lines = ({ int64_t kl_n27475 = INT64_C(0); int64_t kl_v27476 = INT64_C(0); kei_arr *kl_a27474 = kl_n27475 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n27475, sizeof(int64_t), 3494); for (int64_t kl_i27477 = 0; kl_i27477 < kl_n27475; kl_i27477++) ((int64_t *)kl_a27474->data)[kl_i27477] = kl_i27477 ? kl_v27476 : kl_v27476; kl_a27474; }) });
     (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_collect_assign_idx(v_g, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_s, INT64_C(3)), (&v_cands), v_ufuel));
     int64_t v_prev_u = kei_len((v_g).f_unique_vars);
     int64_t v_ci = INT64_C(0);
@@ -154504,12 +154504,12 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
                                 kei_arr * kl_t27482 = {0};
                                 kei_arr * kl_t27483 = {0};
                                 kei_arr * kl_t27484 = {0};
-                                kei_arr * v_own = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_make_unique((v_g).f_prog, (kl_t27482 = kei_str_cat(KEI_LIT("v_", 2), v_cn, 3507)), (kl_t27483 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_elem(v_b)), (kl_t27484 = kei_str_of_int(v_cl)));
+                                kei_arr * v_own = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_make_unique((v_g).f_prog, (kl_t27482 = kei_str_cat(KEI_LIT("v_", 2), v_cn, 3508)), (kl_t27483 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_elem(v_b)), (kl_t27484 = kei_str_of_int(v_cl)));
                                 kei_release(kl_t27482, 0);
                                 kei_release(kl_t27483, 0);
                                 kei_release(kl_t27484, 0);
                                 (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, v_own));
-                                { kei_arr * kl_v27485 = kei_share(v_cn); kei_push(&v_g.f_unique_vars, &kl_v27485, kse_str, 3509); }
+                                { kei_arr * kl_v27485 = kei_share(v_cn); kei_push(&v_g.f_unique_vars, &kl_v27485, kse_str, 3510); }
                                 kei_release(v_own, 0);
                             }
                         }
@@ -154558,7 +154558,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
     kei_arr * kl_t27493 = {0};
     kei_arr * kl_t27494 = {0};
     kei_arr * kl_t27495 = {0};
-    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t27495 = kei_str_cat((kl_t27494 = kei_str_cat((kl_t27493 = kei_str_cat((kl_t27492 = kei_str_cat(KEI_LIT("bool ", 5), v_kc, 3536)), KEI_LIT(" = ", 3), 3536)), (v_c).f_c, 3536)), KEI_LIT(";", 1), 3536))));
+    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t27495 = kei_str_cat((kl_t27494 = kei_str_cat((kl_t27493 = kei_str_cat((kl_t27492 = kei_str_cat(KEI_LIT("bool ", 5), v_kc, 3537)), KEI_LIT(" = ", 3), 3537)), (v_c).f_c, 3537)), KEI_LIT(";", 1), 3537))));
     kei_release(kl_t27492, 0);
     kei_release(kl_t27493, 0);
     kei_release(kl_t27494, 0);
@@ -154566,7 +154566,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
     (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_release_list((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), v_temps));
     kei_arr * kl_t27496 = {0};
     kei_arr * kl_t27497 = {0};
-    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t27497 = kei_str_cat((kl_t27496 = kei_str_cat(KEI_LIT("if (!", 5), v_kc, 3538)), KEI_LIT(") break;", 8), 3538))));
+    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t27497 = kei_str_cat((kl_t27496 = kei_str_cat(KEI_LIT("if (!", 5), v_kc, 3539)), KEI_LIT(") break;", 8), 3539))));
     kei_release(kl_t27496, 0);
     kei_release(kl_t27497, 0);
     int64_t v_outer_base = (v_g).f_loop_base;
@@ -154580,7 +154580,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
         if (kl_c27499) {
             kei_arr * v_l = kei_share((v_g).f_loop_end);
             kei_arr * kl_t27500 = {0};
-            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t27500 = kei_str_cat(v_l, KEI_LIT(":;", 2), 3547))));
+            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t27500 = kei_str_cat(v_l, KEI_LIT(":;", 2), 3548))));
             kei_release(kl_t27500, 0);
             kei_release(v_l, 0);
         }
@@ -154613,7 +154613,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
             {
                 bool kl_c27505 = (!kei_str_eq(v_e, KEI_LIT("", 0)));
                 if (kl_c27505) {
-                    kei_arr * kl_ret27506 = kei_str_cat(KEI_LIT("a_", 2), v_e, 3562);
+                    kei_arr * kl_ret27506 = kei_str_cat(KEI_LIT("a_", 2), v_e, 3563);
                     kei_release(v_b, 0);
                     return kl_ret27506;
                 }
@@ -154658,13 +154658,13 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
 #if KEI_CHUNK(146)
 void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_trace_loop(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg *pp_g, int64_t v_ind, kei_arr * v_fname, kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node v_s) {
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg v_g = *pp_g;
-    kei_arr * v_vars = ({ int64_t kl_n27517 = INT64_C(0); kei_arr * kl_v27518 = KEI_LIT("", 0); kei_arr *kl_a27516 = kl_n27517 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27517, sizeof(kei_arr *), 3588); for (int64_t kl_i27519 = 0; kl_i27519 < kl_n27517; kl_i27519++) ((kei_arr * *)kl_a27516->data)[kl_i27519] = kl_i27519 ? kei_share(kl_v27518) : kl_v27518; if (kl_n27517 == 0) { kei_release(kl_v27518, 0); } kl_a27516; });
+    kei_arr * v_vars = ({ int64_t kl_n27517 = INT64_C(0); kei_arr * kl_v27518 = KEI_LIT("", 0); kei_arr *kl_a27516 = kl_n27517 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27517, sizeof(kei_arr *), 3589); for (int64_t kl_i27519 = 0; kl_i27519 < kl_n27517; kl_i27519++) ((kei_arr * *)kl_a27516->data)[kl_i27519] = kl_i27519 ? kei_share(kl_v27518) : kl_v27518; if (kl_n27517 == 0) { kei_release(kl_v27518, 0); } kl_a27516; });
     int64_t v_k = INT64_C(0);
     for (;;) {
         bool kl_c27520 = (v_k < kei_len((v_g).f_vars));
         if (!kl_c27520) break;
         kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame v_fr = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame *)((v_g).f_vars)->data)[v_k]);
-        kei_arr * v_seen = ({ int64_t kl_n27522 = INT64_C(0); kei_arr * kl_v27523 = KEI_LIT("", 0); kei_arr *kl_a27521 = kl_n27522 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27522, sizeof(kei_arr *), 3595); for (int64_t kl_i27524 = 0; kl_i27524 < kl_n27522; kl_i27524++) ((kei_arr * *)kl_a27521->data)[kl_i27524] = kl_i27524 ? kei_share(kl_v27523) : kl_v27523; if (kl_n27522 == 0) { kei_release(kl_v27523, 0); } kl_a27521; });
+        kei_arr * v_seen = ({ int64_t kl_n27522 = INT64_C(0); kei_arr * kl_v27523 = KEI_LIT("", 0); kei_arr *kl_a27521 = kl_n27522 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27522, sizeof(kei_arr *), 3596); for (int64_t kl_i27524 = 0; kl_i27524 < kl_n27522; kl_i27524++) ((kei_arr * *)kl_a27521->data)[kl_i27524] = kl_i27524 ? kei_share(kl_v27523) : kl_v27523; if (kl_n27522 == 0) { kei_release(kl_v27523, 0); } kl_a27521; });
         int64_t v_i = (kei_len((v_fr).f_names) - INT64_C(1));
         for (;;) {
             bool kl_c27525 = (((v_i >= INT64_C(0)) && (v_i < kei_len((v_fr).f_names))) && (v_i < kei_len((v_fr).f_tys)));
@@ -154675,11 +154675,11 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_trac
                 bool kl_c27526 = ((!kei_str_eq(v_p, KEI_LIT("", 0))) && (!k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_str(v_seen, v_n)));
                 if (kl_c27526) {
                     kei_arr * kl_t27527 = {0};
-                    { kei_arr * kl_v27528 = kei_str_cat((kl_t27527 = kei_str_cat(v_n, KEI_LIT(" ", 1), 3603)), v_p, 3603); kei_push(&v_vars, &kl_v27528, kse_str, 3603); }
+                    { kei_arr * kl_v27528 = kei_str_cat((kl_t27527 = kei_str_cat(v_n, KEI_LIT(" ", 1), 3604)), v_p, 3604); kei_push(&v_vars, &kl_v27528, kse_str, 3604); }
                     kei_release(kl_t27527, 0);
                 }
             }
-            { kei_arr * kl_v27529 = kei_share(v_n); kei_push(&v_seen, &kl_v27529, kse_str, 3605); }
+            { kei_arr * kl_v27529 = kei_share(v_n); kei_push(&v_seen, &kl_v27529, kse_str, 3606); }
             v_i = (v_i - INT64_C(1));
             kei_release(v_p, 0);
         }
@@ -154695,7 +154695,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_trac
     kei_arr * kl_t27536 = {0};
     kei_arr * kl_t27537 = {0};
     kei_arr * kl_t27538 = {0};
-    kei_arr * v_c = kei_str_cat((kl_t27538 = kei_str_cat((kl_t27536 = kei_str_cat((kl_t27535 = kei_str_cat((kl_t27533 = kei_str_cat((kl_t27532 = kei_str_cat(KEI_LIT("{ static long kl_n; if (kei_testing && kl_n < 2000) { kl_n++; printf(\"{\\\"loop_trace\\\":\\\"", 88), (kl_t27531 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kei_ident(v_fname)), 3611)), KEI_LIT("\\\",\\\"line\\\":", 12), 3612)), (kl_t27534 = kei_str_of_int((v_s).f_line)), 3612)), KEI_LIT(",\\\"col\\\":", 9), 3612)), (kl_t27537 = kei_str_of_int((v_s).f_col)), 3612)), KEI_LIT(",\\\"vars\\\":{\\\"_\\\":0\");", 21), 3612);
+    kei_arr * v_c = kei_str_cat((kl_t27538 = kei_str_cat((kl_t27536 = kei_str_cat((kl_t27535 = kei_str_cat((kl_t27533 = kei_str_cat((kl_t27532 = kei_str_cat(KEI_LIT("{ static long kl_n; if (kei_testing && kl_n < 2000) { kl_n++; printf(\"{\\\"loop_trace\\\":\\\"", 88), (kl_t27531 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kei_ident(v_fname)), 3612)), KEI_LIT("\\\",\\\"line\\\":", 12), 3613)), (kl_t27534 = kei_str_of_int((v_s).f_line)), 3613)), KEI_LIT(",\\\"col\\\":", 9), 3613)), (kl_t27537 = kei_str_of_int((v_s).f_col)), 3613)), KEI_LIT(",\\\"vars\\\":{\\\"_\\\":0\");", 21), 3613);
     kei_release(kl_t27531, 0);
     kei_release(kl_t27532, 0);
     kei_release(kl_t27533, 0);
@@ -154712,14 +154712,14 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_trac
         {
             bool kl_c27540 = (kei_len(v_p) < kei_len((((kei_arr * *)(v_vars)->data)[v_j])));
             if (kl_c27540) {
-                kei_arr * v_n = kei_str_sub((((kei_arr * *)(v_vars)->data)[v_j]), INT64_C(0), ((kei_len((((kei_arr * *)(v_vars)->data)[v_j])) - kei_len(v_p)) - INT64_C(1)), 3620);
+                kei_arr * v_n = kei_str_sub((((kei_arr * *)(v_vars)->data)[v_j]), INT64_C(0), ((kei_len((((kei_arr * *)(v_vars)->data)[v_j])) - kei_len(v_p)) - INT64_C(1)), 3621);
                 kei_arr * kl_t27541 = {0};
                 kei_arr * kl_t27542 = {0};
                 kei_arr * kl_t27543 = {0};
                 kei_arr * kl_t27544 = {0};
                 kei_arr * kl_t27545 = {0};
                 kei_arr * kl_t27546 = {0};
-                kei_arr * v_print = kei_str_cat((kl_t27546 = kei_str_cat((kl_t27545 = kei_str_cat((kl_t27544 = kei_str_cat((kl_t27543 = kei_str_cat((kl_t27542 = kei_str_cat(KEI_LIT("printf(\",\\\"", 11), (kl_t27541 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kei_ident(v_n)), 3621)), KEI_LIT("\\\":\"); kp_", 10), 3621)), v_p, 3621)), KEI_LIT("(v_", 3), 3621)), v_n, 3621)), KEI_LIT(");", 2), 3621);
+                kei_arr * v_print = kei_str_cat((kl_t27546 = kei_str_cat((kl_t27545 = kei_str_cat((kl_t27544 = kei_str_cat((kl_t27543 = kei_str_cat((kl_t27542 = kei_str_cat(KEI_LIT("printf(\",\\\"", 11), (kl_t27541 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kei_ident(v_n)), 3622)), KEI_LIT("\\\":\"); kp_", 10), 3622)), v_p, 3622)), KEI_LIT("(v_", 3), 3622)), v_n, 3622)), KEI_LIT(");", 2), 3622);
                 kei_release(kl_t27541, 0);
                 kei_release(kl_t27542, 0);
                 kei_release(kl_t27543, 0);
@@ -154729,14 +154729,14 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_trac
                 {
                     bool kl_c27547 = (kei_str_eq(v_p, KEI_LIT("int", 3)) || kei_str_eq(v_p, KEI_LIT("bool", 4)));
                     if (kl_c27547) {
-                        kei_str_append_bytes(&v_c, " ", 1, 3623);
-                        kei_str_append(&v_c, v_print, 3623);
+                        kei_str_append_bytes(&v_c, " ", 1, 3624);
+                        kei_str_append(&v_c, v_print, 3624);
                     } else {
-                        kei_str_append_bytes(&v_c, " if (v_", 7, 3625);
-                        kei_str_append(&v_c, v_n, 3625);
-                        kei_str_append_bytes(&v_c, "->len <= 64) { ", 15, 3625);
-                        kei_str_append(&v_c, v_print, 3625);
-                        kei_str_append_bytes(&v_c, " }", 2, 3625);
+                        kei_str_append_bytes(&v_c, " if (v_", 7, 3626);
+                        kei_str_append(&v_c, v_n, 3626);
+                        kei_str_append_bytes(&v_c, "->len <= 64) { ", 15, 3626);
+                        kei_str_append(&v_c, v_print, 3626);
+                        kei_str_append_bytes(&v_c, " }", 2, 3626);
                     }
                 }
                 kei_release(v_n, 0);
@@ -154747,7 +154747,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_trac
         kei_release(v_p, 0);
     }
     kei_arr * kl_t27548 = {0};
-    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t27548 = kei_str_cat(v_c, KEI_LIT(" printf(\"}}\\n\"); } }", 20), 3630))));
+    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t27548 = kei_str_cat(v_c, KEI_LIT(" printf(\"}}\\n\"); } }", 20), 3631))));
     kei_release(kl_t27548, 0);
     kei_release_strs(v_vars);
     kei_release(v_c, 0);
@@ -154810,7 +154810,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
     kei_arr * v_to = kei_share((v_g).f_loop_end);
     kei_arr * kl_t27559 = {0};
     kei_arr * kl_t27560 = {0};
-    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t27560 = kei_str_cat((kl_t27559 = kei_str_cat(KEI_LIT("goto ", 5), v_to, 3676)), KEI_LIT(";", 1), 3676))));
+    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t27560 = kei_str_cat((kl_t27559 = kei_str_cat(KEI_LIT("goto ", 5), v_to, 3677)), KEI_LIT(";", 1), 3677))));
     kei_release(kl_t27559, 0);
     kei_release(kl_t27560, 0);
     kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(v_all);
@@ -154839,12 +154839,12 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE v_v = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ce(KEI_LIT("", 0), KEI_LIT("", 0)));
     {
         kei_arr * kl_t27562 = {0};
-        bool kl_c27563 = (kei_str_eq((v_xn).f_kind, KEI_LIT("var", 3)) && k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_str((v_all).f_names, (kl_t27562 = kei_str_cat(KEI_LIT("v_", 2), (v_xn).f_text, 3695))));
+        bool kl_c27563 = (kei_str_eq((v_xn).f_kind, KEI_LIT("var", 3)) && k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_str((v_all).f_names, (kl_t27562 = kei_str_cat(KEI_LIT("v_", 2), (v_xn).f_text, 3696))));
         kei_release(kl_t27562, 0);
         if (kl_c27563) {
             { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_v27564 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_expr((&v_g), v_x, false, v_f); kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(v_v); v_v = kl_v27564; }
             kei_arr * kl_t27565 = {0};
-            { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v27566 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_without_name(v_all, (kl_t27565 = kei_str_cat(KEI_LIT("v_", 2), (v_xn).f_text, 3697))); kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(v_all); v_all = kl_v27566; }
+            { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v27566 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_without_name(v_all, (kl_t27565 = kei_str_cat(KEI_LIT("v_", 2), (v_xn).f_text, 3698))); kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(v_all); v_all = kl_v27566; }
             kei_release(kl_t27565, 0);
         } else {
             v_g.f_lending = (((INT64_C(0) <= v_fi) && (v_fi < kei_len((v_g).f_loans))) && ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Loan *)((v_g).f_loans)->data)[v_fi])).f_on);
@@ -154858,7 +154858,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
     kei_arr * kl_t27570 = {0};
     kei_arr * kl_t27571 = {0};
     kei_arr * kl_t27572 = {0};
-    kei_arr * v_a1596_1 = kei_str_cat((kl_t27572 = kei_str_cat((kl_t27571 = kei_str_cat((kl_t27570 = kei_str_cat((kl_t27569 = kei_str_cat((kl_t27568 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_v).f_t)), KEI_LIT(" ", 1), 3704)), v_r, 3704)), KEI_LIT(" = ", 3), 3704)), (v_v).f_c, 3704)), KEI_LIT(";", 1), 3704);
+    kei_arr * v_a1596_1 = kei_str_cat((kl_t27572 = kei_str_cat((kl_t27571 = kei_str_cat((kl_t27570 = kei_str_cat((kl_t27569 = kei_str_cat((kl_t27568 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_v).f_t)), KEI_LIT(" ", 1), 3705)), v_r, 3705)), KEI_LIT(" = ", 3), 3705)), (v_v).f_c, 3705)), KEI_LIT(";", 1), 3705);
     kei_release(kl_t27568, 0);
     kei_release(kl_t27569, 0);
     kei_release(kl_t27570, 0);
@@ -154869,7 +154869,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
     (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_inout_writeback((&v_g), v_fi, v_ind));
     kei_arr * kl_t27573 = {0};
     kei_arr * kl_t27574 = {0};
-    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t27574 = kei_str_cat((kl_t27573 = kei_str_cat(KEI_LIT("return ", 7), v_r, 3708)), KEI_LIT(";", 1), 3708))));
+    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t27574 = kei_str_cat((kl_t27573 = kei_str_cat(KEI_LIT("return ", 7), v_r, 3709)), KEI_LIT(";", 1), 3709))));
     kei_release(kl_t27573, 0);
     kei_release(kl_t27574, 0);
     kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(v_all);
@@ -154974,7 +154974,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                     }
                 }
                 kei_arr * kl_t27597 = {0};
-                kei_arr * kl_ret27598 = kei_str_cat((kl_t27597 = kei_str_cat((v_y).f_text, KEI_LIT(".", 1), 3773)), (v_init).f_text, 3773);
+                kei_arr * kl_ret27598 = kei_str_cat((kl_t27597 = kei_str_cat((v_y).f_text, KEI_LIT(".", 1), 3774)), (v_init).f_text, 3774);
                 kei_release(kl_t27597, 0);
                 return kl_ret27598;
             }
@@ -155042,7 +155042,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE v_v = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_borrow((&v_g), v_x, false, v_f);
     kei_arr * kl_t27607 = {0};
     kei_arr * kl_t27608 = {0};
-    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit((&v_g), v_ind, (kl_t27608 = kei_str_cat((kl_t27607 = kei_str_cat(KEI_LIT("(void)(", 7), (v_v).f_c, 3823)), KEI_LIT(");", 2), 3823))));
+    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit((&v_g), v_ind, (kl_t27608 = kei_str_cat((kl_t27607 = kei_str_cat(KEI_LIT("(void)(", 7), (v_v).f_c, 3824)), KEI_LIT(");", 2), 3824))));
     kei_release(kl_t27607, 0);
     kei_release(kl_t27608, 0);
     kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(v_v);
@@ -155080,23 +155080,23 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
         {
             bool kl_c27615 = (v_i > INT64_C(0));
             if (kl_c27615) {
-                kei_str_append_bytes(&v_o, ", ", 2, 3849);
+                kei_str_append_bytes(&v_o, ", ", 2, 3850);
             }
         }
         {
             bool kl_c27616 = (v_p).f_byref;
             if (kl_c27616) {
                 kei_arr * kl_t27617 = {0};
-                kei_str_append(&v_o, (kl_t27617 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty(v_g, (v_p).f_ty)), 3852);
+                kei_str_append(&v_o, (kl_t27617 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty(v_g, (v_p).f_ty)), 3853);
                 kei_release(kl_t27617, 0);
-                kei_str_append_bytes(&v_o, " *pp_", 5, 3852);
-                kei_str_append(&v_o, (v_p).f_name, 3852);
+                kei_str_append_bytes(&v_o, " *pp_", 5, 3853);
+                kei_str_append(&v_o, (v_p).f_name, 3853);
             } else {
                 kei_arr * kl_t27618 = {0};
-                kei_str_append(&v_o, (kl_t27618 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty(v_g, (v_p).f_ty)), 3854);
+                kei_str_append(&v_o, (kl_t27618 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty(v_g, (v_p).f_ty)), 3855);
                 kei_release(kl_t27618, 0);
-                kei_str_append_bytes(&v_o, " v_", 3, 3854);
-                kei_str_append(&v_o, (v_p).f_name, 3854);
+                kei_str_append_bytes(&v_o, " v_", 3, 3855);
+                kei_str_append(&v_o, (v_p).f_name, 3855);
             }
         }
         v_i = (v_i + INT64_C(1));
@@ -155117,23 +155117,23 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
         {
             bool kl_c27621 = (v_i > INT64_C(0));
             if (kl_c27621) {
-                kei_str_append_bytes(&v_o, ", ", 2, 3871);
+                kei_str_append_bytes(&v_o, ", ", 2, 3872);
             }
         }
         {
             bool kl_c27622 = ((v_p).f_byref && v_deref);
             if (kl_c27622) {
-                kei_str_append_bytes(&v_o, "*pp_", 4, 3874);
-                kei_str_append(&v_o, (v_p).f_name, 3874);
+                kei_str_append_bytes(&v_o, "*pp_", 4, 3875);
+                kei_str_append(&v_o, (v_p).f_name, 3875);
             } else {
                 {
                     bool kl_c27623 = (v_p).f_byref;
                     if (kl_c27623) {
-                        kei_str_append_bytes(&v_o, "pp_", 3, 3876);
-                        kei_str_append(&v_o, (v_p).f_name, 3876);
+                        kei_str_append_bytes(&v_o, "pp_", 3, 3877);
+                        kei_str_append(&v_o, (v_p).f_name, 3877);
                     } else {
-                        kei_str_append_bytes(&v_o, "v_", 2, 3878);
-                        kei_str_append(&v_o, (v_p).f_name, 3878);
+                        kei_str_append_bytes(&v_o, "v_", 2, 3879);
+                        kei_str_append(&v_o, (v_p).f_name, 3879);
                     }
                 }
             }
@@ -155151,28 +155151,28 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
     {
         bool kl_c27625 = true;
         if (kl_c27625) {
-            kei_arr * v__x24_in_3890_5 = (v_f).f_params;
-            int64_t v__x24_lo_3890_5 = INT64_C(0);
-            int64_t v__x24_hi_3890_5 = kei_len(v__x24_in_3890_5);
-            int64_t v__x24_at_3890_5 = v__x24_lo_3890_5;
+            kei_arr * v__x24_in_3891_5 = (v_f).f_params;
+            int64_t v__x24_lo_3891_5 = INT64_C(0);
+            int64_t v__x24_hi_3891_5 = kei_len(v__x24_in_3891_5);
+            int64_t v__x24_at_3891_5 = v__x24_lo_3891_5;
             for (;;) {
-                bool kl_c27626 = (v__x24_at_3890_5 < v__x24_hi_3890_5);
+                bool kl_c27626 = (v__x24_at_3891_5 < v__x24_hi_3891_5);
                 if (!kl_c27626) break;
-                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Param v_p = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Param *)(v__x24_in_3890_5)->data)[v__x24_at_3890_5]);
+                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Param v_p = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Param *)(v__x24_in_3891_5)->data)[v__x24_at_3891_5]);
                 {
                     bool kl_c27627 = (v_p).f_byref;
                     if (kl_c27627) {
-                        kei_str_append_bytes(&v_o, ", ", 2, 3892);
+                        kei_str_append_bytes(&v_o, ", ", 2, 3893);
                         kei_arr * kl_t27630 = {0};
                         kei_arr * kl_t27631 = {0};
-                        kei_str_append(&v_o, (kl_t27631 = ({ bool kl_m27628 = v_typed; kei_arr * kl_r27629; if (kl_m27628) { kl_r27629 = kei_str_cat((kl_t27630 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty(v_g, (v_p).f_ty)), KEI_LIT(" ", 1), 3892); } else { kl_r27629 = KEI_LIT("", 0); } kl_r27629; })), 3892);
+                        kei_str_append(&v_o, (kl_t27631 = ({ bool kl_m27628 = v_typed; kei_arr * kl_r27629; if (kl_m27628) { kl_r27629 = kei_str_cat((kl_t27630 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty(v_g, (v_p).f_ty)), KEI_LIT(" ", 1), 3893); } else { kl_r27629 = KEI_LIT("", 0); } kl_r27629; })), 3893);
                         kei_release(kl_t27630, 0);
                         kei_release(kl_t27631, 0);
-                        kei_str_append_bytes(&v_o, "vo_", 3, 3892);
-                        kei_str_append(&v_o, (v_p).f_name, 3892);
+                        kei_str_append_bytes(&v_o, "vo_", 3, 3893);
+                        kei_str_append(&v_o, (v_p).f_name, 3893);
                     }
                 }
-                v__x24_at_3890_5 = (v__x24_at_3890_5 + INT64_C(1));
+                v__x24_at_3891_5 = (v__x24_at_3891_5 + INT64_C(1));
             }
         }
     }
@@ -155198,14 +155198,14 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
         {
             bool kl_c27636 = (v_i > INT64_C(0));
             if (kl_c27636) {
-                kei_str_append_bytes(&v_o, ", ", 2, 3909);
+                kei_str_append_bytes(&v_o, ", ", 2, 3910);
             }
         }
         kei_arr * kl_t27637 = {0};
-        kei_str_append(&v_o, (kl_t27637 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty(v_g, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Param *)((v_f).f_params)->data)[v_i])).f_ty)), 3911);
+        kei_str_append(&v_o, (kl_t27637 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty(v_g, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Param *)((v_f).f_params)->data)[v_i])).f_ty)), 3912);
         kei_release(kl_t27637, 0);
-        kei_str_append_bytes(&v_o, " v_", 3, 3911);
-        kei_str_append(&v_o, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Param *)((v_f).f_params)->data)[v_i])).f_name, 3911);
+        kei_str_append_bytes(&v_o, " v_", 3, 3912);
+        kei_str_append(&v_o, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Param *)((v_f).f_params)->data)[v_i])).f_name, 3912);
         v_i = (v_i + INT64_C(1));
     }
     kei_arr * kl_ret27638 = v_o;
@@ -155241,7 +155241,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_inou
                 kei_arr * kl_t27646 = {0};
                 kei_arr * kl_t27647 = {0};
                 kei_arr * kl_t27648 = {0};
-                kei_arr * v_a1708_1 = kei_str_cat((kl_t27648 = kei_str_cat((kl_t27647 = kei_str_cat((kl_t27646 = kei_str_cat((kl_t27645 = kei_str_cat((kl_t27644 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_p).f_ty)), KEI_LIT(" v_", 3), 3932)), (v_p).f_name, 3932)), KEI_LIT(" = *pp_", 7), 3932)), (v_p).f_name, 3932)), KEI_LIT(";", 1), 3932);
+                kei_arr * v_a1708_1 = kei_str_cat((kl_t27648 = kei_str_cat((kl_t27647 = kei_str_cat((kl_t27646 = kei_str_cat((kl_t27645 = kei_str_cat((kl_t27644 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_p).f_ty)), KEI_LIT(" v_", 3), 3933)), (v_p).f_name, 3933)), KEI_LIT(" = *pp_", 7), 3933)), (v_p).f_name, 3933)), KEI_LIT(";", 1), 3933);
                 kei_release(kl_t27644, 0);
                 kei_release(kl_t27645, 0);
                 kei_release(kl_t27646, 0);
@@ -155273,7 +155273,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_inou
                 kei_arr * kl_t27652 = {0};
                 kei_arr * kl_t27653 = {0};
                 kei_arr * kl_t27654 = {0};
-                (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t27654 = kei_str_cat((kl_t27653 = kei_str_cat((kl_t27652 = kei_str_cat((kl_t27651 = kei_str_cat(KEI_LIT("*pp_", 4), (v_p).f_name, 3948)), KEI_LIT(" = v_", 5), 3948)), (v_p).f_name, 3948)), KEI_LIT(";", 1), 3948))));
+                (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t27654 = kei_str_cat((kl_t27653 = kei_str_cat((kl_t27652 = kei_str_cat((kl_t27651 = kei_str_cat(KEI_LIT("*pp_", 4), (v_p).f_name, 3949)), KEI_LIT(" = v_", 5), 3949)), (v_p).f_name, 3949)), KEI_LIT(";", 1), 3949))));
                 kei_release(kl_t27651, 0);
                 kei_release(kl_t27652, 0);
                 kei_release(kl_t27653, 0);
@@ -155355,12 +155355,12 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_func
     {
         bool kl_c27666 = kei_str_eq((v_f).f_kind, KEI_LIT("spec", 4));
         if (kl_c27666) {
-            kei_str_append(&v_g.f_out, v_ret, 4006);
-            kei_str_append_bytes(&v_g.f_out, " k_", 3, 4006);
-            kei_str_append(&v_g.f_out, (v_f).f_name, 4006);
-            kei_str_append_bytes(&v_g.f_out, "(", 1, 4006);
-            kei_str_append(&v_g.f_out, v_params, 4006);
-            kei_str_append_bytes(&v_g.f_out, ") {\n", 4, 4006);
+            kei_str_append(&v_g.f_out, v_ret, 4007);
+            kei_str_append_bytes(&v_g.f_out, " k_", 3, 4007);
+            kei_str_append(&v_g.f_out, (v_f).f_name, 4007);
+            kei_str_append_bytes(&v_g.f_out, "(", 1, 4007);
+            kei_str_append(&v_g.f_out, v_params, 4007);
+            kei_str_append_bytes(&v_g.f_out, ") {\n", 4, 4007);
             {
                 bool kl_c27667 = (kei_str_eq(v_ret, KEI_LIT("int64_t", 7)) || kei_str_eq(v_ret, KEI_LIT("bool", 4)));
                 if (kl_c27667) {
@@ -155374,7 +155374,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_func
             (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_pop_scope((&v_g)));
             kei_arr * v_code = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_returns((&v_g), v_ret, (v_c).f_c);
             (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), INT64_C(1), v_code));
-            kei_str_append_bytes(&v_g.f_out, "}\n\n", 3, 4019);
+            kei_str_append_bytes(&v_g.f_out, "}\n\n", 3, 4020);
             kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_FDecl(v_f);
             kei_release(v_ret, 0);
             kei_release(v_params, 0);
@@ -155391,22 +155391,22 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_func
         bool kl_c27668 = ((v_g).f_checked && (!kei_str_eq((v_f).f_name, KEI_LIT("main", 4))));
         if (kl_c27668) {
             (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_precondition((&v_g), v_f, v_sc, v_fuel));
-            kei_str_append_bytes(&v_g.f_out, "static ", 7, 4024);
-            kei_str_append(&v_g.f_out, v_ret, 4024);
-            kei_str_append_bytes(&v_g.f_out, " kbody_", 7, 4024);
-            kei_str_append(&v_g.f_out, (v_f).f_name, 4024);
-            kei_str_append_bytes(&v_g.f_out, "(", 1, 4024);
-            kei_str_append(&v_g.f_out, v_params, 4024);
+            kei_str_append_bytes(&v_g.f_out, "static ", 7, 4025);
+            kei_str_append(&v_g.f_out, v_ret, 4025);
+            kei_str_append_bytes(&v_g.f_out, " kbody_", 7, 4025);
+            kei_str_append(&v_g.f_out, (v_f).f_name, 4025);
+            kei_str_append_bytes(&v_g.f_out, "(", 1, 4025);
+            kei_str_append(&v_g.f_out, v_params, 4025);
             kei_arr * kl_t27669 = {0};
-            kei_str_append(&v_g.f_out, (kl_t27669 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_olds_c((v_g).f_prog, v_f, true)), 4024);
+            kei_str_append(&v_g.f_out, (kl_t27669 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_olds_c((v_g).f_prog, v_f, true)), 4025);
             kei_release(kl_t27669, 0);
-            kei_str_append_bytes(&v_g.f_out, ") {\n", 4, 4024);
+            kei_str_append_bytes(&v_g.f_out, ") {\n", 4, 4025);
             (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_inout_entry((&v_g), v_f));
             (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_push_scope((&v_g), v_sc));
             (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmts((&v_g), v_fi, (v_f).f_body, INT64_C(1), v_fuel));
             (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_pop_scope((&v_g)));
             (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_inout_writeback((&v_g), v_fi, INT64_C(1)));
-            kei_str_append_bytes(&v_g.f_out, "}\n", 2, 4030);
+            kei_str_append_bytes(&v_g.f_out, "}\n", 2, 4031);
             (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_checked_wrapper((&v_g), v_fi, v_f, v_sc, v_ret, v_params, v_fuel));
             kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_FDecl(v_f);
             kei_release(v_ret, 0);
@@ -155416,18 +155416,18 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_func
             return;
         }
     }
-    kei_str_append(&v_g.f_out, v_ret, 4034);
-    kei_str_append_bytes(&v_g.f_out, " k_", 3, 4034);
-    kei_str_append(&v_g.f_out, (v_f).f_name, 4034);
-    kei_str_append_bytes(&v_g.f_out, "(", 1, 4034);
-    kei_str_append(&v_g.f_out, v_params, 4034);
-    kei_str_append_bytes(&v_g.f_out, ") {\n", 4, 4034);
+    kei_str_append(&v_g.f_out, v_ret, 4035);
+    kei_str_append_bytes(&v_g.f_out, " k_", 3, 4035);
+    kei_str_append(&v_g.f_out, (v_f).f_name, 4035);
+    kei_str_append_bytes(&v_g.f_out, "(", 1, 4035);
+    kei_str_append(&v_g.f_out, v_params, 4035);
+    kei_str_append_bytes(&v_g.f_out, ") {\n", 4, 4035);
     (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_inout_entry((&v_g), v_f));
     (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_push_scope((&v_g), v_sc));
     (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmts((&v_g), v_fi, (v_f).f_body, INT64_C(1), v_fuel));
     (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_pop_scope((&v_g)));
     (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_inout_writeback((&v_g), v_fi, INT64_C(1)));
-    kei_str_append_bytes(&v_g.f_out, "}\n\n", 3, 4040);
+    kei_str_append_bytes(&v_g.f_out, "}\n\n", 3, 4041);
     kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_FDecl(v_f);
     kei_release(v_ret, 0);
     kei_release(v_params, 0);
@@ -155452,13 +155452,13 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                 {
                     bool kl_c27672 = (!kei_str_eq(v_conds, KEI_LIT("", 0)));
                     if (kl_c27672) {
-                        kei_str_append_bytes(&v_conds, " && ", 4, 4058);
+                        kei_str_append_bytes(&v_conds, " && ", 4, 4059);
                     }
                 }
-                kei_str_append(&v_conds, v_rc, 4060);
-                kei_str_append_bytes(&v_conds, "(v_", 3, 4060);
-                kei_str_append(&v_conds, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Param *)((v_f).f_params)->data)[v_i])).f_name, 4060);
-                kei_str_append_bytes(&v_conds, ")", 1, 4060);
+                kei_str_append(&v_conds, v_rc, 4061);
+                kei_str_append_bytes(&v_conds, "(v_", 3, 4061);
+                kei_str_append(&v_conds, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Param *)((v_f).f_params)->data)[v_i])).f_name, 4061);
+                kei_str_append_bytes(&v_conds, ")", 1, 4061);
             }
         }
         v_i = (v_i + INT64_C(1));
@@ -155472,10 +155472,10 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
         {
             bool kl_c27674 = (!kei_str_eq(v_conds, KEI_LIT("", 0)));
             if (kl_c27674) {
-                kei_str_append_bytes(&v_conds, " && ", 4, 4071);
+                kei_str_append_bytes(&v_conds, " && ", 4, 4072);
             }
         }
-        kei_str_append(&v_conds, (v_c).f_c, 4073);
+        kei_str_append(&v_conds, (v_c).f_c, 4074);
         v_j = (v_j + INT64_C(1));
         kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(v_c);
     }
@@ -155498,15 +155498,15 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_prec
         }
     }
     kei_arr * v_code = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_returns((&v_g), KEI_LIT("bool", 4), v_conds);
-    kei_str_append_bytes(&v_g.f_out, "static bool kpre_", 17, 4089);
-    kei_str_append(&v_g.f_out, (v_f).f_name, 4089);
-    kei_str_append_bytes(&v_g.f_out, "(", 1, 4089);
+    kei_str_append_bytes(&v_g.f_out, "static bool kpre_", 17, 4090);
+    kei_str_append(&v_g.f_out, (v_f).f_name, 4090);
+    kei_str_append_bytes(&v_g.f_out, "(", 1, 4090);
     kei_arr * kl_t27678 = {0};
-    kei_str_append(&v_g.f_out, (kl_t27678 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_pre_params_c((v_g).f_prog, v_f)), 4089);
+    kei_str_append(&v_g.f_out, (kl_t27678 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_pre_params_c((v_g).f_prog, v_f)), 4090);
     kei_release(kl_t27678, 0);
-    kei_str_append_bytes(&v_g.f_out, ") { ", 4, 4089);
-    kei_str_append(&v_g.f_out, v_code, 4089);
-    kei_str_append_bytes(&v_g.f_out, " }\n", 3, 4089);
+    kei_str_append_bytes(&v_g.f_out, ") { ", 4, 4090);
+    kei_str_append(&v_g.f_out, v_code, 4090);
+    kei_str_append_bytes(&v_g.f_out, " }\n", 3, 4090);
     kei_release(v_conds, 0);
     kei_release(v_code, 0);
     *pp_g = v_g;
@@ -155516,12 +155516,12 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_prec
 #if KEI_CHUNK(147)
 void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_checked_wrapper(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg *pp_g, int64_t v_fi, kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_FDecl v_f, kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame v_sc, kei_arr * v_ret, kei_arr * v_params, int64_t v_fuel) {
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg v_g = *pp_g;
-    kei_str_append(&v_g.f_out, v_ret, 4097);
-    kei_str_append_bytes(&v_g.f_out, " k_", 3, 4097);
-    kei_str_append(&v_g.f_out, (v_f).f_name, 4097);
-    kei_str_append_bytes(&v_g.f_out, "(", 1, 4097);
-    kei_str_append(&v_g.f_out, v_params, 4097);
-    kei_str_append_bytes(&v_g.f_out, ") {\n", 4, 4097);
+    kei_str_append(&v_g.f_out, v_ret, 4098);
+    kei_str_append_bytes(&v_g.f_out, " k_", 3, 4098);
+    kei_str_append(&v_g.f_out, (v_f).f_name, 4098);
+    kei_str_append_bytes(&v_g.f_out, "(", 1, 4098);
+    kei_str_append(&v_g.f_out, v_params, 4098);
+    kei_str_append_bytes(&v_g.f_out, ") {\n", 4, 4098);
     int64_t v_a1821_3 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_fn_line(v_g, v_fi);
     kei_arr * kl_t27679 = {0};
     kei_arr * kl_t27680 = {0};
@@ -155531,7 +155531,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chec
     kei_arr * kl_t27684 = {0};
     kei_arr * kl_t27685 = {0};
     kei_arr * kl_t27686 = {0};
-    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_check((&v_g), INT64_C(1), (kl_t27683 = kei_str_cat((kl_t27682 = kei_str_cat((kl_t27680 = kei_str_cat((kl_t27679 = kei_str_cat(KEI_LIT("kpre_", 5), (v_f).f_name, 4099)), KEI_LIT("(", 1), 4099)), (kl_t27681 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_args_c(v_f, true)), 4099)), KEI_LIT(")", 1), 4099)), (kl_t27686 = kei_str_cat((kl_t27685 = kei_str_cat(KEI_LIT("precondition of `", 17), (kl_t27684 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kei_ident((v_f).f_name)), 4099)), KEI_LIT("`", 1), 4099)), v_a1821_3));
+    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_check((&v_g), INT64_C(1), (kl_t27683 = kei_str_cat((kl_t27682 = kei_str_cat((kl_t27680 = kei_str_cat((kl_t27679 = kei_str_cat(KEI_LIT("kpre_", 5), (v_f).f_name, 4100)), KEI_LIT("(", 1), 4100)), (kl_t27681 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_args_c(v_f, true)), 4100)), KEI_LIT(")", 1), 4100)), (kl_t27686 = kei_str_cat((kl_t27685 = kei_str_cat(KEI_LIT("precondition of `", 17), (kl_t27684 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kei_ident((v_f).f_name)), 4100)), KEI_LIT("`", 1), 4100)), v_a1821_3));
     kei_release(kl_t27679, 0);
     kei_release(kl_t27680, 0);
     kei_release(kl_t27681, 0);
@@ -155549,7 +155549,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chec
         {
             bool kl_c27688 = (v_p).f_byref;
             if (kl_c27688) {
-                kei_arr * v_o = kei_str_cat(KEI_LIT("vo_", 3), (v_p).f_name, 4108);
+                kei_arr * v_o = kei_str_cat(KEI_LIT("vo_", 3), (v_p).f_name, 4109);
                 kei_arr * kl_t27689 = {0};
                 kei_arr * kl_t27690 = {0};
                 kei_arr * kl_t27691 = {0};
@@ -155557,7 +155557,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chec
                 kei_arr * kl_t27693 = {0};
                 kei_arr * kl_t27694 = {0};
                 kei_arr * kl_t27695 = {0};
-                kei_arr * v_a1831_1 = kei_str_cat((kl_t27695 = kei_str_cat((kl_t27692 = kei_str_cat((kl_t27691 = kei_str_cat((kl_t27690 = kei_str_cat((kl_t27689 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_p).f_ty)), KEI_LIT(" ", 1), 4109)), v_o, 4109)), KEI_LIT(" = ", 3), 4109)), (kl_t27694 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_share((v_g).f_prog, (kl_t27693 = kei_str_cat(KEI_LIT("*pp_", 4), (v_p).f_name, 4109)), (v_p).f_ty)), 4109)), KEI_LIT(";", 1), 4109);
+                kei_arr * v_a1831_1 = kei_str_cat((kl_t27695 = kei_str_cat((kl_t27692 = kei_str_cat((kl_t27691 = kei_str_cat((kl_t27690 = kei_str_cat((kl_t27689 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_p).f_ty)), KEI_LIT(" ", 1), 4110)), v_o, 4110)), KEI_LIT(" = ", 3), 4110)), (kl_t27694 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_share((v_g).f_prog, (kl_t27693 = kei_str_cat(KEI_LIT("*pp_", 4), (v_p).f_name, 4110)), (v_p).f_ty)), 4110)), KEI_LIT(";", 1), 4110);
                 kei_release(kl_t27689, 0);
                 kei_release(kl_t27690, 0);
                 kei_release(kl_t27691, 0);
@@ -155579,7 +155579,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chec
     kei_arr * kl_t27700 = {0};
     kei_arr * kl_t27701 = {0};
     kei_arr * kl_t27702 = {0};
-    kei_arr * v_call_s = kei_str_cat((kl_t27702 = kei_str_cat((kl_t27700 = kei_str_cat((kl_t27698 = kei_str_cat((kl_t27697 = kei_str_cat(KEI_LIT("kbody_", 6), (v_f).f_name, 4115)), KEI_LIT("(", 1), 4115)), (kl_t27699 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_args_c(v_f, false)), 4115)), (kl_t27701 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_olds_c((v_g).f_prog, v_f, false)), 4115)), KEI_LIT(")", 1), 4115);
+    kei_arr * v_call_s = kei_str_cat((kl_t27702 = kei_str_cat((kl_t27700 = kei_str_cat((kl_t27698 = kei_str_cat((kl_t27697 = kei_str_cat(KEI_LIT("kbody_", 6), (v_f).f_name, 4116)), KEI_LIT("(", 1), 4116)), (kl_t27699 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_args_c(v_f, false)), 4116)), (kl_t27701 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_olds_c((v_g).f_prog, v_f, false)), 4116)), KEI_LIT(")", 1), 4116);
     kei_release(kl_t27697, 0);
     kei_release(kl_t27698, 0);
     kei_release(kl_t27699, 0);
@@ -155593,13 +155593,13 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chec
         bool kl_c27706 = kei_str_eq((v_f).f_ret, KEI_LIT("()", 2));
         if (kl_c27706) {
             kei_arr * kl_t27707 = {0};
-            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), INT64_C(1), (kl_t27707 = kei_str_cat(v_call_s, KEI_LIT(";", 1), 4119))));
+            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), INT64_C(1), (kl_t27707 = kei_str_cat(v_call_s, KEI_LIT(";", 1), 4120))));
             kei_release(kl_t27707, 0);
         } else {
             kei_arr * kl_t27708 = {0};
             kei_arr * kl_t27709 = {0};
             kei_arr * kl_t27710 = {0};
-            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), INT64_C(1), (kl_t27710 = kei_str_cat((kl_t27709 = kei_str_cat((kl_t27708 = kei_str_cat(v_ret, KEI_LIT(" kl_result = ", 13), 4121)), v_call_s, 4121)), KEI_LIT(";", 1), 4121))));
+            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), INT64_C(1), (kl_t27710 = kei_str_cat((kl_t27709 = kei_str_cat((kl_t27708 = kei_str_cat(v_ret, KEI_LIT(" kl_result = ", 13), 4122)), v_call_s, 4122)), KEI_LIT(";", 1), 4122))));
             kei_release(kl_t27708, 0);
             kei_release(kl_t27709, 0);
             kei_release(kl_t27710, 0);
@@ -155609,7 +155609,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chec
                 bool kl_c27711 = (kei_len((v_f).f_posts) > INT64_C(0));
                 if (kl_c27711) {
                     kei_arr * kl_t27712 = {0};
-                    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), INT64_C(1), (kl_t27712 = kei_str_cat(v_ret, KEI_LIT(" v_result = kl_result; (void)v_result;", 38), 4125))));
+                    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), INT64_C(1), (kl_t27712 = kei_str_cat(v_ret, KEI_LIT(" v_result = kl_result; (void)v_result;", 38), 4126))));
                     kei_release(kl_t27712, 0);
                 }
             }
@@ -155630,7 +155630,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chec
                 kei_arr * kl_t27719 = {0};
                 kei_arr * kl_t27720 = {0};
                 kei_arr * kl_t27721 = {0};
-                kei_arr * v_a1851_1 = kei_str_cat((kl_t27721 = kei_str_cat((kl_t27720 = kei_str_cat((kl_t27719 = kei_str_cat((kl_t27718 = kei_str_cat((kl_t27717 = kei_str_cat((kl_t27716 = kei_str_cat((kl_t27715 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_p).f_ty)), KEI_LIT(" v_", 3), 4135)), (v_p).f_name, 4135)), KEI_LIT(" = *pp_", 7), 4135)), (v_p).f_name, 4135)), KEI_LIT("; (void)v_", 10), 4135)), (v_p).f_name, 4135)), KEI_LIT(";", 1), 4135);
+                kei_arr * v_a1851_1 = kei_str_cat((kl_t27721 = kei_str_cat((kl_t27720 = kei_str_cat((kl_t27719 = kei_str_cat((kl_t27718 = kei_str_cat((kl_t27717 = kei_str_cat((kl_t27716 = kei_str_cat((kl_t27715 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_p).f_ty)), KEI_LIT(" v_", 3), 4136)), (v_p).f_name, 4136)), KEI_LIT(" = *pp_", 7), 4136)), (v_p).f_name, 4136)), KEI_LIT("; (void)v_", 10), 4136)), (v_p).f_name, 4136)), KEI_LIT(";", 1), 4136);
                 kei_release(kl_t27715, 0);
                 kei_release(kl_t27716, 0);
                 kei_release(kl_t27717, 0);
@@ -155649,7 +155649,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chec
                         kei_arr * kl_t27725 = {0};
                         kei_arr * kl_t27726 = {0};
                         kei_arr * kl_t27727 = {0};
-                        (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_type_checks((&v_g), INT64_C(1), (v_p).f_ty, (kl_t27724 = kei_str_cat(KEI_LIT("v_", 2), (v_p).f_name, 4140)), (kl_t27727 = kei_str_cat((kl_t27726 = kei_str_cat(KEI_LIT("`", 1), (kl_t27725 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kei_ident((v_p).f_name)), 4140)), KEI_LIT("` satisfies its type at the end", 31), 4140)), v_ln));
+                        (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_type_checks((&v_g), INT64_C(1), (v_p).f_ty, (kl_t27724 = kei_str_cat(KEI_LIT("v_", 2), (v_p).f_name, 4141)), (kl_t27727 = kei_str_cat((kl_t27726 = kei_str_cat(KEI_LIT("`", 1), (kl_t27725 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kei_ident((v_p).f_name)), 4141)), KEI_LIT("` satisfies its type at the end", 31), 4141)), v_ln));
                         kei_release(kl_t27724, 0);
                         kei_release(kl_t27725, 0);
                         kei_release(kl_t27726, 0);
@@ -155670,7 +155670,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chec
         kei_arr * kl_t27729 = {0};
         kei_arr * kl_t27730 = {0};
         kei_arr * kl_t27731 = {0};
-        (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_check((&v_g), INT64_C(1), (v_c).f_c, (kl_t27731 = kei_str_cat((kl_t27730 = kei_str_cat(KEI_LIT("postcondition of `", 18), (kl_t27729 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kei_ident((v_f).f_name)), 4152)), KEI_LIT("`", 1), 4152)), v_a1861_3));
+        (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_check((&v_g), INT64_C(1), (v_c).f_c, (kl_t27731 = kei_str_cat((kl_t27730 = kei_str_cat(KEI_LIT("postcondition of `", 18), (kl_t27729 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kei_ident((v_f).f_name)), 4153)), KEI_LIT("`", 1), 4153)), v_a1861_3));
         kei_release(kl_t27729, 0);
         kei_release(kl_t27730, 0);
         kei_release(kl_t27731, 0);
@@ -155685,7 +155685,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chec
             (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), INT64_C(1), KEI_LIT("return kl_result;", 17)));
         }
     }
-    kei_str_append_bytes(&v_g.f_out, "}\n\n", 3, 4160);
+    kei_str_append_bytes(&v_g.f_out, "}\n\n", 3, 4161);
     kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(v_olds);
     kei_release(v_call_s, 0);
     *pp_g = v_g;
@@ -155704,7 +155704,7 @@ int64_t k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_l
     {
         bool kl_c27734 = (k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_is_extern_test(v_g, v_f) && (kei_len(v_sfx) <= kei_len((v_f).f_name)));
         if (kl_c27734) {
-            { kei_arr * kl_v27735 = kei_str_sub((v_f).f_name, INT64_C(0), (kei_len((v_f).f_name) - kei_len(v_sfx)), 4173); kei_release(v_name, 0); v_name = kl_v27735; }
+            { kei_arr * kl_v27735 = kei_str_sub((v_f).f_name, INT64_C(0), (kei_len((v_f).f_name) - kei_len(v_sfx)), 4174); kei_release(v_name, 0); v_name = kl_v27735; }
         }
     }
     {
@@ -155742,12 +155742,12 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
     {
         bool kl_c27741 = ((k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_find_struct(v_g, v_b) >= INT64_C(0)) || (k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_find_enum(v_g, v_b) >= INT64_C(0)));
         if (kl_c27741) {
-            kei_arr * kl_ret27743 = ({ kei_arr *kl_a27742 = kei_arr_alloc(1, sizeof(kei_arr *), 4197); ((kei_arr * *)kl_a27742->data)[0] = kei_share(v_b); kl_a27742; });
+            kei_arr * kl_ret27743 = ({ kei_arr *kl_a27742 = kei_arr_alloc(1, sizeof(kei_arr *), 4198); ((kei_arr * *)kl_a27742->data)[0] = kei_share(v_b); kl_a27742; });
             kei_release(v_b, 0);
             return kl_ret27743;
         }
     }
-    kei_arr * kl_ret27748 = ({ int64_t kl_n27745 = INT64_C(0); kei_arr * kl_v27746 = KEI_LIT("", 0); kei_arr *kl_a27744 = kl_n27745 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27745, sizeof(kei_arr *), 4199); for (int64_t kl_i27747 = 0; kl_i27747 < kl_n27745; kl_i27747++) ((kei_arr * *)kl_a27744->data)[kl_i27747] = kl_i27747 ? kei_share(kl_v27746) : kl_v27746; if (kl_n27745 == 0) { kei_release(kl_v27746, 0); } kl_a27744; });
+    kei_arr * kl_ret27748 = ({ int64_t kl_n27745 = INT64_C(0); kei_arr * kl_v27746 = KEI_LIT("", 0); kei_arr *kl_a27744 = kl_n27745 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27745, sizeof(kei_arr *), 4200); for (int64_t kl_i27747 = 0; kl_i27747 < kl_n27745; kl_i27747++) ((kei_arr * *)kl_a27744->data)[kl_i27747] = kl_i27747 ? kei_share(kl_v27746) : kl_v27746; if (kl_n27745 == 0) { kei_release(kl_v27746, 0); } kl_a27744; });
     kei_release(v_b, 0);
     return kl_ret27748;
 }
@@ -155791,7 +155791,7 @@ bool k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_all_
 
 #if KEI_CHUNK(148)
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deps_of(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Prog v_g, kei_arr * v_n) {
-    kei_arr * v_d = ({ int64_t kl_n27758 = INT64_C(0); kei_arr * kl_v27759 = KEI_LIT("", 0); kei_arr *kl_a27757 = kl_n27758 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27758, sizeof(kei_arr *), 4231); for (int64_t kl_i27760 = 0; kl_i27760 < kl_n27758; kl_i27760++) ((kei_arr * *)kl_a27757->data)[kl_i27760] = kl_i27760 ? kei_share(kl_v27759) : kl_v27759; if (kl_n27758 == 0) { kei_release(kl_v27759, 0); } kl_a27757; });
+    kei_arr * v_d = ({ int64_t kl_n27758 = INT64_C(0); kei_arr * kl_v27759 = KEI_LIT("", 0); kei_arr *kl_a27757 = kl_n27758 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27758, sizeof(kei_arr *), 4232); for (int64_t kl_i27760 = 0; kl_i27760 < kl_n27758; kl_i27760++) ((kei_arr * *)kl_a27757->data)[kl_i27760] = kl_i27760 ? kei_share(kl_v27759) : kl_v27759; if (kl_n27758 == 0) { kei_release(kl_v27759, 0); } kl_a27757; });
     int64_t v_s = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_find_struct(v_g, v_n);
     {
         bool kl_c27761 = (v_s >= INT64_C(0));
@@ -155806,7 +155806,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                 for (;;) {
                     bool kl_c27763 = (v_j < kei_len(v_x));
                     if (!kl_c27763) break;
-                    { kei_arr * kl_v27764 = kei_share((((kei_arr * *)(v_x)->data)[v_j])); kei_push(&v_d, &kl_v27764, kse_str, 4246); }
+                    { kei_arr * kl_v27764 = kei_share((((kei_arr * *)(v_x)->data)[v_j])); kei_push(&v_d, &kl_v27764, kse_str, 4247); }
                     v_j = (v_j + INT64_C(1));
                 }
                 v_i = (v_i + INT64_C(1));
@@ -155832,7 +155832,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                     for (;;) {
                         bool kl_c27768 = (v_j < kei_len(v_x));
                         if (!kl_c27768) break;
-                        { kei_arr * kl_v27769 = kei_share((((kei_arr * *)(v_x)->data)[v_j])); kei_push(&v_d, &kl_v27769, kse_str, 4271); }
+                        { kei_arr * kl_v27769 = kei_share((((kei_arr * *)(v_x)->data)[v_j])); kei_push(&v_d, &kl_v27769, kse_str, 4272); }
                         v_j = (v_j + INT64_C(1));
                     }
                     v_k = (v_k + INT64_C(1));
@@ -155849,22 +155849,22 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
 #endif
 #if KEI_CHUNK(148)
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ordered_types(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Prog v_g) {
-    kei_arr * v_names = ({ int64_t kl_n27772 = INT64_C(0); kei_arr * kl_v27773 = KEI_LIT("", 0); kei_arr *kl_a27771 = kl_n27772 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27772, sizeof(kei_arr *), 4284); for (int64_t kl_i27774 = 0; kl_i27774 < kl_n27772; kl_i27774++) ((kei_arr * *)kl_a27771->data)[kl_i27774] = kl_i27774 ? kei_share(kl_v27773) : kl_v27773; if (kl_n27772 == 0) { kei_release(kl_v27773, 0); } kl_a27771; });
+    kei_arr * v_names = ({ int64_t kl_n27772 = INT64_C(0); kei_arr * kl_v27773 = KEI_LIT("", 0); kei_arr *kl_a27771 = kl_n27772 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27772, sizeof(kei_arr *), 4285); for (int64_t kl_i27774 = 0; kl_i27774 < kl_n27772; kl_i27774++) ((kei_arr * *)kl_a27771->data)[kl_i27774] = kl_i27774 ? kei_share(kl_v27773) : kl_v27773; if (kl_n27772 == 0) { kei_release(kl_v27773, 0); } kl_a27771; });
     int64_t v_i = INT64_C(0);
     for (;;) {
         bool kl_c27775 = (v_i < kei_len((v_g).f_structs));
         if (!kl_c27775) break;
-        { kei_arr * kl_v27776 = kei_share(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_SDecl *)((v_g).f_structs)->data)[v_i])).f_name); kei_push(&v_names, &kl_v27776, kse_str, 4290); }
+        { kei_arr * kl_v27776 = kei_share(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_SDecl *)((v_g).f_structs)->data)[v_i])).f_name); kei_push(&v_names, &kl_v27776, kse_str, 4291); }
         v_i = (v_i + INT64_C(1));
     }
     int64_t v_j = INT64_C(0);
     for (;;) {
         bool kl_c27777 = (v_j < kei_len((v_g).f_enums));
         if (!kl_c27777) break;
-        { kei_arr * kl_v27778 = kei_share(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_EDecl *)((v_g).f_enums)->data)[v_j])).f_name); kei_push(&v_names, &kl_v27778, kse_str, 4298); }
+        { kei_arr * kl_v27778 = kei_share(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_EDecl *)((v_g).f_enums)->data)[v_j])).f_name); kei_push(&v_names, &kl_v27778, kse_str, 4299); }
         v_j = (v_j + INT64_C(1));
     }
-    kei_arr * v_done = ({ int64_t kl_n27780 = INT64_C(0); kei_arr * kl_v27781 = KEI_LIT("", 0); kei_arr *kl_a27779 = kl_n27780 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27780, sizeof(kei_arr *), 4301); for (int64_t kl_i27782 = 0; kl_i27782 < kl_n27780; kl_i27782++) ((kei_arr * *)kl_a27779->data)[kl_i27782] = kl_i27782 ? kei_share(kl_v27781) : kl_v27781; if (kl_n27780 == 0) { kei_release(kl_v27781, 0); } kl_a27779; });
+    kei_arr * v_done = ({ int64_t kl_n27780 = INT64_C(0); kei_arr * kl_v27781 = KEI_LIT("", 0); kei_arr *kl_a27779 = kl_n27780 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27780, sizeof(kei_arr *), 4302); for (int64_t kl_i27782 = 0; kl_i27782 < kl_n27780; kl_i27782++) ((kei_arr * *)kl_a27779->data)[kl_i27782] = kl_i27782 ? kei_share(kl_v27781) : kl_v27781; if (kl_n27780 == 0) { kei_release(kl_v27781, 0); } kl_a27779; });
     int64_t v_rounds = (k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_small(kei_len(v_names)) + INT64_C(1));
     for (;;) {
         bool kl_c27783 = ((kei_len(v_done) < kei_len(v_names)) && (v_rounds > INT64_C(0)));
@@ -155881,7 +155881,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                 bool kl_c27786 = ((!k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_contains(v_done, v_n)) && k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_all_in((kl_t27785 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deps_of(v_g, v_n)), v_done));
                 kei_release_strs(kl_t27785);
                 if (kl_c27786) {
-                    { kei_arr * kl_v27787 = kei_share(v_n); kei_push(&v_done, &kl_v27787, kse_str, 4316); }
+                    { kei_arr * kl_v27787 = kei_share(v_n); kei_push(&v_done, &kl_v27787, kse_str, 4317); }
                 }
             }
             v_k = (v_k + INT64_C(1));
@@ -155919,19 +155919,19 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_type
                 for (;;) {
                     bool kl_c27792 = (v_j < kei_len(v_fs));
                     if (!kl_c27792) break;
-                    kei_str_append_bytes(&v_s, " ", 1, 4345);
+                    kei_str_append_bytes(&v_s, " ", 1, 4346);
                     kei_arr * kl_t27793 = {0};
-                    kei_str_append(&v_s, (kl_t27793 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_j])).f_ty)), 4345);
+                    kei_str_append(&v_s, (kl_t27793 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_j])).f_ty)), 4346);
                     kei_release(kl_t27793, 0);
-                    kei_str_append_bytes(&v_s, " f_", 3, 4345);
-                    kei_str_append(&v_s, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_j])).f_name, 4345);
-                    kei_str_append_bytes(&v_s, ";", 1, 4345);
+                    kei_str_append_bytes(&v_s, " f_", 3, 4346);
+                    kei_str_append(&v_s, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_j])).f_name, 4346);
+                    kei_str_append_bytes(&v_s, ";", 1, 4346);
                     v_j = (v_j + INT64_C(1));
                 }
                 {
                     bool kl_c27794 = (kei_len(v_fs) == INT64_C(0));
                     if (kl_c27794) {
-                        kei_str_append_bytes(&v_s, " char _dummy;", 13, 4349);
+                        kei_str_append_bytes(&v_s, " char _dummy;", 13, 4350);
                     }
                 }
             } else {
@@ -155943,7 +155943,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_type
                             bool kl_c27797 = kei_str_eq((kl_t27796 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tag_field((v_g).f_prog, (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_EDecl *)(((v_g).f_prog).f_enums)->data)[v_ei]))), KEI_LIT("", 0));
                             kei_release(kl_t27796, 0);
                             if (kl_c27797) {
-                                kei_str_append_bytes(&v_s, " int tag;", 9, 4353);
+                                kei_str_append_bytes(&v_s, " int tag;", 9, 4354);
                             }
                         }
                         kei_arr * v_vs = ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_EDecl *)(((v_g).f_prog).f_enums)->data)[v_ei])).f_variants;
@@ -155955,15 +155955,15 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_type
                             for (;;) {
                                 bool kl_c27799 = (v_m < kei_len(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_VDecl *)(v_vs)->data)[v_j])).f_fields));
                                 if (!kl_c27799) break;
-                                kei_str_append_bytes(&v_s, " ", 1, 4366);
+                                kei_str_append_bytes(&v_s, " ", 1, 4367);
                                 kei_arr * kl_t27800 = {0};
-                                kei_str_append(&v_s, (kl_t27800 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (((kei_arr * *)(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_VDecl *)(v_vs)->data)[v_j])).f_fields)->data)[v_m]))), 4366);
+                                kei_str_append(&v_s, (kl_t27800 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (((kei_arr * *)(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_VDecl *)(v_vs)->data)[v_j])).f_fields)->data)[v_m]))), 4367);
                                 kei_release(kl_t27800, 0);
-                                kei_str_append_bytes(&v_s, " ", 1, 4366);
+                                kei_str_append_bytes(&v_s, " ", 1, 4367);
                                 kei_arr * kl_t27801 = {0};
-                                kei_str_append(&v_s, (kl_t27801 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_payload(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_VDecl *)(v_vs)->data)[v_j])).f_name, v_m)), 4366);
+                                kei_str_append(&v_s, (kl_t27801 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_payload(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_VDecl *)(v_vs)->data)[v_j])).f_name, v_m)), 4367);
                                 kei_release(kl_t27801, 0);
-                                kei_str_append_bytes(&v_s, ";", 1, 4366);
+                                kei_str_append_bytes(&v_s, ";", 1, 4367);
                                 v_m = (v_m + INT64_C(1));
                             }
                             v_j = (v_j + INT64_C(1));
@@ -155972,10 +155972,10 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_type
                 }
             }
         }
-        kei_str_append(&v_g.f_out, v_s, 4372);
-        kei_str_append_bytes(&v_g.f_out, " } kt_", 6, 4372);
-        kei_str_append(&v_g.f_out, v_n, 4372);
-        kei_str_append_bytes(&v_g.f_out, ";\n", 2, 4372);
+        kei_str_append(&v_g.f_out, v_s, 4373);
+        kei_str_append_bytes(&v_g.f_out, " } kt_", 6, 4373);
+        kei_str_append(&v_g.f_out, v_n, 4373);
+        kei_str_append_bytes(&v_g.f_out, ";\n", 2, 4373);
         v_i = (v_i + INT64_C(1));
         kei_release(v_s, 0);
     }
@@ -155989,21 +155989,21 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_type
             if (kl_c27803) {
                 kei_arr * v_ct = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_n);
                 kei_arr * v_id = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tid((v_g).f_prog, v_n);
-                kei_str_append_bytes(&v_g.f_out, "static KEI_NOINLINE ", 20, 4384);
-                kei_str_append(&v_g.f_out, v_ct, 4384);
-                kei_str_append_bytes(&v_g.f_out, " ks_", 4, 4384);
-                kei_str_append(&v_g.f_out, v_id, 4384);
-                kei_str_append_bytes(&v_g.f_out, "(", 1, 4384);
-                kei_str_append(&v_g.f_out, v_ct, 4384);
-                kei_str_append_bytes(&v_g.f_out, " v); static void kse_", 21, 4384);
-                kei_str_append(&v_g.f_out, v_id, 4384);
-                kei_str_append_bytes(&v_g.f_out, "(void *p); static KEI_NOINLINE void kr_", 39, 4384);
-                kei_str_append(&v_g.f_out, v_id, 4384);
-                kei_str_append_bytes(&v_g.f_out, "(", 1, 4384);
-                kei_str_append(&v_g.f_out, v_ct, 4384);
-                kei_str_append_bytes(&v_g.f_out, " v); static void kre_", 21, 4384);
-                kei_str_append(&v_g.f_out, v_id, 4384);
-                kei_str_append_bytes(&v_g.f_out, "(void *p);\n", 11, 4384);
+                kei_str_append_bytes(&v_g.f_out, "static KEI_NOINLINE ", 20, 4385);
+                kei_str_append(&v_g.f_out, v_ct, 4385);
+                kei_str_append_bytes(&v_g.f_out, " ks_", 4, 4385);
+                kei_str_append(&v_g.f_out, v_id, 4385);
+                kei_str_append_bytes(&v_g.f_out, "(", 1, 4385);
+                kei_str_append(&v_g.f_out, v_ct, 4385);
+                kei_str_append_bytes(&v_g.f_out, " v); static void kse_", 21, 4385);
+                kei_str_append(&v_g.f_out, v_id, 4385);
+                kei_str_append_bytes(&v_g.f_out, "(void *p); static KEI_NOINLINE void kr_", 39, 4385);
+                kei_str_append(&v_g.f_out, v_id, 4385);
+                kei_str_append_bytes(&v_g.f_out, "(", 1, 4385);
+                kei_str_append(&v_g.f_out, v_ct, 4385);
+                kei_str_append_bytes(&v_g.f_out, " v); static void kre_", 21, 4385);
+                kei_str_append(&v_g.f_out, v_id, 4385);
+                kei_str_append_bytes(&v_g.f_out, "(void *p);\n", 11, 4385);
                 kei_release(v_ct, 0);
                 kei_release(v_id, 0);
             }
@@ -156019,7 +156019,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_type
             bool kl_c27805 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_rc((v_g).f_prog, v_n);
             if (kl_c27805) {
                 kei_arr * kl_t27806 = {0};
-                kei_str_append(&v_g.f_out, (kl_t27806 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_rc_helpers((v_g).f_prog, v_n)), 4396);
+                kei_str_append(&v_g.f_out, (kl_t27806 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_rc_helpers((v_g).f_prog, v_n)), 4397);
                 kei_release(kl_t27806, 0);
             }
         }
@@ -156039,7 +156039,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
     kei_arr * kl_t27809 = {0};
     kei_arr * kl_t27810 = {0};
     kei_arr * kl_t27811 = {0};
-    kei_arr * v_s = kei_str_cat((kl_t27811 = kei_str_cat((kl_t27810 = kei_str_cat((kl_t27809 = kei_str_cat((kl_t27808 = kei_str_cat((kl_t27807 = kei_str_cat(KEI_LIT("static KEI_NOINLINE ", 20), v_ct, 4405)), KEI_LIT(" ks_", 4), 4405)), v_id, 4405)), KEI_LIT("(", 1), 4405)), v_ct, 4405)), KEI_LIT(" v) { ", 6), 4405);
+    kei_arr * v_s = kei_str_cat((kl_t27811 = kei_str_cat((kl_t27810 = kei_str_cat((kl_t27809 = kei_str_cat((kl_t27808 = kei_str_cat((kl_t27807 = kei_str_cat(KEI_LIT("static KEI_NOINLINE ", 20), v_ct, 4406)), KEI_LIT(" ks_", 4), 4406)), v_id, 4406)), KEI_LIT("(", 1), 4406)), v_ct, 4406)), KEI_LIT(" v) { ", 6), 4406);
     kei_release(kl_t27807, 0);
     kei_release(kl_t27808, 0);
     kei_release(kl_t27809, 0);
@@ -156058,15 +156058,15 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                 {
                     bool kl_c27814 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_rc(v_g, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_j])).f_ty);
                     if (kl_c27814) {
-                        kei_str_append_bytes(&v_s, "v.f_", 4, 4416);
-                        kei_str_append(&v_s, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_j])).f_name, 4416);
-                        kei_str_append_bytes(&v_s, " = ", 3, 4416);
+                        kei_str_append_bytes(&v_s, "v.f_", 4, 4417);
+                        kei_str_append(&v_s, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_j])).f_name, 4417);
+                        kei_str_append_bytes(&v_s, " = ", 3, 4417);
                         kei_arr * kl_t27815 = {0};
                         kei_arr * kl_t27816 = {0};
-                        kei_str_append(&v_s, (kl_t27816 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_share(v_g, (kl_t27815 = kei_str_cat(KEI_LIT("v.f_", 4), ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_j])).f_name, 4416)), ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_j])).f_ty)), 4416);
+                        kei_str_append(&v_s, (kl_t27816 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_share(v_g, (kl_t27815 = kei_str_cat(KEI_LIT("v.f_", 4), ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_j])).f_name, 4417)), ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_j])).f_ty)), 4417);
                         kei_release(kl_t27815, 0);
                         kei_release(kl_t27816, 0);
-                        kei_str_append_bytes(&v_s, "; ", 2, 4416);
+                        kei_str_append_bytes(&v_s, "; ", 2, 4417);
                     }
                 }
                 v_j = (v_j + INT64_C(1));
@@ -156089,19 +156089,19 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                                 bool kl_c27820 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_rc(v_g, v_ft);
                                 if (kl_c27820) {
                                     kei_arr * kl_t27821 = {0};
-                                    kei_arr * v_fld = kei_str_cat(KEI_LIT("v.", 2), (kl_t27821 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_payload(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_VDecl *)(v_vs)->data)[v_vi])).f_name, v_m)), 4434);
+                                    kei_arr * v_fld = kei_str_cat(KEI_LIT("v.", 2), (kl_t27821 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_payload(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_VDecl *)(v_vs)->data)[v_vi])).f_name, v_m)), 4435);
                                     kei_release(kl_t27821, 0);
-                                    kei_str_append_bytes(&v_s, "if (", 4, 4435);
+                                    kei_str_append_bytes(&v_s, "if (", 4, 4436);
                                     kei_arr * kl_t27822 = {0};
-                                    kei_str_append(&v_s, (kl_t27822 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tag_test(v_g, (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_EDecl *)((v_g).f_enums)->data)[v_ei]), KEI_LIT("v", 1), v_vi)), 4435);
+                                    kei_str_append(&v_s, (kl_t27822 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tag_test(v_g, (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_EDecl *)((v_g).f_enums)->data)[v_ei]), KEI_LIT("v", 1), v_vi)), 4436);
                                     kei_release(kl_t27822, 0);
-                                    kei_str_append_bytes(&v_s, ") ", 2, 4435);
-                                    kei_str_append(&v_s, v_fld, 4435);
-                                    kei_str_append_bytes(&v_s, " = ", 3, 4435);
+                                    kei_str_append_bytes(&v_s, ") ", 2, 4436);
+                                    kei_str_append(&v_s, v_fld, 4436);
+                                    kei_str_append_bytes(&v_s, " = ", 3, 4436);
                                     kei_arr * kl_t27823 = {0};
-                                    kei_str_append(&v_s, (kl_t27823 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_share(v_g, v_fld, v_ft)), 4435);
+                                    kei_str_append(&v_s, (kl_t27823 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_share(v_g, v_fld, v_ft)), 4436);
                                     kei_release(kl_t27823, 0);
-                                    kei_str_append_bytes(&v_s, "; ", 2, 4435);
+                                    kei_str_append_bytes(&v_s, "; ", 2, 4436);
                                     kei_release(v_fld, 0);
                                 }
                             }
@@ -156113,21 +156113,21 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
             }
         }
     }
-    kei_str_append_bytes(&v_s, "return v; }\n", 12, 4442);
-    kei_str_append_bytes(&v_s, "static void kse_", 16, 4443);
-    kei_str_append(&v_s, v_id, 4443);
-    kei_str_append_bytes(&v_s, "(void *p) { *(", 14, 4443);
-    kei_str_append(&v_s, v_ct, 4443);
-    kei_str_append_bytes(&v_s, " *)p = ks_", 10, 4443);
-    kei_str_append(&v_s, v_id, 4443);
-    kei_str_append_bytes(&v_s, "(*(", 3, 4443);
-    kei_str_append(&v_s, v_ct, 4443);
-    kei_str_append_bytes(&v_s, " *)p); }\n", 9, 4443);
-    kei_str_append_bytes(&v_s, "static KEI_NOINLINE void kr_", 28, 4444);
+    kei_str_append_bytes(&v_s, "return v; }\n", 12, 4443);
+    kei_str_append_bytes(&v_s, "static void kse_", 16, 4444);
     kei_str_append(&v_s, v_id, 4444);
-    kei_str_append_bytes(&v_s, "(", 1, 4444);
+    kei_str_append_bytes(&v_s, "(void *p) { *(", 14, 4444);
     kei_str_append(&v_s, v_ct, 4444);
-    kei_str_append_bytes(&v_s, " v) { ", 6, 4444);
+    kei_str_append_bytes(&v_s, " *)p = ks_", 10, 4444);
+    kei_str_append(&v_s, v_id, 4444);
+    kei_str_append_bytes(&v_s, "(*(", 3, 4444);
+    kei_str_append(&v_s, v_ct, 4444);
+    kei_str_append_bytes(&v_s, " *)p); }\n", 9, 4444);
+    kei_str_append_bytes(&v_s, "static KEI_NOINLINE void kr_", 28, 4445);
+    kei_str_append(&v_s, v_id, 4445);
+    kei_str_append_bytes(&v_s, "(", 1, 4445);
+    kei_str_append(&v_s, v_ct, 4445);
+    kei_str_append_bytes(&v_s, " v) { ", 6, 4445);
     {
         bool kl_c27824 = (v_si >= INT64_C(0));
         if (kl_c27824) {
@@ -156137,13 +156137,13 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                 bool kl_c27825 = (v_j < kei_len(v_fs));
                 if (!kl_c27825) break;
                 kei_arr * kl_t27826 = {0};
-                kei_arr * v_r = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_release(v_g, (kl_t27826 = kei_str_cat(KEI_LIT("v.f_", 4), ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_j])).f_name, 4452)), ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_j])).f_ty);
+                kei_arr * v_r = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_release(v_g, (kl_t27826 = kei_str_cat(KEI_LIT("v.f_", 4), ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_j])).f_name, 4453)), ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_j])).f_ty);
                 kei_release(kl_t27826, 0);
                 {
                     bool kl_c27827 = (!kei_str_eq(v_r, KEI_LIT("", 0)));
                     if (kl_c27827) {
-                        kei_str_append(&v_s, v_r, 4454);
-                        kei_str_append_bytes(&v_s, " ", 1, 4454);
+                        kei_str_append(&v_s, v_r, 4455);
+                        kei_str_append_bytes(&v_s, " ", 1, 4455);
                     }
                 }
                 v_j = (v_j + INT64_C(1));
@@ -156164,19 +156164,19 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                             if (!kl_c27830) break;
                             kei_arr * kl_t27831 = {0};
                             kei_arr * kl_t27832 = {0};
-                            kei_arr * v_r = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_release(v_g, (kl_t27832 = kei_str_cat(KEI_LIT("v.", 2), (kl_t27831 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_payload(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_VDecl *)(v_vs)->data)[v_vi])).f_name, v_m)), 4470)), (((kei_arr * *)(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_VDecl *)(v_vs)->data)[v_vi])).f_fields)->data)[v_m]));
+                            kei_arr * v_r = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_release(v_g, (kl_t27832 = kei_str_cat(KEI_LIT("v.", 2), (kl_t27831 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_payload(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_VDecl *)(v_vs)->data)[v_vi])).f_name, v_m)), 4471)), (((kei_arr * *)(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_VDecl *)(v_vs)->data)[v_vi])).f_fields)->data)[v_m]));
                             kei_release(kl_t27831, 0);
                             kei_release(kl_t27832, 0);
                             {
                                 bool kl_c27833 = (!kei_str_eq(v_r, KEI_LIT("", 0)));
                                 if (kl_c27833) {
-                                    kei_str_append_bytes(&v_s, "if (", 4, 4472);
+                                    kei_str_append_bytes(&v_s, "if (", 4, 4473);
                                     kei_arr * kl_t27834 = {0};
-                                    kei_str_append(&v_s, (kl_t27834 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tag_test(v_g, (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_EDecl *)((v_g).f_enums)->data)[v_ei]), KEI_LIT("v", 1), v_vi)), 4472);
+                                    kei_str_append(&v_s, (kl_t27834 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tag_test(v_g, (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_EDecl *)((v_g).f_enums)->data)[v_ei]), KEI_LIT("v", 1), v_vi)), 4473);
                                     kei_release(kl_t27834, 0);
-                                    kei_str_append_bytes(&v_s, ") { ", 4, 4472);
-                                    kei_str_append(&v_s, v_r, 4472);
-                                    kei_str_append_bytes(&v_s, " } ", 3, 4472);
+                                    kei_str_append_bytes(&v_s, ") { ", 4, 4473);
+                                    kei_str_append(&v_s, v_r, 4473);
+                                    kei_str_append_bytes(&v_s, " } ", 3, 4473);
                                 }
                             }
                             v_m = (v_m + INT64_C(1));
@@ -156188,14 +156188,14 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
             }
         }
     }
-    kei_str_append_bytes(&v_s, "}\n", 2, 4479);
-    kei_str_append_bytes(&v_s, "static void kre_", 16, 4480);
-    kei_str_append(&v_s, v_id, 4480);
-    kei_str_append_bytes(&v_s, "(void *p) { kr_", 15, 4480);
-    kei_str_append(&v_s, v_id, 4480);
-    kei_str_append_bytes(&v_s, "(*(", 3, 4480);
-    kei_str_append(&v_s, v_ct, 4480);
-    kei_str_append_bytes(&v_s, " *)p); }\n", 9, 4480);
+    kei_str_append_bytes(&v_s, "}\n", 2, 4480);
+    kei_str_append_bytes(&v_s, "static void kre_", 16, 4481);
+    kei_str_append(&v_s, v_id, 4481);
+    kei_str_append_bytes(&v_s, "(void *p) { kr_", 15, 4481);
+    kei_str_append(&v_s, v_id, 4481);
+    kei_str_append_bytes(&v_s, "(*(", 3, 4481);
+    kei_str_append(&v_s, v_ct, 4481);
+    kei_str_append_bytes(&v_s, " *)p); }\n", 9, 4481);
     kei_arr * kl_ret27835 = v_s;
     kei_release(v_ct, 0);
     kei_release(v_id, 0);
@@ -156223,7 +156223,7 @@ bool k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_is_i
 
 #if KEI_CHUNK(148)
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_without(kei_arr * v_xs, kei_arr * v_x) {
-    kei_arr * v_out = ({ int64_t kl_n27841 = INT64_C(0); kei_arr * kl_v27842 = KEI_LIT("", 0); kei_arr *kl_a27840 = kl_n27841 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27841, sizeof(kei_arr *), 4503); for (int64_t kl_i27843 = 0; kl_i27843 < kl_n27841; kl_i27843++) ((kei_arr * *)kl_a27840->data)[kl_i27843] = kl_i27843 ? kei_share(kl_v27842) : kl_v27842; if (kl_n27841 == 0) { kei_release(kl_v27842, 0); } kl_a27840; });
+    kei_arr * v_out = ({ int64_t kl_n27841 = INT64_C(0); kei_arr * kl_v27842 = KEI_LIT("", 0); kei_arr *kl_a27840 = kl_n27841 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27841, sizeof(kei_arr *), 4504); for (int64_t kl_i27843 = 0; kl_i27843 < kl_n27841; kl_i27843++) ((kei_arr * *)kl_a27840->data)[kl_i27843] = kl_i27843 ? kei_share(kl_v27842) : kl_v27842; if (kl_n27841 == 0) { kei_release(kl_v27842, 0); } kl_a27840; });
     int64_t v_i = INT64_C(0);
     for (;;) {
         bool kl_c27844 = (v_i < kei_len(v_xs));
@@ -156231,7 +156231,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
         {
             bool kl_c27845 = (!kei_str_eq((((kei_arr * *)(v_xs)->data)[v_i]), v_x));
             if (kl_c27845) {
-                { kei_arr * kl_v27846 = kei_share((((kei_arr * *)(v_xs)->data)[v_i])); kei_push(&v_out, &kl_v27846, kse_str, 4510); }
+                { kei_arr * kl_v27846 = kei_share((((kei_arr * *)(v_xs)->data)[v_i])); kei_push(&v_out, &kl_v27846, kse_str, 4511); }
             }
         }
         v_i = (v_i + INT64_C(1));
@@ -156243,7 +156243,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
 #endif
 bool k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_prefix(kei_arr * v_s, kei_arr * v_p) {
     kei_arr * kl_t27848 = {0};
-    bool kl_ret27849 = ((kei_len(v_p) <= kei_len(v_s)) && kei_str_eq((kl_t27848 = kei_str_sub(v_s, INT64_C(0), kei_len(v_p), 4519)), v_p));
+    bool kl_ret27849 = ((kei_len(v_p) <= kei_len(v_s)) && kei_str_eq((kl_t27848 = kei_str_sub(v_s, INT64_C(0), kei_len(v_p), 4520)), v_p));
     kei_release(kl_t27848, 0);
     return kl_ret27849;
 }
@@ -156257,7 +156257,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
         int64_t v_e = (v_i + kei_len(v_sep));
         {
             kei_arr * kl_t27851 = {0};
-            bool kl_c27852 = kei_str_eq((kl_t27851 = kei_str_sub(v_s, v_i, v_e, 4532)), v_sep);
+            bool kl_c27852 = kei_str_eq((kl_t27851 = kei_str_sub(v_s, v_i, v_e, 4533)), v_sep);
             kei_release(kl_t27851, 0);
             if (kl_c27852) {
                 v_start = v_e;
@@ -156265,7 +156265,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
         }
         v_i = (v_i + INT64_C(1));
     }
-    kei_arr * kl_ret27853 = kei_str_sub(v_s, v_start, kei_len(v_s), 4537);
+    kei_arr * kl_ret27853 = kei_str_sub(v_s, v_start, kei_len(v_s), 4538);
     return kl_ret27853;
 }
 
@@ -156286,7 +156286,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
     kei_arr * kl_t27860 = {0};
     kei_arr * kl_t27861 = {0};
     kei_arr * kl_t27862 = {0};
-    kei_arr * v_head = kei_str_cat((kl_t27862 = kei_str_cat((kl_t27860 = kei_str_cat((kl_t27859 = kei_str_cat((kl_t27858 = kei_str_cat((kl_t27857 = kei_str_cat((kl_t27856 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_f).f_ret)), KEI_LIT(" ", 1), 4548)), v_cname, 4548)), (v_f).f_name, 4548)), KEI_LIT("(", 1), 4548)), (kl_t27861 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_params_c((v_g).f_prog, v_f)), 4548)), KEI_LIT(")", 1), 4548);
+    kei_arr * v_head = kei_str_cat((kl_t27862 = kei_str_cat((kl_t27860 = kei_str_cat((kl_t27859 = kei_str_cat((kl_t27858 = kei_str_cat((kl_t27857 = kei_str_cat((kl_t27856 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_f).f_ret)), KEI_LIT(" ", 1), 4549)), v_cname, 4549)), (v_f).f_name, 4549)), KEI_LIT("(", 1), 4549)), (kl_t27861 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_params_c((v_g).f_prog, v_f)), 4549)), KEI_LIT(")", 1), 4549);
     kei_release(kl_t27856, 0);
     kei_release(kl_t27857, 0);
     kei_release(kl_t27858, 0);
@@ -156307,11 +156307,11 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                 {
                     bool kl_c27865 = (!kei_str_eq(v_args, KEI_LIT("", 0)));
                     if (kl_c27865) {
-                        kei_str_append_bytes(&v_args, ", ", 2, 4561);
+                        kei_str_append_bytes(&v_args, ", ", 2, 4562);
                     }
                 }
-                kei_str_append_bytes(&v_args, "v_", 2, 4563);
-                kei_str_append(&v_args, (v_p).f_name, 4563);
+                kei_str_append_bytes(&v_args, "v_", 2, 4564);
+                kei_str_append(&v_args, (v_p).f_name, 4564);
             }
         }
         v_i = (v_i + INT64_C(1));
@@ -156319,7 +156319,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
     kei_arr * kl_t27866 = {0};
     kei_arr * kl_t27867 = {0};
     kei_arr * kl_t27868 = {0};
-    kei_arr * v_body = kei_str_cat((kl_t27868 = kei_str_cat((kl_t27867 = kei_str_cat((kl_t27866 = kei_str_cat(KEI_LIT("{ return kei_x_", 15), v_short, 4567)), KEI_LIT("(", 1), 4567)), v_args, 4567)), KEI_LIT("); }", 4), 4567);
+    kei_arr * v_body = kei_str_cat((kl_t27868 = kei_str_cat((kl_t27867 = kei_str_cat((kl_t27866 = kei_str_cat(KEI_LIT("{ return kei_x_", 15), v_short, 4568)), KEI_LIT("(", 1), 4568)), v_args, 4568)), KEI_LIT("); }", 4), 4568);
     kei_release(kl_t27866, 0);
     kei_release(kl_t27867, 0);
     kei_release(kl_t27868, 0);
@@ -156329,7 +156329,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
             kei_arr * kl_t27870 = {0};
             kei_arr * kl_t27871 = {0};
             kei_arr * kl_t27872 = {0};
-            { kei_arr * kl_v27873 = kei_str_cat((kl_t27872 = kei_str_cat((kl_t27871 = kei_str_cat((kl_t27870 = kei_str_cat(KEI_LIT("{ kei_x_", 8), v_short, 4569)), KEI_LIT("(", 1), 4569)), v_args, 4569)), KEI_LIT("); }", 4), 4569); kei_release(v_body, 0); v_body = kl_v27873; }
+            { kei_arr * kl_v27873 = kei_str_cat((kl_t27872 = kei_str_cat((kl_t27871 = kei_str_cat((kl_t27870 = kei_str_cat(KEI_LIT("{ kei_x_", 8), v_short, 4570)), KEI_LIT("(", 1), 4570)), v_args, 4570)), KEI_LIT("); }", 4), 4570); kei_release(v_body, 0); v_body = kl_v27873; }
             kei_release(kl_t27870, 0);
             kei_release(kl_t27871, 0);
             kei_release(kl_t27872, 0);
@@ -156391,9 +156391,9 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
         {
             bool kl_c27889 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_is_cap(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Param *)((v_f).f_params)->data)[v_j])).f_ty);
             if (kl_c27889) {
-                kei_str_append_bytes(&v_unused, "(void)v_", 8, 4594);
-                kei_str_append(&v_unused, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Param *)((v_f).f_params)->data)[v_j])).f_name, 4594);
-                kei_str_append_bytes(&v_unused, "; ", 2, 4594);
+                kei_str_append_bytes(&v_unused, "(void)v_", 8, 4595);
+                kei_str_append(&v_unused, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Param *)((v_f).f_params)->data)[v_j])).f_name, 4595);
+                kei_str_append_bytes(&v_unused, "; ", 2, 4595);
             }
         }
         v_j = (v_j + INT64_C(1));
@@ -156401,7 +156401,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
     kei_arr * kl_t27890 = {0};
     kei_arr * kl_t27891 = {0};
     kei_arr * kl_t27892 = {0};
-    kei_arr * kl_ret27893 = kei_str_cat((kl_t27892 = kei_str_cat((kl_t27891 = kei_str_cat((kl_t27890 = kei_str_cat(v_head, KEI_LIT(" { ", 3), 4598)), v_unused, 4598)), v_body, 4598)), KEI_LIT(" }\n", 3), 4598);
+    kei_arr * kl_ret27893 = kei_str_cat((kl_t27892 = kei_str_cat((kl_t27891 = kei_str_cat((kl_t27890 = kei_str_cat(v_head, KEI_LIT(" { ", 3), 4599)), v_unused, 4599)), v_body, 4599)), KEI_LIT(" }\n", 3), 4599);
     kei_release(kl_t27890, 0);
     kei_release(kl_t27891, 0);
     kei_release(kl_t27892, 0);
@@ -156464,7 +156464,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_mark
                     {
                         int64_t kl_i27901 = v_fi;
                         bool kl_v27902 = true;
-                        v_reach = kei_unique(v_reach, 0, 4629);
+                        v_reach = kei_unique(v_reach, 0, 4630);
                         (((bool *)(v_reach)->data)[kl_i27901]) = kl_v27902;
                     }
                 }
@@ -156488,12 +156488,12 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
     {
         bool kl_c27904 = (v_mi < INT64_C(0));
         if (kl_c27904) {
-            kei_arr * kl_ret27909 = ({ int64_t kl_n27906 = kei_len((v_prog).f_fns); bool kl_v27907 = true; kei_arr *kl_a27905 = kl_n27906 == 0 ? KEI_EMPTY_ARR(sizeof(bool)) : kei_arr_alloc(kl_n27906, sizeof(bool), 4648); for (int64_t kl_i27908 = 0; kl_i27908 < kl_n27906; kl_i27908++) ((bool *)kl_a27905->data)[kl_i27908] = kl_i27908 ? kl_v27907 : kl_v27907; kl_a27905; });
+            kei_arr * kl_ret27909 = ({ int64_t kl_n27906 = kei_len((v_prog).f_fns); bool kl_v27907 = true; kei_arr *kl_a27905 = kl_n27906 == 0 ? KEI_EMPTY_ARR(sizeof(bool)) : kei_arr_alloc(kl_n27906, sizeof(bool), 4649); for (int64_t kl_i27908 = 0; kl_i27908 < kl_n27906; kl_i27908++) ((bool *)kl_a27905->data)[kl_i27908] = kl_i27908 ? kl_v27907 : kl_v27907; kl_a27905; });
             return kl_ret27909;
         }
     }
     kei_arr * kl_t27911 = {0};
-    kei_arr * kl_ret27912 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_reachable_from(v_prog, v_checked, (kl_t27911 = ({ kei_arr *kl_a27910 = kei_arr_alloc(1, sizeof(int64_t), 4650); ((int64_t *)kl_a27910->data)[0] = v_mi; kl_a27910; })));
+    kei_arr * kl_ret27912 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_reachable_from(v_prog, v_checked, (kl_t27911 = ({ kei_arr *kl_a27910 = kei_arr_alloc(1, sizeof(int64_t), 4651); ((int64_t *)kl_a27910->data)[0] = v_mi; kl_a27910; })));
     kei_release(kl_t27911, 0);
     return kl_ret27912;
 }
@@ -156501,10 +156501,10 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
 #endif
 #if KEI_CHUNK(148)
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_reachable_from(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Prog v_prog, bool v_checked, kei_arr * v_roots) {
-    kei_arr * v_reach = ({ int64_t kl_n27914 = kei_len((v_prog).f_fns); bool kl_v27915 = false; kei_arr *kl_a27913 = kl_n27914 == 0 ? KEI_EMPTY_ARR(sizeof(bool)) : kei_arr_alloc(kl_n27914, sizeof(bool), 4658); for (int64_t kl_i27916 = 0; kl_i27916 < kl_n27914; kl_i27916++) ((bool *)kl_a27913->data)[kl_i27916] = kl_i27916 ? kl_v27915 : kl_v27915; kl_a27913; });
-    kei_arr * v_done = ({ int64_t kl_n27918 = kei_len((v_prog).f_fns); bool kl_v27919 = false; kei_arr *kl_a27917 = kl_n27918 == 0 ? KEI_EMPTY_ARR(sizeof(bool)) : kei_arr_alloc(kl_n27918, sizeof(bool), 4659); for (int64_t kl_i27920 = 0; kl_i27920 < kl_n27918; kl_i27920++) ((bool *)kl_a27917->data)[kl_i27920] = kl_i27920 ? kl_v27919 : kl_v27919; kl_a27917; });
+    kei_arr * v_reach = ({ int64_t kl_n27914 = kei_len((v_prog).f_fns); bool kl_v27915 = false; kei_arr *kl_a27913 = kl_n27914 == 0 ? KEI_EMPTY_ARR(sizeof(bool)) : kei_arr_alloc(kl_n27914, sizeof(bool), 4659); for (int64_t kl_i27916 = 0; kl_i27916 < kl_n27914; kl_i27916++) ((bool *)kl_a27913->data)[kl_i27916] = kl_i27916 ? kl_v27915 : kl_v27915; kl_a27913; });
+    kei_arr * v_done = ({ int64_t kl_n27918 = kei_len((v_prog).f_fns); bool kl_v27919 = false; kei_arr *kl_a27917 = kl_n27918 == 0 ? KEI_EMPTY_ARR(sizeof(bool)) : kei_arr_alloc(kl_n27918, sizeof(bool), 4660); for (int64_t kl_i27920 = 0; kl_i27920 < kl_n27918; kl_i27920++) ((bool *)kl_a27917->data)[kl_i27920] = kl_i27920 ? kl_v27919 : kl_v27919; kl_a27917; });
     int64_t v_i = INT64_C(0);
-    v_reach = kei_unique(v_reach, 0, 4667);
+    v_reach = kei_unique(v_reach, 0, 4668);
     for (;;) {
         bool kl_c27921 = (v_i < kei_len(v_roots));
         if (!kl_c27921) break;
@@ -156541,7 +156541,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
         }
     }
     int64_t v_steps = INT64_C(0);
-    v_done = kei_unique(v_done, 0, 4707);
+    v_done = kei_unique(v_done, 0, 4708);
     for (;;) {
         bool kl_c27928 = (v_steps < kei_len((v_prog).f_fns));
         if (!kl_c27928) break;
@@ -156623,7 +156623,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
 kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_generate_program(kei_arr * v_units, bool v_checked, bool v_apart) {
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Prog kl_t27943 = {0};
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit kl_t27952 = {0};
-    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram kl_ret27953 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit_program((kl_t27943 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_program_of(v_units)), (kl_t27952 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit){ .f_checked = v_checked, .f_prune = true, .f_simulate = false, .f_apart = v_apart, .f_trace = ({ int64_t kl_n27945 = INT64_C(0); kei_arr * kl_v27946 = KEI_LIT("", 0); kei_arr *kl_a27944 = kl_n27945 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27945, sizeof(kei_arr *), 4752); for (int64_t kl_i27947 = 0; kl_i27947 < kl_n27945; kl_i27947++) ((kei_arr * *)kl_a27944->data)[kl_i27947] = kl_i27947 ? kei_share(kl_v27946) : kl_v27946; if (kl_n27945 == 0) { kei_release(kl_v27946, 0); } kl_a27944; }), .f_outside = ({ int64_t kl_n27949 = INT64_C(0); int64_t kl_v27950 = INT64_C(0); kei_arr *kl_a27948 = kl_n27949 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n27949, sizeof(int64_t), 4752); for (int64_t kl_i27951 = 0; kl_i27951 < kl_n27949; kl_i27951++) ((int64_t *)kl_a27948->data)[kl_i27951] = kl_i27951 ? kl_v27950 : kl_v27950; kl_a27948; }) })));
+    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram kl_ret27953 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit_program((kl_t27943 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_program_of(v_units)), (kl_t27952 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit){ .f_checked = v_checked, .f_prune = true, .f_simulate = false, .f_apart = v_apart, .f_trace = ({ int64_t kl_n27945 = INT64_C(0); kei_arr * kl_v27946 = KEI_LIT("", 0); kei_arr *kl_a27944 = kl_n27945 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27945, sizeof(kei_arr *), 4753); for (int64_t kl_i27947 = 0; kl_i27947 < kl_n27945; kl_i27947++) ((kei_arr * *)kl_a27944->data)[kl_i27947] = kl_i27947 ? kei_share(kl_v27946) : kl_v27946; if (kl_n27945 == 0) { kei_release(kl_v27946, 0); } kl_a27944; }), .f_outside = ({ int64_t kl_n27949 = INT64_C(0); int64_t kl_v27950 = INT64_C(0); kei_arr *kl_a27948 = kl_n27949 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n27949, sizeof(int64_t), 4753); for (int64_t kl_i27951 = 0; kl_i27951 < kl_n27949; kl_i27951++) ((int64_t *)kl_a27948->data)[kl_i27951] = kl_i27951 ? kl_v27950 : kl_v27950; kl_a27948; }) })));
     kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Prog(kl_t27943);
     kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit(kl_t27952);
     return kl_ret27953;
@@ -156641,7 +156641,7 @@ bool k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_
 kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_generate_simulation(kei_arr * v_units, bool v_apart) {
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Prog kl_t27956 = {0};
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit kl_t27965 = {0};
-    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram kl_ret27966 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit_program((kl_t27956 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_program_of(v_units)), (kl_t27965 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit){ .f_checked = true, .f_prune = true, .f_simulate = true, .f_apart = v_apart, .f_trace = ({ int64_t kl_n27958 = INT64_C(0); kei_arr * kl_v27959 = KEI_LIT("", 0); kei_arr *kl_a27957 = kl_n27958 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27958, sizeof(kei_arr *), 4764); for (int64_t kl_i27960 = 0; kl_i27960 < kl_n27958; kl_i27960++) ((kei_arr * *)kl_a27957->data)[kl_i27960] = kl_i27960 ? kei_share(kl_v27959) : kl_v27959; if (kl_n27958 == 0) { kei_release(kl_v27959, 0); } kl_a27957; }), .f_outside = ({ int64_t kl_n27962 = INT64_C(0); int64_t kl_v27963 = INT64_C(0); kei_arr *kl_a27961 = kl_n27962 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n27962, sizeof(int64_t), 4764); for (int64_t kl_i27964 = 0; kl_i27964 < kl_n27962; kl_i27964++) ((int64_t *)kl_a27961->data)[kl_i27964] = kl_i27964 ? kl_v27963 : kl_v27963; kl_a27961; }) })));
+    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram kl_ret27966 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit_program((kl_t27956 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_program_of(v_units)), (kl_t27965 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit){ .f_checked = true, .f_prune = true, .f_simulate = true, .f_apart = v_apart, .f_trace = ({ int64_t kl_n27958 = INT64_C(0); kei_arr * kl_v27959 = KEI_LIT("", 0); kei_arr *kl_a27957 = kl_n27958 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27958, sizeof(kei_arr *), 4765); for (int64_t kl_i27960 = 0; kl_i27960 < kl_n27958; kl_i27960++) ((kei_arr * *)kl_a27957->data)[kl_i27960] = kl_i27960 ? kei_share(kl_v27959) : kl_v27959; if (kl_n27958 == 0) { kei_release(kl_v27959, 0); } kl_a27957; }), .f_outside = ({ int64_t kl_n27962 = INT64_C(0); int64_t kl_v27963 = INT64_C(0); kei_arr *kl_a27961 = kl_n27962 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n27962, sizeof(int64_t), 4765); for (int64_t kl_i27964 = 0; kl_i27964 < kl_n27962; kl_i27964++) ((int64_t *)kl_a27961->data)[kl_i27964] = kl_i27964 ? kl_v27963 : kl_v27963; kl_a27961; }) })));
     kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Prog(kl_t27956);
     kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit(kl_t27965);
     return kl_ret27966;
@@ -156653,7 +156653,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Prog kl_t27967 = {0};
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Prog v_prog = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_with_extern_tests((kl_t27967 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_program_of(v_units)));
     kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Prog(kl_t27967);
-    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit v_how = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit){ .f_checked = true, .f_prune = false, .f_simulate = false, .f_apart = v_apart, .f_trace = v_trace, .f_outside = ({ int64_t kl_n27969 = INT64_C(0); int64_t kl_v27970 = INT64_C(0); kei_arr *kl_a27968 = kl_n27969 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n27969, sizeof(int64_t), 4780); for (int64_t kl_i27971 = 0; kl_i27971 < kl_n27969; kl_i27971++) ((int64_t *)kl_a27968->data)[kl_i27971] = kl_i27971 ? kl_v27970 : kl_v27970; kl_a27968; }) });
+    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit v_how = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit){ .f_checked = true, .f_prune = false, .f_simulate = false, .f_apart = v_apart, .f_trace = v_trace, .f_outside = ({ int64_t kl_n27969 = INT64_C(0); int64_t kl_v27970 = INT64_C(0); kei_arr *kl_a27968 = kl_n27969 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n27969, sizeof(int64_t), 4781); for (int64_t kl_i27971 = 0; kl_i27971 < kl_n27969; kl_i27971++) ((int64_t *)kl_a27968->data)[kl_i27971] = kl_i27971 ? kl_v27970 : kl_v27970; kl_a27968; }) });
     kei_arr * kl_t27972 = {0};
     kei_arr * kl_t27973 = {0};
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram v_p = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit_reached(v_prog, v_how, (kl_t27973 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_reachable_from(v_prog, true, (kl_t27972 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_testable(v_prog)))));
@@ -156662,13 +156662,13 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram
     kei_arr * v_h = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_harness(v_prog, v_iterations, v_seed, v_seeds, v_erased);
     kei_arr * kl_t27974 = {0};
     kei_arr * kl_t27975 = {0};
-    { kei_arr * kl_v27976 = kei_str_cat((kl_t27975 = kei_str_cat((v_p).f_c, (kl_t27974 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_more_element_arrays((v_p).f_c, v_h)), 4783)), v_h, 4783); kei_release(v_p.f_c, 0); v_p.f_c = kl_v27976; }
+    { kei_arr * kl_v27976 = kei_str_cat((kl_t27975 = kei_str_cat((v_p).f_c, (kl_t27974 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_more_element_arrays((v_p).f_c, v_h)), 4784)), v_h, 4784); kei_release(v_p.f_c, 0); v_p.f_c = kl_v27976; }
     kei_release(kl_t27974, 0);
     kei_release(kl_t27975, 0);
     {
         bool kl_c27977 = v_erased;
         if (kl_c27977) {
-            { kei_arr * kl_v27978 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_erased_library(v_prog); kei_push(&v_p.f_libs, &kl_v27978, kse_str, 4785); }
+            { kei_arr * kl_v27978 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_erased_library(v_prog); kei_push(&v_p.f_libs, &kl_v27978, kse_str, 4786); }
         }
     }
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram kl_ret27979 = v_p;
@@ -156681,10 +156681,10 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram
 #if KEI_CHUNK(149)
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_erased_library(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Prog v_prog) {
     kei_arr * v_fns = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_compared(v_prog);
-    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit v_how = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit){ .f_checked = false, .f_prune = false, .f_simulate = false, .f_apart = true, .f_trace = ({ int64_t kl_n27981 = INT64_C(0); kei_arr * kl_v27982 = KEI_LIT("", 0); kei_arr *kl_a27980 = kl_n27981 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27981, sizeof(kei_arr *), 4795); for (int64_t kl_i27983 = 0; kl_i27983 < kl_n27981; kl_i27983++) ((kei_arr * *)kl_a27980->data)[kl_i27983] = kl_i27983 ? kei_share(kl_v27982) : kl_v27982; if (kl_n27981 == 0) { kei_release(kl_v27982, 0); } kl_a27980; }), .f_outside = v_fns });
+    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit v_how = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit){ .f_checked = false, .f_prune = false, .f_simulate = false, .f_apart = true, .f_trace = ({ int64_t kl_n27981 = INT64_C(0); kei_arr * kl_v27982 = KEI_LIT("", 0); kei_arr *kl_a27980 = kl_n27981 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n27981, sizeof(kei_arr *), 4796); for (int64_t kl_i27983 = 0; kl_i27983 < kl_n27981; kl_i27983++) ((kei_arr * *)kl_a27980->data)[kl_i27983] = kl_i27983 ? kei_share(kl_v27982) : kl_v27982; if (kl_n27981 == 0) { kei_release(kl_v27982, 0); } kl_a27980; }), .f_outside = v_fns });
     kei_arr * kl_t27984 = {0};
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram kl_t27985 = {0};
-    kei_arr * kl_ret27986 = kei_str_cat(KEI_LIT("#define KEI_OWN 1\n", 18), ((kl_t27985 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit_reached(v_prog, v_how, (kl_t27984 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_reachable_from(v_prog, false, v_fns))))).f_c, 4796);
+    kei_arr * kl_ret27986 = kei_str_cat(KEI_LIT("#define KEI_OWN 1\n", 18), ((kl_t27985 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit_reached(v_prog, v_how, (kl_t27984 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_reachable_from(v_prog, false, v_fns))))).f_c, 4797);
     kei_release(kl_t27984, 0);
     kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram(kl_t27985);
     kei_release(v_fns, 0);
@@ -156698,39 +156698,39 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
     {
         bool kl_c27987 = true;
         if (kl_c27987) {
-            kei_arr * v__x24_in_4802_5 = v_fns;
-            int64_t v__x24_lo_4802_5 = INT64_C(0);
-            int64_t v__x24_hi_4802_5 = kei_len(v__x24_in_4802_5);
-            int64_t v__x24_at_4802_5 = v__x24_lo_4802_5;
+            kei_arr * v__x24_in_4803_5 = v_fns;
+            int64_t v__x24_lo_4803_5 = INT64_C(0);
+            int64_t v__x24_hi_4803_5 = kei_len(v__x24_in_4803_5);
+            int64_t v__x24_at_4803_5 = v__x24_lo_4803_5;
             for (;;) {
-                bool kl_c27988 = (v__x24_at_4802_5 < v__x24_hi_4802_5);
+                bool kl_c27988 = (v__x24_at_4803_5 < v__x24_hi_4803_5);
                 if (!kl_c27988) break;
-                int64_t v_i = (((int64_t *)(v__x24_in_4802_5)->data)[v__x24_at_4802_5]);
+                int64_t v_i = (((int64_t *)(v__x24_in_4803_5)->data)[v__x24_at_4803_5]);
                 {
                     bool kl_c27989 = ((INT64_C(0) <= v_i) && (v_i < kei_len(((v_g).f_prog).f_fns)));
                     if (kl_c27989) {
                         kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_FDecl v_f = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_FDecl *)(((v_g).f_prog).f_fns)->data)[v_i]);
                         kei_arr * kl_t27990 = {0};
-                        kei_str_append(&v_c, (kl_t27990 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_erased_proto((v_g).f_prog, v_f)), 4805);
+                        kei_str_append(&v_c, (kl_t27990 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_erased_proto((v_g).f_prog, v_f)), 4806);
                         kei_release(kl_t27990, 0);
-                        kei_str_append_bytes(&v_c, " { return ", 10, 4805);
+                        kei_str_append_bytes(&v_c, " { return ", 10, 4806);
                         kei_arr * kl_t27991 = {0};
                         kei_arr * kl_t27992 = {0};
                         kei_arr * kl_t27993 = {0};
                         kei_arr * kl_t27994 = {0};
                         kei_arr * kl_t27995 = {0};
                         kei_arr * kl_t27996 = {0};
-                        kei_str_append(&v_c, (kl_t27996 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kept(v_g, v_f, (kl_t27995 = kei_str_cat((kl_t27994 = kei_str_cat((kl_t27992 = kei_str_cat((kl_t27991 = kei_str_cat(KEI_LIT("k_", 2), (v_f).f_name, 4805)), KEI_LIT("(", 1), 4805)), (kl_t27993 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_args_c(v_f, false)), 4805)), KEI_LIT(")", 1), 4805)))), 4805);
+                        kei_str_append(&v_c, (kl_t27996 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kept(v_g, v_f, (kl_t27995 = kei_str_cat((kl_t27994 = kei_str_cat((kl_t27992 = kei_str_cat((kl_t27991 = kei_str_cat(KEI_LIT("k_", 2), (v_f).f_name, 4806)), KEI_LIT("(", 1), 4806)), (kl_t27993 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_args_c(v_f, false)), 4806)), KEI_LIT(")", 1), 4806)))), 4806);
                         kei_release(kl_t27991, 0);
                         kei_release(kl_t27992, 0);
                         kei_release(kl_t27993, 0);
                         kei_release(kl_t27994, 0);
                         kei_release(kl_t27995, 0);
                         kei_release(kl_t27996, 0);
-                        kei_str_append_bytes(&v_c, "; }\n", 4, 4805);
+                        kei_str_append_bytes(&v_c, "; }\n", 4, 4806);
                     }
                 }
-                v__x24_at_4802_5 = (v__x24_at_4802_5 + INT64_C(1));
+                v__x24_at_4803_5 = (v__x24_at_4803_5 + INT64_C(1));
             }
         }
     }
@@ -156752,7 +156752,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
     kei_arr * kl_t28004 = {0};
     kei_arr * kl_t28005 = {0};
     kei_arr * kl_t28006 = {0};
-    kei_arr * kl_ret28007 = kei_str_cat((kl_t28006 = kei_str_cat((kl_t28004 = kei_str_cat((kl_t28003 = kei_str_cat((kl_t28002 = kei_str_cat((kl_t28001 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty(v_prog, (v_f).f_ret)), KEI_LIT(" ke_", 4), 4818)), (v_f).f_name, 4818)), KEI_LIT("(", 1), 4818)), (kl_t28005 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_params_c(v_prog, v_f)), 4818)), KEI_LIT(")", 1), 4818);
+    kei_arr * kl_ret28007 = kei_str_cat((kl_t28006 = kei_str_cat((kl_t28004 = kei_str_cat((kl_t28003 = kei_str_cat((kl_t28002 = kei_str_cat((kl_t28001 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty(v_prog, (v_f).f_ret)), KEI_LIT(" ke_", 4), 4819)), (v_f).f_name, 4819)), KEI_LIT("(", 1), 4819)), (kl_t28005 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_params_c(v_prog, v_f)), 4819)), KEI_LIT(")", 1), 4819);
     kei_release(kl_t28001, 0);
     kei_release(kl_t28002, 0);
     kei_release(kl_t28003, 0);
@@ -156768,7 +156768,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Prog kl_t28008 = {0};
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Prog v_prog = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_with_extern_tests((kl_t28008 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_program_of(v_units)));
     kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Prog(kl_t28008);
-    kei_arr * v_roots = ({ int64_t kl_n28010 = INT64_C(0); int64_t kl_v28011 = INT64_C(0); kei_arr *kl_a28009 = kl_n28010 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28010, sizeof(int64_t), 4826); for (int64_t kl_i28012 = 0; kl_i28012 < kl_n28010; kl_i28012++) ((int64_t *)kl_a28009->data)[kl_i28012] = kl_i28012 ? kl_v28011 : kl_v28011; kl_a28009; });
+    kei_arr * v_roots = ({ int64_t kl_n28010 = INT64_C(0); int64_t kl_v28011 = INT64_C(0); kei_arr *kl_a28009 = kl_n28010 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28010, sizeof(int64_t), 4827); for (int64_t kl_i28012 = 0; kl_i28012 < kl_n28010; kl_i28012++) ((int64_t *)kl_a28009->data)[kl_i28012] = kl_i28012 ? kl_v28011 : kl_v28011; kl_a28009; });
     int64_t v_i = INT64_C(0);
     for (;;) {
         bool kl_c28013 = (v_i < kei_len(v_ts));
@@ -156778,24 +156778,24 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram
             bool kl_c28014 = (v_fi < INT64_C(0));
             if (kl_c28014) {
                 kei_arr * kl_t28015 = {0};
-                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram kl_ret28020 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram){ .f_c = kei_str_cat((kl_t28015 = kei_str_cat(KEI_LIT("#error \"kei outputs: no function ", 33), ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Testee *)(v_ts)->data)[v_i])).f_name, 4835)), KEI_LIT("\"\n", 2), 4835), .f_own = INT64_C(0), .f_libs = ({ int64_t kl_n28017 = INT64_C(0); kei_arr * kl_v28018 = KEI_LIT("", 0); kei_arr *kl_a28016 = kl_n28017 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28017, sizeof(kei_arr *), 4835); for (int64_t kl_i28019 = 0; kl_i28019 < kl_n28017; kl_i28019++) ((kei_arr * *)kl_a28016->data)[kl_i28019] = kl_i28019 ? kei_share(kl_v28018) : kl_v28018; if (kl_n28017 == 0) { kei_release(kl_v28018, 0); } kl_a28016; }) });
+                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram kl_ret28020 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram){ .f_c = kei_str_cat((kl_t28015 = kei_str_cat(KEI_LIT("#error \"kei outputs: no function ", 33), ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Testee *)(v_ts)->data)[v_i])).f_name, 4836)), KEI_LIT("\"\n", 2), 4836), .f_own = INT64_C(0), .f_libs = ({ int64_t kl_n28017 = INT64_C(0); kei_arr * kl_v28018 = KEI_LIT("", 0); kei_arr *kl_a28016 = kl_n28017 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28017, sizeof(kei_arr *), 4836); for (int64_t kl_i28019 = 0; kl_i28019 < kl_n28017; kl_i28019++) ((kei_arr * *)kl_a28016->data)[kl_i28019] = kl_i28019 ? kei_share(kl_v28018) : kl_v28018; if (kl_n28017 == 0) { kei_release(kl_v28018, 0); } kl_a28016; }) });
                 kei_release(kl_t28015, 0);
                 kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Prog(v_prog);
                 kei_release(v_roots, 0);
                 return kl_ret28020;
             }
         }
-        { int64_t kl_v28021 = v_fi; kei_push(&v_roots, &kl_v28021, 0, 4837); }
+        { int64_t kl_v28021 = v_fi; kei_push(&v_roots, &kl_v28021, 0, 4838); }
         v_i = (v_i + INT64_C(1));
     }
-    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit v_how = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit){ .f_checked = true, .f_prune = false, .f_simulate = false, .f_apart = true, .f_trace = ({ int64_t kl_n28023 = INT64_C(0); kei_arr * kl_v28024 = KEI_LIT("", 0); kei_arr *kl_a28022 = kl_n28023 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28023, sizeof(kei_arr *), 4840); for (int64_t kl_i28025 = 0; kl_i28025 < kl_n28023; kl_i28025++) ((kei_arr * *)kl_a28022->data)[kl_i28025] = kl_i28025 ? kei_share(kl_v28024) : kl_v28024; if (kl_n28023 == 0) { kei_release(kl_v28024, 0); } kl_a28022; }), .f_outside = ({ int64_t kl_n28027 = INT64_C(0); int64_t kl_v28028 = INT64_C(0); kei_arr *kl_a28026 = kl_n28027 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28027, sizeof(int64_t), 4840); for (int64_t kl_i28029 = 0; kl_i28029 < kl_n28027; kl_i28029++) ((int64_t *)kl_a28026->data)[kl_i28029] = kl_i28029 ? kl_v28028 : kl_v28028; kl_a28026; }) });
+    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit v_how = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit){ .f_checked = true, .f_prune = false, .f_simulate = false, .f_apart = true, .f_trace = ({ int64_t kl_n28023 = INT64_C(0); kei_arr * kl_v28024 = KEI_LIT("", 0); kei_arr *kl_a28022 = kl_n28023 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28023, sizeof(kei_arr *), 4841); for (int64_t kl_i28025 = 0; kl_i28025 < kl_n28023; kl_i28025++) ((kei_arr * *)kl_a28022->data)[kl_i28025] = kl_i28025 ? kei_share(kl_v28024) : kl_v28024; if (kl_n28023 == 0) { kei_release(kl_v28024, 0); } kl_a28022; }), .f_outside = ({ int64_t kl_n28027 = INT64_C(0); int64_t kl_v28028 = INT64_C(0); kei_arr *kl_a28026 = kl_n28027 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28027, sizeof(int64_t), 4841); for (int64_t kl_i28029 = 0; kl_i28029 < kl_n28027; kl_i28029++) ((int64_t *)kl_a28026->data)[kl_i28029] = kl_i28029 ? kl_v28028 : kl_v28028; kl_a28026; }) });
     kei_arr * kl_t28030 = {0};
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram v_p = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit_reached(v_prog, v_how, (kl_t28030 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_reachable_from(v_prog, true, v_roots)));
     kei_release(kl_t28030, 0);
     kei_arr * v_h = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_harness_for(v_prog, v_iterations, INT64_C(1), v_seeds, v_roots, true, false);
     kei_arr * kl_t28031 = {0};
     kei_arr * kl_t28032 = {0};
-    { kei_arr * kl_v28033 = kei_str_cat((kl_t28032 = kei_str_cat((v_p).f_c, (kl_t28031 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_more_element_arrays((v_p).f_c, v_h)), 4843)), v_h, 4843); kei_release(v_p.f_c, 0); v_p.f_c = kl_v28033; }
+    { kei_arr * kl_v28033 = kei_str_cat((kl_t28032 = kei_str_cat((v_p).f_c, (kl_t28031 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_more_element_arrays((v_p).f_c, v_h)), 4844)), v_h, 4844); kei_release(v_p.f_c, 0); v_p.f_c = kl_v28033; }
     kei_release(kl_t28031, 0);
     kei_release(kl_t28032, 0);
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram kl_ret28034 = v_p;
@@ -156819,15 +156819,15 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Out k_gi
         }
     }
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit kl_t28045 = {0};
-    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram v_p = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit_program(v_prog, (kl_t28045 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit){ .f_checked = true, .f_prune = false, .f_simulate = false, .f_apart = false, .f_trace = ({ int64_t kl_n28038 = INT64_C(0); kei_arr * kl_v28039 = KEI_LIT("", 0); kei_arr *kl_a28037 = kl_n28038 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28038, sizeof(kei_arr *), 4855); for (int64_t kl_i28040 = 0; kl_i28040 < kl_n28038; kl_i28040++) ((kei_arr * *)kl_a28037->data)[kl_i28040] = kl_i28040 ? kei_share(kl_v28039) : kl_v28039; if (kl_n28038 == 0) { kei_release(kl_v28039, 0); } kl_a28037; }), .f_outside = ({ int64_t kl_n28042 = INT64_C(0); int64_t kl_v28043 = INT64_C(0); kei_arr *kl_a28041 = kl_n28042 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28042, sizeof(int64_t), 4855); for (int64_t kl_i28044 = 0; kl_i28044 < kl_n28042; kl_i28044++) ((int64_t *)kl_a28041->data)[kl_i28044] = kl_i28044 ? kl_v28043 : kl_v28043; kl_a28041; }) })));
+    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram v_p = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit_program(v_prog, (kl_t28045 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit){ .f_checked = true, .f_prune = false, .f_simulate = false, .f_apart = false, .f_trace = ({ int64_t kl_n28038 = INT64_C(0); kei_arr * kl_v28039 = KEI_LIT("", 0); kei_arr *kl_a28037 = kl_n28038 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28038, sizeof(kei_arr *), 4856); for (int64_t kl_i28040 = 0; kl_i28040 < kl_n28038; kl_i28040++) ((kei_arr * *)kl_a28037->data)[kl_i28040] = kl_i28040 ? kei_share(kl_v28039) : kl_v28039; if (kl_n28038 == 0) { kei_release(kl_v28039, 0); } kl_a28037; }), .f_outside = ({ int64_t kl_n28042 = INT64_C(0); int64_t kl_v28043 = INT64_C(0); kei_arr *kl_a28041 = kl_n28042 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28042, sizeof(int64_t), 4856); for (int64_t kl_i28044 = 0; kl_i28044 < kl_n28042; kl_i28044++) ((int64_t *)kl_a28041->data)[kl_i28044] = kl_i28044 ? kl_v28043 : kl_v28043; kl_a28041; }) })));
     kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Emit(kl_t28045);
     kei_arr * kl_t28046 = {0};
-    kei_arr * v_own = kei_str_cat((kl_t28046 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_harness_types(v_prog)), (v_e).f_c, 4856);
+    kei_arr * v_own = kei_str_cat((kl_t28046 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_harness_types(v_prog)), (v_e).f_c, 4857);
     kei_release(kl_t28046, 0);
     kei_arr * kl_t28047 = {0};
     kei_arr * kl_t28048 = {0};
     kei_arr * kl_t28049 = {0};
-    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Out kl_ret28050 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Out){ .f_c = kei_str_cat((kl_t28049 = kei_str_cat((kl_t28048 = kei_str_cat((v_p).f_c, (kl_t28047 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_more_element_arrays((v_p).f_c, v_own)), 4857)), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_harness_prelude(), 4857)), v_own, 4857), .f_err = KEI_LIT("", 0) });
+    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Out kl_ret28050 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Out){ .f_c = kei_str_cat((kl_t28049 = kei_str_cat((kl_t28048 = kei_str_cat((v_p).f_c, (kl_t28047 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_more_element_arrays((v_p).f_c, v_own)), 4858)), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_harness_prelude(), 4858)), v_own, 4858), .f_err = KEI_LIT("", 0) });
     kei_release(kl_t28047, 0);
     kei_release(kl_t28048, 0);
     kei_release(kl_t28049, 0);
@@ -156841,7 +156841,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Out k_gi
 #endif
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_own_library(kei_arr * v_c) {
     kei_arr * kl_t28051 = {0};
-    kei_arr * kl_ret28052 = kei_str_cat((kl_t28051 = kei_str_cat(KEI_LIT("#if KEI_CHUNK(0)\n#if defined(__clang__)\n#pragma clang attribute push(__attribute__((internal_linkage)), apply_to = function)\n#endif\n", 132), v_c, 4889)), KEI_LIT("\n#if defined(__clang__)\n#pragma clang attribute pop\n#endif\n#endif\n", 66), 4890);
+    kei_arr * kl_ret28052 = kei_str_cat((kl_t28051 = kei_str_cat(KEI_LIT("#if KEI_CHUNK(0)\n#if defined(__clang__)\n#pragma clang attribute push(__attribute__((internal_linkage)), apply_to = function)\n#endif\n", 132), v_c, 4890)), KEI_LIT("\n#if defined(__clang__)\n#pragma clang attribute pop\n#endif\n#endif\n", 66), 4891);
     kei_release(kl_t28051, 0);
     return kl_ret28052;
 }
@@ -156858,7 +156858,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram
         }
     }
     kei_arr * kl_t28060 = {0};
-    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram kl_ret28061 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit_reached(v_prog, v_how, (kl_t28060 = ({ int64_t kl_n28057 = kei_len((v_prog).f_fns); bool kl_v28058 = true; kei_arr *kl_a28056 = kl_n28057 == 0 ? KEI_EMPTY_ARR(sizeof(bool)) : kei_arr_alloc(kl_n28057, sizeof(bool), 4897); for (int64_t kl_i28059 = 0; kl_i28059 < kl_n28057; kl_i28059++) ((bool *)kl_a28056->data)[kl_i28059] = kl_i28059 ? kl_v28058 : kl_v28058; kl_a28056; })));
+    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram kl_ret28061 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit_reached(v_prog, v_how, (kl_t28060 = ({ int64_t kl_n28057 = kei_len((v_prog).f_fns); bool kl_v28058 = true; kei_arr *kl_a28056 = kl_n28057 == 0 ? KEI_EMPTY_ARR(sizeof(bool)) : kei_arr_alloc(kl_n28057, sizeof(bool), 4898); for (int64_t kl_i28059 = 0; kl_i28059 < kl_n28057; kl_i28059++) ((bool *)kl_a28056->data)[kl_i28059] = kl_i28059 ? kl_v28058 : kl_v28058; kl_a28056; })));
     kei_release(kl_t28060, 0);
     return kl_ret28061;
 }
@@ -156934,23 +156934,23 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Needs k_
 #endif
 #if KEI_CHUNK(149)
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_c_libraries(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Needs v_need) {
-    kei_arr * v_libs = ({ int64_t kl_n28073 = INT64_C(0); kei_arr * kl_v28074 = KEI_LIT("", 0); kei_arr *kl_a28072 = kl_n28073 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28073, sizeof(kei_arr *), 4949); for (int64_t kl_i28075 = 0; kl_i28075 < kl_n28073; kl_i28075++) ((kei_arr * *)kl_a28072->data)[kl_i28075] = kl_i28075 ? kei_share(kl_v28074) : kl_v28074; if (kl_n28073 == 0) { kei_release(kl_v28074, 0); } kl_a28072; });
+    kei_arr * v_libs = ({ int64_t kl_n28073 = INT64_C(0); kei_arr * kl_v28074 = KEI_LIT("", 0); kei_arr *kl_a28072 = kl_n28073 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28073, sizeof(kei_arr *), 4950); for (int64_t kl_i28075 = 0; kl_i28075 < kl_n28073; kl_i28075++) ((kei_arr * *)kl_a28072->data)[kl_i28075] = kl_i28075 ? kei_share(kl_v28074) : kl_v28074; if (kl_n28073 == 0) { kei_release(kl_v28074, 0); } kl_a28072; });
     {
         bool kl_c28076 = (v_need).f_crypto;
         if (kl_c28076) {
-            { kei_arr * kl_v28077 = kei_share(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_runtime_crypto()); kei_push(&v_libs, &kl_v28077, kse_str, 4951); }
+            { kei_arr * kl_v28077 = kei_share(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_runtime_crypto()); kei_push(&v_libs, &kl_v28077, kse_str, 4952); }
         }
     }
     {
         bool kl_c28078 = (v_need).f_mlkem;
         if (kl_c28078) {
-            { kei_arr * kl_v28079 = kei_share(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_runtime_mlkem()); kei_push(&v_libs, &kl_v28079, kse_str, 4954); }
+            { kei_arr * kl_v28079 = kei_share(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_runtime_mlkem()); kei_push(&v_libs, &kl_v28079, kse_str, 4955); }
         }
     }
     {
         bool kl_c28080 = (v_need).f_mldsa;
         if (kl_c28080) {
-            { kei_arr * kl_v28081 = kei_share(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_runtime_mldsa()); kei_push(&v_libs, &kl_v28081, kse_str, 4957); }
+            { kei_arr * kl_v28081 = kei_share(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_runtime_mldsa()); kei_push(&v_libs, &kl_v28081, kse_str, 4958); }
         }
     }
     kei_arr * kl_ret28082 = v_libs;
@@ -156965,17 +156965,17 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
     {
         bool kl_c28083 = v_threads;
         if (kl_c28083) {
-            kei_str_append_bytes(&v_kind, "#define KEI_THREADS 1\n", 22, 4970);
+            kei_str_append_bytes(&v_kind, "#define KEI_THREADS 1\n", 22, 4971);
         }
     }
-    kei_arr * v_libs = ({ int64_t kl_n28085 = INT64_C(0); kei_arr * kl_v28086 = KEI_LIT("", 0); kei_arr *kl_a28084 = kl_n28085 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28085, sizeof(kei_arr *), 4972); for (int64_t kl_i28087 = 0; kl_i28087 < kl_n28085; kl_i28087++) ((kei_arr * *)kl_a28084->data)[kl_i28087] = kl_i28087 ? kei_share(kl_v28086) : kl_v28086; if (kl_n28085 == 0) { kei_release(kl_v28086, 0); } kl_a28084; });
+    kei_arr * v_libs = ({ int64_t kl_n28085 = INT64_C(0); kei_arr * kl_v28086 = KEI_LIT("", 0); kei_arr *kl_a28084 = kl_n28085 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28085, sizeof(kei_arr *), 4973); for (int64_t kl_i28087 = 0; kl_i28087 < kl_n28085; kl_i28087++) ((kei_arr * *)kl_a28084->data)[kl_i28087] = kl_i28087 ? kei_share(kl_v28086) : kl_v28086; if (kl_n28085 == 0) { kei_release(kl_v28086, 0); } kl_a28084; });
     int64_t v_i = INT64_C(0);
     for (;;) {
         bool kl_c28088 = (v_i < kei_len(v_own));
         if (!kl_c28088) break;
         kei_arr * kl_t28089 = {0};
         kei_arr * kl_t28090 = {0};
-        { kei_arr * kl_v28091 = kei_str_cat((kl_t28090 = kei_str_cat((kl_t28089 = kei_str_cat(v_kind, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_runtime(), 4978)), KEI_LIT("\n", 1), 4978)), (((kei_arr * *)(v_own)->data)[v_i]), 4978); kei_push(&v_libs, &kl_v28091, kse_str, 4978); }
+        { kei_arr * kl_v28091 = kei_str_cat((kl_t28090 = kei_str_cat((kl_t28089 = kei_str_cat(v_kind, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_runtime(), 4979)), KEI_LIT("\n", 1), 4979)), (((kei_arr * *)(v_own)->data)[v_i]), 4979); kei_push(&v_libs, &kl_v28091, kse_str, 4979); }
         kei_release(kl_t28089, 0);
         kei_release(kl_t28090, 0);
         v_i = (v_i + INT64_C(1));
@@ -157000,11 +157000,11 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                 {
                     bool kl_c28095 = (!kei_str_eq(v_params, KEI_LIT("", 0)));
                     if (kl_c28095) {
-                        kei_str_append_bytes(&v_params, ", ", 2, 4994);
+                        kei_str_append_bytes(&v_params, ", ", 2, 4995);
                     }
                 }
                 kei_arr * kl_t28096 = {0};
-                kei_str_append(&v_params, (kl_t28096 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Param *)((v_f).f_params)->data)[v_i])).f_ty)), 4996);
+                kei_str_append(&v_params, (kl_t28096 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Param *)((v_f).f_params)->data)[v_i])).f_ty)), 4997);
                 kei_release(kl_t28096, 0);
             }
         }
@@ -157022,7 +157022,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
     kei_arr * kl_t28102 = {0};
     kei_arr * kl_t28103 = {0};
     kei_arr * kl_t28104 = {0};
-    kei_arr * kl_ret28105 = kei_str_cat((kl_t28104 = kei_str_cat((kl_t28103 = kei_str_cat((kl_t28102 = kei_str_cat((kl_t28100 = kei_str_cat((kl_t28099 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_f).f_ret)), KEI_LIT(" kei_x_", 7), 5003)), (kl_t28101 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_extern_name((v_f).f_name)), 5003)), KEI_LIT("(", 1), 5003)), v_params, 5003)), KEI_LIT(");\n", 3), 5003);
+    kei_arr * kl_ret28105 = kei_str_cat((kl_t28104 = kei_str_cat((kl_t28103 = kei_str_cat((kl_t28102 = kei_str_cat((kl_t28100 = kei_str_cat((kl_t28099 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_f).f_ret)), KEI_LIT(" kei_x_", 7), 5004)), (kl_t28101 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_extern_name((v_f).f_name)), 5004)), KEI_LIT("(", 1), 5004)), v_params, 5004)), KEI_LIT(");\n", 3), 5004);
     kei_release(kl_t28099, 0);
     kei_release(kl_t28100, 0);
     kei_release(kl_t28101, 0);
@@ -157043,14 +157043,14 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram
     kei_arr * v_trace = (v_how).f_trace;
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Needs v_need = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_needs(v_prog, v_reach);
     bool v_apart = ((v_how).f_apart && (v_need).f_crypto);
-    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg v_g = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg){ .f_prog = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Prog(v_prog), .f_checked = v_checked, .f_out = KEI_LIT("", 0), .f_vars = ({ int64_t kl_n28109 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v28110 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame()); kei_arr *kl_a28108 = kl_n28109 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame)) : kei_arr_alloc(kl_n28109, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame), 5017); for (int64_t kl_i28111 = 0; kl_i28111 < kl_n28109; kl_i28111++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame *)kl_a28108->data)[kl_i28111] = kl_i28111 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(kl_v28110) : kl_v28110; if (kl_n28109 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(kl_v28110); } kl_a28108; }), .f_tmp = INT64_C(0), .f_temps = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame()), .f_owned = ({ int64_t kl_n28113 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v28114 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame()); kei_arr *kl_a28112 = kl_n28113 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame)) : kei_arr_alloc(kl_n28113, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame), 5017); for (int64_t kl_i28115 = 0; kl_i28115 < kl_n28113; kl_i28115++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame *)kl_a28112->data)[kl_i28115] = kl_i28115 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(kl_v28114) : kl_v28114; if (kl_n28113 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(kl_v28114); } kl_a28112; }), .f_cur = INT64_C(0), .f_unique_vars = ({ int64_t kl_n28117 = INT64_C(0); kei_arr * kl_v28118 = KEI_LIT("", 0); kei_arr *kl_a28116 = kl_n28117 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28117, sizeof(kei_arr *), 5017); for (int64_t kl_i28119 = 0; kl_i28119 < kl_n28117; kl_i28119++) ((kei_arr * *)kl_a28116->data)[kl_i28119] = kl_i28119 ? kei_share(kl_v28118) : kl_v28118; if (kl_n28117 == 0) { kei_release(kl_v28118, 0); } kl_a28116; }), .f_tasks = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame()), .f_scope_body = KEI_LIT("", 0), .f_marks_after = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame()), .f_marks_start = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame()), .f_chan_out = KEI_LIT("", 0), .f_moving = KEI_LIT("", 0), .f_lent = false, .f_lending = false, .f_loans = ({ int64_t kl_n28125 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Loan kl_v28126 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Loan){ .f_on = false, .f_from = ({ int64_t kl_n28121 = INT64_C(0); int64_t kl_v28122 = INT64_C(0); kei_arr *kl_a28120 = kl_n28121 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28121, sizeof(int64_t), 5018); for (int64_t kl_i28123 = 0; kl_i28123 < kl_n28121; kl_i28123++) ((int64_t *)kl_a28120->data)[kl_i28123] = kl_i28123 ? kl_v28122 : kl_v28122; kl_a28120; }) }); kei_arr *kl_a28124 = kl_n28125 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Loan)) : kei_arr_alloc(kl_n28125, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Loan), 5018); for (int64_t kl_i28127 = 0; kl_i28127 < kl_n28125; kl_i28127++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Loan *)kl_a28124->data)[kl_i28127] = kl_i28127 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Loan(kl_v28126) : kl_v28126; if (kl_n28125 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Loan(kl_v28126); } kl_a28124; }), .f_taking = KEI_LIT("", 0), .f_stale = ({ int64_t kl_n28129 = INT64_C(0); kei_arr * kl_v28130 = KEI_LIT("", 0); kei_arr *kl_a28128 = kl_n28129 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28129, sizeof(kei_arr *), 5018); for (int64_t kl_i28131 = 0; kl_i28131 < kl_n28129; kl_i28131++) ((kei_arr * *)kl_a28128->data)[kl_i28131] = kl_i28131 ? kei_share(kl_v28130) : kl_v28130; if (kl_n28129 == 0) { kei_release(kl_v28130, 0); } kl_a28128; }), .f_chan_done = ({ int64_t kl_n28133 = INT64_C(0); kei_arr * kl_v28134 = KEI_LIT("", 0); kei_arr *kl_a28132 = kl_n28133 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28133, sizeof(kei_arr *), 5018); for (int64_t kl_i28135 = 0; kl_i28135 < kl_n28133; kl_i28135++) ((kei_arr * *)kl_a28132->data)[kl_i28135] = kl_i28135 ? kei_share(kl_v28134) : kl_v28134; if (kl_n28133 == 0) { kei_release(kl_v28134, 0); } kl_a28132; }), .f_trace = kei_share(v_trace), .f_loop_base = INT64_C(0), .f_loop_end = KEI_LIT("", 0), .f_places = ({ int64_t kl_n28137 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached kl_v28138 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached){ .f_name = KEI_LIT("", 0), .f_ptr = KEI_LIT("", 0), .f_ty = KEI_LIT("", 0) }); kei_arr *kl_a28136 = kl_n28137 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached)) : kei_arr_alloc(kl_n28137, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached), 5018); for (int64_t kl_i28139 = 0; kl_i28139 < kl_n28137; kl_i28139++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached *)kl_a28136->data)[kl_i28139] = kl_i28139 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached(kl_v28138) : kl_v28138; if (kl_n28137 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached(kl_v28138); } kl_a28136; }), .f_early = ({ int64_t kl_n28141 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Early kl_v28142 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Early){ .f_node = INT64_C(0), .f_name = KEI_LIT("", 0), .f_ty = KEI_LIT("", 0) }); kei_arr *kl_a28140 = kl_n28141 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Early)) : kei_arr_alloc(kl_n28141, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Early), 5018); for (int64_t kl_i28143 = 0; kl_i28143 < kl_n28141; kl_i28143++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Early *)kl_a28140->data)[kl_i28143] = kl_i28143 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Early(kl_v28142) : kl_v28142; if (kl_n28141 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Early(kl_v28142); } kl_a28140; }), .f_calm = false });
+    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg v_g = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg){ .f_prog = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Prog(v_prog), .f_checked = v_checked, .f_out = KEI_LIT("", 0), .f_vars = ({ int64_t kl_n28109 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v28110 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame()); kei_arr *kl_a28108 = kl_n28109 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame)) : kei_arr_alloc(kl_n28109, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame), 5018); for (int64_t kl_i28111 = 0; kl_i28111 < kl_n28109; kl_i28111++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame *)kl_a28108->data)[kl_i28111] = kl_i28111 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(kl_v28110) : kl_v28110; if (kl_n28109 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(kl_v28110); } kl_a28108; }), .f_tmp = INT64_C(0), .f_temps = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame()), .f_owned = ({ int64_t kl_n28113 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v28114 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame()); kei_arr *kl_a28112 = kl_n28113 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame)) : kei_arr_alloc(kl_n28113, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame), 5018); for (int64_t kl_i28115 = 0; kl_i28115 < kl_n28113; kl_i28115++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame *)kl_a28112->data)[kl_i28115] = kl_i28115 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(kl_v28114) : kl_v28114; if (kl_n28113 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(kl_v28114); } kl_a28112; }), .f_cur = INT64_C(0), .f_unique_vars = ({ int64_t kl_n28117 = INT64_C(0); kei_arr * kl_v28118 = KEI_LIT("", 0); kei_arr *kl_a28116 = kl_n28117 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28117, sizeof(kei_arr *), 5018); for (int64_t kl_i28119 = 0; kl_i28119 < kl_n28117; kl_i28119++) ((kei_arr * *)kl_a28116->data)[kl_i28119] = kl_i28119 ? kei_share(kl_v28118) : kl_v28118; if (kl_n28117 == 0) { kei_release(kl_v28118, 0); } kl_a28116; }), .f_tasks = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame()), .f_scope_body = KEI_LIT("", 0), .f_marks_after = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame()), .f_marks_start = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame()), .f_chan_out = KEI_LIT("", 0), .f_moving = KEI_LIT("", 0), .f_lent = false, .f_lending = false, .f_loans = ({ int64_t kl_n28125 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Loan kl_v28126 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Loan){ .f_on = false, .f_from = ({ int64_t kl_n28121 = INT64_C(0); int64_t kl_v28122 = INT64_C(0); kei_arr *kl_a28120 = kl_n28121 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28121, sizeof(int64_t), 5019); for (int64_t kl_i28123 = 0; kl_i28123 < kl_n28121; kl_i28123++) ((int64_t *)kl_a28120->data)[kl_i28123] = kl_i28123 ? kl_v28122 : kl_v28122; kl_a28120; }) }); kei_arr *kl_a28124 = kl_n28125 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Loan)) : kei_arr_alloc(kl_n28125, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Loan), 5019); for (int64_t kl_i28127 = 0; kl_i28127 < kl_n28125; kl_i28127++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Loan *)kl_a28124->data)[kl_i28127] = kl_i28127 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Loan(kl_v28126) : kl_v28126; if (kl_n28125 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Loan(kl_v28126); } kl_a28124; }), .f_taking = KEI_LIT("", 0), .f_stale = ({ int64_t kl_n28129 = INT64_C(0); kei_arr * kl_v28130 = KEI_LIT("", 0); kei_arr *kl_a28128 = kl_n28129 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28129, sizeof(kei_arr *), 5019); for (int64_t kl_i28131 = 0; kl_i28131 < kl_n28129; kl_i28131++) ((kei_arr * *)kl_a28128->data)[kl_i28131] = kl_i28131 ? kei_share(kl_v28130) : kl_v28130; if (kl_n28129 == 0) { kei_release(kl_v28130, 0); } kl_a28128; }), .f_chan_done = ({ int64_t kl_n28133 = INT64_C(0); kei_arr * kl_v28134 = KEI_LIT("", 0); kei_arr *kl_a28132 = kl_n28133 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28133, sizeof(kei_arr *), 5019); for (int64_t kl_i28135 = 0; kl_i28135 < kl_n28133; kl_i28135++) ((kei_arr * *)kl_a28132->data)[kl_i28135] = kl_i28135 ? kei_share(kl_v28134) : kl_v28134; if (kl_n28133 == 0) { kei_release(kl_v28134, 0); } kl_a28132; }), .f_trace = kei_share(v_trace), .f_loop_base = INT64_C(0), .f_loop_end = KEI_LIT("", 0), .f_places = ({ int64_t kl_n28137 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached kl_v28138 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached){ .f_name = KEI_LIT("", 0), .f_ptr = KEI_LIT("", 0), .f_ty = KEI_LIT("", 0) }); kei_arr *kl_a28136 = kl_n28137 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached)) : kei_arr_alloc(kl_n28137, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached), 5019); for (int64_t kl_i28139 = 0; kl_i28139 < kl_n28137; kl_i28139++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached *)kl_a28136->data)[kl_i28139] = kl_i28139 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached(kl_v28138) : kl_v28138; if (kl_n28137 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Reached(kl_v28138); } kl_a28136; }), .f_early = ({ int64_t kl_n28141 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Early kl_v28142 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Early){ .f_node = INT64_C(0), .f_name = KEI_LIT("", 0), .f_ty = KEI_LIT("", 0) }); kei_arr *kl_a28140 = kl_n28141 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Early)) : kei_arr_alloc(kl_n28141, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Early), 5019); for (int64_t kl_i28143 = 0; kl_i28143 < kl_n28141; kl_i28143++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Early *)kl_a28140->data)[kl_i28143] = kl_i28143 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Early(kl_v28142) : kl_v28142; if (kl_n28141 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Early(kl_v28142); } kl_a28140; }), .f_calm = false });
     {
         bool kl_c28144 = (!v_checked);
         if (kl_c28144) {
             { kei_arr * kl_v28145 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_all_loans(v_g); kei_release(v_g.f_loans, kre_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Loan); v_g.f_loans = kl_v28145; }
         }
     }
-    kei_arr * v_spawned = ({ int64_t kl_n28147 = INT64_C(0); kei_arr * kl_v28148 = KEI_LIT("", 0); kei_arr *kl_a28146 = kl_n28147 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28147, sizeof(kei_arr *), 5024); for (int64_t kl_i28149 = 0; kl_i28149 < kl_n28147; kl_i28149++) ((kei_arr * *)kl_a28146->data)[kl_i28149] = kl_i28149 ? kei_share(kl_v28148) : kl_v28148; if (kl_n28147 == 0) { kei_release(kl_v28148, 0); } kl_a28146; });
+    kei_arr * v_spawned = ({ int64_t kl_n28147 = INT64_C(0); kei_arr * kl_v28148 = KEI_LIT("", 0); kei_arr *kl_a28146 = kl_n28147 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28147, sizeof(kei_arr *), 5025); for (int64_t kl_i28149 = 0; kl_i28149 < kl_n28147; kl_i28149++) ((kei_arr * *)kl_a28146->data)[kl_i28149] = kl_i28149 ? kei_share(kl_v28148) : kl_v28148; if (kl_n28147 == 0) { kei_release(kl_v28148, 0); } kl_a28146; });
     bool v_chans = false;
     int64_t v_si = INT64_C(0);
     for (;;) {
@@ -157097,32 +157097,32 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram
     {
         bool kl_c28158 = v_apart;
         if (kl_c28158) {
-            kei_str_append_bytes(&v_g.f_out, "#define KEI_APART 1\n", 20, 5058);
+            kei_str_append_bytes(&v_g.f_out, "#define KEI_APART 1\n", 20, 5059);
         }
     }
     {
         bool kl_c28159 = v_threads;
         if (kl_c28159) {
-            kei_str_append_bytes(&v_g.f_out, "#define KEI_THREADS 1\n", 22, 5061);
-            kei_str_append(&v_g.f_out, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_runtime(), 5061);
-            kei_str_append(&v_g.f_out, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_runtime_threads(), 5061);
+            kei_str_append_bytes(&v_g.f_out, "#define KEI_THREADS 1\n", 22, 5062);
+            kei_str_append(&v_g.f_out, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_runtime(), 5062);
+            kei_str_append(&v_g.f_out, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_runtime_threads(), 5062);
         } else {
-            kei_str_append(&v_g.f_out, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_runtime(), 5063);
+            kei_str_append(&v_g.f_out, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_runtime(), 5064);
         }
     }
     {
         bool kl_c28160 = (v_need).f_os;
         if (kl_c28160) {
-            kei_str_append(&v_g.f_out, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_runtime_os(), 5066);
+            kei_str_append(&v_g.f_out, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_runtime_os(), 5067);
         }
     }
     {
         bool kl_c28161 = (v_need).f_net;
         if (kl_c28161) {
-            kei_str_append(&v_g.f_out, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_runtime_net(), 5069);
+            kei_str_append(&v_g.f_out, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_genrt_x2e_runtime_net(), 5070);
         }
     }
-    kei_arr * v_libs = ({ int64_t kl_n28163 = INT64_C(0); kei_arr * kl_v28164 = KEI_LIT("", 0); kei_arr *kl_a28162 = kl_n28163 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28163, sizeof(kei_arr *), 5071); for (int64_t kl_i28165 = 0; kl_i28165 < kl_n28163; kl_i28165++) ((kei_arr * *)kl_a28162->data)[kl_i28165] = kl_i28165 ? kei_share(kl_v28164) : kl_v28164; if (kl_n28163 == 0) { kei_release(kl_v28164, 0); } kl_a28162; });
+    kei_arr * v_libs = ({ int64_t kl_n28163 = INT64_C(0); kei_arr * kl_v28164 = KEI_LIT("", 0); kei_arr *kl_a28162 = kl_n28163 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28163, sizeof(kei_arr *), 5072); for (int64_t kl_i28165 = 0; kl_i28165 < kl_n28163; kl_i28165++) ((kei_arr * *)kl_a28162->data)[kl_i28165] = kl_i28165 ? kei_share(kl_v28164) : kl_v28164; if (kl_n28163 == 0) { kei_release(kl_v28164, 0); } kl_a28162; });
     {
         bool kl_c28166 = v_apart;
         if (kl_c28166) {
@@ -157134,14 +157134,14 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram
                 bool kl_c28168 = (v_li < kei_len(v_own));
                 if (!kl_c28168) break;
                 kei_arr * kl_t28169 = {0};
-                kei_str_append(&v_g.f_out, (kl_t28169 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_own_library((((kei_arr * *)(v_own)->data)[v_li]))), 5081);
+                kei_str_append(&v_g.f_out, (kl_t28169 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_own_library((((kei_arr * *)(v_own)->data)[v_li]))), 5082);
                 kei_release(kl_t28169, 0);
                 v_li = (v_li + INT64_C(1));
             }
             kei_release_strs(v_own);
         }
     }
-    kei_arr * v_runtime = kei_str_cat((v_g).f_out, KEI_LIT("\n", 1), 5085);
+    kei_arr * v_runtime = kei_str_cat((v_g).f_out, KEI_LIT("\n", 1), 5086);
     { kei_arr * kl_v28170 = KEI_LIT("", 0); kei_release(v_g.f_out, 0); v_g.f_out = kl_v28170; }
     (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_type_decls((&v_g)));
     {
@@ -157151,7 +157151,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram
         }
     }
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Functions v_ex = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_externs(v_g, v_reach, v_apart);
-    kei_arr * v_before = kei_str_cat((v_g).f_out, (v_ex).f_protos, 5094);
+    kei_arr * v_before = kei_str_cat((v_g).f_out, (v_ex).f_protos, 5095);
     { kei_arr * kl_v28172 = KEI_LIT("", 0); kei_release(v_g.f_out, 0); v_g.f_out = kl_v28172; }
     int64_t v_ti = INT64_C(0);
     for (;;) {
@@ -157163,8 +157163,8 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram
     {
         bool kl_c28174 = (kei_len((v_g).f_trace) > INT64_C(0));
         if (kl_c28174) {
-            kei_str_append_bytes(&v_g.f_out, "static void kp_int(int64_t v); static void kp_bool(bool v); static void kp_str(kei_arr *v);\n", 92, 5106);
-            kei_str_append_bytes(&v_g.f_out, "static void kp_a_int(kei_arr *v); static void kp_a_bool(kei_arr *v); static void kp_a_str(kei_arr *v);\n", 103, 5106);
+            kei_str_append_bytes(&v_g.f_out, "static void kp_int(int64_t v); static void kp_bool(bool v); static void kp_str(kei_arr *v);\n", 92, 5107);
+            kei_str_append_bytes(&v_g.f_out, "static void kp_a_int(kei_arr *v); static void kp_a_bool(kei_arr *v); static void kp_a_str(kei_arr *v);\n", 103, 5107);
         }
     }
     kei_arr * v_types = kei_share(((v_g).f_prog).f_types);
@@ -157186,19 +157186,19 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram
         {
             bool kl_c28177 = (!kei_str_eq(v_above, KEI_LIT("", 0)));
             if (kl_c28177) {
-                { kei_arr * kl_v28178 = kei_str_cat(v_above, KEI_LIT("(v_self) && ", 12), 5128); kei_release(v_parent, 0); v_parent = kl_v28178; }
+                { kei_arr * kl_v28178 = kei_str_cat(v_above, KEI_LIT("(v_self) && ", 12), 5129); kei_release(v_parent, 0); v_parent = kl_v28178; }
             }
         }
         kei_arr * kl_t28179 = {0};
-        kei_arr * v_code = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_returns((&v_g), KEI_LIT("bool", 4), (kl_t28179 = kei_str_cat(v_parent, (v_p).f_c, 5130)));
+        kei_arr * v_code = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_returns((&v_g), KEI_LIT("bool", 4), (kl_t28179 = kei_str_cat(v_parent, (v_p).f_c, 5131)));
         kei_release(kl_t28179, 0);
-        kei_str_append_bytes(&v_g.f_out, "static bool kok_", 16, 5131);
-        kei_str_append(&v_g.f_out, (v_t).f_name, 5131);
-        kei_str_append_bytes(&v_g.f_out, "(", 1, 5131);
-        kei_str_append(&v_g.f_out, v_bt, 5131);
-        kei_str_append_bytes(&v_g.f_out, " v_self) { ", 11, 5131);
-        kei_str_append(&v_g.f_out, v_code, 5131);
-        kei_str_append_bytes(&v_g.f_out, " }\n", 3, 5131);
+        kei_str_append_bytes(&v_g.f_out, "static bool kok_", 16, 5132);
+        kei_str_append(&v_g.f_out, (v_t).f_name, 5132);
+        kei_str_append_bytes(&v_g.f_out, "(", 1, 5132);
+        kei_str_append(&v_g.f_out, v_bt, 5132);
+        kei_str_append_bytes(&v_g.f_out, " v_self) { ", 11, 5132);
+        kei_str_append(&v_g.f_out, v_code, 5132);
+        kei_str_append_bytes(&v_g.f_out, " }\n", 3, 5132);
         v_i = (v_i + INT64_C(1));
         kei_release(v_bt, 0);
         kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(v_p);
@@ -157212,21 +157212,21 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram
     kei_arr * kl_t28181 = {0};
     kei_arr * kl_t28182 = {0};
     kei_arr * kl_t28183 = {0};
-    kei_arr * v_own = kei_str_cat((kl_t28183 = kei_str_cat((kl_t28182 = kei_str_cat((kl_t28181 = kei_str_cat((kl_t28180 = kei_str_cat(v_before, (v_fs).f_protos, 5136)), v_after, 5136)), (v_g).f_chan_out, 5136)), (v_ex).f_bodies, 5136)), (v_fs).f_bodies, 5136);
+    kei_arr * v_own = kei_str_cat((kl_t28183 = kei_str_cat((kl_t28182 = kei_str_cat((kl_t28181 = kei_str_cat((kl_t28180 = kei_str_cat(v_before, (v_fs).f_protos, 5137)), v_after, 5137)), (v_g).f_chan_out, 5137)), (v_ex).f_bodies, 5137)), (v_fs).f_bodies, 5137);
     kei_release(kl_t28180, 0);
     kei_release(kl_t28181, 0);
     kei_release(kl_t28182, 0);
     kei_release(kl_t28183, 0);
     kei_arr * kl_t28184 = {0};
     kei_arr * kl_t28185 = {0};
-    kei_arr * v_program = kei_str_cat((kl_t28185 = kei_str_cat(v_runtime, (kl_t28184 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_element_arrays(v_own)), 5137)), v_own, 5137);
+    kei_arr * v_program = kei_str_cat((kl_t28185 = kei_str_cat(v_runtime, (kl_t28184 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_element_arrays(v_own)), 5138)), v_own, 5138);
     kei_release(kl_t28184, 0);
     kei_release(kl_t28185, 0);
     {
         bool kl_c28186 = (!v_prune);
         if (kl_c28186) {
             kei_arr * kl_t28187 = {0};
-            kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram kl_ret28188 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram){ .f_c = kei_str_cat(v_program, (kl_t28187 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_outside_fns(v_g, (v_how).f_outside)), 5139), .f_own = kei_len(v_runtime), .f_libs = kei_share(v_libs) });
+            kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram kl_ret28188 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram){ .f_c = kei_str_cat(v_program, (kl_t28187 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_outside_fns(v_g, (v_how).f_outside)), 5140), .f_own = kei_len(v_runtime), .f_libs = kei_share(v_libs) });
             kei_release(kl_t28187, 0);
             kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Prog(v_prog);
             kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg(v_g);
@@ -157256,7 +157256,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram
         bool kl_c28191 = v_simulate;
         if (kl_c28191) {
             kei_arr * kl_t28192 = {0};
-            { kei_arr * kl_v28193 = kei_str_cat((kl_t28192 = kei_str_cat(KEI_LIT("static void kei_sim_main(kei_task *t) { (void)t; ", 49), v_call_s, 5149)), KEI_LIT(" exit(0); }\n", 12), 5149); kei_release(v_first, 0); v_first = kl_v28193; }
+            { kei_arr * kl_v28193 = kei_str_cat((kl_t28192 = kei_str_cat(KEI_LIT("static void kei_sim_main(kei_task *t) { (void)t; ", 49), v_call_s, 5150)), KEI_LIT(" exit(0); }\n", 12), 5150); kei_release(v_first, 0); v_first = kl_v28193; }
             kei_release(kl_t28192, 0);
             { kei_arr * kl_v28194 = KEI_LIT("kei_sim_run(kei_sim_main);", 26); kei_release(v_call_s, 0); v_call_s = kl_v28194; }
         }
@@ -157264,11 +157264,11 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram
     kei_arr * kl_t28195 = {0};
     kei_arr * kl_t28196 = {0};
     kei_arr * kl_t28197 = {0};
-    kei_arr * v_start = kei_str_cat((kl_t28197 = kei_str_cat((kl_t28196 = kei_str_cat((kl_t28195 = kei_str_cat(KEI_LIT("#if KEI_CHUNK(0)\n", 17), v_first, 5152)), KEI_LIT("int main(int argc, char **argv) { kei_argc = argc; kei_argv = argv; ", 68), 5152)), v_call_s, 5152)), KEI_LIT(" return 0; }\n#endif\n", 20), 5152);
+    kei_arr * v_start = kei_str_cat((kl_t28197 = kei_str_cat((kl_t28196 = kei_str_cat((kl_t28195 = kei_str_cat(KEI_LIT("#if KEI_CHUNK(0)\n", 17), v_first, 5153)), KEI_LIT("int main(int argc, char **argv) { kei_argc = argc; kei_argv = argv; ", 68), 5153)), v_call_s, 5153)), KEI_LIT(" return 0; }\n#endif\n", 20), 5153);
     kei_release(kl_t28195, 0);
     kei_release(kl_t28196, 0);
     kei_release(kl_t28197, 0);
-    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram kl_ret28198 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram){ .f_c = kei_str_cat(v_program, v_start, 5153), .f_own = kei_len(v_runtime), .f_libs = kei_share(v_libs) });
+    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram kl_ret28198 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CProgram){ .f_c = kei_str_cat(v_program, v_start, 5154), .f_own = kei_len(v_runtime), .f_libs = kei_share(v_libs) });
     kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Prog(v_prog);
     kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg(v_g);
     kei_release_strs(v_spawned);
@@ -157295,28 +157295,28 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_add_
     {
         bool kl_c28199 = (v_chunk < INT64_C(0));
         if (kl_c28199) {
-            kei_str_append(&v_fs.f_bodies, v_def, 5168);
+            kei_str_append(&v_fs.f_bodies, v_def, 5169);
         } else {
             { kei_arr * kl_v28200 = KEI_LIT("KEI_SHARED", 10); kei_release(v_linkage, 0); v_linkage = kl_v28200; }
-            kei_str_append_bytes(&v_fs.f_bodies, "#if KEI_CHUNK(", 14, 5171);
-            kei_str_append_int(&v_fs.f_bodies, v_chunk, 5171);
-            kei_str_append_bytes(&v_fs.f_bodies, ")\n", 2, 5171);
-            kei_str_append(&v_fs.f_bodies, v_def, 5171);
-            kei_str_append_bytes(&v_fs.f_bodies, "#endif\n", 7, 5171);
+            kei_str_append_bytes(&v_fs.f_bodies, "#if KEI_CHUNK(", 14, 5172);
+            kei_str_append_int(&v_fs.f_bodies, v_chunk, 5172);
+            kei_str_append_bytes(&v_fs.f_bodies, ")\n", 2, 5172);
+            kei_str_append(&v_fs.f_bodies, v_def, 5172);
+            kei_str_append_bytes(&v_fs.f_bodies, "#endif\n", 7, 5172);
         }
     }
-    kei_str_append(&v_fs.f_protos, v_linkage, 5173);
-    kei_str_append_bytes(&v_fs.f_protos, " ", 1, 5173);
+    kei_str_append(&v_fs.f_protos, v_linkage, 5174);
+    kei_str_append_bytes(&v_fs.f_protos, " ", 1, 5174);
     kei_arr * kl_t28201 = {0};
-    kei_str_append(&v_fs.f_protos, (kl_t28201 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_f).f_ret)), 5173);
+    kei_str_append(&v_fs.f_protos, (kl_t28201 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_f).f_ret)), 5174);
     kei_release(kl_t28201, 0);
-    kei_str_append_bytes(&v_fs.f_protos, " k_", 3, 5173);
-    kei_str_append(&v_fs.f_protos, (v_f).f_name, 5173);
-    kei_str_append_bytes(&v_fs.f_protos, "(", 1, 5173);
+    kei_str_append_bytes(&v_fs.f_protos, " k_", 3, 5174);
+    kei_str_append(&v_fs.f_protos, (v_f).f_name, 5174);
+    kei_str_append_bytes(&v_fs.f_protos, "(", 1, 5174);
     kei_arr * kl_t28202 = {0};
-    kei_str_append(&v_fs.f_protos, (kl_t28202 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_params_c((v_g).f_prog, v_f)), 5173);
+    kei_str_append(&v_fs.f_protos, (kl_t28202 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_params_c((v_g).f_prog, v_f)), 5174);
     kei_release(kl_t28202, 0);
-    kei_str_append_bytes(&v_fs.f_protos, ");\n", 3, 5173);
+    kei_str_append_bytes(&v_fs.f_protos, ");\n", 3, 5174);
     kei_release(v_linkage, 0);
     *pp_fs = v_fs;
 }
@@ -157333,8 +157333,8 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
     { kei_arr * kl_v28203 = KEI_LIT("", 0); kei_release(v_g.f_out, 0); v_g.f_out = kl_v28203; }
     (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_precondition((&v_g), v_f, v_sc, v_fuel));
     kei_arr * v_impl = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_extern_impl(v_g, v_f, KEI_LIT("kbody_", 6));
-    kei_str_append_bytes(&v_g.f_out, "static ", 7, 5190);
-    kei_str_append(&v_g.f_out, v_impl, 5190);
+    kei_str_append_bytes(&v_g.f_out, "static ", 7, 5191);
+    kei_str_append(&v_g.f_out, v_impl, 5191);
     kei_arr * v_params = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_params_c((v_g).f_prog, v_f);
     (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_checked_wrapper((&v_g), v_fi, v_f, v_sc, v_ret, v_params, v_fuel));
     kei_arr * kl_ret28204 = kei_share((v_g).f_out);
@@ -157370,7 +157370,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Function
                             bool kl_c28209 = v_apart;
                             if (kl_c28209) {
                                 kei_arr * kl_t28210 = {0};
-                                kei_str_append(&v_fs.f_protos, (kl_t28210 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_library_decl(v_g, v_f)), 5211);
+                                kei_str_append(&v_fs.f_protos, (kl_t28210 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_library_decl(v_g, v_f)), 5212);
                                 kei_release(kl_t28210, 0);
                             } else {
                                 v_chunk = INT64_C(0);
@@ -157496,7 +157496,7 @@ bool k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_is_c
             return kl_ret28228;
         }
     }
-    kei_arr * v_h = kei_str_sub(v_t, INT64_C(0), INT64_C(5), 5303);
+    kei_arr * v_h = kei_str_sub(v_t, INT64_C(0), INT64_C(5), 5304);
     bool kl_ret28229 = (((kei_str_eq(v_h, KEI_LIT("Chan<", 5)) || kei_str_eq(v_h, KEI_LIT("Send<", 5))) || kei_str_eq(v_h, KEI_LIT("Recv<", 5))) || k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_is_shared(v_t));
     kei_release(v_h, 0);
     return kl_ret28229;
@@ -157511,14 +157511,14 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
     {
         bool kl_c28231 = (k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_is_shared(v_t) && (kei_len(v_t) >= INT64_C(17)));
         if (kl_c28231) {
-            kei_arr * kl_ret28232 = kei_str_sub(v_t, INT64_C(16), (kei_len(v_t) - INT64_C(1)), 5315);
+            kei_arr * kl_ret28232 = kei_str_sub(v_t, INT64_C(16), (kei_len(v_t) - INT64_C(1)), 5316);
             return kl_ret28232;
         }
     }
     {
         bool kl_c28233 = (k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_is_chan(v_t) && (kei_len(v_t) >= INT64_C(6)));
         if (kl_c28233) {
-            kei_arr * kl_ret28234 = kei_str_sub(v_t, INT64_C(5), (kei_len(v_t) - INT64_C(1)), 5318);
+            kei_arr * kl_ret28234 = kei_str_sub(v_t, INT64_C(5), (kei_len(v_t) - INT64_C(1)), 5319);
             return kl_ret28234;
         }
     }
@@ -157529,7 +157529,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_send_end(kei_arr * v_t) {
     {
         kei_arr * kl_t28236 = {0};
-        bool kl_c28237 = ((k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_is_chan(v_t) && (kei_len(v_t) >= INT64_C(6))) && kei_str_eq((kl_t28236 = kei_str_sub(v_t, INT64_C(0), INT64_C(5), 5325)), KEI_LIT("Send<", 5)));
+        bool kl_c28237 = ((k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_is_chan(v_t) && (kei_len(v_t) >= INT64_C(6))) && kei_str_eq((kl_t28236 = kei_str_sub(v_t, INT64_C(0), INT64_C(5), 5326)), KEI_LIT("Send<", 5)));
         kei_release(kl_t28236, 0);
         if (kl_c28237) {
             kei_arr * kl_ret28238 = KEI_LIT("1", 1);
@@ -157548,11 +157548,11 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_own_
         if (kl_c28240) {
             int64_t v_last = (kei_len((v_g).f_owned) - INT64_C(1));
             kei_arr * v_owned = (v_g).f_owned;
-            v_g.f_owned = ({ int64_t kl_n28242 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v28243 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame()); kei_arr *kl_a28241 = kl_n28242 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame)) : kei_arr_alloc(kl_n28242, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame), 5341); for (int64_t kl_i28244 = 0; kl_i28244 < kl_n28242; kl_i28244++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame *)kl_a28241->data)[kl_i28244] = kl_i28244 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(kl_v28243) : kl_v28243; if (kl_n28242 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(kl_v28243); } kl_a28241; });
+            v_g.f_owned = ({ int64_t kl_n28242 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v28243 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame()); kei_arr *kl_a28241 = kl_n28242 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame)) : kei_arr_alloc(kl_n28242, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame), 5342); for (int64_t kl_i28244 = 0; kl_i28244 < kl_n28242; kl_i28244++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame *)kl_a28241->data)[kl_i28244] = kl_i28244 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(kl_v28243) : kl_v28243; if (kl_n28242 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(kl_v28243); } kl_a28241; });
             {
                 int64_t kl_i28245 = v_last;
                 kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v28246 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_add((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame *)(v_owned)->data)[v_last]), v_name, v_t);
-                v_owned = kei_unique(v_owned, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame, 5342);
+                v_owned = kei_unique(v_owned, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame, 5343);
                 kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame *)(v_owned)->data)[kl_i28245]));
                 (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame *)(v_owned)->data)[kl_i28245]) = kl_v28246;
             }
@@ -157566,10 +157566,10 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_own_
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_shared_value(kei_arr * v_t) {
     {
         kei_arr * kl_t28248 = {0};
-        bool kl_c28249 = ((kei_len(v_t) >= INT64_C(8)) && kei_str_eq((kl_t28248 = kei_str_sub(v_t, INT64_C(0), INT64_C(8), 5348)), KEI_LIT("#shared:", 8)));
+        bool kl_c28249 = ((kei_len(v_t) >= INT64_C(8)) && kei_str_eq((kl_t28248 = kei_str_sub(v_t, INT64_C(0), INT64_C(8), 5349)), KEI_LIT("#shared:", 8)));
         kei_release(kl_t28248, 0);
         if (kl_c28249) {
-            kei_arr * kl_ret28250 = kei_str_sub(v_t, INT64_C(8), kei_len(v_t), 5349);
+            kei_arr * kl_ret28250 = kei_str_sub(v_t, INT64_C(8), kei_len(v_t), 5350);
             return kl_ret28250;
         }
     }
@@ -157580,10 +157580,10 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_task_result(kei_arr * v_t) {
     {
         kei_arr * kl_t28252 = {0};
-        bool kl_c28253 = ((kei_len(v_t) >= INT64_C(6)) && kei_str_eq((kl_t28252 = kei_str_sub(v_t, INT64_C(0), INT64_C(6), 5355)), KEI_LIT("#task:", 6)));
+        bool kl_c28253 = ((kei_len(v_t) >= INT64_C(6)) && kei_str_eq((kl_t28252 = kei_str_sub(v_t, INT64_C(0), INT64_C(6), 5356)), KEI_LIT("#task:", 6)));
         kei_release(kl_t28252, 0);
         if (kl_c28253) {
-            kei_arr * kl_ret28254 = kei_str_sub(v_t, INT64_C(6), kei_len(v_t), 5356);
+            kei_arr * kl_ret28254 = kei_str_sub(v_t, INT64_C(6), kei_len(v_t), 5357);
             return kl_ret28254;
         }
     }
@@ -157603,7 +157603,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_drop
             if (kl_c28257) {
                 kei_arr * kl_t28258 = {0};
                 kei_arr * kl_t28259 = {0};
-                (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t28259 = kei_str_cat((kl_t28258 = kei_str_cat(KEI_LIT("kei_chan_body_done(&", 20), (((kei_arr * *)((v_fr).f_names)->data)[v_i]), 5370)), KEI_LIT(");", 2), 5370))));
+                (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t28259 = kei_str_cat((kl_t28258 = kei_str_cat(KEI_LIT("kei_chan_body_done(&", 20), (((kei_arr * *)((v_fr).f_names)->data)[v_i]), 5371)), KEI_LIT(");", 2), 5371))));
                 kei_release(kl_t28258, 0);
                 kei_release(kl_t28259, 0);
             }
@@ -157621,7 +157621,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_drop
             if (kl_c28261) {
                 kei_arr * kl_t28262 = {0};
                 kei_arr * kl_t28263 = {0};
-                (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t28263 = kei_str_cat((kl_t28262 = kei_str_cat(KEI_LIT("kei_scope_join(&ksc_", 20), v_n, 5382)), KEI_LIT(");", 2), 5382))));
+                (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t28263 = kei_str_cat((kl_t28262 = kei_str_cat(KEI_LIT("kei_scope_join(&ksc_", 20), v_n, 5383)), KEI_LIT(");", 2), 5383))));
                 kei_release(kl_t28262, 0);
                 kei_release(kl_t28263, 0);
             } else {
@@ -157632,7 +157632,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_drop
                     if (kl_c28265) {
                         kei_arr * kl_t28266 = {0};
                         kei_arr * kl_t28267 = {0};
-                        kei_arr * v_r = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_release((v_g).f_prog, (kl_t28266 = kei_str_cat(v_n, KEI_LIT(".r", 2), 5384)), (kl_t28267 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_task_result(v_t)));
+                        kei_arr * v_r = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_release((v_g).f_prog, (kl_t28266 = kei_str_cat(v_n, KEI_LIT(".r", 2), 5385)), (kl_t28267 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_task_result(v_t)));
                         kei_release(kl_t28266, 0);
                         kei_release(kl_t28267, 0);
                         {
@@ -157642,7 +157642,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_drop
                                 kei_arr * kl_t28270 = {0};
                                 kei_arr * kl_t28271 = {0};
                                 kei_arr * kl_t28272 = {0};
-                                (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t28272 = kei_str_cat((kl_t28271 = kei_str_cat((kl_t28270 = kei_str_cat((kl_t28269 = kei_str_cat(KEI_LIT("if (kei_task_wait(&", 19), v_n, 5386)), KEI_LIT(".t)) { ", 7), 5386)), v_r, 5386)), KEI_LIT(" }", 2), 5386))));
+                                (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t28272 = kei_str_cat((kl_t28271 = kei_str_cat((kl_t28270 = kei_str_cat((kl_t28269 = kei_str_cat(KEI_LIT("if (kei_task_wait(&", 19), v_n, 5387)), KEI_LIT(".t)) { ", 7), 5387)), v_r, 5387)), KEI_LIT(" }", 2), 5387))));
                                 kei_release(kl_t28269, 0);
                                 kei_release(kl_t28270, 0);
                                 kei_release(kl_t28271, 0);
@@ -157650,7 +157650,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_drop
                             } else {
                                 kei_arr * kl_t28273 = {0};
                                 kei_arr * kl_t28274 = {0};
-                                (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t28274 = kei_str_cat((kl_t28273 = kei_str_cat(KEI_LIT("kei_task_wait(&", 15), v_n, 5388)), KEI_LIT(".t);", 4), 5388))));
+                                (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t28274 = kei_str_cat((kl_t28273 = kei_str_cat(KEI_LIT("kei_task_wait(&", 15), v_n, 5389)), KEI_LIT(".t);", 4), 5389))));
                                 kei_release(kl_t28273, 0);
                                 kei_release(kl_t28274, 0);
                             }
@@ -157687,7 +157687,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_drop
             if (kl_c28279) {
                 kei_arr * kl_t28280 = {0};
                 kei_arr * kl_t28281 = {0};
-                (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t28281 = kei_str_cat((kl_t28280 = kei_str_cat(KEI_LIT("kei_chan_free(&", 15), (((kei_arr * *)((v_fr).f_names)->data)[v_k]), 5404)), KEI_LIT(");", 2), 5404))));
+                (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t28281 = kei_str_cat((kl_t28280 = kei_str_cat(KEI_LIT("kei_chan_free(&", 15), (((kei_arr * *)((v_fr).f_names)->data)[v_k]), 5405)), KEI_LIT(");", 2), 5405))));
                 kei_release(kl_t28280, 0);
                 kei_release(kl_t28281, 0);
             } else {
@@ -157701,7 +157701,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_drop
                         kei_arr * kl_t28285 = {0};
                         kei_arr * kl_t28286 = {0};
                         kei_arr * kl_t28287 = {0};
-                        kei_arr * v__x24_arg10 = kei_str_cat((kl_t28285 = kei_str_cat((kl_t28284 = kei_str_cat(KEI_LIT("kei_shared_free(v_", 18), (((kei_arr * *)((v_fr).f_names)->data)[v_k]), 5407)), KEI_LIT("); ", 3), 5407)), (kl_t28287 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_release((v_g).f_prog, (kl_t28286 = kei_str_cat(KEI_LIT("ksv_", 4), (((kei_arr * *)((v_fr).f_names)->data)[v_k]), 5407)), v_kept)), 5407);
+                        kei_arr * v__x24_arg10 = kei_str_cat((kl_t28285 = kei_str_cat((kl_t28284 = kei_str_cat(KEI_LIT("kei_shared_free(v_", 18), (((kei_arr * *)((v_fr).f_names)->data)[v_k]), 5408)), KEI_LIT("); ", 3), 5408)), (kl_t28287 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_release((v_g).f_prog, (kl_t28286 = kei_str_cat(KEI_LIT("ksv_", 4), (((kei_arr * *)((v_fr).f_names)->data)[v_k]), 5408)), v_kept)), 5408);
                         kei_release(kl_t28284, 0);
                         kei_release(kl_t28285, 0);
                         kei_release(kl_t28286, 0);
@@ -157733,7 +157733,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
         bool kl_c28290 = kei_str_eq(v_b, KEI_LIT("Str", 3));
         if (kl_c28290) {
             kei_arr * kl_t28291 = {0};
-            kei_arr * kl_ret28292 = kei_str_cat((kl_t28291 = kei_str_cat(KEI_LIT("kei_unshare(", 12), v_code, 5421)), KEI_LIT(", 0, 0)", 7), 5421);
+            kei_arr * kl_ret28292 = kei_str_cat((kl_t28291 = kei_str_cat(KEI_LIT("kei_unshare(", 12), v_code, 5422)), KEI_LIT(", 0, 0)", 7), 5422);
             kei_release(kl_t28291, 0);
             kei_release(v_b, 0);
             return kl_ret28292;
@@ -157753,7 +157753,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                     kei_arr * kl_t28299 = {0};
                     kei_arr * kl_t28300 = {0};
                     kei_arr * kl_t28301 = {0};
-                    kei_arr * kl_ret28302 = kei_str_cat((kl_t28301 = kei_str_cat((kl_t28299 = kei_str_cat((kl_t28298 = kei_str_cat((kl_t28296 = kei_str_cat((kl_t28295 = kei_str_cat(KEI_LIT("kei_unshare(", 12), v_code, 5426)), KEI_LIT(", ", 2), 5426)), (kl_t28297 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_elem_fn(v_g, KEI_LIT("kse", 3), v_e)), 5426)), KEI_LIT(", ", 2), 5426)), (kl_t28300 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_elem_fn(v_g, KEI_LIT("kdu", 3), v_e)), 5426)), KEI_LIT(")", 1), 5426);
+                    kei_arr * kl_ret28302 = kei_str_cat((kl_t28301 = kei_str_cat((kl_t28299 = kei_str_cat((kl_t28298 = kei_str_cat((kl_t28296 = kei_str_cat((kl_t28295 = kei_str_cat(KEI_LIT("kei_unshare(", 12), v_code, 5427)), KEI_LIT(", ", 2), 5427)), (kl_t28297 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_elem_fn(v_g, KEI_LIT("kse", 3), v_e)), 5427)), KEI_LIT(", ", 2), 5427)), (kl_t28300 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_elem_fn(v_g, KEI_LIT("kdu", 3), v_e)), 5427)), KEI_LIT(")", 1), 5427);
                     kei_release(kl_t28295, 0);
                     kei_release(kl_t28296, 0);
                     kei_release(kl_t28297, 0);
@@ -157767,7 +157767,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                 }
             }
             kei_arr * kl_t28303 = {0};
-            kei_arr * kl_ret28304 = kei_str_cat((kl_t28303 = kei_str_cat(KEI_LIT("kei_unshare(", 12), v_code, 5428)), KEI_LIT(", 0, 0)", 7), 5428);
+            kei_arr * kl_ret28304 = kei_str_cat((kl_t28303 = kei_str_cat(KEI_LIT("kei_unshare(", 12), v_code, 5429)), KEI_LIT(", 0, 0)", 7), 5429);
             kei_release(kl_t28303, 0);
             kei_release(v_b, 0);
             kei_release(v_e, 0);
@@ -157791,7 +157791,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
                     kei_arr * kl_t28314 = {0};
                     kei_arr * kl_t28315 = {0};
                     kei_arr * kl_t28316 = {0};
-                    kei_arr * kl_ret28317 = kei_str_cat((kl_t28316 = kei_str_cat((kl_t28314 = kei_str_cat((kl_t28313 = kei_str_cat((kl_t28311 = kei_str_cat((kl_t28310 = kei_str_cat((kl_t28308 = kei_str_cat((kl_t28307 = kei_str_cat(KEI_LIT("kei_box_unshare(", 16), v_code, 5433)), KEI_LIT(", sizeof(", 9), 5433)), (kl_t28309 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty(v_g, v_e)), 5433)), KEI_LIT("), ", 3), 5433)), (kl_t28312 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_elem_fn(v_g, KEI_LIT("kse", 3), v_e)), 5433)), KEI_LIT(", ", 2), 5433)), (kl_t28315 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_elem_fn(v_g, KEI_LIT("kdu", 3), v_e)), 5433)), KEI_LIT(")", 1), 5433);
+                    kei_arr * kl_ret28317 = kei_str_cat((kl_t28316 = kei_str_cat((kl_t28314 = kei_str_cat((kl_t28313 = kei_str_cat((kl_t28311 = kei_str_cat((kl_t28310 = kei_str_cat((kl_t28308 = kei_str_cat((kl_t28307 = kei_str_cat(KEI_LIT("kei_box_unshare(", 16), v_code, 5434)), KEI_LIT(", sizeof(", 9), 5434)), (kl_t28309 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty(v_g, v_e)), 5434)), KEI_LIT("), ", 3), 5434)), (kl_t28312 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_elem_fn(v_g, KEI_LIT("kse", 3), v_e)), 5434)), KEI_LIT(", ", 2), 5434)), (kl_t28315 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_elem_fn(v_g, KEI_LIT("kdu", 3), v_e)), 5434)), KEI_LIT(")", 1), 5434);
                     kei_release(kl_t28307, 0);
                     kei_release(kl_t28308, 0);
                     kei_release(kl_t28309, 0);
@@ -157811,7 +157811,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
             kei_arr * kl_t28319 = {0};
             kei_arr * kl_t28320 = {0};
             kei_arr * kl_t28321 = {0};
-            kei_arr * kl_ret28322 = kei_str_cat((kl_t28321 = kei_str_cat((kl_t28319 = kei_str_cat((kl_t28318 = kei_str_cat(KEI_LIT("kei_box_unshare(", 16), v_code, 5435)), KEI_LIT(", sizeof(", 9), 5435)), (kl_t28320 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty(v_g, v_e)), 5435)), KEI_LIT("), 0, 0)", 8), 5435);
+            kei_arr * kl_ret28322 = kei_str_cat((kl_t28321 = kei_str_cat((kl_t28319 = kei_str_cat((kl_t28318 = kei_str_cat(KEI_LIT("kei_box_unshare(", 16), v_code, 5436)), KEI_LIT(", sizeof(", 9), 5436)), (kl_t28320 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty(v_g, v_e)), 5436)), KEI_LIT("), 0, 0)", 8), 5436);
             kei_release(kl_t28318, 0);
             kei_release(kl_t28319, 0);
             kei_release(kl_t28320, 0);
@@ -157825,7 +157825,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
     kei_arr * kl_t28324 = {0};
     kei_arr * kl_t28325 = {0};
     kei_arr * kl_t28326 = {0};
-    kei_arr * kl_ret28327 = kei_str_cat((kl_t28326 = kei_str_cat((kl_t28325 = kei_str_cat((kl_t28324 = kei_str_cat(KEI_LIT("kd_", 3), (kl_t28323 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tid(v_g, v_b)), 5437)), KEI_LIT("(", 1), 5437)), v_code, 5437)), KEI_LIT(")", 1), 5437);
+    kei_arr * kl_ret28327 = kei_str_cat((kl_t28326 = kei_str_cat((kl_t28325 = kei_str_cat((kl_t28324 = kei_str_cat(KEI_LIT("kd_", 3), (kl_t28323 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tid(v_g, v_b)), 5438)), KEI_LIT("(", 1), 5438)), v_code, 5438)), KEI_LIT(")", 1), 5438);
     kei_release(kl_t28323, 0);
     kei_release(kl_t28324, 0);
     kei_release(kl_t28325, 0);
@@ -157949,7 +157949,7 @@ bool k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_decl
 
 #if KEI_CHUNK(150)
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chans_declared(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg v_g, kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node v_b) {
-    kei_arr * v_out = ({ int64_t kl_n28354 = INT64_C(0); kei_arr * kl_v28355 = KEI_LIT("", 0); kei_arr *kl_a28353 = kl_n28354 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28354, sizeof(kei_arr *), 5523); for (int64_t kl_i28356 = 0; kl_i28356 < kl_n28354; kl_i28356++) ((kei_arr * *)kl_a28353->data)[kl_i28356] = kl_i28356 ? kei_share(kl_v28355) : kl_v28355; if (kl_n28354 == 0) { kei_release(kl_v28355, 0); } kl_a28353; });
+    kei_arr * v_out = ({ int64_t kl_n28354 = INT64_C(0); kei_arr * kl_v28355 = KEI_LIT("", 0); kei_arr *kl_a28353 = kl_n28354 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28354, sizeof(kei_arr *), 5524); for (int64_t kl_i28356 = 0; kl_i28356 < kl_n28354; kl_i28356++) ((kei_arr * *)kl_a28353->data)[kl_i28356] = kl_i28356 ? kei_share(kl_v28355) : kl_v28355; if (kl_n28354 == 0) { kei_release(kl_v28355, 0); } kl_a28353; });
     int64_t v_i = INT64_C(0);
     for (;;) {
         bool kl_c28357 = (v_i < kei_len((v_b).f_kids));
@@ -157958,7 +157958,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
         {
             bool kl_c28358 = ((kei_str_eq((v_s).f_kind, KEI_LIT("let", 3)) || kei_str_eq((v_s).f_kind, KEI_LIT("var", 3))) && kei_str_eq((k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_nd(v_g, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_s, INT64_C(1)))).f_kind, KEI_LIT("channel", 7)));
             if (kl_c28358) {
-                { kei_arr * kl_v28359 = kei_share((v_s).f_text); kei_push(&v_out, &kl_v28359, kse_str, 5531); }
+                { kei_arr * kl_v28359 = kei_share((v_s).f_text); kei_push(&v_out, &kl_v28359, kse_str, 5532); }
             }
         }
         v_i = (v_i + INT64_C(1));
@@ -158025,7 +158025,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
     kei_arr * kl_t28372 = {0};
     kei_arr * kl_t28373 = {0};
     kei_arr * kl_t28374 = {0};
-    kei_arr * kl_ret28375 = kei_str_cat((kl_t28373 = kei_str_cat((kl_t28372 = kei_str_of_int((v_g).f_cur)), KEI_LIT(":", 1), 5583)), (kl_t28374 = kei_str_of_int(v_k)), 5583);
+    kei_arr * kl_ret28375 = kei_str_cat((kl_t28373 = kei_str_cat((kl_t28372 = kei_str_of_int((v_g).f_cur)), KEI_LIT(":", 1), 5584)), (kl_t28374 = kei_str_of_int(v_k)), 5584);
     kei_release(kl_t28372, 0);
     kei_release(kl_t28373, 0);
     kei_release(kl_t28374, 0);
@@ -158035,7 +158035,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
 #if KEI_CHUNK(150)
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_take_marks(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame *pp_fr, kei_arr * v_key) {
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame v_fr = *pp_fr;
-    kei_arr * v_out = ({ int64_t kl_n28377 = INT64_C(0); kei_arr * kl_v28378 = KEI_LIT("", 0); kei_arr *kl_a28376 = kl_n28377 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28377, sizeof(kei_arr *), 5588); for (int64_t kl_i28379 = 0; kl_i28379 < kl_n28377; kl_i28379++) ((kei_arr * *)kl_a28376->data)[kl_i28379] = kl_i28379 ? kei_share(kl_v28378) : kl_v28378; if (kl_n28377 == 0) { kei_release(kl_v28378, 0); } kl_a28376; });
+    kei_arr * v_out = ({ int64_t kl_n28377 = INT64_C(0); kei_arr * kl_v28378 = KEI_LIT("", 0); kei_arr *kl_a28376 = kl_n28377 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28377, sizeof(kei_arr *), 5589); for (int64_t kl_i28379 = 0; kl_i28379 < kl_n28377; kl_i28379++) ((kei_arr * *)kl_a28376->data)[kl_i28379] = kl_i28379 ? kei_share(kl_v28378) : kl_v28378; if (kl_n28377 == 0) { kei_release(kl_v28378, 0); } kl_a28376; });
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame v_rest = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame());
     int64_t v_i = INT64_C(0);
     for (;;) {
@@ -158044,7 +158044,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
         {
             bool kl_c28381 = kei_str_eq((((kei_arr * *)((v_fr).f_names)->data)[v_i]), v_key);
             if (kl_c28381) {
-                { kei_arr * kl_v28382 = kei_share((((kei_arr * *)((v_fr).f_tys)->data)[v_i])); kei_push(&v_out, &kl_v28382, kse_str, 5596); }
+                { kei_arr * kl_v28382 = kei_share((((kei_arr * *)((v_fr).f_tys)->data)[v_i])); kei_push(&v_out, &kl_v28382, kse_str, 5597); }
             } else {
                 { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v28383 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_add(v_rest, (((kei_arr * *)((v_fr).f_names)->data)[v_i]), (((kei_arr * *)((v_fr).f_tys)->data)[v_i])); kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(v_rest); v_rest = kl_v28383; }
             }
@@ -158070,12 +158070,12 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_clos
         }
     }
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node v_n = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_nd(v_g, v_s));
-    kei_arr * v_blocks = ({ int64_t kl_n28388 = INT64_C(0); int64_t kl_v28389 = INT64_C(0); kei_arr *kl_a28387 = kl_n28388 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28388, sizeof(int64_t), 5621); for (int64_t kl_i28390 = 0; kl_i28390 < kl_n28388; kl_i28390++) ((int64_t *)kl_a28387->data)[kl_i28390] = kl_i28390 ? kl_v28389 : kl_v28389; kl_a28387; });
+    kei_arr * v_blocks = ({ int64_t kl_n28388 = INT64_C(0); int64_t kl_v28389 = INT64_C(0); kei_arr *kl_a28387 = kl_n28388 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28388, sizeof(int64_t), 5622); for (int64_t kl_i28390 = 0; kl_i28390 < kl_n28388; kl_i28390++) ((int64_t *)kl_a28387->data)[kl_i28390] = kl_i28390 ? kl_v28389 : kl_v28389; kl_a28387; });
     {
         bool kl_c28391 = kei_str_eq((v_n).f_kind, KEI_LIT("if", 2));
         if (kl_c28391) {
             kei_arr * kl_t28393 = {0};
-            { kei_arr * kl_v28395 = ({ int64_t kl_v28394 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_n, INT64_C(2)); kei_pushed((kl_t28393 = ({ int64_t kl_v28392 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_n, INT64_C(1)); kei_pushed(v_blocks, &kl_v28392, 0, 5623); })), &kl_v28394, 0, 5623); }); kei_release(v_blocks, 0); v_blocks = kl_v28395; }
+            { kei_arr * kl_v28395 = ({ int64_t kl_v28394 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_n, INT64_C(2)); kei_pushed((kl_t28393 = ({ int64_t kl_v28392 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_n, INT64_C(1)); kei_pushed(v_blocks, &kl_v28392, 0, 5624); })), &kl_v28394, 0, 5624); }); kei_release(v_blocks, 0); v_blocks = kl_v28395; }
             kei_release(kl_t28393, 0);
         } else {
             {
@@ -158091,14 +158091,14 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_clos
                     for (;;) {
                         bool kl_c28398 = (v_i < kei_len((v_n).f_kids));
                         if (!kl_c28398) break;
-                        { int64_t kl_v28399 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_nd(v_g, (((int64_t *)((v_n).f_kids)->data)[v_i])), INT64_C(1)); kei_push(&v_blocks, &kl_v28399, 0, 5633); }
+                        { int64_t kl_v28399 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_nd(v_g, (((int64_t *)((v_n).f_kids)->data)[v_i])), INT64_C(1)); kei_push(&v_blocks, &kl_v28399, 0, 5634); }
                         v_i = (v_i + INT64_C(1));
                     }
                 } else {
                     {
                         bool kl_c28400 = kei_str_eq((v_n).f_kind, KEI_LIT("scope", 5));
                         if (kl_c28400) {
-                            { int64_t kl_v28401 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_n, INT64_C(0)); kei_push(&v_blocks, &kl_v28401, 0, 5637); }
+                            { int64_t kl_v28401 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_n, INT64_C(0)); kei_push(&v_blocks, &kl_v28401, 0, 5638); }
                         }
                     }
                 }
@@ -158159,14 +158159,14 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_OptC k_g
     {
         bool kl_c28410 = true;
         if (kl_c28410) {
-            kei_arr * v__x24_in_5677_5 = (v_e).f_variants;
-            int64_t v__x24_lo_5677_5 = INT64_C(0);
-            int64_t v__x24_hi_5677_5 = kei_len(v__x24_in_5677_5);
-            int64_t v_i = v__x24_lo_5677_5;
+            kei_arr * v__x24_in_5678_5 = (v_e).f_variants;
+            int64_t v__x24_lo_5678_5 = INT64_C(0);
+            int64_t v__x24_hi_5678_5 = kei_len(v__x24_in_5678_5);
+            int64_t v_i = v__x24_lo_5678_5;
             for (;;) {
-                bool kl_c28411 = (v_i < v__x24_hi_5677_5);
+                bool kl_c28411 = (v_i < v__x24_hi_5678_5);
                 if (!kl_c28411) break;
-                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_VDecl v_x = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_VDecl *)(v__x24_in_5677_5)->data)[v_i]);
+                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_VDecl v_x = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_VDecl *)(v__x24_in_5678_5)->data)[v_i]);
                 kei_arr * v_parts = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tag_init(v_g, v_e, v_i);
                 {
                     bool kl_c28412 = (kei_len((v_x).f_fields) == INT64_C(0));
@@ -158174,7 +158174,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_OptC k_g
                         kei_arr * kl_t28413 = {0};
                         kei_arr * kl_t28414 = {0};
                         kei_arr * kl_t28415 = {0};
-                        { kei_arr * kl_v28416 = kei_str_cat((kl_t28415 = kei_str_cat((kl_t28414 = kei_str_cat((kl_t28413 = kei_str_cat(KEI_LIT("((kt_", 5), v_o, 5680)), KEI_LIT("){ ", 3), 5680)), v_parts, 5680)), KEI_LIT(" })", 3), 5680); kei_release(v_out.f_none, 0); v_out.f_none = kl_v28416; }
+                        { kei_arr * kl_v28416 = kei_str_cat((kl_t28415 = kei_str_cat((kl_t28414 = kei_str_cat((kl_t28413 = kei_str_cat(KEI_LIT("((kt_", 5), v_o, 5681)), KEI_LIT("){ ", 3), 5681)), v_parts, 5681)), KEI_LIT(" })", 3), 5681); kei_release(v_out.f_none, 0); v_out.f_none = kl_v28416; }
                         kei_release(kl_t28413, 0);
                         kei_release(kl_t28414, 0);
                         kei_release(kl_t28415, 0);
@@ -158182,7 +158182,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_OptC k_g
                         {
                             bool kl_c28417 = (!kei_str_eq(v_parts, KEI_LIT("", 0)));
                             if (kl_c28417) {
-                                kei_str_append_bytes(&v_parts, ", ", 2, 5683);
+                                kei_str_append_bytes(&v_parts, ", ", 2, 5684);
                             }
                         }
                         kei_arr * kl_t28418 = {0};
@@ -158193,7 +158193,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_OptC k_g
                         kei_arr * kl_t28423 = {0};
                         kei_arr * kl_t28424 = {0};
                         kei_arr * kl_t28425 = {0};
-                        { kei_arr * kl_v28426 = kei_str_cat((kl_t28425 = kei_str_cat((kl_t28424 = kei_str_cat((kl_t28423 = kei_str_cat((kl_t28421 = kei_str_cat((kl_t28420 = kei_str_cat((kl_t28419 = kei_str_cat((kl_t28418 = kei_str_cat(KEI_LIT("((kt_", 5), v_o, 5685)), KEI_LIT("){ ", 3), 5685)), v_parts, 5685)), KEI_LIT(".", 1), 5685)), (kl_t28422 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_payload((v_x).f_name, INT64_C(0))), 5685)), KEI_LIT(" = ", 3), 5685)), v_v, 5685)), KEI_LIT(" })", 3), 5685); kei_release(v_out.f_some, 0); v_out.f_some = kl_v28426; }
+                        { kei_arr * kl_v28426 = kei_str_cat((kl_t28425 = kei_str_cat((kl_t28424 = kei_str_cat((kl_t28423 = kei_str_cat((kl_t28421 = kei_str_cat((kl_t28420 = kei_str_cat((kl_t28419 = kei_str_cat((kl_t28418 = kei_str_cat(KEI_LIT("((kt_", 5), v_o, 5686)), KEI_LIT("){ ", 3), 5686)), v_parts, 5686)), KEI_LIT(".", 1), 5686)), (kl_t28422 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_payload((v_x).f_name, INT64_C(0))), 5686)), KEI_LIT(" = ", 3), 5686)), v_v, 5686)), KEI_LIT(" })", 3), 5686); kei_release(v_out.f_some, 0); v_out.f_some = kl_v28426; }
                         kei_release(kl_t28418, 0);
                         kei_release(kl_t28419, 0);
                         kei_release(kl_t28420, 0);
@@ -158220,7 +158220,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
     kei_arr * kl_t28428 = {0};
     kei_arr * kl_t28429 = {0};
     kei_arr * kl_t28430 = {0};
-    kei_arr * v_r = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_release((v_g).f_prog, (kl_t28430 = kei_str_cat((kl_t28429 = kei_str_cat(KEI_LIT("(*(", 3), (kl_t28428 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_e)), 5694)), KEI_LIT(" *)p)", 5), 5694)), v_e);
+    kei_arr * v_r = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_release((v_g).f_prog, (kl_t28430 = kei_str_cat((kl_t28429 = kei_str_cat(KEI_LIT("(*(", 3), (kl_t28428 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_e)), 5695)), KEI_LIT(" *)p)", 5), 5695)), v_e);
     kei_release(kl_t28428, 0);
     kei_release(kl_t28429, 0);
     kei_release(kl_t28430, 0);
@@ -158234,17 +158234,17 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
         }
     }
     kei_arr * kl_t28433 = {0};
-    kei_arr * v_n = kei_str_cat(KEI_LIT("kcd_", 4), (kl_t28433 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tid((v_g).f_prog, v_e)), 5698);
+    kei_arr * v_n = kei_str_cat(KEI_LIT("kcd_", 4), (kl_t28433 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tid((v_g).f_prog, v_e)), 5699);
     kei_release(kl_t28433, 0);
     {
         bool kl_c28434 = (!k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_str((v_g).f_chan_done, v_n));
         if (kl_c28434) {
-            { kei_arr * kl_v28435 = kei_share(v_n); kei_push(&v_g.f_chan_done, &kl_v28435, kse_str, 5700); }
-            kei_str_append_bytes(&v_g.f_chan_out, "static void ", 12, 5701);
-            kei_str_append(&v_g.f_chan_out, v_n, 5701);
-            kei_str_append_bytes(&v_g.f_chan_out, "(void *p) { ", 12, 5701);
-            kei_str_append(&v_g.f_chan_out, v_r, 5701);
-            kei_str_append_bytes(&v_g.f_chan_out, " }\n", 3, 5701);
+            { kei_arr * kl_v28435 = kei_share(v_n); kei_push(&v_g.f_chan_done, &kl_v28435, kse_str, 5701); }
+            kei_str_append_bytes(&v_g.f_chan_out, "static void ", 12, 5702);
+            kei_str_append(&v_g.f_chan_out, v_n, 5702);
+            kei_str_append_bytes(&v_g.f_chan_out, "(void *p) { ", 12, 5702);
+            kei_str_append(&v_g.f_chan_out, v_r, 5702);
+            kei_str_append_bytes(&v_g.f_chan_out, " }\n", 3, 5702);
         }
     }
     kei_arr * kl_ret28436 = v_n;
@@ -158258,25 +158258,25 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
 #if KEI_CHUNK(151)
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chan_check_fn(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg *pp_g, kei_arr * v_f, kei_arr * v_e) {
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg v_g = *pp_g;
-    kei_arr * v_n = kei_str_cat(KEI_LIT("kcv_", 4), v_f, 5709);
+    kei_arr * v_n = kei_str_cat(KEI_LIT("kcv_", 4), v_f, 5710);
     {
         bool kl_c28437 = (!k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_str((v_g).f_chan_done, v_n));
         if (kl_c28437) {
-            { kei_arr * kl_v28438 = kei_share(v_n); kei_push(&v_g.f_chan_done, &kl_v28438, kse_str, 5711); }
+            { kei_arr * kl_v28438 = kei_share(v_n); kei_push(&v_g.f_chan_done, &kl_v28438, kse_str, 5712); }
             kei_arr * v_ct = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_e);
-            kei_str_append_bytes(&v_g.f_chan_out, "static ", 7, 5713);
-            kei_str_append(&v_g.f_chan_out, v_ct, 5713);
-            kei_str_append_bytes(&v_g.f_chan_out, " ", 1, 5713);
-            kei_str_append(&v_g.f_chan_out, v_n, 5713);
-            kei_str_append_bytes(&v_g.f_chan_out, "(", 1, 5713);
-            kei_str_append(&v_g.f_chan_out, v_ct, 5713);
-            kei_str_append_bytes(&v_g.f_chan_out, " v, int line) { ", 16, 5713);
+            kei_str_append_bytes(&v_g.f_chan_out, "static ", 7, 5714);
+            kei_str_append(&v_g.f_chan_out, v_ct, 5714);
+            kei_str_append_bytes(&v_g.f_chan_out, " ", 1, 5714);
+            kei_str_append(&v_g.f_chan_out, v_n, 5714);
+            kei_str_append_bytes(&v_g.f_chan_out, "(", 1, 5714);
+            kei_str_append(&v_g.f_chan_out, v_ct, 5714);
+            kei_str_append_bytes(&v_g.f_chan_out, " v, int line) { ", 16, 5714);
             kei_arr * kl_t28439 = {0};
             kei_arr * kl_t28440 = {0};
-            kei_str_append(&v_g.f_chan_out, (kl_t28440 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_check_c((kl_t28439 = kei_str_cat(v_f, KEI_LIT("(v)", 3), 5714)), KEI_LIT("sent value satisfies its type", 29), KEI_LIT("line", 4))), 5713);
+            kei_str_append(&v_g.f_chan_out, (kl_t28440 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_check_c((kl_t28439 = kei_str_cat(v_f, KEI_LIT("(v)", 3), 5715)), KEI_LIT("sent value satisfies its type", 29), KEI_LIT("line", 4))), 5714);
             kei_release(kl_t28439, 0);
             kei_release(kl_t28440, 0);
-            kei_str_append_bytes(&v_g.f_chan_out, " return v; }\n", 13, 5713);
+            kei_str_append_bytes(&v_g.f_chan_out, " return v; }\n", 13, 5714);
             kei_release(v_ct, 0);
         }
     }
@@ -158291,22 +158291,22 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chan_send_fn(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg *pp_g, kei_arr * v_e) {
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg v_g = *pp_g;
     kei_arr * kl_t28442 = {0};
-    kei_arr * v_n = kei_str_cat(KEI_LIT("kcs_", 4), (kl_t28442 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tid((v_g).f_prog, v_e)), 5722);
+    kei_arr * v_n = kei_str_cat(KEI_LIT("kcs_", 4), (kl_t28442 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tid((v_g).f_prog, v_e)), 5723);
     kei_release(kl_t28442, 0);
     {
         bool kl_c28443 = (!k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_str((v_g).f_chan_done, v_n));
         if (kl_c28443) {
-            { kei_arr * kl_v28444 = kei_share(v_n); kei_push(&v_g.f_chan_done, &kl_v28444, kse_str, 5724); }
+            { kei_arr * kl_v28444 = kei_share(v_n); kei_push(&v_g.f_chan_done, &kl_v28444, kse_str, 5725); }
             kei_arr * v_rel = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_release((v_g).f_prog, KEI_LIT("v", 1), v_e);
-            kei_str_append_bytes(&v_g.f_chan_out, "static bool ", 12, 5726);
-            kei_str_append(&v_g.f_chan_out, v_n, 5726);
-            kei_str_append_bytes(&v_g.f_chan_out, "(kei_chan *c, ", 14, 5726);
+            kei_str_append_bytes(&v_g.f_chan_out, "static bool ", 12, 5727);
+            kei_str_append(&v_g.f_chan_out, v_n, 5727);
+            kei_str_append_bytes(&v_g.f_chan_out, "(kei_chan *c, ", 14, 5727);
             kei_arr * kl_t28445 = {0};
-            kei_str_append(&v_g.f_chan_out, (kl_t28445 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_e)), 5726);
+            kei_str_append(&v_g.f_chan_out, (kl_t28445 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_e)), 5727);
             kei_release(kl_t28445, 0);
-            kei_str_append_bytes(&v_g.f_chan_out, " v) { if (kei_chan_send(c, &v)) return true; ", 45, 5726);
-            kei_str_append(&v_g.f_chan_out, v_rel, 5726);
-            kei_str_append_bytes(&v_g.f_chan_out, " return false; }\n", 17, 5726);
+            kei_str_append_bytes(&v_g.f_chan_out, " v) { if (kei_chan_send(c, &v)) return true; ", 45, 5727);
+            kei_str_append(&v_g.f_chan_out, v_rel, 5727);
+            kei_str_append_bytes(&v_g.f_chan_out, " return false; }\n", 17, 5727);
             kei_release(v_rel, 0);
         }
     }
@@ -158320,25 +158320,25 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
 #if KEI_CHUNK(151)
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chan_recv_fn(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg *pp_g, kei_arr * v_e, kei_arr * v_o) {
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg v_g = *pp_g;
-    kei_arr * v_n = kei_str_cat(KEI_LIT("kcr_", 4), v_o, 5735);
+    kei_arr * v_n = kei_str_cat(KEI_LIT("kcr_", 4), v_o, 5736);
     {
         bool kl_c28447 = (!k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_str((v_g).f_chan_done, v_n));
         if (kl_c28447) {
-            { kei_arr * kl_v28448 = kei_share(v_n); kei_push(&v_g.f_chan_done, &kl_v28448, kse_str, 5737); }
+            { kei_arr * kl_v28448 = kei_share(v_n); kei_push(&v_g.f_chan_done, &kl_v28448, kse_str, 5738); }
             kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_OptC v_t = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_option_c((v_g).f_prog, v_o, KEI_LIT("v", 1));
-            kei_str_append_bytes(&v_g.f_chan_out, "static kt_", 10, 5739);
-            kei_str_append(&v_g.f_chan_out, v_o, 5739);
-            kei_str_append_bytes(&v_g.f_chan_out, " ", 1, 5739);
-            kei_str_append(&v_g.f_chan_out, v_n, 5739);
-            kei_str_append_bytes(&v_g.f_chan_out, "(kei_chan *c) { ", 16, 5739);
+            kei_str_append_bytes(&v_g.f_chan_out, "static kt_", 10, 5740);
+            kei_str_append(&v_g.f_chan_out, v_o, 5740);
+            kei_str_append_bytes(&v_g.f_chan_out, " ", 1, 5740);
+            kei_str_append(&v_g.f_chan_out, v_n, 5740);
+            kei_str_append_bytes(&v_g.f_chan_out, "(kei_chan *c) { ", 16, 5740);
             kei_arr * kl_t28449 = {0};
-            kei_str_append(&v_g.f_chan_out, (kl_t28449 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_e)), 5739);
+            kei_str_append(&v_g.f_chan_out, (kl_t28449 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_e)), 5740);
             kei_release(kl_t28449, 0);
-            kei_str_append_bytes(&v_g.f_chan_out, " v; if (kei_chan_recv(c, &v)) return ", 37, 5739);
-            kei_str_append(&v_g.f_chan_out, (v_t).f_some, 5739);
-            kei_str_append_bytes(&v_g.f_chan_out, "; return ", 9, 5739);
-            kei_str_append(&v_g.f_chan_out, (v_t).f_none, 5739);
-            kei_str_append_bytes(&v_g.f_chan_out, "; }\n", 4, 5739);
+            kei_str_append_bytes(&v_g.f_chan_out, " v; if (kei_chan_recv(c, &v)) return ", 37, 5740);
+            kei_str_append(&v_g.f_chan_out, (v_t).f_some, 5740);
+            kei_str_append_bytes(&v_g.f_chan_out, "; return ", 9, 5740);
+            kei_str_append(&v_g.f_chan_out, (v_t).f_none, 5740);
+            kei_str_append_bytes(&v_g.f_chan_out, "; }\n", 4, 5740);
             kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_OptC(v_t);
         }
     }
@@ -158355,7 +158355,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_TaskArgs
     kei_arr * kl_t28451 = {0};
     kei_arr * kl_t28452 = {0};
     kei_arr * kl_t28453 = {0};
-    kei_arr * v_fields = kei_str_cat((kl_t28453 = kei_str_cat((kl_t28452 = kei_str_cat((kl_t28451 = kei_str_cat(KEI_LIT(".t = { .run = ktkrun_", 21), v_gname, 5751)), KEI_LIT(", .scope = &ksc_", 16), 5751)), v_scope, 5751)), KEI_LIT(" }", 2), 5751);
+    kei_arr * v_fields = kei_str_cat((kl_t28453 = kei_str_cat((kl_t28452 = kei_str_cat((kl_t28451 = kei_str_cat(KEI_LIT(".t = { .run = ktkrun_", 21), v_gname, 5752)), KEI_LIT(", .scope = &ksc_", 16), 5752)), v_scope, 5752)), KEI_LIT(" }", 2), 5752);
     kei_release(kl_t28451, 0);
     kei_release(kl_t28452, 0);
     kei_release(kl_t28453, 0);
@@ -158369,18 +158369,18 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_TaskArgs
         {
             bool kl_c28455 = (k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_is_chan(v_pt) && (!k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_is_shared(v_pt)));
             if (kl_c28455) {
-                kei_str_append_bytes(&v_joins, "kei_chan_add(", 13, 5762);
-                kei_str_append(&v_joins, (v_v).f_c, 5762);
-                kei_str_append_bytes(&v_joins, ", ", 2, 5762);
-                kei_str_append(&v_joins, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_send_end(v_pt), 5762);
-                kei_str_append_bytes(&v_joins, "); ", 3, 5762);
+                kei_str_append_bytes(&v_joins, "kei_chan_add(", 13, 5763);
+                kei_str_append(&v_joins, (v_v).f_c, 5763);
+                kei_str_append_bytes(&v_joins, ", ", 2, 5763);
+                kei_str_append(&v_joins, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_send_end(v_pt), 5763);
+                kei_str_append_bytes(&v_joins, "); ", 3, 5763);
             }
         }
-        kei_str_append_bytes(&v_fields, ", .a", 4, 5764);
-        kei_str_append_int(&v_fields, v_i, 5764);
-        kei_str_append_bytes(&v_fields, " = ", 3, 5764);
+        kei_str_append_bytes(&v_fields, ", .a", 4, 5765);
+        kei_str_append_int(&v_fields, v_i, 5765);
+        kei_str_append_bytes(&v_fields, " = ", 3, 5765);
         kei_arr * kl_t28456 = {0};
-        kei_str_append(&v_fields, (kl_t28456 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unshare((v_g).f_prog, (v_v).f_c, v_pt)), 5764);
+        kei_str_append(&v_fields, (kl_t28456 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unshare((v_g).f_prog, (v_v).f_c, v_pt)), 5765);
         kei_release(kl_t28456, 0);
         v_i = (v_i + INT64_C(1));
         kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(v_v);
@@ -158436,7 +158436,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_spaw
     kei_arr * kl_t28469 = {0};
     kei_arr * kl_t28470 = {0};
     kei_arr * kl_t28471 = {0};
-    kei_arr * v_s = kei_str_cat((kl_t28471 = kei_str_cat((kl_t28470 = kei_str_cat((kl_t28469 = kei_str_cat((kl_t28468 = kei_str_cat((kl_t28467 = kei_str_cat((kl_t28466 = kei_str_cat((kl_t28465 = kei_str_cat((kl_t28464 = kei_str_cat((kl_t28463 = kei_str_cat((kl_t28462 = kei_str_cat(KEI_LIT("ktk_", 4), (v_call_n).f_text, 5797)), KEI_LIT(" v_", 3), 5797)), v_name, 5797)), KEI_LIT(" = { ", 5), 5797)), (v_a).f_fields, 5797)), KEI_LIT(" }; ", 4), 5797)), (v_a).f_joins, 5797)), v_start, 5797)), KEI_LIT("(&v_", 4), 5797)), v_name, 5797)), KEI_LIT(".t);", 4), 5797);
+    kei_arr * v_s = kei_str_cat((kl_t28471 = kei_str_cat((kl_t28470 = kei_str_cat((kl_t28469 = kei_str_cat((kl_t28468 = kei_str_cat((kl_t28467 = kei_str_cat((kl_t28466 = kei_str_cat((kl_t28465 = kei_str_cat((kl_t28464 = kei_str_cat((kl_t28463 = kei_str_cat((kl_t28462 = kei_str_cat(KEI_LIT("ktk_", 4), (v_call_n).f_text, 5798)), KEI_LIT(" v_", 3), 5798)), v_name, 5798)), KEI_LIT(" = { ", 5), 5798)), (v_a).f_fields, 5798)), KEI_LIT(" }; ", 4), 5798)), (v_a).f_joins, 5798)), v_start, 5798)), KEI_LIT("(&v_", 4), 5798)), v_name, 5798)), KEI_LIT(".t);", 4), 5798);
     kei_release(kl_t28462, 0);
     kei_release(kl_t28463, 0);
     kei_release(kl_t28464, 0);
@@ -158451,7 +158451,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_spaw
     { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v28472 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_add((v_g).f_tasks, v_name, (v_fd).f_ret); kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(v_g.f_tasks); v_g.f_tasks = kl_v28472; }
     kei_arr * kl_t28473 = {0};
     kei_arr * kl_t28474 = {0};
-    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_own_entry((&v_g), (kl_t28473 = kei_str_cat(KEI_LIT("v_", 2), v_name, 5800)), (kl_t28474 = kei_str_cat(KEI_LIT("#task:", 6), (v_fd).f_ret, 5800))));
+    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_own_entry((&v_g), (kl_t28473 = kei_str_cat(KEI_LIT("v_", 2), v_name, 5801)), (kl_t28474 = kei_str_cat(KEI_LIT("#task:", 6), (v_fd).f_ret, 5801))));
     kei_release(kl_t28473, 0);
     kei_release(kl_t28474, 0);
     kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node(v_sp);
@@ -158485,7 +158485,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_star
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_FDecl v_fd = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_FDecl((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_FDecl *)(((v_g).f_prog).f_fns)->data)[v_fi]));
     kei_arr * v_p = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_fresh((&v_g), KEI_LIT("kl_st", 5));
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_TaskArgs v_a = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_task_args((&v_g), v_scope, (v_call_n).f_text, v_fd, (v_call_n).f_kids, v_f);
-    kei_arr * v_tk = kei_str_cat(KEI_LIT("ktk_", 4), (v_call_n).f_text, 5819);
+    kei_arr * v_tk = kei_str_cat(KEI_LIT("ktk_", 4), (v_call_n).f_text, 5820);
     kei_arr * kl_t28476 = {0};
     kei_arr * kl_t28477 = {0};
     kei_arr * kl_t28478 = {0};
@@ -158503,7 +158503,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_star
     kei_arr * kl_t28490 = {0};
     kei_arr * kl_t28491 = {0};
     kei_arr * kl_t28492 = {0};
-    kei_arr * v_s = kei_str_cat((kl_t28492 = kei_str_cat((kl_t28491 = kei_str_cat((kl_t28490 = kei_str_cat((kl_t28489 = kei_str_cat((kl_t28488 = kei_str_cat((kl_t28487 = kei_str_cat((kl_t28486 = kei_str_cat((kl_t28485 = kei_str_cat((kl_t28484 = kei_str_cat((kl_t28483 = kei_str_cat((kl_t28482 = kei_str_cat((kl_t28481 = kei_str_cat((kl_t28480 = kei_str_cat((kl_t28479 = kei_str_cat((kl_t28478 = kei_str_cat((kl_t28477 = kei_str_cat((kl_t28476 = kei_str_cat(KEI_LIT("{ ", 2), v_tk, 5820)), KEI_LIT(" *", 2), 5820)), v_p, 5820)), KEI_LIT(" = (", 4), 5820)), v_tk, 5820)), KEI_LIT(" *)kei_task_alloc(sizeof(", 25), 5820)), v_tk, 5820)), KEI_LIT(")); *", 5), 5820)), v_p, 5820)), KEI_LIT(" = (", 4), 5820)), v_tk, 5820)), KEI_LIT("){ ", 3), 5820)), (v_a).f_fields, 5820)), KEI_LIT(" }; ", 4), 5820)), (v_a).f_joins, 5820)), KEI_LIT("kei_task_start(&", 16), 5821)), v_p, 5821)), KEI_LIT("->t); }", 7), 5821);
+    kei_arr * v_s = kei_str_cat((kl_t28492 = kei_str_cat((kl_t28491 = kei_str_cat((kl_t28490 = kei_str_cat((kl_t28489 = kei_str_cat((kl_t28488 = kei_str_cat((kl_t28487 = kei_str_cat((kl_t28486 = kei_str_cat((kl_t28485 = kei_str_cat((kl_t28484 = kei_str_cat((kl_t28483 = kei_str_cat((kl_t28482 = kei_str_cat((kl_t28481 = kei_str_cat((kl_t28480 = kei_str_cat((kl_t28479 = kei_str_cat((kl_t28478 = kei_str_cat((kl_t28477 = kei_str_cat((kl_t28476 = kei_str_cat(KEI_LIT("{ ", 2), v_tk, 5821)), KEI_LIT(" *", 2), 5821)), v_p, 5821)), KEI_LIT(" = (", 4), 5821)), v_tk, 5821)), KEI_LIT(" *)kei_task_alloc(sizeof(", 25), 5821)), v_tk, 5821)), KEI_LIT(")); *", 5), 5821)), v_p, 5821)), KEI_LIT(" = (", 4), 5821)), v_tk, 5821)), KEI_LIT("){ ", 3), 5821)), (v_a).f_fields, 5821)), KEI_LIT(" }; ", 4), 5821)), (v_a).f_joins, 5821)), KEI_LIT("kei_task_start(&", 16), 5822)), v_p, 5822)), KEI_LIT("->t); }", 7), 5822);
     kei_release(kl_t28476, 0);
     kei_release(kl_t28477, 0);
     kei_release(kl_t28478, 0);
@@ -158552,7 +158552,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chan
     kei_release(kl_t28495, 0);
     kei_arr * v_drop = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chan_drop((&v_g), v_e);
     kei_arr * v_ec = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_e);
-    kei_arr * v_st = kei_str_cat(KEI_LIT("kchs_", 5), v_name, 5839);
+    kei_arr * v_st = kei_str_cat(KEI_LIT("kchs_", 5), v_name, 5840);
     {
         bool kl_c28496 = (v_g).f_checked;
         if (kl_c28496) {
@@ -158561,13 +158561,13 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chan
             kei_arr * kl_t28498 = {0};
             kei_arr * kl_t28499 = {0};
             kei_arr * kl_t28500 = {0};
-            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit((&v_g), v_ind, (kl_t28500 = kei_str_cat((kl_t28499 = kei_str_cat((kl_t28498 = kei_str_cat((kl_t28497 = kei_str_cat(KEI_LIT("int64_t ", 8), v_k, 5842)), KEI_LIT(" = ", 3), 5842)), (v_n).f_c, 5842)), KEI_LIT(";", 1), 5842))));
+            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit((&v_g), v_ind, (kl_t28500 = kei_str_cat((kl_t28499 = kei_str_cat((kl_t28498 = kei_str_cat((kl_t28497 = kei_str_cat(KEI_LIT("int64_t ", 8), v_k, 5843)), KEI_LIT(" = ", 3), 5843)), (v_n).f_c, 5843)), KEI_LIT(";", 1), 5843))));
             kei_release(kl_t28497, 0);
             kei_release(kl_t28498, 0);
             kei_release(kl_t28499, 0);
             kei_release(kl_t28500, 0);
             kei_arr * kl_t28501 = {0};
-            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_code_check((&v_g), v_ind, (kl_t28501 = kei_str_cat(v_k, KEI_LIT(" >= 1", 5), 5843)), KEI_LIT("channel capacity is at least 1", 30), (v_s).f_line));
+            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_code_check((&v_g), v_ind, (kl_t28501 = kei_str_cat(v_k, KEI_LIT(" >= 1", 5), 5844)), KEI_LIT("channel capacity is at least 1", 30), (v_s).f_line));
             kei_release(kl_t28501, 0);
             kei_arr * kl_t28502 = {0};
             kei_arr * kl_t28503 = {0};
@@ -158579,7 +158579,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chan
             kei_arr * kl_t28509 = {0};
             kei_arr * kl_t28510 = {0};
             kei_arr * kl_t28511 = {0};
-            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t28511 = kei_str_cat((kl_t28510 = kei_str_cat((kl_t28509 = kei_str_cat((kl_t28508 = kei_str_cat((kl_t28507 = kei_str_cat((kl_t28506 = kei_str_cat((kl_t28505 = kei_str_cat((kl_t28504 = kei_str_cat((kl_t28503 = kei_str_cat((kl_t28502 = kei_str_cat(KEI_LIT("kei_chan ", 9), v_st, 5844)), KEI_LIT("; kei_chan_init(&", 17), 5844)), v_st, 5844)), KEI_LIT(", ", 2), 5844)), v_k, 5844)), KEI_LIT(", sizeof(", 9), 5844)), v_ec, 5844)), KEI_LIT("), ", 3), 5844)), v_drop, 5844)), KEI_LIT(");", 2), 5844))));
+            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t28511 = kei_str_cat((kl_t28510 = kei_str_cat((kl_t28509 = kei_str_cat((kl_t28508 = kei_str_cat((kl_t28507 = kei_str_cat((kl_t28506 = kei_str_cat((kl_t28505 = kei_str_cat((kl_t28504 = kei_str_cat((kl_t28503 = kei_str_cat((kl_t28502 = kei_str_cat(KEI_LIT("kei_chan ", 9), v_st, 5845)), KEI_LIT("; kei_chan_init(&", 17), 5845)), v_st, 5845)), KEI_LIT(", ", 2), 5845)), v_k, 5845)), KEI_LIT(", sizeof(", 9), 5845)), v_ec, 5845)), KEI_LIT("), ", 3), 5845)), v_drop, 5845)), KEI_LIT(");", 2), 5845))));
             kei_release(kl_t28502, 0);
             kei_release(kl_t28503, 0);
             kei_release(kl_t28504, 0);
@@ -158602,7 +158602,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chan
             kei_arr * kl_t28519 = {0};
             kei_arr * kl_t28520 = {0};
             kei_arr * kl_t28521 = {0};
-            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit((&v_g), v_ind, (kl_t28521 = kei_str_cat((kl_t28520 = kei_str_cat((kl_t28519 = kei_str_cat((kl_t28518 = kei_str_cat((kl_t28517 = kei_str_cat((kl_t28516 = kei_str_cat((kl_t28515 = kei_str_cat((kl_t28514 = kei_str_cat((kl_t28513 = kei_str_cat((kl_t28512 = kei_str_cat(KEI_LIT("kei_chan ", 9), v_st, 5846)), KEI_LIT("; kei_chan_init(&", 17), 5846)), v_st, 5846)), KEI_LIT(", ", 2), 5846)), (v_n).f_c, 5846)), KEI_LIT(", sizeof(", 9), 5846)), v_ec, 5846)), KEI_LIT("), ", 3), 5846)), v_drop, 5846)), KEI_LIT(");", 2), 5846))));
+            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit((&v_g), v_ind, (kl_t28521 = kei_str_cat((kl_t28520 = kei_str_cat((kl_t28519 = kei_str_cat((kl_t28518 = kei_str_cat((kl_t28517 = kei_str_cat((kl_t28516 = kei_str_cat((kl_t28515 = kei_str_cat((kl_t28514 = kei_str_cat((kl_t28513 = kei_str_cat((kl_t28512 = kei_str_cat(KEI_LIT("kei_chan ", 9), v_st, 5847)), KEI_LIT("; kei_chan_init(&", 17), 5847)), v_st, 5847)), KEI_LIT(", ", 2), 5847)), (v_n).f_c, 5847)), KEI_LIT(", sizeof(", 9), 5847)), v_ec, 5847)), KEI_LIT("), ", 3), 5847)), v_drop, 5847)), KEI_LIT(");", 2), 5847))));
             kei_release(kl_t28512, 0);
             kei_release(kl_t28513, 0);
             kei_release(kl_t28514, 0);
@@ -158619,7 +158619,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_chan
     kei_arr * kl_t28523 = {0};
     kei_arr * kl_t28524 = {0};
     kei_arr * kl_t28525 = {0};
-    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t28525 = kei_str_cat((kl_t28524 = kei_str_cat((kl_t28523 = kei_str_cat((kl_t28522 = kei_str_cat(KEI_LIT("kei_chan *v_", 12), v_name, 5848)), KEI_LIT(" = &", 4), 5848)), v_st, 5848)), KEI_LIT(";", 1), 5848))));
+    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t28525 = kei_str_cat((kl_t28524 = kei_str_cat((kl_t28523 = kei_str_cat((kl_t28522 = kei_str_cat(KEI_LIT("kei_chan *v_", 12), v_name, 5849)), KEI_LIT(" = &", 4), 5849)), v_st, 5849)), KEI_LIT(";", 1), 5849))));
     kei_release(kl_t28522, 0);
     kei_release(kl_t28523, 0);
     kei_release(kl_t28524, 0);
@@ -158648,13 +158648,13 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_shar
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE v__x24_call12 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_owned((&v_g), v__x24_arg11, false, v_f);
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE v_v = v__x24_call12;
     kei_arr * v_ec = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_e);
-    kei_arr * v_x = kei_str_cat(KEI_LIT("ksv_", 4), v_name, 5864);
+    kei_arr * v_x = kei_str_cat(KEI_LIT("ksv_", 4), v_name, 5865);
     kei_arr * kl_t28528 = {0};
     kei_arr * kl_t28529 = {0};
     kei_arr * kl_t28530 = {0};
     kei_arr * kl_t28531 = {0};
     kei_arr * kl_t28532 = {0};
-    kei_arr * v__x24_arg13 = kei_str_cat((kl_t28532 = kei_str_cat((kl_t28530 = kei_str_cat((kl_t28529 = kei_str_cat((kl_t28528 = kei_str_cat(v_ec, KEI_LIT(" ", 1), 5865)), v_x, 5865)), KEI_LIT(" = ", 3), 5865)), (kl_t28531 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unshare((v_g).f_prog, (v_v).f_c, v_e)), 5865)), KEI_LIT(";", 1), 5865);
+    kei_arr * v__x24_arg13 = kei_str_cat((kl_t28532 = kei_str_cat((kl_t28530 = kei_str_cat((kl_t28529 = kei_str_cat((kl_t28528 = kei_str_cat(v_ec, KEI_LIT(" ", 1), 5866)), v_x, 5866)), KEI_LIT(" = ", 3), 5866)), (kl_t28531 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unshare((v_g).f_prog, (v_v).f_c, v_e)), 5866)), KEI_LIT(";", 1), 5866);
     kei_release(kl_t28528, 0);
     kei_release(kl_t28529, 0);
     kei_release(kl_t28530, 0);
@@ -158662,7 +158662,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_shar
     kei_release(kl_t28532, 0);
     (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit((&v_g), v_ind, v__x24_arg13));
     (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_type_checks((&v_g), v_ind, v_declared, v_x, KEI_LIT("shared value satisfies its type", 31), (v_s).f_line));
-    kei_arr * v_st = kei_str_cat(KEI_LIT("ksh_", 4), v_name, 5867);
+    kei_arr * v_st = kei_str_cat(KEI_LIT("ksh_", 4), v_name, 5868);
     kei_arr * kl_t28533 = {0};
     kei_arr * kl_t28534 = {0};
     kei_arr * kl_t28535 = {0};
@@ -158675,7 +158675,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_shar
     kei_arr * kl_t28542 = {0};
     kei_arr * kl_t28543 = {0};
     kei_arr * kl_t28544 = {0};
-    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t28544 = kei_str_cat((kl_t28543 = kei_str_cat((kl_t28542 = kei_str_cat((kl_t28541 = kei_str_cat((kl_t28540 = kei_str_cat((kl_t28539 = kei_str_cat((kl_t28538 = kei_str_cat((kl_t28537 = kei_str_cat((kl_t28536 = kei_str_cat((kl_t28535 = kei_str_cat((kl_t28534 = kei_str_cat((kl_t28533 = kei_str_cat(KEI_LIT("kei_shared ", 11), v_st, 5868)), KEI_LIT("; kei_shared_init(&", 19), 5868)), v_st, 5868)), KEI_LIT(", &", 3), 5868)), v_x, 5868)), KEI_LIT(", sizeof(", 9), 5868)), v_ec, 5868)), KEI_LIT(")); kei_shared *v_", 18), 5868)), v_name, 5868)), KEI_LIT(" = &", 4), 5868)), v_st, 5868)), KEI_LIT(";", 1), 5868))));
+    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, (kl_t28544 = kei_str_cat((kl_t28543 = kei_str_cat((kl_t28542 = kei_str_cat((kl_t28541 = kei_str_cat((kl_t28540 = kei_str_cat((kl_t28539 = kei_str_cat((kl_t28538 = kei_str_cat((kl_t28537 = kei_str_cat((kl_t28536 = kei_str_cat((kl_t28535 = kei_str_cat((kl_t28534 = kei_str_cat((kl_t28533 = kei_str_cat(KEI_LIT("kei_shared ", 11), v_st, 5869)), KEI_LIT("; kei_shared_init(&", 19), 5869)), v_st, 5869)), KEI_LIT(", &", 3), 5869)), v_x, 5869)), KEI_LIT(", sizeof(", 9), 5869)), v_ec, 5869)), KEI_LIT(")); kei_shared *v_", 18), 5869)), v_name, 5869)), KEI_LIT(" = &", 4), 5869)), v_st, 5869)), KEI_LIT(";", 1), 5869))));
     kei_release(kl_t28533, 0);
     kei_release(kl_t28534, 0);
     kei_release(kl_t28535, 0);
@@ -158690,7 +158690,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_shar
     kei_release(kl_t28544, 0);
     (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_bind((&v_g), v_name, v_t));
     kei_arr * kl_t28545 = {0};
-    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_own_entry((&v_g), v_name, (kl_t28545 = kei_str_cat(KEI_LIT("#shared:", 8), v_e, 5870))));
+    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_own_entry((&v_g), v_name, (kl_t28545 = kei_str_cat(KEI_LIT("#shared:", 8), v_e, 5871))));
     kei_release(kl_t28545, 0);
     kei_release(v_t, 0);
     kei_release(v_declared, 0);
@@ -158708,23 +158708,23 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_shar
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_take_fn(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg *pp_g, kei_arr * v_e) {
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg v_g = *pp_g;
     kei_arr * kl_t28546 = {0};
-    kei_arr * v_n = kei_str_cat(KEI_LIT("kst_", 4), (kl_t28546 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tid((v_g).f_prog, v_e)), 5875);
+    kei_arr * v_n = kei_str_cat(KEI_LIT("kst_", 4), (kl_t28546 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tid((v_g).f_prog, v_e)), 5876);
     kei_release(kl_t28546, 0);
     {
         bool kl_c28547 = (!k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_str((v_g).f_chan_done, v_n));
         if (kl_c28547) {
-            { kei_arr * kl_v28548 = kei_share(v_n); kei_push(&v_g.f_chan_done, &kl_v28548, kse_str, 5877); }
-            kei_str_append_bytes(&v_g.f_chan_out, "static ", 7, 5878);
+            { kei_arr * kl_v28548 = kei_share(v_n); kei_push(&v_g.f_chan_done, &kl_v28548, kse_str, 5878); }
+            kei_str_append_bytes(&v_g.f_chan_out, "static ", 7, 5879);
             kei_arr * kl_t28549 = {0};
-            kei_str_append(&v_g.f_chan_out, (kl_t28549 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_e)), 5878);
+            kei_str_append(&v_g.f_chan_out, (kl_t28549 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_e)), 5879);
             kei_release(kl_t28549, 0);
-            kei_str_append_bytes(&v_g.f_chan_out, " ", 1, 5878);
-            kei_str_append(&v_g.f_chan_out, v_n, 5878);
-            kei_str_append_bytes(&v_g.f_chan_out, "(kei_shared *s) { ", 18, 5878);
+            kei_str_append_bytes(&v_g.f_chan_out, " ", 1, 5879);
+            kei_str_append(&v_g.f_chan_out, v_n, 5879);
+            kei_str_append_bytes(&v_g.f_chan_out, "(kei_shared *s) { ", 18, 5879);
             kei_arr * kl_t28550 = {0};
-            kei_str_append(&v_g.f_chan_out, (kl_t28550 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_e)), 5878);
+            kei_str_append(&v_g.f_chan_out, (kl_t28550 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_e)), 5879);
             kei_release(kl_t28550, 0);
-            kei_str_append_bytes(&v_g.f_chan_out, " v; kei_shared_take(s, &v); return v; }\n", 40, 5878);
+            kei_str_append_bytes(&v_g.f_chan_out, " v; kei_shared_take(s, &v); return v; }\n", 40, 5879);
         }
     }
     kei_arr * kl_ret28551 = v_n;
@@ -158753,26 +158753,26 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE k_git
     {
         bool kl_c28554 = true;
         if (kl_c28554) {
-            kei_arr * v__x24_in_5898_5 = v_args;
-            int64_t v__x24_lo_5898_5 = INT64_C(0);
-            int64_t v__x24_hi_5898_5 = kei_len(v__x24_in_5898_5);
-            int64_t v_i = v__x24_lo_5898_5;
+            kei_arr * v__x24_in_5899_5 = v_args;
+            int64_t v__x24_lo_5899_5 = INT64_C(0);
+            int64_t v__x24_hi_5899_5 = kei_len(v__x24_in_5899_5);
+            int64_t v_i = v__x24_lo_5899_5;
             for (;;) {
-                bool kl_c28555 = (v_i < v__x24_hi_5898_5);
+                bool kl_c28555 = (v_i < v__x24_hi_5899_5);
                 if (!kl_c28555) break;
-                int64_t v_a = (((int64_t *)(v__x24_in_5898_5)->data)[v_i]);
+                int64_t v_a = (((int64_t *)(v__x24_in_5899_5)->data)[v_i]);
                 kei_arr * v_pt = ({ bool kl_m28556 = (v_i < kei_len((v_fd).f_params)); kei_arr * kl_r28557; if (kl_m28556) { kl_r28557 = ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Param *)((v_fd).f_params)->data)[v_i])).f_ty; } else { kl_r28557 = KEI_LIT("Int", 3); } kl_r28557; });
                 {
                     bool kl_c28558 = (v_i > INT64_C(0));
                     if (kl_c28558) {
-                        kei_str_append_bytes(&v_cargs, ", ", 2, 5901);
+                        kei_str_append_bytes(&v_cargs, ", ", 2, 5902);
                     }
                 }
                 {
                     bool kl_c28559 = (((v_i == INT64_C(0)) || kei_str_eq((k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_nd(v_g, v_a)).f_kind, KEI_LIT("inout", 5))) || (!k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_rc((v_g).f_prog, v_pt)));
                     if (kl_c28559) {
                         kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE v_x = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_borrow((&v_g), v_a, false, v_f);
-                        kei_str_append(&v_cargs, (v_x).f_c, 5905);
+                        kei_str_append(&v_cargs, (v_x).f_c, 5906);
                         {
                             bool kl_c28560 = ((v_i > INT64_C(0)) && k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_rc((v_g).f_prog, v_pt));
                             if (kl_c28560) {
@@ -158781,14 +158781,14 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE k_git
                                 kei_arr * kl_t28563 = {0};
                                 kei_arr * kl_t28564 = {0};
                                 kei_arr * kl_t28565 = {0};
-                                kei_arr * v_own = kei_str_cat((kl_t28565 = kei_str_cat((kl_t28562 = kei_str_cat((kl_t28561 = kei_str_cat(KEI_LIT("*", 1), (v_x).f_c, 5907)), KEI_LIT(" = ", 3), 5907)), (kl_t28564 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unshare((v_g).f_prog, (kl_t28563 = kei_str_cat(KEI_LIT("*", 1), (v_x).f_c, 5907)), v_pt)), 5907)), KEI_LIT("; ", 2), 5907);
+                                kei_arr * v_own = kei_str_cat((kl_t28565 = kei_str_cat((kl_t28562 = kei_str_cat((kl_t28561 = kei_str_cat(KEI_LIT("*", 1), (v_x).f_c, 5908)), KEI_LIT(" = ", 3), 5908)), (kl_t28564 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unshare((v_g).f_prog, (kl_t28563 = kei_str_cat(KEI_LIT("*", 1), (v_x).f_c, 5908)), v_pt)), 5908)), KEI_LIT("; ", 2), 5908);
                                 kei_release(kl_t28561, 0);
                                 kei_release(kl_t28562, 0);
                                 kei_release(kl_t28563, 0);
                                 kei_release(kl_t28564, 0);
                                 kei_release(kl_t28565, 0);
-                                kei_str_append(&v_before, v_own, 5908);
-                                kei_str_append(&v_after, v_own, 5909);
+                                kei_str_append(&v_before, v_own, 5909);
+                                kei_str_append(&v_after, v_own, 5910);
                                 kei_release(v_own, 0);
                             }
                         }
@@ -158797,20 +158797,20 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE k_git
                         kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE v_x = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_owned((&v_g), v_a, false, v_f);
                         kei_arr * v_v = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_fresh((&v_g), KEI_LIT("kl_x", 4));
                         kei_arr * kl_t28566 = {0};
-                        kei_str_append(&v_before, (kl_t28566 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_pt)), 5914);
+                        kei_str_append(&v_before, (kl_t28566 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_pt)), 5915);
                         kei_release(kl_t28566, 0);
-                        kei_str_append_bytes(&v_before, " ", 1, 5914);
-                        kei_str_append(&v_before, v_v, 5914);
-                        kei_str_append_bytes(&v_before, " = ", 3, 5914);
+                        kei_str_append_bytes(&v_before, " ", 1, 5915);
+                        kei_str_append(&v_before, v_v, 5915);
+                        kei_str_append_bytes(&v_before, " = ", 3, 5915);
                         kei_arr * kl_t28567 = {0};
-                        kei_str_append(&v_before, (kl_t28567 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unshare((v_g).f_prog, (v_x).f_c, v_pt)), 5914);
+                        kei_str_append(&v_before, (kl_t28567 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unshare((v_g).f_prog, (v_x).f_c, v_pt)), 5915);
                         kei_release(kl_t28567, 0);
-                        kei_str_append_bytes(&v_before, "; ", 2, 5914);
+                        kei_str_append_bytes(&v_before, "; ", 2, 5915);
                         kei_arr * kl_t28568 = {0};
-                        kei_str_append(&v_after, (kl_t28568 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_release((v_g).f_prog, v_v, v_pt)), 5915);
+                        kei_str_append(&v_after, (kl_t28568 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_release((v_g).f_prog, v_v, v_pt)), 5916);
                         kei_release(kl_t28568, 0);
-                        kei_str_append_bytes(&v_after, " ", 1, 5915);
-                        kei_str_append(&v_cargs, v_v, 5916);
+                        kei_str_append_bytes(&v_after, " ", 1, 5916);
+                        kei_str_append(&v_cargs, v_v, 5917);
                         kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(v_x);
                         kei_release(v_v, 0);
                     }
@@ -158823,7 +158823,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE k_git
     kei_arr * kl_t28570 = {0};
     kei_arr * kl_t28571 = {0};
     kei_arr * kl_t28572 = {0};
-    kei_arr * v_code = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kept(v_g, v_fd, (kl_t28572 = kei_str_cat((kl_t28571 = kei_str_cat((kl_t28570 = kei_str_cat((kl_t28569 = kei_str_cat(KEI_LIT("k_", 2), v_name, 5919)), KEI_LIT("(", 1), 5919)), v_cargs, 5919)), KEI_LIT(")", 1), 5919)));
+    kei_arr * v_code = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kept(v_g, v_fd, (kl_t28572 = kei_str_cat((kl_t28571 = kei_str_cat((kl_t28570 = kei_str_cat((kl_t28569 = kei_str_cat(KEI_LIT("k_", 2), v_name, 5920)), KEI_LIT("(", 1), 5920)), v_cargs, 5920)), KEI_LIT(")", 1), 5920)));
     kei_release(kl_t28569, 0);
     kei_release(kl_t28570, 0);
     kei_release(kl_t28571, 0);
@@ -158836,7 +158836,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE k_git
             kei_arr * kl_t28576 = {0};
             kei_arr * kl_t28577 = {0};
             kei_arr * kl_t28578 = {0};
-            kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_ret28579 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ce((kl_t28578 = kei_str_cat((kl_t28577 = kei_str_cat((kl_t28576 = kei_str_cat((kl_t28575 = kei_str_cat((kl_t28574 = kei_str_cat(KEI_LIT("({ ", 3), v_before, 5921)), v_code, 5921)), KEI_LIT("; ", 2), 5921)), v_after, 5921)), KEI_LIT("(void)0; })", 11), 5921)), KEI_LIT("()", 2)));
+            kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_ret28579 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ce((kl_t28578 = kei_str_cat((kl_t28577 = kei_str_cat((kl_t28576 = kei_str_cat((kl_t28575 = kei_str_cat((kl_t28574 = kei_str_cat(KEI_LIT("({ ", 3), v_before, 5922)), v_code, 5922)), KEI_LIT("; ", 2), 5922)), v_after, 5922)), KEI_LIT("(void)0; })", 11), 5922)), KEI_LIT("()", 2)));
             kei_release(kl_t28574, 0);
             kei_release(kl_t28575, 0);
             kei_release(kl_t28576, 0);
@@ -158864,7 +158864,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE k_git
     kei_arr * kl_t28589 = {0};
     kei_arr * kl_t28590 = {0};
     kei_arr * kl_t28591 = {0};
-    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_ret28592 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ce((kl_t28591 = kei_str_cat((kl_t28590 = kei_str_cat((kl_t28588 = kei_str_cat((kl_t28587 = kei_str_cat((kl_t28586 = kei_str_cat((kl_t28585 = kei_str_cat((kl_t28584 = kei_str_cat((kl_t28583 = kei_str_cat((kl_t28582 = kei_str_cat((kl_t28580 = kei_str_cat(KEI_LIT("({ ", 3), v_before, 5924)), (kl_t28581 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_fd).f_ret)), 5924)), KEI_LIT(" ", 1), 5924)), v_r, 5924)), KEI_LIT(" = ", 3), 5924)), v_code, 5924)), KEI_LIT("; ", 2), 5924)), v_after, 5924)), (kl_t28589 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unshare((v_g).f_prog, v_r, (v_fd).f_ret)), 5924)), KEI_LIT("; })", 4), 5924)), (v_fd).f_ret));
+    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_ret28592 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ce((kl_t28591 = kei_str_cat((kl_t28590 = kei_str_cat((kl_t28588 = kei_str_cat((kl_t28587 = kei_str_cat((kl_t28586 = kei_str_cat((kl_t28585 = kei_str_cat((kl_t28584 = kei_str_cat((kl_t28583 = kei_str_cat((kl_t28582 = kei_str_cat((kl_t28580 = kei_str_cat(KEI_LIT("({ ", 3), v_before, 5925)), (kl_t28581 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_fd).f_ret)), 5925)), KEI_LIT(" ", 1), 5925)), v_r, 5925)), KEI_LIT(" = ", 3), 5925)), v_code, 5925)), KEI_LIT("; ", 2), 5925)), v_after, 5925)), (kl_t28589 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unshare((v_g).f_prog, v_r, (v_fd).f_ret)), 5925)), KEI_LIT("; })", 4), 5925)), (v_fd).f_ret));
     kei_release(kl_t28580, 0);
     kei_release(kl_t28581, 0);
     kei_release(kl_t28582, 0);
@@ -158917,7 +158917,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE k_git
                     kei_arr * kl_t28599 = {0};
                     kei_arr * kl_t28600 = {0};
                     kei_arr * kl_t28601 = {0};
-                    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_ret28602 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ce((kl_t28601 = kei_str_cat((kl_t28600 = kei_str_cat((kl_t28599 = kei_str_cat((kl_t28598 = kei_str_cat(KEI_LIT("(kei_task_wait(&v_", 18), v_c, 5947)), KEI_LIT(".t), v_", 7), 5947)), v_c, 5947)), KEI_LIT(".r)", 3), 5947)), v_rt));
+                    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_ret28602 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ce((kl_t28601 = kei_str_cat((kl_t28600 = kei_str_cat((kl_t28599 = kei_str_cat((kl_t28598 = kei_str_cat(KEI_LIT("(kei_task_wait(&v_", 18), v_c, 5948)), KEI_LIT(".t), v_", 7), 5948)), v_c, 5948)), KEI_LIT(".r)", 3), 5948)), v_rt));
                     kei_release(kl_t28598, 0);
                     kei_release(kl_t28599, 0);
                     kei_release(kl_t28600, 0);
@@ -158933,7 +158933,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE k_git
             kei_arr * kl_t28603 = {0};
             kei_arr * kl_t28604 = {0};
             kei_arr * kl_t28605 = {0};
-            kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_OptC v_t = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_option_c((v_g).f_prog, v_o, (kl_t28605 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_share((v_g).f_prog, (kl_t28604 = kei_str_cat((kl_t28603 = kei_str_cat(KEI_LIT("v_", 2), v_c, 5951)), KEI_LIT(".r", 2), 5951)), v_rt)));
+            kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_OptC v_t = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_option_c((v_g).f_prog, v_o, (kl_t28605 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_share((v_g).f_prog, (kl_t28604 = kei_str_cat((kl_t28603 = kei_str_cat(KEI_LIT("v_", 2), v_c, 5952)), KEI_LIT(".r", 2), 5952)), v_rt)));
             kei_release(kl_t28603, 0);
             kei_release(kl_t28604, 0);
             kei_release(kl_t28605, 0);
@@ -158943,7 +158943,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE k_git
             kei_arr * kl_t28609 = {0};
             kei_arr * kl_t28610 = {0};
             kei_arr * kl_t28611 = {0};
-            kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_ret28612 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ce((kl_t28611 = kei_str_cat((kl_t28610 = kei_str_cat((kl_t28609 = kei_str_cat((kl_t28608 = kei_str_cat((kl_t28607 = kei_str_cat((kl_t28606 = kei_str_cat(KEI_LIT("(kei_task_wait(&v_", 18), v_c, 5952)), KEI_LIT(".t) ? ", 6), 5952)), (v_t).f_some, 5952)), KEI_LIT(" : ", 3), 5952)), (v_t).f_none, 5952)), KEI_LIT(")", 1), 5952)), v_o));
+            kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_ret28612 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ce((kl_t28611 = kei_str_cat((kl_t28610 = kei_str_cat((kl_t28609 = kei_str_cat((kl_t28608 = kei_str_cat((kl_t28607 = kei_str_cat((kl_t28606 = kei_str_cat(KEI_LIT("(kei_task_wait(&v_", 18), v_c, 5953)), KEI_LIT(".t) ? ", 6), 5953)), (v_t).f_some, 5953)), KEI_LIT(" : ", 3), 5953)), (v_t).f_none, 5953)), KEI_LIT(")", 1), 5953)), v_o));
             kei_release(kl_t28606, 0);
             kei_release(kl_t28607, 0);
             kei_release(kl_t28608, 0);
@@ -158975,7 +158975,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE k_git
                     kei_arr * kl_t28617 = {0};
                     kei_arr * kl_t28618 = {0};
                     kei_arr * kl_t28619 = {0};
-                    { kei_arr * kl_v28620 = kei_str_cat((kl_t28619 = kei_str_cat((kl_t28617 = kei_str_cat((kl_t28616 = kei_str_cat((kl_t28615 = kei_str_cat(v_fc, KEI_LIT("(", 1), 5963)), v_xc, 5963)), KEI_LIT(", ", 2), 5963)), (kl_t28618 = kei_str_of_int((v_n).f_line)), 5963)), KEI_LIT(")", 1), 5963); kei_release(v_xc, 0); v_xc = kl_v28620; }
+                    { kei_arr * kl_v28620 = kei_str_cat((kl_t28619 = kei_str_cat((kl_t28617 = kei_str_cat((kl_t28616 = kei_str_cat((kl_t28615 = kei_str_cat(v_fc, KEI_LIT("(", 1), 5964)), v_xc, 5964)), KEI_LIT(", ", 2), 5964)), (kl_t28618 = kei_str_of_int((v_n).f_line)), 5964)), KEI_LIT(")", 1), 5964); kei_release(v_xc, 0); v_xc = kl_v28620; }
                     kei_release(kl_t28615, 0);
                     kei_release(kl_t28616, 0);
                     kei_release(kl_t28617, 0);
@@ -158990,7 +158990,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE k_git
             kei_arr * kl_t28623 = {0};
             kei_arr * kl_t28624 = {0};
             kei_arr * kl_t28625 = {0};
-            kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_ret28626 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ce((kl_t28625 = kei_str_cat((kl_t28624 = kei_str_cat((kl_t28623 = kei_str_cat((kl_t28622 = kei_str_cat((kl_t28621 = kei_str_cat(v_h, KEI_LIT("(v_", 3), 5966)), v_c, 5966)), KEI_LIT(", ", 2), 5966)), v_xc, 5966)), KEI_LIT(")", 1), 5966)), KEI_LIT("Bool", 4)));
+            kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_ret28626 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ce((kl_t28625 = kei_str_cat((kl_t28624 = kei_str_cat((kl_t28623 = kei_str_cat((kl_t28622 = kei_str_cat((kl_t28621 = kei_str_cat(v_h, KEI_LIT("(v_", 3), 5967)), v_c, 5967)), KEI_LIT(", ", 2), 5967)), v_xc, 5967)), KEI_LIT(")", 1), 5967)), KEI_LIT("Bool", 4)));
             kei_release(kl_t28621, 0);
             kei_release(kl_t28622, 0);
             kei_release(kl_t28623, 0);
@@ -159017,7 +159017,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE k_git
             kei_arr * kl_t28628 = {0};
             kei_arr * kl_t28629 = {0};
             kei_arr * kl_t28630 = {0};
-            kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_ret28631 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ce((kl_t28630 = kei_str_cat((kl_t28629 = kei_str_cat((kl_t28628 = kei_str_cat(v_h, KEI_LIT("(v_", 3), 5972)), v_c, 5972)), KEI_LIT(")", 1), 5972)), v_declared));
+            kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_ret28631 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ce((kl_t28630 = kei_str_cat((kl_t28629 = kei_str_cat((kl_t28628 = kei_str_cat(v_h, KEI_LIT("(v_", 3), 5973)), v_c, 5973)), KEI_LIT(")", 1), 5973)), v_declared));
             kei_release(kl_t28628, 0);
             kei_release(kl_t28629, 0);
             kei_release(kl_t28630, 0);
@@ -159040,7 +159040,7 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE k_git
             kei_arr * kl_t28634 = {0};
             kei_arr * kl_t28635 = {0};
             kei_arr * kl_t28636 = {0};
-            kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_ret28637 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ce((kl_t28636 = kei_str_cat((kl_t28635 = kei_str_cat((kl_t28634 = kei_str_cat(v_h, KEI_LIT("(v_", 3), 5977)), v_c, 5977)), KEI_LIT(")", 1), 5977)), (v_n).f_text));
+            kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE kl_ret28637 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_CE(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ce((kl_t28636 = kei_str_cat((kl_t28635 = kei_str_cat((kl_t28634 = kei_str_cat(v_h, KEI_LIT("(v_", 3), 5978)), v_c, 5978)), KEI_LIT(")", 1), 5978)), (v_n).f_text));
             kei_release(kl_t28634, 0);
             kei_release(kl_t28635, 0);
             kei_release(kl_t28636, 0);
@@ -159066,7 +159066,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg v_g = *pp_g;
     kei_arr * v_ks = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_fresh((&v_g), KEI_LIT("kl_sel", 6));
     (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), v_ind, KEI_LIT("{", 1)));
-    kei_arr * v_arms = ({ int64_t kl_n28640 = INT64_C(0); int64_t kl_v28641 = INT64_C(0); kei_arr *kl_a28639 = kl_n28640 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28640, sizeof(int64_t), 5991); for (int64_t kl_i28642 = 0; kl_i28642 < kl_n28640; kl_i28642++) ((int64_t *)kl_a28639->data)[kl_i28642] = kl_i28642 ? kl_v28641 : kl_v28641; kl_a28639; });
+    kei_arr * v_arms = ({ int64_t kl_n28640 = INT64_C(0); int64_t kl_v28641 = INT64_C(0); kei_arr *kl_a28639 = kl_n28640 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28640, sizeof(int64_t), 5992); for (int64_t kl_i28642 = 0; kl_i28642 < kl_n28640; kl_i28642++) ((int64_t *)kl_a28639->data)[kl_i28642] = kl_i28642 ? kl_v28641 : kl_v28641; kl_a28639; });
     int64_t v_after = (-INT64_C(1));
     int64_t v_a = INT64_C(0);
     for (;;) {
@@ -159078,15 +159078,15 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
             if (kl_c28644) {
                 v_after = (((int64_t *)((v_s).f_kids)->data)[v_a]);
             } else {
-                { int64_t kl_v28645 = (((int64_t *)((v_s).f_kids)->data)[v_a]); kei_push(&v_arms, &kl_v28645, 0, 6002); }
+                { int64_t kl_v28645 = (((int64_t *)((v_s).f_kids)->data)[v_a]); kei_push(&v_arms, &kl_v28645, 0, 6003); }
             }
         }
         v_a = (v_a + INT64_C(1));
     }
-    kei_arr * v_chans = ({ int64_t kl_n28647 = INT64_C(0); kei_arr * kl_v28648 = KEI_LIT("", 0); kei_arr *kl_a28646 = kl_n28647 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28647, sizeof(kei_arr *), 6007); for (int64_t kl_i28649 = 0; kl_i28649 < kl_n28647; kl_i28649++) ((kei_arr * *)kl_a28646->data)[kl_i28649] = kl_i28649 ? kei_share(kl_v28648) : kl_v28648; if (kl_n28647 == 0) { kei_release(kl_v28648, 0); } kl_a28646; });
-    kei_arr * v_sends = ({ int64_t kl_n28651 = INT64_C(0); bool kl_v28652 = false; kei_arr *kl_a28650 = kl_n28651 == 0 ? KEI_EMPTY_ARR(sizeof(bool)) : kei_arr_alloc(kl_n28651, sizeof(bool), 6008); for (int64_t kl_i28653 = 0; kl_i28653 < kl_n28651; kl_i28653++) ((bool *)kl_a28650->data)[kl_i28653] = kl_i28653 ? kl_v28652 : kl_v28652; kl_a28650; });
-    kei_arr * v_svs = ({ int64_t kl_n28655 = INT64_C(0); kei_arr * kl_v28656 = KEI_LIT("", 0); kei_arr *kl_a28654 = kl_n28655 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28655, sizeof(kei_arr *), 6009); for (int64_t kl_i28657 = 0; kl_i28657 < kl_n28655; kl_i28657++) ((kei_arr * *)kl_a28654->data)[kl_i28657] = kl_i28657 ? kei_share(kl_v28656) : kl_v28656; if (kl_n28655 == 0) { kei_release(kl_v28656, 0); } kl_a28654; });
-    kei_arr * v_elems = ({ int64_t kl_n28659 = INT64_C(0); kei_arr * kl_v28660 = KEI_LIT("", 0); kei_arr *kl_a28658 = kl_n28659 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28659, sizeof(kei_arr *), 6010); for (int64_t kl_i28661 = 0; kl_i28661 < kl_n28659; kl_i28661++) ((kei_arr * *)kl_a28658->data)[kl_i28661] = kl_i28661 ? kei_share(kl_v28660) : kl_v28660; if (kl_n28659 == 0) { kei_release(kl_v28660, 0); } kl_a28658; });
+    kei_arr * v_chans = ({ int64_t kl_n28647 = INT64_C(0); kei_arr * kl_v28648 = KEI_LIT("", 0); kei_arr *kl_a28646 = kl_n28647 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28647, sizeof(kei_arr *), 6008); for (int64_t kl_i28649 = 0; kl_i28649 < kl_n28647; kl_i28649++) ((kei_arr * *)kl_a28646->data)[kl_i28649] = kl_i28649 ? kei_share(kl_v28648) : kl_v28648; if (kl_n28647 == 0) { kei_release(kl_v28648, 0); } kl_a28646; });
+    kei_arr * v_sends = ({ int64_t kl_n28651 = INT64_C(0); bool kl_v28652 = false; kei_arr *kl_a28650 = kl_n28651 == 0 ? KEI_EMPTY_ARR(sizeof(bool)) : kei_arr_alloc(kl_n28651, sizeof(bool), 6009); for (int64_t kl_i28653 = 0; kl_i28653 < kl_n28651; kl_i28653++) ((bool *)kl_a28650->data)[kl_i28653] = kl_i28653 ? kl_v28652 : kl_v28652; kl_a28650; });
+    kei_arr * v_svs = ({ int64_t kl_n28655 = INT64_C(0); kei_arr * kl_v28656 = KEI_LIT("", 0); kei_arr *kl_a28654 = kl_n28655 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28655, sizeof(kei_arr *), 6010); for (int64_t kl_i28657 = 0; kl_i28657 < kl_n28655; kl_i28657++) ((kei_arr * *)kl_a28654->data)[kl_i28657] = kl_i28657 ? kei_share(kl_v28656) : kl_v28656; if (kl_n28655 == 0) { kei_release(kl_v28656, 0); } kl_a28654; });
+    kei_arr * v_elems = ({ int64_t kl_n28659 = INT64_C(0); kei_arr * kl_v28660 = KEI_LIT("", 0); kei_arr *kl_a28658 = kl_n28659 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28659, sizeof(kei_arr *), 6011); for (int64_t kl_i28661 = 0; kl_i28661 < kl_n28659; kl_i28661++) ((kei_arr * *)kl_a28658->data)[kl_i28661] = kl_i28661 ? kei_share(kl_v28660) : kl_v28660; if (kl_n28659 == 0) { kei_release(kl_v28660, 0); } kl_a28658; });
     int64_t v_i = INT64_C(0);
     for (;;) {
         bool kl_c28662 = (v_i < kei_len(v_arms));
@@ -159130,7 +159130,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
                                 kei_arr * kl_t28670 = {0};
                                 kei_arr * kl_t28671 = {0};
                                 kei_arr * kl_t28672 = {0};
-                                { kei_arr * kl_v28673 = kei_str_cat((kl_t28672 = kei_str_cat((kl_t28670 = kei_str_cat((kl_t28669 = kei_str_cat((kl_t28668 = kei_str_cat(v_fc, KEI_LIT("(", 1), 6036)), v_xc, 6036)), KEI_LIT(", ", 2), 6036)), (kl_t28671 = kei_str_of_int((k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_nd(v_g, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_on, INT64_C(1)))).f_line)), 6036)), KEI_LIT(")", 1), 6036); kei_release(v_xc, 0); v_xc = kl_v28673; }
+                                { kei_arr * kl_v28673 = kei_str_cat((kl_t28672 = kei_str_cat((kl_t28670 = kei_str_cat((kl_t28669 = kei_str_cat((kl_t28668 = kei_str_cat(v_fc, KEI_LIT("(", 1), 6037)), v_xc, 6037)), KEI_LIT(", ", 2), 6037)), (kl_t28671 = kei_str_of_int((k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_nd(v_g, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_on, INT64_C(1)))).f_line)), 6037)), KEI_LIT(")", 1), 6037); kei_release(v_xc, 0); v_xc = kl_v28673; }
                                 kei_release(kl_t28668, 0);
                                 kei_release(kl_t28669, 0);
                                 kei_release(kl_t28670, 0);
@@ -159144,7 +159144,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
                         kei_arr * kl_t28676 = {0};
                         kei_arr * kl_t28677 = {0};
                         kei_arr * kl_t28678 = {0};
-                        (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t28678 = kei_str_cat((kl_t28677 = kei_str_cat((kl_t28676 = kei_str_cat((kl_t28675 = kei_str_cat((kl_t28674 = kei_str_cat(v_ct, KEI_LIT(" ", 1), 6038)), v_sv, 6038)), KEI_LIT(" = ", 3), 6038)), v_xc, 6038)), KEI_LIT(";", 1), 6038))));
+                        (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t28678 = kei_str_cat((kl_t28677 = kei_str_cat((kl_t28676 = kei_str_cat((kl_t28675 = kei_str_cat((kl_t28674 = kei_str_cat(v_ct, KEI_LIT(" ", 1), 6039)), v_sv, 6039)), KEI_LIT(" = ", 3), 6039)), v_xc, 6039)), KEI_LIT(";", 1), 6039))));
                         kei_release(kl_t28674, 0);
                         kei_release(kl_t28675, 0);
                         kei_release(kl_t28676, 0);
@@ -159157,16 +159157,16 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
                         kei_arr * kl_t28679 = {0};
                         kei_arr * kl_t28680 = {0};
                         kei_arr * kl_t28681 = {0};
-                        (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t28681 = kei_str_cat((kl_t28680 = kei_str_cat((kl_t28679 = kei_str_cat(v_ct, KEI_LIT(" ", 1), 6040)), v_sv, 6040)), KEI_LIT(";", 1), 6040))));
+                        (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t28681 = kei_str_cat((kl_t28680 = kei_str_cat((kl_t28679 = kei_str_cat(v_ct, KEI_LIT(" ", 1), 6041)), v_sv, 6041)), KEI_LIT(";", 1), 6041))));
                         kei_release(kl_t28679, 0);
                         kei_release(kl_t28680, 0);
                         kei_release(kl_t28681, 0);
                     }
                 }
-                { kei_arr * kl_v28682 = kei_share(v_c); kei_push(&v_chans, &kl_v28682, kse_str, 6042); }
-                { bool kl_v28683 = kei_str_eq((v_on).f_kind, KEI_LIT("send", 4)); kei_push(&v_sends, &kl_v28683, 0, 6043); }
-                { kei_arr * kl_v28684 = kei_share(v_sv); kei_push(&v_svs, &kl_v28684, kse_str, 6044); }
-                { kei_arr * kl_v28685 = kei_share(v_e); kei_push(&v_elems, &kl_v28685, kse_str, 6045); }
+                { kei_arr * kl_v28682 = kei_share(v_c); kei_push(&v_chans, &kl_v28682, kse_str, 6043); }
+                { bool kl_v28683 = kei_str_eq((v_on).f_kind, KEI_LIT("send", 4)); kei_push(&v_sends, &kl_v28683, 0, 6044); }
+                { kei_arr * kl_v28684 = kei_share(v_sv); kei_push(&v_svs, &kl_v28684, kse_str, 6045); }
+                { kei_arr * kl_v28685 = kei_share(v_e); kei_push(&v_elems, &kl_v28685, kse_str, 6046); }
                 kei_release(v_c, 0);
                 kei_release(v_declared, 0);
                 kei_release(v_e, 0);
@@ -159189,7 +159189,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
             kei_arr * kl_t28688 = {0};
             kei_arr * kl_t28689 = {0};
             kei_arr * kl_t28690 = {0};
-            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t28690 = kei_str_cat((kl_t28689 = kei_str_cat((kl_t28688 = kei_str_cat((kl_t28687 = kei_str_cat(KEI_LIT("int64_t ", 8), v_k, 6054)), KEI_LIT(" = ", 3), 6054)), (v_m).f_c, 6054)), KEI_LIT(";", 1), 6054))));
+            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_emit((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t28690 = kei_str_cat((kl_t28689 = kei_str_cat((kl_t28688 = kei_str_cat((kl_t28687 = kei_str_cat(KEI_LIT("int64_t ", 8), v_k, 6055)), KEI_LIT(" = ", 3), 6055)), (v_m).f_c, 6055)), KEI_LIT(";", 1), 6055))));
             kei_release(kl_t28687, 0);
             kei_release(kl_t28688, 0);
             kei_release(kl_t28689, 0);
@@ -159198,7 +159198,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
                 bool kl_c28691 = (v_g).f_checked;
                 if (kl_c28691) {
                     kei_arr * kl_t28692 = {0};
-                    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_code_check((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t28692 = kei_str_cat(v_k, KEI_LIT(" >= 0", 5), 6056)), KEI_LIT("waiting time is not negative", 28), (v_s).f_line));
+                    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_code_check((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t28692 = kei_str_cat(v_k, KEI_LIT(" >= 0", 5), 6057)), KEI_LIT("waiting time is not negative", 28), (v_s).f_line));
                     kei_release(kl_t28692, 0);
                 }
             }
@@ -159215,7 +159215,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
         {
             bool kl_c28695 = (v_j > INT64_C(0));
             if (kl_c28695) {
-                kei_str_append_bytes(&v_init, ", ", 2, 6067);
+                kei_str_append_bytes(&v_init, ", ", 2, 6068);
             }
         }
         kei_arr * v_sd = KEI_LIT("0", 1);
@@ -159225,13 +159225,13 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
                 { kei_arr * kl_v28697 = KEI_LIT("1", 1); kei_release(v_sd, 0); v_sd = kl_v28697; }
             }
         }
-        kei_str_append_bytes(&v_init, "{ v_", 4, 6073);
-        kei_str_append(&v_init, (((kei_arr * *)(v_chans)->data)[v_j]), 6073);
-        kei_str_append_bytes(&v_init, ", ", 2, 6073);
-        kei_str_append(&v_init, v_sd, 6073);
-        kei_str_append_bytes(&v_init, ", &", 3, 6073);
-        kei_str_append(&v_init, (((kei_arr * *)(v_svs)->data)[v_j]), 6073);
-        kei_str_append_bytes(&v_init, ", 0 }", 5, 6073);
+        kei_str_append_bytes(&v_init, "{ v_", 4, 6074);
+        kei_str_append(&v_init, (((kei_arr * *)(v_chans)->data)[v_j]), 6074);
+        kei_str_append_bytes(&v_init, ", ", 2, 6074);
+        kei_str_append(&v_init, v_sd, 6074);
+        kei_str_append_bytes(&v_init, ", &", 3, 6074);
+        kei_str_append(&v_init, (((kei_arr * *)(v_svs)->data)[v_j]), 6074);
+        kei_str_append_bytes(&v_init, ", 0 }", 5, 6074);
         v_j = (v_j + INT64_C(1));
         kei_release(v_sd, 0);
     }
@@ -159239,7 +159239,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
     kei_arr * kl_t28699 = {0};
     kei_arr * kl_t28700 = {0};
     kei_arr * kl_t28701 = {0};
-    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t28701 = kei_str_cat((kl_t28700 = kei_str_cat((kl_t28699 = kei_str_cat((kl_t28698 = kei_str_cat(KEI_LIT("kei_sel_arm ", 12), v_ks, 6076)), KEI_LIT("[] = { ", 7), 6076)), v_init, 6076)), KEI_LIT(" };", 3), 6076))));
+    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t28701 = kei_str_cat((kl_t28700 = kei_str_cat((kl_t28699 = kei_str_cat((kl_t28698 = kei_str_cat(KEI_LIT("kei_sel_arm ", 12), v_ks, 6077)), KEI_LIT("[] = { ", 7), 6077)), v_init, 6077)), KEI_LIT(" };", 3), 6077))));
     kei_release(kl_t28698, 0);
     kei_release(kl_t28699, 0);
     kei_release(kl_t28700, 0);
@@ -159253,7 +159253,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
     kei_arr * kl_t28708 = {0};
     kei_arr * kl_t28709 = {0};
     kei_arr * kl_t28710 = {0};
-    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t28710 = kei_str_cat((kl_t28709 = kei_str_cat((kl_t28708 = kei_str_cat((kl_t28707 = kei_str_cat((kl_t28705 = kei_str_cat((kl_t28704 = kei_str_cat((kl_t28703 = kei_str_cat((kl_t28702 = kei_str_cat(KEI_LIT("int ", 4), v_ks, 6077)), KEI_LIT("_i = kei_select(", 16), 6077)), v_ks, 6077)), KEI_LIT(", ", 2), 6077)), (kl_t28706 = kei_str_of_int(kei_len(v_chans))), 6077)), KEI_LIT(", ", 2), 6077)), v_ms, 6077)), KEI_LIT(");", 2), 6077))));
+    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t28710 = kei_str_cat((kl_t28709 = kei_str_cat((kl_t28708 = kei_str_cat((kl_t28707 = kei_str_cat((kl_t28705 = kei_str_cat((kl_t28704 = kei_str_cat((kl_t28703 = kei_str_cat((kl_t28702 = kei_str_cat(KEI_LIT("int ", 4), v_ks, 6078)), KEI_LIT("_i = kei_select(", 16), 6078)), v_ks, 6078)), KEI_LIT(", ", 2), 6078)), (kl_t28706 = kei_str_of_int(kei_len(v_chans))), 6078)), KEI_LIT(", ", 2), 6078)), v_ms, 6078)), KEI_LIT(");", 2), 6078))));
     kei_release(kl_t28702, 0);
     kei_release(kl_t28703, 0);
     kei_release(kl_t28704, 0);
@@ -159285,7 +159285,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
                         kei_arr * kl_t28721 = {0};
                         kei_arr * kl_t28722 = {0};
                         kei_arr * kl_t28723 = {0};
-                        (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t28723 = kei_str_cat((kl_t28722 = kei_str_cat((kl_t28721 = kei_str_cat((kl_t28720 = kei_str_cat((kl_t28719 = kei_str_cat((kl_t28718 = kei_str_cat((kl_t28717 = kei_str_cat((kl_t28716 = kei_str_cat((kl_t28715 = kei_str_cat((kl_t28714 = kei_str_cat(KEI_LIT("if (", 4), v_ks, 6087)), KEI_LIT("_i != ", 6), 6087)), v_si, 6087)), KEI_LIT(" || !", 5), 6087)), v_ks, 6087)), KEI_LIT("[", 1), 6087)), v_si, 6087)), KEI_LIT("].ok) { ", 8), 6087)), v_r, 6087)), KEI_LIT(" }", 2), 6087))));
+                        (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), (kl_t28723 = kei_str_cat((kl_t28722 = kei_str_cat((kl_t28721 = kei_str_cat((kl_t28720 = kei_str_cat((kl_t28719 = kei_str_cat((kl_t28718 = kei_str_cat((kl_t28717 = kei_str_cat((kl_t28716 = kei_str_cat((kl_t28715 = kei_str_cat((kl_t28714 = kei_str_cat(KEI_LIT("if (", 4), v_ks, 6088)), KEI_LIT("_i != ", 6), 6088)), v_si, 6088)), KEI_LIT(" || !", 5), 6088)), v_ks, 6088)), KEI_LIT("[", 1), 6088)), v_si, 6088)), KEI_LIT("].ok) { ", 8), 6088)), v_r, 6088)), KEI_LIT(" }", 2), 6088))));
                         kei_release(kl_t28714, 0);
                         kei_release(kl_t28715, 0);
                         kei_release(kl_t28716, 0);
@@ -159314,7 +159314,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
         kei_arr * kl_t28725 = {0};
         kei_arr * kl_t28726 = {0};
         kei_arr * kl_t28727 = {0};
-        kei_arr * v_head = kei_str_cat((kl_t28727 = kei_str_cat((kl_t28726 = kei_str_cat((kl_t28725 = kei_str_cat(KEI_LIT("else if (", 9), v_ks, 6100)), KEI_LIT("_i == ", 6), 6100)), v_si, 6100)), KEI_LIT(") {", 3), 6100);
+        kei_arr * v_head = kei_str_cat((kl_t28727 = kei_str_cat((kl_t28726 = kei_str_cat((kl_t28725 = kei_str_cat(KEI_LIT("else if (", 9), v_ks, 6101)), KEI_LIT("_i == ", 6), 6101)), v_si, 6101)), KEI_LIT(") {", 3), 6101);
         kei_release(kl_t28725, 0);
         kei_release(kl_t28726, 0);
         kei_release(kl_t28727, 0);
@@ -159332,7 +159332,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
                             bool kl_c28732 = (v_b == INT64_C(0));
                             if (kl_c28732) {
                                 kei_arr * kl_t28733 = {0};
-                                { kei_arr * kl_v28734 = kei_str_cat((kl_t28733 = kei_str_cat(KEI_LIT("if (", 4), v_ks, 6106)), KEI_LIT("_i == 0) {", 10), 6106); kei_release(v_head, 0); v_head = kl_v28734; }
+                                { kei_arr * kl_v28734 = kei_str_cat((kl_t28733 = kei_str_cat(KEI_LIT("if (", 4), v_ks, 6107)), KEI_LIT("_i == 0) {", 10), 6107); kei_release(v_head, 0); v_head = kl_v28734; }
                                 kei_release(kl_t28733, 0);
                             }
                         }
@@ -159357,7 +159357,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
                 }
                 kei_arr * kl_t28738 = {0};
                 kei_arr * kl_t28739 = {0};
-                kei_arr * v_v = kei_str_cat((kl_t28739 = kei_str_cat((kl_t28738 = kei_str_cat(v_ks, KEI_LIT("[", 1), 6118)), v_si, 6118)), KEI_LIT("].ok", 4), 6118);
+                kei_arr * v_v = kei_str_cat((kl_t28739 = kei_str_cat((kl_t28738 = kei_str_cat(v_ks, KEI_LIT("[", 1), 6119)), v_si, 6119)), KEI_LIT("].ok", 4), 6119);
                 kei_release(kl_t28738, 0);
                 kei_release(kl_t28739, 0);
                 {
@@ -159375,7 +159375,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
                         kei_arr * kl_t28745 = {0};
                         kei_arr * kl_t28746 = {0};
                         kei_arr * kl_t28747 = {0};
-                        { kei_arr * kl_v28748 = kei_str_cat((kl_t28747 = kei_str_cat((kl_t28746 = kei_str_cat((kl_t28745 = kei_str_cat((kl_t28744 = kei_str_cat((kl_t28743 = kei_str_cat(v_ks, KEI_LIT("[", 1), 6124)), v_si, 6124)), KEI_LIT("].ok ? ", 7), 6124)), (v_oc).f_some, 6124)), KEI_LIT(" : ", 3), 6124)), (v_oc).f_none, 6124); kei_release(v_v, 0); v_v = kl_v28748; }
+                        { kei_arr * kl_v28748 = kei_str_cat((kl_t28747 = kei_str_cat((kl_t28746 = kei_str_cat((kl_t28745 = kei_str_cat((kl_t28744 = kei_str_cat((kl_t28743 = kei_str_cat(v_ks, KEI_LIT("[", 1), 6125)), v_si, 6125)), KEI_LIT("].ok ? ", 7), 6125)), (v_oc).f_some, 6125)), KEI_LIT(" : ", 3), 6125)), (v_oc).f_none, 6125); kei_release(v_v, 0); v_v = kl_v28748; }
                         kei_release(kl_t28743, 0);
                         kei_release(kl_t28744, 0);
                         kei_release(kl_t28745, 0);
@@ -159396,7 +159396,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
                 kei_arr * kl_t28753 = {0};
                 kei_arr * kl_t28754 = {0};
                 kei_arr * kl_t28755 = {0};
-                kei_arr * v_decl = kei_str_cat((kl_t28755 = kei_str_cat((kl_t28754 = kei_str_cat((kl_t28753 = kei_str_cat((kl_t28752 = kei_str_cat((kl_t28751 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_t)), KEI_LIT(" v_", 3), 6128)), (v_h).f_text, 6128)), KEI_LIT(" = ", 3), 6128)), v_v, 6128)), KEI_LIT(";", 1), 6128);
+                kei_arr * v_decl = kei_str_cat((kl_t28755 = kei_str_cat((kl_t28754 = kei_str_cat((kl_t28753 = kei_str_cat((kl_t28752 = kei_str_cat((kl_t28751 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, v_t)), KEI_LIT(" v_", 3), 6129)), (v_h).f_text, 6129)), KEI_LIT(" = ", 3), 6129)), v_v, 6129)), KEI_LIT(";", 1), 6129);
                 kei_release(kl_t28751, 0);
                 kei_release(kl_t28752, 0);
                 kei_release(kl_t28753, 0);
@@ -159407,7 +159407,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
                 kei_arr * kl_t28757 = {0};
                 kei_arr * kl_t28758 = {0};
                 kei_arr * kl_t28759 = {0};
-                (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_type_checks((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(2)), v_t, (kl_t28756 = kei_str_cat(KEI_LIT("v_", 2), (v_h).f_text, 6130)), (kl_t28759 = kei_str_cat((kl_t28758 = kei_str_cat(KEI_LIT("`", 1), (kl_t28757 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kei_ident((v_h).f_text)), 6130)), KEI_LIT("` satisfies its type", 20), 6130)), (v_h).f_line));
+                (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_type_checks((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(2)), v_t, (kl_t28756 = kei_str_cat(KEI_LIT("v_", 2), (v_h).f_text, 6131)), (kl_t28759 = kei_str_cat((kl_t28758 = kei_str_cat(KEI_LIT("`", 1), (kl_t28757 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kei_ident((v_h).f_text)), 6131)), KEI_LIT("` satisfies its type", 20), 6131)), (v_h).f_line));
                 kei_release(kl_t28756, 0);
                 kei_release(kl_t28757, 0);
                 kei_release(kl_t28758, 0);
@@ -159416,7 +159416,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
                     bool kl_c28760 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_rc((v_g).f_prog, v_t);
                     if (kl_c28760) {
                         kei_arr * kl_t28761 = {0};
-                        { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v28762 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_add(v_fr, (kl_t28761 = kei_str_cat(KEI_LIT("v_", 2), (v_h).f_text, 6132)), v_t); kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(v_fr); v_fr = kl_v28762; }
+                        { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v28762 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_add(v_fr, (kl_t28761 = kei_str_cat(KEI_LIT("v_", 2), (v_h).f_text, 6133)), v_t); kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(v_fr); v_fr = kl_v28762; }
                         kei_release(kl_t28761, 0);
                     }
                 }
@@ -159439,7 +159439,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
                                 kei_arr * kl_t28769 = {0};
                                 kei_arr * kl_t28770 = {0};
                                 kei_arr * kl_t28771 = {0};
-                                (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(2)), (kl_t28771 = kei_str_cat((kl_t28770 = kei_str_cat((kl_t28769 = kei_str_cat((kl_t28768 = kei_str_cat((kl_t28767 = kei_str_cat((kl_t28766 = kei_str_cat(KEI_LIT("if (", 4), v_ks, 6139)), KEI_LIT("[", 1), 6139)), v_si, 6139)), KEI_LIT("].ok) { ", 8), 6139)), v_r, 6139)), KEI_LIT(" }", 2), 6139))));
+                                (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(2)), (kl_t28771 = kei_str_cat((kl_t28770 = kei_str_cat((kl_t28769 = kei_str_cat((kl_t28768 = kei_str_cat((kl_t28767 = kei_str_cat((kl_t28766 = kei_str_cat(KEI_LIT("if (", 4), v_ks, 6140)), KEI_LIT("[", 1), 6140)), v_si, 6140)), KEI_LIT("].ok) { ", 8), 6140)), v_r, 6140)), KEI_LIT(" }", 2), 6140))));
                                 kei_release(kl_t28766, 0);
                                 kei_release(kl_t28767, 0);
                                 kei_release(kl_t28768, 0);
@@ -159454,7 +159454,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
             }
         }
         (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_push_scope((&v_g), v_sc));
-        { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v28772 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(v_fr); kei_push(&v_g.f_owned, &kl_v28772, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame, 6143); }
+        { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v28772 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(v_fr); kei_push(&v_g.f_owned, &kl_v28772, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame, 6144); }
         (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmts((&v_g), v_fi, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(v_arm, INT64_C(1)), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(2)), v_f));
         kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame v_fr2 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_pop_owned((&v_g));
         {
@@ -159479,7 +159479,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmt
         if (kl_c28774) {
             (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_line((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(1)), KEI_LIT("else {", 6)));
             (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_push_scope((&v_g), k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame()));
-            { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v28775 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame()); kei_push(&v_g.f_owned, &kl_v28775, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame, 6156); }
+            { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame kl_v28775 = ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_frame()); kei_push(&v_g.f_owned, &kl_v28775, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame, 6157); }
             int64_t v_ab = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kid(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_nd(v_g, v_after), INT64_C(1));
             (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_stmts((&v_g), v_fi, v_ab, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_deeper(v_ind, INT64_C(2)), v_f));
             kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Frame v_fr3 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_pop_owned((&v_g));
@@ -159519,7 +159519,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_spaw
             {
                 bool kl_c28778 = (kei_str_eq((v_c).f_kind, KEI_LIT("call", 4)) && (!k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_str(v_out, (v_c).f_text)));
                 if (kl_c28778) {
-                    { kei_arr * kl_v28779 = kei_share((v_c).f_text); kei_push(&v_out, &kl_v28779, kse_str, 6178); }
+                    { kei_arr * kl_v28779 = kei_share((v_c).f_text); kei_push(&v_out, &kl_v28779, kse_str, 6179); }
                 }
             }
         }
@@ -159590,12 +159590,12 @@ bool k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_str_
 
 #if KEI_CHUNK(153)
 kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_sorted_strs(kei_arr * v_xs) {
-    kei_arr * v_out = ({ int64_t kl_n28794 = INT64_C(0); kei_arr * kl_v28795 = KEI_LIT("", 0); kei_arr *kl_a28793 = kl_n28794 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28794, sizeof(kei_arr *), 6232); for (int64_t kl_i28796 = 0; kl_i28796 < kl_n28794; kl_i28796++) ((kei_arr * *)kl_a28793->data)[kl_i28796] = kl_i28796 ? kei_share(kl_v28795) : kl_v28795; if (kl_n28794 == 0) { kei_release(kl_v28795, 0); } kl_a28793; });
+    kei_arr * v_out = ({ int64_t kl_n28794 = INT64_C(0); kei_arr * kl_v28795 = KEI_LIT("", 0); kei_arr *kl_a28793 = kl_n28794 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28794, sizeof(kei_arr *), 6233); for (int64_t kl_i28796 = 0; kl_i28796 < kl_n28794; kl_i28796++) ((kei_arr * *)kl_a28793->data)[kl_i28796] = kl_i28796 ? kei_share(kl_v28795) : kl_v28795; if (kl_n28794 == 0) { kei_release(kl_v28795, 0); } kl_a28793; });
     int64_t v_i = INT64_C(0);
     for (;;) {
         bool kl_c28797 = (v_i < kei_len(v_xs));
         if (!kl_c28797) break;
-        kei_arr * v_next = ({ int64_t kl_n28799 = INT64_C(0); kei_arr * kl_v28800 = KEI_LIT("", 0); kei_arr *kl_a28798 = kl_n28799 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28799, sizeof(kei_arr *), 6239); for (int64_t kl_i28801 = 0; kl_i28801 < kl_n28799; kl_i28801++) ((kei_arr * *)kl_a28798->data)[kl_i28801] = kl_i28801 ? kei_share(kl_v28800) : kl_v28800; if (kl_n28799 == 0) { kei_release(kl_v28800, 0); } kl_a28798; });
+        kei_arr * v_next = ({ int64_t kl_n28799 = INT64_C(0); kei_arr * kl_v28800 = KEI_LIT("", 0); kei_arr *kl_a28798 = kl_n28799 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28799, sizeof(kei_arr *), 6240); for (int64_t kl_i28801 = 0; kl_i28801 < kl_n28799; kl_i28801++) ((kei_arr * *)kl_a28798->data)[kl_i28801] = kl_i28801 ? kei_share(kl_v28800) : kl_v28800; if (kl_n28799 == 0) { kei_release(kl_v28800, 0); } kl_a28798; });
         bool v_placed = false;
         int64_t v_j = INT64_C(0);
         for (;;) {
@@ -159604,17 +159604,17 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
             {
                 bool kl_c28803 = ((!v_placed) && k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_str_before((((kei_arr * *)(v_xs)->data)[v_i]), (((kei_arr * *)(v_out)->data)[v_j])));
                 if (kl_c28803) {
-                    { kei_arr * kl_v28804 = kei_share((((kei_arr * *)(v_xs)->data)[v_i])); kei_push(&v_next, &kl_v28804, kse_str, 6247); }
+                    { kei_arr * kl_v28804 = kei_share((((kei_arr * *)(v_xs)->data)[v_i])); kei_push(&v_next, &kl_v28804, kse_str, 6248); }
                     v_placed = true;
                 }
             }
-            { kei_arr * kl_v28805 = kei_share((((kei_arr * *)(v_out)->data)[v_j])); kei_push(&v_next, &kl_v28805, kse_str, 6250); }
+            { kei_arr * kl_v28805 = kei_share((((kei_arr * *)(v_out)->data)[v_j])); kei_push(&v_next, &kl_v28805, kse_str, 6251); }
             v_j = (v_j + INT64_C(1));
         }
         {
             bool kl_c28806 = (!v_placed);
             if (kl_c28806) {
-                { kei_arr * kl_v28807 = kei_share((((kei_arr * *)(v_xs)->data)[v_i])); kei_push(&v_next, &kl_v28807, kse_str, 6254); }
+                { kei_arr * kl_v28807 = kei_share((((kei_arr * *)(v_xs)->data)[v_i])); kei_push(&v_next, &kl_v28807, kse_str, 6255); }
             }
         }
         { kei_arr * kl_v28808 = v_next; kei_release_strs(v_out); v_out = kl_v28808; }
@@ -159629,7 +159629,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e
 void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unshare_decls(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg *pp_g) {
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Cg v_g = *pp_g;
     kei_arr * v_ordered = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_ordered_types((v_g).f_prog);
-    kei_arr * v_rc = ({ int64_t kl_n28811 = INT64_C(0); kei_arr * kl_v28812 = KEI_LIT("", 0); kei_arr *kl_a28810 = kl_n28811 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28811, sizeof(kei_arr *), 6266); for (int64_t kl_i28813 = 0; kl_i28813 < kl_n28811; kl_i28813++) ((kei_arr * *)kl_a28810->data)[kl_i28813] = kl_i28813 ? kei_share(kl_v28812) : kl_v28812; if (kl_n28811 == 0) { kei_release(kl_v28812, 0); } kl_a28810; });
+    kei_arr * v_rc = ({ int64_t kl_n28811 = INT64_C(0); kei_arr * kl_v28812 = KEI_LIT("", 0); kei_arr *kl_a28810 = kl_n28811 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28811, sizeof(kei_arr *), 6267); for (int64_t kl_i28813 = 0; kl_i28813 < kl_n28811; kl_i28813++) ((kei_arr * *)kl_a28810->data)[kl_i28813] = kl_i28813 ? kei_share(kl_v28812) : kl_v28812; if (kl_n28811 == 0) { kei_release(kl_v28812, 0); } kl_a28810; });
     int64_t v_i = INT64_C(0);
     for (;;) {
         bool kl_c28814 = (v_i < kei_len(v_ordered));
@@ -159637,7 +159637,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unsh
         {
             bool kl_c28815 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_rc((v_g).f_prog, (((kei_arr * *)(v_ordered)->data)[v_i]));
             if (kl_c28815) {
-                { kei_arr * kl_v28816 = kei_share((((kei_arr * *)(v_ordered)->data)[v_i])); kei_push(&v_rc, &kl_v28816, kse_str, 6273); }
+                { kei_arr * kl_v28816 = kei_share((((kei_arr * *)(v_ordered)->data)[v_i])); kei_push(&v_rc, &kl_v28816, kse_str, 6274); }
             }
         }
         v_i = (v_i + INT64_C(1));
@@ -159648,15 +159648,15 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unsh
         if (!kl_c28817) break;
         kei_arr * v_ct = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (((kei_arr * *)(v_rc)->data)[v_j]));
         kei_arr * v_id = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tid((v_g).f_prog, (((kei_arr * *)(v_rc)->data)[v_j]));
-        kei_str_append_bytes(&v_g.f_out, "static ", 7, 6284);
-        kei_str_append(&v_g.f_out, v_ct, 6284);
-        kei_str_append_bytes(&v_g.f_out, " kd_", 4, 6284);
-        kei_str_append(&v_g.f_out, v_id, 6284);
-        kei_str_append_bytes(&v_g.f_out, "(", 1, 6284);
-        kei_str_append(&v_g.f_out, v_ct, 6284);
-        kei_str_append_bytes(&v_g.f_out, " v); static void kdu_", 21, 6284);
-        kei_str_append(&v_g.f_out, v_id, 6284);
-        kei_str_append_bytes(&v_g.f_out, "(void *p);\n", 11, 6284);
+        kei_str_append_bytes(&v_g.f_out, "static ", 7, 6285);
+        kei_str_append(&v_g.f_out, v_ct, 6285);
+        kei_str_append_bytes(&v_g.f_out, " kd_", 4, 6285);
+        kei_str_append(&v_g.f_out, v_id, 6285);
+        kei_str_append_bytes(&v_g.f_out, "(", 1, 6285);
+        kei_str_append(&v_g.f_out, v_ct, 6285);
+        kei_str_append_bytes(&v_g.f_out, " v); static void kdu_", 21, 6285);
+        kei_str_append(&v_g.f_out, v_id, 6285);
+        kei_str_append_bytes(&v_g.f_out, "(void *p);\n", 11, 6285);
         v_j = (v_j + INT64_C(1));
         kei_release(v_ct, 0);
         kei_release(v_id, 0);
@@ -159673,7 +159673,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unsh
         kei_arr * kl_t28821 = {0};
         kei_arr * kl_t28822 = {0};
         kei_arr * kl_t28823 = {0};
-        kei_arr * v_s = kei_str_cat((kl_t28823 = kei_str_cat((kl_t28822 = kei_str_cat((kl_t28821 = kei_str_cat((kl_t28820 = kei_str_cat((kl_t28819 = kei_str_cat(KEI_LIT("static ", 7), v_ct, 6295)), KEI_LIT(" kd_", 4), 6295)), v_id, 6295)), KEI_LIT("(", 1), 6295)), v_ct, 6295)), KEI_LIT(" v) { ", 6), 6295);
+        kei_arr * v_s = kei_str_cat((kl_t28823 = kei_str_cat((kl_t28822 = kei_str_cat((kl_t28821 = kei_str_cat((kl_t28820 = kei_str_cat((kl_t28819 = kei_str_cat(KEI_LIT("static ", 7), v_ct, 6296)), KEI_LIT(" kd_", 4), 6296)), v_id, 6296)), KEI_LIT("(", 1), 6296)), v_ct, 6296)), KEI_LIT(" v) { ", 6), 6296);
         kei_release(kl_t28819, 0);
         kei_release(kl_t28820, 0);
         kei_release(kl_t28821, 0);
@@ -159692,15 +159692,15 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unsh
                     {
                         bool kl_c28826 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_rc((v_g).f_prog, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_m])).f_ty);
                         if (kl_c28826) {
-                            kei_str_append_bytes(&v_s, "v.f_", 4, 6306);
-                            kei_str_append(&v_s, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_m])).f_name, 6306);
-                            kei_str_append_bytes(&v_s, " = ", 3, 6306);
+                            kei_str_append_bytes(&v_s, "v.f_", 4, 6307);
+                            kei_str_append(&v_s, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_m])).f_name, 6307);
+                            kei_str_append_bytes(&v_s, " = ", 3, 6307);
                             kei_arr * kl_t28827 = {0};
                             kei_arr * kl_t28828 = {0};
-                            kei_str_append(&v_s, (kl_t28828 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unshare((v_g).f_prog, (kl_t28827 = kei_str_cat(KEI_LIT("v.f_", 4), ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_m])).f_name, 6306)), ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_m])).f_ty)), 6306);
+                            kei_str_append(&v_s, (kl_t28828 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unshare((v_g).f_prog, (kl_t28827 = kei_str_cat(KEI_LIT("v.f_", 4), ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_m])).f_name, 6307)), ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Field *)(v_fs)->data)[v_m])).f_ty)), 6307);
                             kei_release(kl_t28827, 0);
                             kei_release(kl_t28828, 0);
-                            kei_str_append_bytes(&v_s, "; ", 2, 6306);
+                            kei_str_append_bytes(&v_s, "; ", 2, 6307);
                         }
                     }
                     v_m = (v_m + INT64_C(1));
@@ -159723,19 +159723,19 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unsh
                                     bool kl_c28832 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_has_rc((v_g).f_prog, v_ft);
                                     if (kl_c28832) {
                                         kei_arr * kl_t28833 = {0};
-                                        kei_arr * v_fld = kei_str_cat(KEI_LIT("v.", 2), (kl_t28833 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_payload(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_VDecl *)(v_vs)->data)[v_vi])).f_name, v_m)), 6324);
+                                        kei_arr * v_fld = kei_str_cat(KEI_LIT("v.", 2), (kl_t28833 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_payload(((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_VDecl *)(v_vs)->data)[v_vi])).f_name, v_m)), 6325);
                                         kei_release(kl_t28833, 0);
-                                        kei_str_append_bytes(&v_s, "if (", 4, 6325);
+                                        kei_str_append_bytes(&v_s, "if (", 4, 6326);
                                         kei_arr * kl_t28834 = {0};
-                                        kei_str_append(&v_s, (kl_t28834 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tag_test((v_g).f_prog, (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_EDecl *)(((v_g).f_prog).f_enums)->data)[v_ei]), KEI_LIT("v", 1), v_vi)), 6325);
+                                        kei_str_append(&v_s, (kl_t28834 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tag_test((v_g).f_prog, (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_EDecl *)(((v_g).f_prog).f_enums)->data)[v_ei]), KEI_LIT("v", 1), v_vi)), 6326);
                                         kei_release(kl_t28834, 0);
-                                        kei_str_append_bytes(&v_s, ") ", 2, 6325);
-                                        kei_str_append(&v_s, v_fld, 6325);
-                                        kei_str_append_bytes(&v_s, " = ", 3, 6325);
+                                        kei_str_append_bytes(&v_s, ") ", 2, 6326);
+                                        kei_str_append(&v_s, v_fld, 6326);
+                                        kei_str_append_bytes(&v_s, " = ", 3, 6326);
                                         kei_arr * kl_t28835 = {0};
-                                        kei_str_append(&v_s, (kl_t28835 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unshare((v_g).f_prog, v_fld, v_ft)), 6325);
+                                        kei_str_append(&v_s, (kl_t28835 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unshare((v_g).f_prog, v_fld, v_ft)), 6326);
                                         kei_release(kl_t28835, 0);
-                                        kei_str_append_bytes(&v_s, "; ", 2, 6325);
+                                        kei_str_append_bytes(&v_s, "; ", 2, 6326);
                                         kei_release(v_fld, 0);
                                     }
                                 }
@@ -159747,17 +159747,17 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_unsh
                 }
             }
         }
-        kei_str_append_bytes(&v_s, "return v; }\n", 12, 6332);
-        kei_str_append_bytes(&v_s, "static void kdu_", 16, 6333);
-        kei_str_append(&v_s, v_id, 6333);
-        kei_str_append_bytes(&v_s, "(void *p) { *(", 14, 6333);
-        kei_str_append(&v_s, v_ct, 6333);
-        kei_str_append_bytes(&v_s, " *)p = kd_", 10, 6333);
-        kei_str_append(&v_s, v_id, 6333);
-        kei_str_append_bytes(&v_s, "(*(", 3, 6333);
-        kei_str_append(&v_s, v_ct, 6333);
-        kei_str_append_bytes(&v_s, " *)p); }\n", 9, 6333);
-        kei_str_append(&v_g.f_out, v_s, 6334);
+        kei_str_append_bytes(&v_s, "return v; }\n", 12, 6333);
+        kei_str_append_bytes(&v_s, "static void kdu_", 16, 6334);
+        kei_str_append(&v_s, v_id, 6334);
+        kei_str_append_bytes(&v_s, "(void *p) { *(", 14, 6334);
+        kei_str_append(&v_s, v_ct, 6334);
+        kei_str_append_bytes(&v_s, " *)p = kd_", 10, 6334);
+        kei_str_append(&v_s, v_id, 6334);
+        kei_str_append_bytes(&v_s, "(*(", 3, 6334);
+        kei_str_append(&v_s, v_ct, 6334);
+        kei_str_append_bytes(&v_s, " *)p); }\n", 9, 6334);
+        kei_str_append(&v_g.f_out, v_s, 6335);
         v_k = (v_k + INT64_C(1));
         kei_release(v_ct, 0);
         kei_release(v_id, 0);
@@ -159787,21 +159787,21 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_task
     for (;;) {
         bool kl_c28837 = (v_i < kei_len((v_fd).f_params));
         if (!kl_c28837) break;
-        kei_str_append_bytes(&v_s, " ", 1, 6355);
+        kei_str_append_bytes(&v_s, " ", 1, 6356);
         kei_arr * kl_t28838 = {0};
-        kei_str_append(&v_s, (kl_t28838 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Param *)((v_fd).f_params)->data)[v_i])).f_ty)), 6355);
+        kei_str_append(&v_s, (kl_t28838 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_Param *)((v_fd).f_params)->data)[v_i])).f_ty)), 6356);
         kei_release(kl_t28838, 0);
-        kei_str_append_bytes(&v_s, " a", 2, 6355);
-        kei_str_append_int(&v_s, v_i, 6355);
-        kei_str_append_bytes(&v_s, ";", 1, 6355);
+        kei_str_append_bytes(&v_s, " a", 2, 6356);
+        kei_str_append_int(&v_s, v_i, 6356);
+        kei_str_append_bytes(&v_s, ";", 1, 6356);
         {
             bool kl_c28839 = (v_i > INT64_C(0));
             if (kl_c28839) {
-                kei_str_append_bytes(&v_args, ", ", 2, 6357);
+                kei_str_append_bytes(&v_args, ", ", 2, 6358);
             }
         }
-        kei_str_append_bytes(&v_args, "x->a", 4, 6359);
-        kei_str_append_int(&v_args, v_i, 6359);
+        kei_str_append_bytes(&v_args, "x->a", 4, 6360);
+        kei_str_append_int(&v_args, v_i, 6360);
         v_i = (v_i + INT64_C(1));
     }
     bool v_unit = kei_str_eq((v_fd).f_ret, KEI_LIT("()", 2));
@@ -159809,40 +159809,40 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_task
     {
         bool kl_c28840 = v_unit;
         if (kl_c28840) {
-            kei_str_append_bytes(&v_s, " } ktk_", 7, 6365);
-            kei_str_append(&v_s, v_name, 6365);
-            kei_str_append_bytes(&v_s, ";\n", 2, 6365);
+            kei_str_append_bytes(&v_s, " } ktk_", 7, 6366);
+            kei_str_append(&v_s, v_name, 6366);
+            kei_str_append_bytes(&v_s, ";\n", 2, 6366);
             { kei_arr * kl_v28841 = KEI_LIT("", 0); kei_release(v_set, 0); v_set = kl_v28841; }
         } else {
-            kei_str_append_bytes(&v_s, " ", 1, 6368);
+            kei_str_append_bytes(&v_s, " ", 1, 6369);
             kei_arr * kl_t28842 = {0};
-            kei_str_append(&v_s, (kl_t28842 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_fd).f_ret)), 6368);
+            kei_str_append(&v_s, (kl_t28842 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_cty((v_g).f_prog, (v_fd).f_ret)), 6369);
             kei_release(kl_t28842, 0);
-            kei_str_append_bytes(&v_s, " r; } ktk_", 10, 6368);
-            kei_str_append(&v_s, v_name, 6368);
-            kei_str_append_bytes(&v_s, ";\n", 2, 6368);
+            kei_str_append_bytes(&v_s, " r; } ktk_", 10, 6369);
+            kei_str_append(&v_s, v_name, 6369);
+            kei_str_append_bytes(&v_s, ";\n", 2, 6369);
         }
     }
-    kei_str_append_bytes(&v_s, "static void ktkrun_", 19, 6370);
-    kei_str_append(&v_s, v_name, 6370);
-    kei_str_append_bytes(&v_s, "(kei_task *tp) { ktk_", 21, 6370);
-    kei_str_append(&v_s, v_name, 6370);
-    kei_str_append_bytes(&v_s, " *x = (ktk_", 11, 6370);
-    kei_str_append(&v_s, v_name, 6370);
-    kei_str_append_bytes(&v_s, " *)tp; ", 7, 6370);
-    kei_str_append(&v_s, v_set, 6370);
+    kei_str_append_bytes(&v_s, "static void ktkrun_", 19, 6371);
+    kei_str_append(&v_s, v_name, 6371);
+    kei_str_append_bytes(&v_s, "(kei_task *tp) { ktk_", 21, 6371);
+    kei_str_append(&v_s, v_name, 6371);
+    kei_str_append_bytes(&v_s, " *x = (ktk_", 11, 6371);
+    kei_str_append(&v_s, v_name, 6371);
+    kei_str_append_bytes(&v_s, " *)tp; ", 7, 6371);
+    kei_str_append(&v_s, v_set, 6371);
     kei_arr * kl_t28843 = {0};
     kei_arr * kl_t28844 = {0};
     kei_arr * kl_t28845 = {0};
     kei_arr * kl_t28846 = {0};
     kei_arr * kl_t28847 = {0};
-    kei_str_append(&v_s, (kl_t28847 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kept(v_g, v_fd, (kl_t28846 = kei_str_cat((kl_t28845 = kei_str_cat((kl_t28844 = kei_str_cat((kl_t28843 = kei_str_cat(KEI_LIT("k_", 2), v_name, 6370)), KEI_LIT("(", 1), 6370)), v_args, 6370)), KEI_LIT(")", 1), 6370)))), 6370);
+    kei_str_append(&v_s, (kl_t28847 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_kept(v_g, v_fd, (kl_t28846 = kei_str_cat((kl_t28845 = kei_str_cat((kl_t28844 = kei_str_cat((kl_t28843 = kei_str_cat(KEI_LIT("k_", 2), v_name, 6371)), KEI_LIT("(", 1), 6371)), v_args, 6371)), KEI_LIT(")", 1), 6371)))), 6371);
     kei_release(kl_t28843, 0);
     kei_release(kl_t28844, 0);
     kei_release(kl_t28845, 0);
     kei_release(kl_t28846, 0);
     kei_release(kl_t28847, 0);
-    kei_str_append_bytes(&v_s, "; ", 2, 6370);
+    kei_str_append_bytes(&v_s, "; ", 2, 6371);
     int64_t v_j = INT64_C(0);
     for (;;) {
         bool kl_c28848 = (v_j < kei_len((v_fd).f_params));
@@ -159851,23 +159851,23 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_task
         {
             bool kl_c28849 = (k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_is_chan(v_pt) && (!k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_is_shared(v_pt)));
             if (kl_c28849) {
-                kei_str_append_bytes(&v_s, "kei_chan_leave(x->a", 19, 6378);
-                kei_str_append_int(&v_s, v_j, 6378);
-                kei_str_append_bytes(&v_s, ", ", 2, 6378);
-                kei_str_append(&v_s, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_send_end(v_pt), 6378);
-                kei_str_append_bytes(&v_s, "); ", 3, 6378);
+                kei_str_append_bytes(&v_s, "kei_chan_leave(x->a", 19, 6379);
+                kei_str_append_int(&v_s, v_j, 6379);
+                kei_str_append_bytes(&v_s, ", ", 2, 6379);
+                kei_str_append(&v_s, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_send_end(v_pt), 6379);
+                kei_str_append_bytes(&v_s, "); ", 3, 6379);
             }
         }
         kei_arr * kl_t28850 = {0};
         kei_arr * kl_t28851 = {0};
-        kei_arr * v_r = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_release((v_g).f_prog, (kl_t28851 = kei_str_cat(KEI_LIT("x->a", 4), (kl_t28850 = kei_str_of_int(v_j)), 6380)), v_pt);
+        kei_arr * v_r = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_release((v_g).f_prog, (kl_t28851 = kei_str_cat(KEI_LIT("x->a", 4), (kl_t28850 = kei_str_of_int(v_j)), 6381)), v_pt);
         kei_release(kl_t28850, 0);
         kei_release(kl_t28851, 0);
         {
             bool kl_c28852 = (!kei_str_eq(v_r, KEI_LIT("", 0)));
             if (kl_c28852) {
-                kei_str_append(&v_s, v_r, 6382);
-                kei_str_append_bytes(&v_s, " ", 1, 6382);
+                kei_str_append(&v_s, v_r, 6383);
+                kei_str_append_bytes(&v_s, " ", 1, 6383);
             }
         }
         v_j = (v_j + INT64_C(1));
@@ -159898,18 +159898,18 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_task
             {
                 bool kl_c28857 = (v_found >= INT64_C(0));
                 if (kl_c28857) {
-                    kei_str_append_bytes(&v_s, "if (", 4, 6403);
+                    kei_str_append_bytes(&v_s, "if (", 4, 6404);
                     kei_arr * kl_t28858 = {0};
-                    kei_str_append(&v_s, (kl_t28858 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tag_test((v_g).f_prog, (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_EDecl *)(((v_g).f_prog).f_enums)->data)[v_ei]), KEI_LIT("x->r", 4), v_found)), 6403);
+                    kei_str_append(&v_s, (kl_t28858 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_tag_test((v_g).f_prog, (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_EDecl *)(((v_g).f_prog).f_enums)->data)[v_ei]), KEI_LIT("x->r", 4), v_found)), 6404);
                     kei_release(kl_t28858, 0);
-                    kei_str_append_bytes(&v_s, ") kei_scope_failed(tp->scope); ", 31, 6403);
+                    kei_str_append_bytes(&v_s, ") kei_scope_failed(tp->scope); ", 31, 6404);
                 }
             }
             kei_release(v_err, 0);
         }
     }
-    kei_str_append(&v_g.f_out, v_s, 6406);
-    kei_str_append_bytes(&v_g.f_out, "}\n", 2, 6406);
+    kei_str_append(&v_g.f_out, v_s, 6407);
+    kei_str_append_bytes(&v_g.f_out, "}\n", 2, 6407);
     kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_FDecl(v_fd);
     kei_release(v_s, 0);
     kei_release(v_args, 0);
@@ -159921,7 +159921,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_task
 #endif
 #if KEI_CHUNK(153)
 kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_P k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_gen_x2e_empty_p(void) {
-    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_P kl_ret28895 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_P){ .f_pos = INT64_C(0), .f_nodes = ({ int64_t kl_n28864 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node kl_v28865 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node){ .f_kind = KEI_LIT("", 0), .f_text = KEI_LIT("", 0), .f_aux = KEI_LIT("", 0), .f_num = INT64_C(0), .f_line = INT64_C(0), .f_col = INT64_C(0), .f_kids = ({ int64_t kl_n28860 = INT64_C(0); int64_t kl_v28861 = INT64_C(0); kei_arr *kl_a28859 = kl_n28860 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28860, sizeof(int64_t), 6410); for (int64_t kl_i28862 = 0; kl_i28862 < kl_n28860; kl_i28862++) ((int64_t *)kl_a28859->data)[kl_i28862] = kl_i28862 ? kl_v28861 : kl_v28861; kl_a28859; }) }); kei_arr *kl_a28863 = kl_n28864 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node)) : kei_arr_alloc(kl_n28864, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node), 6410); for (int64_t kl_i28866 = 0; kl_i28866 < kl_n28864; kl_i28866++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node *)kl_a28863->data)[kl_i28866] = kl_i28866 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node(kl_v28865) : kl_v28865; if (kl_n28864 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node(kl_v28865); } kl_a28863; }), .f_decls = ({ int64_t kl_n28868 = INT64_C(0); int64_t kl_v28869 = INT64_C(0); kei_arr *kl_a28867 = kl_n28868 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28868, sizeof(int64_t), 6411); for (int64_t kl_i28870 = 0; kl_i28870 < kl_n28868; kl_i28870++) ((int64_t *)kl_a28867->data)[kl_i28870] = kl_i28870 ? kl_v28869 : kl_v28869; kl_a28867; }), .f_pre = ({ int64_t kl_n28872 = INT64_C(0); int64_t kl_v28873 = INT64_C(0); kei_arr *kl_a28871 = kl_n28872 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28872, sizeof(int64_t), 6411); for (int64_t kl_i28874 = 0; kl_i28874 < kl_n28872; kl_i28874++) ((int64_t *)kl_a28871->data)[kl_i28874] = kl_i28874 ? kl_v28873 : kl_v28873; kl_a28871; }), .f_temps = INT64_C(0), .f_counter = KEI_LIT("", 0), .f_aliases = ({ int64_t kl_n28876 = INT64_C(0); kei_arr * kl_v28877 = KEI_LIT("", 0); kei_arr *kl_a28875 = kl_n28876 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28876, sizeof(kei_arr *), 6411); for (int64_t kl_i28878 = 0; kl_i28878 < kl_n28876; kl_i28878++) ((kei_arr * *)kl_a28875->data)[kl_i28878] = kl_i28878 ? kei_share(kl_v28877) : kl_v28877; if (kl_n28876 == 0) { kei_release(kl_v28877, 0); } kl_a28875; }), .f_failed = false, .f_ecode = KEI_LIT("", 0), .f_eline = INT64_C(0), .f_ecol = INT64_C(0), .f_emsg = KEI_LIT("", 0), .f_tvars = ({ int64_t kl_n28880 = INT64_C(0); kei_arr * kl_v28881 = KEI_LIT("", 0); kei_arr *kl_a28879 = kl_n28880 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28880, sizeof(kei_arr *), 6412); for (int64_t kl_i28882 = 0; kl_i28882 < kl_n28880; kl_i28882++) ((kei_arr * *)kl_a28879->data)[kl_i28882] = kl_i28882 ? kei_share(kl_v28881) : kl_v28881; if (kl_n28880 == 0) { kei_release(kl_v28881, 0); } kl_a28879; }), .f_gdecl = ({ int64_t kl_n28884 = INT64_C(0); int64_t kl_v28885 = INT64_C(0); kei_arr *kl_a28883 = kl_n28884 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28884, sizeof(int64_t), 6412); for (int64_t kl_i28886 = 0; kl_i28886 < kl_n28884; kl_i28886++) ((int64_t *)kl_a28883->data)[kl_i28886] = kl_i28886 ? kl_v28885 : kl_v28885; kl_a28883; }), .f_gparams = ({ int64_t kl_n28888 = INT64_C(0); kei_arr * kl_v28889 = KEI_LIT("", 0); kei_arr *kl_a28887 = kl_n28888 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28888, sizeof(kei_arr *), 6412); for (int64_t kl_i28890 = 0; kl_i28890 < kl_n28888; kl_i28890++) ((kei_arr * *)kl_a28887->data)[kl_i28890] = kl_i28890 ? kei_share(kl_v28889) : kl_v28889; if (kl_n28888 == 0) { kei_release(kl_v28889, 0); } kl_a28887; }), .f_gbounds = ({ int64_t kl_n28892 = INT64_C(0); kei_arr * kl_v28893 = KEI_LIT("", 0); kei_arr *kl_a28891 = kl_n28892 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28892, sizeof(kei_arr *), 6412); for (int64_t kl_i28894 = 0; kl_i28894 < kl_n28892; kl_i28894++) ((kei_arr * *)kl_a28891->data)[kl_i28894] = kl_i28894 ? kei_share(kl_v28893) : kl_v28893; if (kl_n28892 == 0) { kei_release(kl_v28893, 0); } kl_a28891; }) });
+    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_P kl_ret28895 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_P){ .f_pos = INT64_C(0), .f_nodes = ({ int64_t kl_n28864 = INT64_C(0); kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node kl_v28865 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node){ .f_kind = KEI_LIT("", 0), .f_text = KEI_LIT("", 0), .f_aux = KEI_LIT("", 0), .f_num = INT64_C(0), .f_line = INT64_C(0), .f_col = INT64_C(0), .f_kids = ({ int64_t kl_n28860 = INT64_C(0); int64_t kl_v28861 = INT64_C(0); kei_arr *kl_a28859 = kl_n28860 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28860, sizeof(int64_t), 6411); for (int64_t kl_i28862 = 0; kl_i28862 < kl_n28860; kl_i28862++) ((int64_t *)kl_a28859->data)[kl_i28862] = kl_i28862 ? kl_v28861 : kl_v28861; kl_a28859; }) }); kei_arr *kl_a28863 = kl_n28864 == 0 ? KEI_EMPTY_ARR(sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node)) : kei_arr_alloc(kl_n28864, sizeof(kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node), 6411); for (int64_t kl_i28866 = 0; kl_i28866 < kl_n28864; kl_i28866++) ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node *)kl_a28863->data)[kl_i28866] = kl_i28866 ? ks_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node(kl_v28865) : kl_v28865; if (kl_n28864 == 0) { kr_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_parse_x2e_Node(kl_v28865); } kl_a28863; }), .f_decls = ({ int64_t kl_n28868 = INT64_C(0); int64_t kl_v28869 = INT64_C(0); kei_arr *kl_a28867 = kl_n28868 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28868, sizeof(int64_t), 6412); for (int64_t kl_i28870 = 0; kl_i28870 < kl_n28868; kl_i28870++) ((int64_t *)kl_a28867->data)[kl_i28870] = kl_i28870 ? kl_v28869 : kl_v28869; kl_a28867; }), .f_pre = ({ int64_t kl_n28872 = INT64_C(0); int64_t kl_v28873 = INT64_C(0); kei_arr *kl_a28871 = kl_n28872 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28872, sizeof(int64_t), 6412); for (int64_t kl_i28874 = 0; kl_i28874 < kl_n28872; kl_i28874++) ((int64_t *)kl_a28871->data)[kl_i28874] = kl_i28874 ? kl_v28873 : kl_v28873; kl_a28871; }), .f_temps = INT64_C(0), .f_counter = KEI_LIT("", 0), .f_aliases = ({ int64_t kl_n28876 = INT64_C(0); kei_arr * kl_v28877 = KEI_LIT("", 0); kei_arr *kl_a28875 = kl_n28876 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28876, sizeof(kei_arr *), 6412); for (int64_t kl_i28878 = 0; kl_i28878 < kl_n28876; kl_i28878++) ((kei_arr * *)kl_a28875->data)[kl_i28878] = kl_i28878 ? kei_share(kl_v28877) : kl_v28877; if (kl_n28876 == 0) { kei_release(kl_v28877, 0); } kl_a28875; }), .f_failed = false, .f_ecode = KEI_LIT("", 0), .f_eline = INT64_C(0), .f_ecol = INT64_C(0), .f_emsg = KEI_LIT("", 0), .f_tvars = ({ int64_t kl_n28880 = INT64_C(0); kei_arr * kl_v28881 = KEI_LIT("", 0); kei_arr *kl_a28879 = kl_n28880 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28880, sizeof(kei_arr *), 6413); for (int64_t kl_i28882 = 0; kl_i28882 < kl_n28880; kl_i28882++) ((kei_arr * *)kl_a28879->data)[kl_i28882] = kl_i28882 ? kei_share(kl_v28881) : kl_v28881; if (kl_n28880 == 0) { kei_release(kl_v28881, 0); } kl_a28879; }), .f_gdecl = ({ int64_t kl_n28884 = INT64_C(0); int64_t kl_v28885 = INT64_C(0); kei_arr *kl_a28883 = kl_n28884 == 0 ? KEI_EMPTY_ARR(sizeof(int64_t)) : kei_arr_alloc(kl_n28884, sizeof(int64_t), 6413); for (int64_t kl_i28886 = 0; kl_i28886 < kl_n28884; kl_i28886++) ((int64_t *)kl_a28883->data)[kl_i28886] = kl_i28886 ? kl_v28885 : kl_v28885; kl_a28883; }), .f_gparams = ({ int64_t kl_n28888 = INT64_C(0); kei_arr * kl_v28889 = KEI_LIT("", 0); kei_arr *kl_a28887 = kl_n28888 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28888, sizeof(kei_arr *), 6413); for (int64_t kl_i28890 = 0; kl_i28890 < kl_n28888; kl_i28890++) ((kei_arr * *)kl_a28887->data)[kl_i28890] = kl_i28890 ? kei_share(kl_v28889) : kl_v28889; if (kl_n28888 == 0) { kei_release(kl_v28889, 0); } kl_a28887; }), .f_gbounds = ({ int64_t kl_n28892 = INT64_C(0); kei_arr * kl_v28893 = KEI_LIT("", 0); kei_arr *kl_a28891 = kl_n28892 == 0 ? KEI_EMPTY_ARR(sizeof(kei_arr *)) : kei_arr_alloc(kl_n28892, sizeof(kei_arr *), 6413); for (int64_t kl_i28894 = 0; kl_i28894 < kl_n28892; kl_i28894++) ((kei_arr * *)kl_a28891->data)[kl_i28894] = kl_i28894 ? kei_share(kl_v28893) : kl_v28893; if (kl_n28892 == 0) { kei_release(kl_v28893, 0); } kl_a28891; }) });
     return kl_ret28895;
 }
 
