@@ -1,0 +1,101 @@
+// Arms of a `match` statement without braces, and `is` next to a comparison
+// (ADR 0213).
+enum Answer {
+    Yes(Int),
+    No,
+    Later(Int, Str),
+}
+
+fn find(xs: [Int], x: Int) -> Option<Int>
+    ensures result is None == (forall i in 0..len(xs): xs[i] != x)
+{
+    for i, y in xs
+        invariant forall j in 0..i: xs[j] != x
+    {
+        if y == x {
+            return Some(i)
+        }
+    }
+    return None
+}
+
+fn same(a: Option<Int>, b: Option<Int>) -> Bool
+    ensures result == (a is Some == b is Some)
+{
+    return a is Some == b is Some && (a is None) != b is Some
+}
+
+fn say(io: Io, a: Answer) {
+    match a {
+        Yes(n) => println(io, "yes " + to_str(n)),
+        No => println(io, "no"),
+        Later(days, why) => {
+            let text = to_str(days) + " days: " + why
+            println(io, text)
+        }
+    }
+}
+
+fn first_even(xs: [Option<Int>]) -> Int {
+    var skipped = 0
+    var found = -1
+    for x in xs
+        invariant 0 <= skipped && skipped <= len(xs)
+    {
+        match x {
+            Some(n) => if n % 2 == 0 {
+                found = n
+                break
+            },
+            None => continue,
+        }
+        if skipped < len(xs) {
+            skipped = skipped + 1
+        }
+    }
+    return if 0 <= found && found < 1000 { found * 10 + skipped % 10 } else { -1 }
+}
+
+fn total(xs: [Option<Int>]) -> Int {
+    var sum = 0
+    for x in xs {
+        match x {
+            Some(n) => match n {
+                0 => return sum,
+                1 | 2 => sum = wrap(sum, n),
+                _ => break
+            },
+            None => sum = wrap(sum, 100)
+        }
+    }
+    return sum
+}
+
+fn wrap(a: Int, b: Int) -> Int {
+    return if a < 1000000 && b < 1000000 && a > -1000000 && b > -1000000 { a + b } else { 0 }
+}
+
+fn quiet(io: Io, o: Option<Str>) {
+    match o {
+        None => return,
+        Some(s) => println(io, s),
+    }
+    println(io, "!")
+}
+
+fn main(io: Io) {
+    match find([4, 5, 6], 5) {
+        Some(i) => println(io, i),
+        None => return,
+    }
+    say(io, Yes(3))
+    say(io, No)
+    say(io, Later(2, "rain"))
+    println(io, first_even([None, Some(3), Some(8), Some(10)]))
+    println(io, total([Some(1), None, Some(2), Some(0), Some(1)]))
+    println(io, total([Some(1), Some(7), Some(2)]))
+    quiet(io, None)
+    quiet(io, Some("hi"))
+    println(io, same(Some(1), Some(2)))
+    println(io, same(None, Some(2)))
+}

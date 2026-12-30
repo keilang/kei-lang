@@ -14,6 +14,7 @@
 - `std/encoding` に、ページに埋め込む文字列を作る `html_escape`
 - `&&`・`||` の右側にも、`?` と、`&x` を渡す呼び出しを書けるようにした。左側で決まれば計算しない: `if words[0] != "item" || read(words, &sums) is None { .. }`（ロードマップ L32、ADR 0210）
 - パターンでは、ほかのパッケージのヴァリアントをパッケージ名なしでも書けるようにした: `match net.recv(c) { Data(s) => .., Pending => .. }`（ロードマップ L32、ADR 0210）
+- 文としての `match` で、分岐の文が 1 つなら波かっこを省けるようにした: `match find(xs, 3) { Some(i) => println(io, i), None => return, }`。`is` は比較より強く結びつくようにし、`result is None == (n < 0)` を読めるようにした（ロードマップ L33、ADR 0213）
 - 式の途中の `if`・`match` の分岐でも、`?` と、`&x` を渡す呼び出しを書けるようにした: `return Ok(match a { Some(s) => Some(num(s)?), None => None })`（ロードマップ L31、ADR 0203）
 - `std/arrays` に、配列の途中に入れる `insert` と、途中から取る `remove`（ロードマップ S28）
 - `std/http` のクライアントに、本文を少しずつ受け取る `open`・`read`・`close_body`。失敗の理由は `Failure` の `reason` で見分けられる。`fetch` もこの上に作り直し、細かく区切って送られる本文を受け取る時間が、本文の長さの 2 乗に比例しなくなった。サーバーが途中の応答（1xx）を送り続けるときは、期限まで読まずに、ヘッダーの大きさの上限で止める（ロードマップ S27、ADR 0201）
