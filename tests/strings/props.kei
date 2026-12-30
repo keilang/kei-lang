@@ -60,6 +60,11 @@ property vectors(n: Int)
     assert strings.trim_space(" \t hi \r\n") == "hi"
     assert strings.replace_all("oink oink oink", "k", "ky") == "oinky oinky oinky"
     assert strings.replace_all("aaa", "aa", "b") == "ba"
+    // the first byte is there, the rest is not
+    assert strings.replace_all("aaba ab", "ab", "x") == "axa x"
+    assert strings.count("aabaab", "aab") == 2
+    assert match strings.last_index("abaa", "ab") { Some(i) => i == 0, None => false }
+    assert match strings.last_index("ab", "") { Some(i) => i == 2, None => false }
     assert strings.count("cheese", "e") == 3 && strings.count("five", "x") == 0
     assert match strings.cut("key=value=x", "=") { Some(c) => c.before == "key" && c.after == "value=x", None => false }
     assert match strings.repeat("ab", 3, 10) { Some(r) => r == "ababab", None => false }
