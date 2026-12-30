@@ -112,69 +112,38 @@ pub spec fn base64_text(s: Str, url: Bool) -> Bool {
     return forall i in 0..len(s): is_base64_char(s[i], url) || (!url && s[i] == '=')
 }
 
+// For the bytes from `+` to `z`: the value of a base64 character, written as
+// the byte `0` + value, or `~`. A table has no branches to guess wrong.
+fn b64_values(url: Bool) -> Str
+    ensures len(result) == 80
+    ensures forall k in 0..80: '0' <= result[k] && (result[k] <= 'o') == is_base64_char('+' + k, url)
+{
+    if url {
+        return "~~n~~defghijklm~~~~~~~0123456789:;<=>?@ABCDEFGHI~~~~o~JKLMNOPQRSTUVWXYZ[\\]^_`abc"
+    }
+    return "n~~~odefghijklm~~~~~~~0123456789:;<=>?@ABCDEFGHI~~~~~~JKLMNOPQRSTUVWXYZ[\\]^_`abc"
+}
+
 // The 6-bit value of a base64 character, or -1.
 fn b64_value(c: Int, url: Bool) -> Int
     ensures -1 <= result && result <= 63
     ensures (result >= 0) == is_base64_char(c, url)
 {
-    if 'A' <= c && c <= 'Z' {
-        return c - 'A'
-    }
-    if 'a' <= c && c <= 'z' {
-        return c - 'a' + 26
-    }
-    if '0' <= c && c <= '9' {
-        return c - '0' + 52
-    }
-    if url {
-        if c == '-' {
-            return 62
-        }
-        if c == '_' {
-            return 63
-        }
+    if c < '+' || c > 'z' {
         return -1
     }
-    if c == '+' {
-        return 62
-    }
-    if c == '/' {
-        return 63
-    }
-    return -1
+    let v = b64_values(url)[c - '+'] - '0'
+    return if v < 64 { v } else { -1 }
 }
 
-fn b64_char(v: Int, url: Bool) -> Int
-    requires 0 <= v && v <= 63
-    ensures is_base64_char(result, url)
+// The characters for the values 0 to 63.
+fn b64_chars(url: Bool) -> Str
+    ensures len(result) == 64 && (forall i in 0..64: is_base64_char(result[i], url))
 {
-    if v < 26 {
-        return 'A' + v
-    }
-    if v < 52 {
-        return 'a' + v - 26
-    }
-    if v < 62 {
-        return '0' + v - 52
-    }
-    if v == 62 {
-        if url {
-            return '-'
-        }
-        return '+'
-    }
     if url {
-        return '_'
+        return "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
     }
-    return '/'
-}
-
-// One output character for a 6-bit value.
-fn b64_ch(v: Int, url: Bool) -> Str
-    requires 0 <= v && v <= 63
-    ensures len(result) == 1 && is_base64_char(result[0], url)
-{
-    return from_byte(b64_char(v, url))
+    return "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 }
 
 // The last one or two input bytes (n is 1 or 2), padded with `=` unless url.
@@ -183,14 +152,15 @@ fn b64_tail(a: Int, b: Int, n: Int, url: Bool) -> Str
     ensures base64_text(result, url)
     ensures len(result) <= 4
 {
+    let t = b64_chars(url)
     if n == 1 {
-        let r = b64_ch(a / 4, url) + b64_ch((a % 4) * 16, url)
+        let r = from_byte(t[a / 4]) + from_byte(t[(a % 4) * 16])
         if url {
             return r
         }
         return r + "=="
     }
-    let r = b64_ch(a / 4, url) + b64_ch((a % 4) * 16 + b / 16, url) + b64_ch((b % 16) * 4, url)
+    let r = from_byte(t[a / 4]) + from_byte(t[(a % 4) * 16 + b / 16]) + from_byte(t[(b % 16) * 4])
     if url {
         return r
     }
@@ -200,6 +170,7 @@ fn b64_tail(a: Int, b: Int, n: Int, url: Bool) -> Str
 fn b64_encode(s: Str, url: Bool) -> Str
     ensures base64_text(result, url)
 {
+    let t = b64_chars(url)
     var o = ""
     var i = 0
     while i < len(s) - 2
@@ -209,7 +180,7 @@ fn b64_encode(s: Str, url: Bool) -> Str
         let a = s[i]
         let b = s[i + 1]
         let c = s[i + 2]
-        o = o + b64_ch(a / 4, url) + b64_ch((a % 4) * 16 + b / 16, url) + b64_ch((b % 16) * 4 + c / 64, url) + b64_ch(c % 64, url)
+        o = o + from_byte(t[a / 4]) + from_byte(t[(a % 4) * 16 + b / 16]) + from_byte(t[(b % 16) * 4 + c / 64]) + from_byte(t[c % 64])
         i = i + 3
     }
     let n = len(s) - i
@@ -247,7 +218,7 @@ fn b64_scan(s: Str, n: Int, url: Bool) -> Int
         invariant 0 <= i && i <= n && (forall k in 0..i: is_base64_char(s[k], url))
         decreases n - i
     {
-        if !is_base64_char(s[i], url) {
+        if b64_value(s[i], url) < 0 {
             return i
         }
         i = i + 1
