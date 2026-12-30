@@ -2941,7 +2941,10 @@ fn drained(io: Serve, inout c: Conn) -> Bool {
         c.date = k.date
         let more = conn_step(io, &c, k.now)
         if !more {
+            // it ends after its last answer, or because it failed
+            let whole = c.s.sent >= len(c.s.out)
             conn_close(io, &c)
+            c.whole = whole
             return false
         }
     }
@@ -3092,23 +3095,10 @@ fn sent_all(io: Serve, inout c: Conn) -> Bool {
         c.whole = true
         return true
     }
-    while conn_ok(c) && c.s.sent < len(c.s.out)
-        decreases *
-    {
-        let k = tick_of(io, c.date_t, c.date)
-        c.date_t = k.t
-        c.date = k.date
-        let more = conn_step(io, &c, k.now)
-        if !more {
-            // the connection ends after the answer, or because it failed
-            let whole = c.s.sent >= len(c.s.out)
-            conn_close(io, &c)
-            c.whole = whole
-            return whole
-        }
+    if drained(io, &c) {
+        c.whole = true
     }
-    c.whole = true
-    return true
+    return c.whole
 }
 
 // ---- paths, queries, routes and static files
