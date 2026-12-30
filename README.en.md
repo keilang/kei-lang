@@ -547,7 +547,7 @@ The detailed plan (tracks, dependencies and completion criteria, in Japanese) is
 - [x] **S30** Bodies that come and go in pieces in the HTTP server (`receive_part` and `send_part` in `std/http`)
 - [x] **X22** Hidden tests with hostile input in the AI benchmark (`08-share`, and tests marked `@hostile`)
 - [x] **D25** A test counts when only a loop invariant could not be judged, and `kei test --json` says why a function ran fewer cases and what to do
-- [x] **L32** `?` and `f(&x)` to the right of `&&` and `||`, and variants without their package in patterns
+- [x] **L32** `?` and `f(&x)` to the right of `&&` and `||`, variants without their package in patterns, and `type Table = [U32]`
 - [x] **V38** The prover knows that the fields a loop leaves alone keep their values, without an invariant
 - [x] **V39** The ranges of `F64` results are computed from the numbers in types and contracts
 - [x] **L33** An arm of a `match` statement can be one statement without braces (`None => return,`), and the result of `is` can be compared without parentheses

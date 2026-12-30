@@ -95,13 +95,13 @@ fn has_main(units: [load.Unit]) -> Bool {
 // lemmas and externs are entry points or proofs, and names with `@` come
 // from protocols and actors.
 fn candidate(n: parse.Node) -> Str {
-    if n.kind != "fn" && n.kind != "struct" && n.kind != "enum" && n.kind != "type" && n.kind != "capability" {
+    if n.kind != "fn" && n.kind != "struct" && n.kind != "enum" && n.kind != "type" && n.kind != "alias" && n.kind != "capability" {
         return ""
     }
     if parse.is_public(n) || n.text == "" || n.text == "main" || has_char(n.text, '.') || has_char(n.text, '@') || has_char(n.text, '$') {
         return ""
     }
-    if n.kind == "capability" && n.aux == "used" {
+    if (n.kind == "capability" || n.kind == "alias") && n.aux == "used" {
         return ""
     }
     if n.kind == "fn" && (n.aux == "function" || n.aux == "spec" || n.aux == "opaque") {
