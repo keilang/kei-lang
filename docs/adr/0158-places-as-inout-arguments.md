@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用（ロードマップ L18）。関連: [ADR 0139](0139-calls-that-change-a-variable.md)、[ADR 0142](0142-write-nested-places-where-they-are.md)
+採用（ロードマップ L18）。同じ呼び出しに 2 か所を渡せないという規則は、[ADR 0216](0216-two-places-of-one-variable.md) で緩めた。関連: [ADR 0139](0139-calls-that-change-a-variable.md)、[ADR 0142](0142-write-nested-places-where-they-are.md)
 
 ## 背景
 

@@ -436,7 +436,7 @@ fn digit_sum(n: Int) -> Int
 
 ### inout parameters
 
-An `inout` parameter is updated in place in the caller's variable. The caller passes `&x` for a `var` or its own `inout` parameter, or a place in it (`&x.items[i]`), in a call that stands where a `?` may: `return Ok(Neg(expr(&p)?))`. What is left of the call reads the old `x`, what is right of it the new one. The other arguments are computed first and may read `x`, but not pass a second `&` of it (`K0217`). In `ensures`, `p` is the final value and `old(p)` the entry value; after the call the caller knows only the types and the `ensures`, so state what stays unchanged too (`with` does both). Functions with `inout` parameters cannot be called in specifications.
+An `inout` parameter is updated in place in the caller's variable. The caller passes `&x` for a `var` or its own `inout` parameter, or a place in it, in a call that stands where a `?` may: `return Ok(Neg(expr(&p)?))`. What is left of the call reads the old `x`, what is right of it the new one. The other arguments are computed first and may read `x`. A second `&` must part from the first at a field, before any index (`K0217`): `f(&x.a, &x.b[i])`. In `ensures`, `p` is the final value and `old(p)` the entry value; after the call it knows only the types and the `ensures`, so state what stays unchanged too (`with` does both). Functions with `inout` parameters cannot be called in specifications.
 
 ```kei
 struct Counter { n: Int }
@@ -455,7 +455,7 @@ fn main() {
 }
 ```
 
-Performance: `s = s + t` and `xs = push(xs, v)` append in place when the buffer is not shared, as does any assignment at a nested place (`x.items[i].n = v`). After `var a = x.items`, a write to `a` copies the array; a `let` that only proofs read does not.
+Performance: `s = s + t`, `xs = push(xs, v)` and `x.items[i].n = v` work in place when the buffer is not shared. After `var a = x.items`, a write to `a` copies the array; a `let` that only proofs read does not.
 
 ### spec fn
 

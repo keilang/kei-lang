@@ -1,0 +1,118 @@
+// Two `&` of one variable in one call (roadmap L34): the places part at a
+// field.
+
+struct Bank {
+    total: Int,
+    log: [Str],
+}
+
+struct Client {
+    name: Str,
+    seen: Int,
+}
+
+struct Shop {
+    bank: Bank,
+    clients: [Client],
+    k: Int,
+}
+
+struct World {
+    shop: Shop,
+    names: [Str],
+}
+
+fn pay(inout b: Bank, inout c: Client, n: Int)
+    requires 0 <= n && n <= 100 && 0 <= b.total && b.total <= 1000 && 0 <= c.seen && c.seen <= 1000
+    ensures b.total == old(b).total + n && c.seen == old(c).seen + 1 && c.name == old(c).name
+    ensures len(b.log) == len(old(b).log) + 1
+{
+    b.total = b.total + n
+    b.log = push(b.log, c.name)
+    c.seen = c.seen + 1
+}
+
+fn at_client(inout s: Shop, i: Int)
+    requires 0 <= i && i < len(s.clients) && s.bank.total == 0 && s.clients[i].seen == 0
+    ensures s.bank.total == 5 && len(s.clients) == len(old(s).clients) && s.clients[i].seen == 1 && s.k == old(s).k
+    ensures forall j in 0..len(s.clients): j != i ==> s.clients[j] == old(s).clients[j]
+{
+    pay(&s.bank, &s.clients[i], 5)
+}
+
+// The two places share `w.shop`, and the call reads the variable.
+fn swap(inout a: Int, inout b: [Str], n: Int, inout c: [Str]) -> Int
+    ensures a == n && b == old(c) && c == old(b) && result == old(a)
+{
+    let was = a
+    let d = b
+    a = n
+    b = c
+    c = d
+    return was
+}
+
+fn nested(inout w: World) -> Int
+    ensures w.shop.k == len(old(w).names) && w.shop.bank.log == old(w).names && w.names == old(w).shop.bank.log
+    ensures result == old(w).shop.k && w.shop.clients == old(w).shop.clients && w.shop.bank.total == old(w).shop.bank.total
+{
+    return swap(&w.shop.k, &w.shop.bank.log, len(w.names), &w.names)
+}
+
+fn deep(inout w: World)
+    requires len(w.shop.clients) > 0 && w.shop.bank.total == 0 && w.shop.clients[0].seen == 0
+    ensures len(w.shop.clients) == len(old(w).shop.clients) && w.names == old(w).names
+    ensures w.shop.bank.total == 7 && w.shop.clients[0].seen == 1
+{
+    pay(&w.shop.bank, &w.shop.clients[len(w.shop.bank.log) * 0], 7)
+}
+
+fn take(inout a: Int, inout b: Int) -> Option<Int>
+    ensures b == old(b) && (a > 0 ==> result == Some(a) && a == old(a))
+{
+    return if a > 0 { Some(a) } else { None }
+}
+
+struct Pair {
+    a: Int,
+    b: Int,
+}
+
+fn tried(inout p: Pair) -> Option<Int> {
+    let n = take(&p.a, &p.b)?
+    if take(&p.b, &p.a)? > n {
+        return Some(n)
+    }
+    return None
+}
+
+fn main(io: Io) {
+    let c = Client { name: "ann", seen: 0 }
+    var w = World {
+        shop: Shop { bank: Bank { total: 0, log: [] }, clients: [c, Client { name: "bob", seen: 0 }], k: 9 },
+        names: ["x", "y"],
+    }
+    // what shares the arrays keeps the old values
+    let before = w
+    at_client(&w.shop, 1)
+    println(io, to_str(w.shop.bank.total) + " " + to_str(len(w.shop.bank.log)))
+    for x in w.shop.clients {
+        println(io, x.name + " " + to_str(x.seen))
+    }
+    println(io, to_str(nested(&w)) + " " + to_str(w.shop.k) + " " + to_str(len(w.shop.bank.log)) + " " + to_str(len(w.names)))
+    for x in w.shop.bank.log {
+        println(io, "log " + x)
+    }
+    for x in w.names {
+        println(io, "name " + x)
+    }
+    println(io, to_str(before.shop.k) + " " + to_str(len(before.shop.bank.log)) + " " + to_str(before.shop.clients[1].seen))
+    var again = before
+    deep(&again)
+    println(io, to_str(again.shop.bank.total) + " " + to_str(again.shop.clients[0].seen) + " " + to_str(before.shop.clients[0].seen))
+    var p = Pair { a: 1, b: 2 }
+    match tried(&p) {
+        Some(n) => println(io, to_str(n)),
+        None => println(io, "none"),
+    }
+}

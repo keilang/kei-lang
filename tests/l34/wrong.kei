@@ -1,0 +1,48 @@
+// Contracts that are false: what the two places hold is written back once.
+
+struct In {
+    a: Int,
+    b: Int,
+}
+
+struct Out {
+    x: In,
+    c: Int,
+}
+
+fn set(inout a: Int, inout b: Int)
+    ensures a == 1 && b == 2
+{
+    a = 1
+    b = 2
+}
+
+fn right(inout o: Out)
+    ensures o.x.a == 1 && o.x.b == 2 && o.c == old(o).c
+{
+    set(&o.x.a, &o.x.b)
+}
+
+fn wrong_first_lost(inout o: Out)
+    ensures o.x.a == old(o).x.a
+{
+    set(&o.x.a, &o.x.b)
+}
+
+fn wrong_second_lost(inout o: Out)
+    ensures o.x.b == old(o).x.b
+{
+    set(&o.x.a, &o.x.b)
+}
+
+fn wrong_other_way(inout o: Out)
+    ensures o.x.a == 2
+{
+    set(&o.c, &o.x.b)
+}
+
+fn wrong_false(inout o: Out)
+    ensures false
+{
+    set(&o.x.b, &o.c)
+}
