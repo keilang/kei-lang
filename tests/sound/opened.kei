@@ -189,3 +189,30 @@ lemma fn wrong_circle(xs: [Int], n: Int)
 }
 
 fn main() {}
+
+// A specification can have a list or a string of a negative length, which no
+// program has: from `array(n, x)`, and by reading out of bounds, which nothing
+// refuses where a definition calls itself with what its types do not allow.
+type Zero = Int where self == 0
+
+spec fn made(n: Int) -> [Int]
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n > 0 { made(n - 1) } else { array(n, 0) }
+}
+
+spec fn cut(xs: [Zero], n: Int) -> Str
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n > 0 { cut([-1], n - 1) } else if len(xs) > 0 { substr("", 0, xs[0]) } else { "" }
+}
+
+lemma fn wrong_made(n: Int)
+    ensures len(made(n)) >= 0
+{
+}
+
+lemma fn wrong_cut()
+    ensures len(cut([0], 1)) >= 0
+{
+}

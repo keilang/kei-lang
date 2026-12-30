@@ -191,32 +191,6 @@ fn kid(n: parse.Node, i: Int) -> Int {
     return -1
 }
 
-fn ty_str(p: parse.P, k: Int, fuel: Int) -> Str
-    requires fuel >= 0
-    decreases fuel
-{
-    let n = parse.node(p, k)
-    if n.kind == "tarr" && fuel > 0 && len(n.kids) > 0 {
-        return "[" + ty_str(p, n.kids[0], fuel - 1) + "]"
-    }
-    if n.kind == "ty" && fuel > 0 && len(n.kids) > 0 {
-        var o = n.text + "<"
-        var i = 0
-        while i < len(n.kids)
-            invariant 0 <= i && i <= len(n.kids)
-            decreases len(n.kids) - i
-        {
-            if i > 0 {
-                o = o + ","
-            }
-            o = o + ty_str(p, n.kids[i], fuel - 1)
-            i = i + 1
-        }
-        return o + ">"
-    }
-    return n.text
-}
-
 fn tps_of(p: parse.P, k: Int) -> [Str] {
     return mono.split_params(parse.generic_params(p, k))
 }
@@ -243,7 +217,7 @@ fn bounds_of(p: parse.P, k: Int) -> [Str] {
 }
 
 fn tstr(p: parse.P, k: Int) -> Str {
-    return ty_str(p, k, len(p.nodes))
+    return parse.type_text(p.nodes, k, len(p.nodes))
 }
 
 // The expression of a body that is exactly `{ return <expr> }`, or -1.
@@ -5917,12 +5891,15 @@ fn expr_lit(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, g: Int) -> S
             }
             m = m + 1
         }
-        let binds = infer(&c, s.tps, ftys, vals, name + "<" + mono.join(s.tps, ",") + ">", want, false, md, g)
+        // `Rows { .. }` for `type Rows = Box<[Int]>` says which one it makes
+        let named = if n.num > 0 && 0 <= c.cur && c.cur < len(c.prog.units) { tstr(c.prog.units[c.cur].p, n.num) } else { "" }
+        let asked = if named != "" { named } else { want }
+        let binds = infer(&c, s.tps, ftys, vals, name + "<" + mono.join(s.tps, ",") + ">", asked, false, md, g)
         let ok = all_bound(&c, k, s.tps, binds, "struct " + q(name))
         if !ok {
             return ""
         }
-        let inst = name + "<" + mono.join(binds, ",") + ">"
+        let inst = if named != "" { named } else { name + "<" + mono.join(binds, ",") + ">" }
         s = struct_inst(c.prog, inst)
         record(&c, k, inst)
         needs_met(&c, inst, k)
@@ -6315,7 +6292,8 @@ fn expr_match(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, never_ok: 
         } else {
             if steps {
                 whole_value(&c, body)
-                c.whole = if whole { body } else { -1 }
+                // the right side of `&&` is no place for a `return`
+                c.whole = if whole && n.text == "" { body } else { -1 }
             }
             c.never_ok = md == 0
             t = expr(&c, body, md, g)

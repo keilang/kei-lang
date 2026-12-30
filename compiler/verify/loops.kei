@@ -109,18 +109,21 @@ fn adds_element(p: parse.P, assign: parse.Node) -> Bool {
 }
 
 // Whether the block k always ends in a `return`, or a `break` out of the loop
-// itself, not one in it (`inner`), and nothing in it starts another round.
+// itself, not one in it (`inner`), and no way through it starts another round.
 fn goes_out(p: parse.P, k: Int, inner: Bool) -> Bool {
     let n = parse.node(p, k)
     if n.kind != "block" || len(n.kids) == 0 {
         return false
     }
     let last = parse.node(p, n.kids[len(n.kids) - 1]).kind
-    return (last == "return" || last == "break" && !inner) && !continues(p, k, 1000)
+    return (last == "return" || last == "break" && !inner) && !goes_on(p, k, inner, 1000)
 }
 
-// Whether there is a `continue` below k, or it is too deep to tell.
-fn continues(p: parse.P, k: Int, fuel: Int) -> Bool
+// Whether code below k can go on with another round before it gets to its end:
+// at a `continue`, or at a `break` that only leaves a loop in the body around k
+// (`inner`). A `break` out of a loop below k stays in k. True as well if it is
+// too deep to tell.
+fn goes_on(p: parse.P, k: Int, inner: Bool, fuel: Int) -> Bool
     requires 0 <= fuel
     decreases fuel
 {
@@ -128,11 +131,11 @@ fn continues(p: parse.P, k: Int, fuel: Int) -> Bool
         return false
     }
     let n = parse.node(p, k)
-    if fuel == 0 || n.kind == "continue" {
+    if fuel == 0 || n.kind == "continue" || n.kind == "break" && inner {
         return true
     }
     for c in n.kids {
-        if continues(p, c, fuel - 1) {
+        if goes_on(p, c, inner && n.kind != "while", fuel - 1) {
             return true
         }
     }

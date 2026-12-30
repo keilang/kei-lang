@@ -149,3 +149,44 @@ fn wrong_arm(xs: [Option<Int>]) -> Int
     }
     return x
 }
+
+// the `break` leaves the inner loop, past the `return` at the end of its block
+fn wrong_past_return(n: Int) -> Int
+    ensures result == 0
+{
+    var x = 0
+    var i = 0
+    while i < 3
+        invariant 0 <= i && i <= 3
+        decreases 3 - i
+    {
+        i = i + 1
+        for j in 0..2 {
+            if j == 0 {
+                x = 9
+                if n > 0 {
+                    break
+                }
+                return 0
+            }
+        }
+    }
+    return x
+}
+
+fn wrong_past_return_field(n: Int) -> Two
+    ensures result.a == 0
+{
+    var t = Two { a: 0, b: 0, xs: [] }
+    for i in 0..3 {
+        t.b = i
+        for j in 0..2 {
+            set(&t)
+            if n > j {
+                break
+            }
+            return Two { a: 0, b: 1, xs: [] }
+        }
+    }
+    return t
+}

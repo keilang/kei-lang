@@ -12,6 +12,8 @@ type Way = shapes.Path
 type Log = Console
 type Small = Number where self < 10
 type Number = Int
+type Rows = shapes.Box<Grid>
+type Maybe = Option<Option<Table>>
 
 struct Sheet { grid: Grid, seen: Counts }
 
@@ -44,6 +46,16 @@ fn small(n: Number) -> Option<Small> {
     return if n < 10 { Some(n) } else { None }
 }
 
+// The value of a type that a name says more of than its fields do.
+fn empty() -> Rows {
+    return Rows { v: [] }
+}
+
+fn inner(m: Maybe, b: shapes.Boxes) -> Int {
+    let n = match m { Some(Some(t)) => len(t), _ => 0 }
+    return match b { Some(Some(x)) => if len(x.v) > 5 { 9 } else { n }, _ => n }
+}
+
 fn note(log: Log, w: Way) {
     println(log, len(w))
 }
@@ -59,4 +71,6 @@ fn main(io: Io) {
     let at = Place { x: 3, y: 4 }
     note(io, [at, at with { x = 5 }])
     println(io, shapes.first([]) is None)
+    let sizes = shapes.Sizes { v: [] }
+    println(io, len(empty().v) + len(sizes.v) + inner(Some(Some(row)), Some(Some(shapes.Box { v: [at] }))))
 }

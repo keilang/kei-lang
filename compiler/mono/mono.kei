@@ -1467,7 +1467,6 @@ fn flatten(inout p: parse.P, ks: [Int], texts: [Str]) -> Has {
         }
         i = i + 1
     }
-    // children come before their parents, so arguments are already flat
     var has = Has { spawn: false, apply: false, match_: false, try_: false, inout_: false }
     var k = 0
     while k < len(nodes)
@@ -1485,49 +1484,12 @@ fn flatten(inout p: parse.P, ks: [Int], texts: [Str]) -> Has {
             k = k + 1
             continue
         }
-        let n = nodes[k]
-        if n.kind == "ty" && len(n.kids) > 0 {
-            var o = n.text + "<"
-            var j = 0
-            while j < len(n.kids)
-                invariant 0 <= j && j <= len(n.kids)
-                decreases len(n.kids) - j
-            {
-                let c = n.kids[j]
-                if j > 0 {
-                    o = o + ","
-                }
-                if 0 <= c && c < len(nodes) {
-                    o = o + flat_ty(nodes, c)
-                }
-                j = j + 1
-            }
-            var m = n
-            m.text = o + ">"
-            m.kids = array(0, 0)
-            nodes[k] = m
-        }
+        let whole = parse.type_text(nodes, k, len(nodes))
+        nodes[k] = nodes[k] with { text = whole, kids = [] }
         k = k + 1
     }
     p.nodes = nodes
     return has
-}
-
-// The type a flattened type node stands for.
-fn flat_ty(nodes: [parse.Node], c: Int) -> Str
-    requires 0 <= c && c < len(nodes)
-    decreases c
-{
-    let n = nodes[c]
-    if n.kind == "tarr" && len(n.kids) == 1 {
-        let e = n.kids[0]
-        if 0 <= e && e < len(nodes) {
-            // the parts of a type come before it
-            let part = if e < c { flat_ty(nodes, e) } else { nodes[e].text }
-            return "[" + part + "]"
-        }
-    }
-    return n.text
 }
 
 // Mark the nodes of the subtrees rooted at `roots`. (After `?` is lowered a

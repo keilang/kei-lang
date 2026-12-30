@@ -29,7 +29,7 @@ static char *kei_name(kei_arr *s) {
 }
 #ifndef _WIN32
 /* What a path of std/fs names, for the system calls that take a directory and
-   a name in it. A path that `beneath` made is "\0DIR\0NAME": NAME is looked up
+   a name in it. A path from a function `.._beneath` is "\0DIR\0NAME": NAME is looked up
    from DIR part by part, no part may be `..` or a symbolic link, and so it
    leads nowhere else than below DIR, whatever others do to the tree
    meanwhile. `kei_place_open` returns an errno value, 0 for success; then

@@ -9,7 +9,7 @@
 - `std/hash`: 壊れたデータを見つけるチェックサム `crc32`・`adler32`。`crc32_more(crc32(a), b)` で続きから計算でき、`crc32(a + b)` と等しいことを証明している（ロードマップ S25、ADR 0199）
 - `std/encoding` に、数を 1〜8 バイトで書き、読む `be_bytes`・`be_int`（上の桁から）と `le_bytes`・`le_int`（下の桁から）。収まらない数は書けず、書いた数を読むと元に戻ることを証明している（ロードマップ S25、ADR 0199）
 - `std/fs` に、ファイルを少しずつ読む `reader`・`next`、切り詰める `truncate`、書いた内容がディスクに届くまで待つ `sync`（ロードマップ S26、ADR 0200）
-- `std/fs` に、外から来た名前でも決めたディレクトリの外に出ないパスを作る `beneath` と、名前が別のファイルに移っても同じファイルを読み続けられる `open`・`read_open`・`stat_open`・`close`（ロードマップ S29、ADR 0206）
+- `std/fs` に、外から来た名前でも決めたディレクトリの外に出ない `read_beneath`・`open_beneath`・`write_beneath`・`append_beneath`・`stat_beneath`・`list_beneath`・`mkdir_all_beneath`・`remove_beneath`・`rename_beneath`・`sync_beneath` と、名前が別のファイルに移っても同じファイルを読み続けられる `open`・`read_open`・`stat_open`・`close`（ロードマップ S29、ADR 0206）
 - `std/http` の 1 接続 1 タスクのサーバーに、本文を少しずつ受け取る `receive_head`・`receive_part` と、少しずつ送る `send_head`・`send_part`・`send_end`。大きなファイルを、少ないメモリで受け取り、配れる（ロードマップ S30、ADR 0207）
 - `std/encoding` に、ページに埋め込む文字列を作る `html_escape`
 - `&&`・`||` の右側にも、`?` と、`&x` を渡す呼び出しを書けるようにした。左側で決まれば計算しない: `if words[0] != "item" || read(words, &sums) is None { .. }`（ロードマップ L32、ADR 0210）
@@ -29,6 +29,9 @@
 - 標準パッケージ・構造体・列挙型にない名前を書いたときのエラーに、ある名前を並べるようにした。`spec fn` をコードから呼んだときは、それを計算する関数を示す（`strmap.has` なら `strmap.contains`）（ロードマップ D26、ADR 0215）
 - 文字列の探索（`std/strings` の `index`・`last_index`・`contains`・`cut`・`count`・`split`・`replace_all`）と、`std/encoding` の base64 を速くした。1 MB の文章で、探索は 5〜8 倍、base64 は書くのが約 14 倍、読むのが約 4 倍速い。契約も結果も変わらない
 - 初回のビルドを速くした。もう型を満たすと確かめた値を聞き直さず、`F64` の大きさだけで分かる問いには計算の回路を付けない。1 台の Linux で、約 380 行のレイトレーサーの初回のビルドは 50 秒から 6.8 秒になった。HTTPS を使うプログラムでは、暗号のライブラリのうち使う関数だけをコンパイルする（ロードマップ P12、ADR 0205）
+
+### 修正
+- `a[i][f(&i)] = v` のように、後ろの添字が前の添字の変数を変えると、違う要素に代入していた。言語仕様のとおり、添字を左から順に計算する。証明も実行と同じ順番で計算していたので、契約と実行が食い違うことはなかった
 
 ## [1.1.1] - 2026-12-29
 

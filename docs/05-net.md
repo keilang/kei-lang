@@ -117,7 +117,7 @@ fn handle(io: Io, req: http.Request) -> http.Response {
 }
 ```
 
-なお、`serve_file`・`static_file` は `root` 内のシンボリックリンクをたどります。`root` の外を指すシンボリックリンクは配置しないでください。リンクをたどらずに配るときは、`fs.beneath(root, name)` が作るパスでファイルを読みます。
+なお、`serve_file`・`static_file` は `root` 内のシンボリックリンクをたどります。`root` の外を指すシンボリックリンクは配置しないでください。リンクをたどらずに配るときは、`fs.read_beneath(io, root, name)` か `fs.open_beneath(io, root, name)` で読みます。
 
 ### サーバー
 
@@ -147,12 +147,12 @@ SIGTERM / SIGINT を受けると listen をやめ、処理中のリクエスト�
 | `receive_head(io, &c) -> Option<Request>` | リクエストのヘッダ部を受け取ります。`body` は空です |
 | `receive_part(io, &c) -> Result<Str, Status>` | 本文の次の部分（64 KiB まで）を返します。`""` は終わりです。`Err` は応答に使うステータスで、400（形が違う・途中で切れた）、408（`read_timeout_ms` の間、何も届かない）、413（`limits.max_body` を超えた）のどれかです |
 | `send_head(io, &c, status, headers, length) -> Bool` | 応答を始めます。`length` は、本文の長さが分かっていれば `Some(n)`、分からなければ `None` です |
-| `send_part(io, &c, data) -> Bool` | 本文の次の部分を送り、相手が受け取るまで待ちます。相手がいなくなったら `false` です |
-| `send_end(io, &c)` | 応答を終えます。`None` で始めたときに必要です。予告した長さに足りなければ、接続を閉じます |
+| `send_part(io, &c, data) -> Bool` | 本文の次の部分を送り、相手が受け取るまで待ちます。送り切れなければ `false` です |
+| `send_end(io, &c) -> Bool` | 応答を終えます。`None` で始めたときに必要です。予告した長さに足りなければ、接続を閉じます。応答の全部を送れたときだけ `true` です |
 
 ```kei fragment
 // ファイルを、大きさに関係なく少ないメモリで送る
-fn send_file(io: Io, inout c: http.Conn, f: fs.File, size: Int)
+fn send_file(io: Io, inout c: http.Conn, f: fs.File, size: Int) -> Bool
     requires 0 <= size
 {
     var at = 0
@@ -172,7 +172,7 @@ fn send_file(io: Io, inout c: http.Conn, f: fs.File, size: Int)
             }
         }
     }
-    http.send_end(io, &c)
+    return http.send_end(io, &c)
 }
 ```
 

@@ -2575,8 +2575,10 @@ pub opaque struct Conn {
     // of it there was
     up: Part,
     got: Int,
-    // what is still to go of the body that `send_part` writes
+    // what is still to go of the body that `send_part` writes, and whether all
+    // of the answer that `send_head` began was written
     down: Down,
+    whole: Bool,
 } where part_ok(self.up) && 0 <= self.got
 
 // How an answer in pieces ends.
@@ -2589,6 +2591,8 @@ enum Down {
     ToClose,
     // at once: the client expects no body
     Unsent,
+    // it has ended, or none has begun
+    Ended,
 }
 
 // Listens and starts the worker processes, like `serve`, for a server that
@@ -2645,7 +2649,7 @@ pub fn accept(io: Serve, inout srv: Server) -> Option<Conn> {
             tick(io, &srv)
             match open_slot(io, c, net.conn_id(c), srv.cfg, srv.now) {
                 Some(s) => {
-                    return Some(Conn { s: s, cfg: srv.cfg, date_t: srv.date_t, date: srv.date, up: Over, got: 0, down: Unsent })
+                    return Some(Conn { s: s, cfg: srv.cfg, date_t: srv.date_t, date: srv.date, up: Over, got: 0, down: Ended, whole: false })
                 }
                 None => {
                     net.close(io, c)
@@ -2937,7 +2941,10 @@ fn drained(io: Serve, inout c: Conn) -> Bool {
         c.date = k.date
         let more = conn_step(io, &c, k.now)
         if !more {
+            // it ends after its last answer, or because it failed
+            let whole = c.s.sent >= len(c.s.out)
             conn_close(io, &c)
+            c.whole = whole
             return false
         }
     }
@@ -2955,6 +2962,7 @@ fn drained(io: Serve, inout c: Conn) -> Bool {
 pub fn send_head(io: Serve, inout c: Conn, status: Status, headers: [Header], length: Option<Int>) -> Bool
     requires match length { Some(n) => 0 <= n, None => true }
 {
+    c.whole = false
     if !conn_ok(c) || c.s.st != 4 && c.s.st != 7 {
         return false
     }
@@ -2968,7 +2976,7 @@ pub fn send_head(io: Serve, inout c: Conn, status: Status, headers: [Header], le
         match length {
             Some(n) => {
                 o = o + "content-length: " + to_str(n) + "\r\n"
-                c.down = if n > 0 { Counted(n) } else { Unsent }
+                c.down = if n > 0 { Counted(n) } else { Ended }
             }
             None => {
                 if s.req.minor > 0 {
@@ -2987,7 +2995,7 @@ pub fn send_head(io: Serve, inout c: Conn, status: Status, headers: [Header], le
     s.st = 8
     queue_out(&s, o + (if s.keep { "\r\n" } else { "connection: close\r\n\r\n" }))
     c.s = s
-    if length is Some && c.down is Unsent {
+    if length is Some && (c.down is Unsent || c.down is Ended) {
         return sent_all(io, &c)
     }
     return true
@@ -3005,6 +3013,10 @@ pub fn send_part(io: Serve, inout c: Conn, data: Str) -> Bool {
     if data == "" || c.down is Unsent {
         return true
     }
+    if c.down is Ended {
+        conn_close(io, &c)
+        return false
+    }
     if c.s.st != 8 {
         return false
     }
@@ -3021,7 +3033,7 @@ pub fn send_part(io: Serve, inout c: Conn, data: Str) -> Bool {
             }
             queue_out(&s, data)
             last = len(data) == n
-            c.down = if last { Unsent } else { Counted(n - len(data)) }
+            c.down = if last { Ended } else { Counted(n - len(data)) }
         }
         Chunked => { queue_out(&s, hex_text(len(data)) + "\r\n" + data + "\r\n") }
         _ => { queue_out(&s, data) }
@@ -3032,15 +3044,17 @@ pub fn send_part(io: Serve, inout c: Conn, data: Str) -> Bool {
 
 // Completes the answer that `send_head` began. If fewer bytes were sent than
 // announced, the connection is closed, so that the client can tell. After an
-// answer of known length that is complete it does nothing.
-pub fn send_end(io: Serve, inout c: Conn) {
+// answer of known length that is complete it does nothing. False if the client
+// did not get all of the answer, as far as the server knows: it has gone, or
+// some of the body is missing.
+pub fn send_end(io: Serve, inout c: Conn) -> Bool {
     if !conn_ok(c) || c.s.st != 8 {
-        return
+        return c.whole
     }
     match c.down {
         Counted(_) => {
             conn_close(io, &c)
-            return
+            return false
         }
         Chunked => {
             var s = c.s
@@ -3050,7 +3064,7 @@ pub fn send_end(io: Serve, inout c: Conn) {
         }
         _ => {}
     }
-    let _ = sent_all(io, &c)
+    return sent_all(io, &c)
 }
 
 // n in base 16.
@@ -3064,13 +3078,13 @@ fn hex_text(n: Int) -> Str
 }
 
 // Waits until the answer is written, and makes the connection ready for what
-// follows it.
+// follows it. False if not all of it could be written.
 fn sent_all(io: Serve, inout c: Conn) -> Bool {
     if !conn_ok(c) || c.s.st != 8 {
         return false
     }
     touch(io, &c, c.cfg.write_timeout_ms)
-    c.down = Unsent
+    c.down = if c.down is Unsent { Unsent } else { Ended }
     c.s.st = if c.s.keep { 5 } else { 6 }
     let now = tick_of(io, c.date_t, c.date).now
     if c.s.sent >= len(c.s.out) {
@@ -3078,10 +3092,13 @@ fn sent_all(io: Serve, inout c: Conn) -> Bool {
         if !alive {
             conn_close(io, &c)
         }
+        c.whole = true
         return true
     }
-    let _ = drained(io, &c)
-    return true
+    if drained(io, &c) {
+        c.whole = true
+    }
+    return c.whole
 }
 
 // ---- paths, queries, routes and static files
@@ -4213,9 +4230,12 @@ pub fn fetch(io: Client, method: Str, url: Str, headers: [Header], body: Str, op
     {
         match core.map_err(read(io, &a.body), message_of)? {
             Some(d) => {
-                if len(d) > max - size {
+                // a chunk says how long it is before it has come
+                let more = match a.body.part { ChunkBytes(n) => n, _ => 0 }
+                if len(d) > max - size || more > max - size - len(d) {
+                    let sized = a.body.part is UntilClosed || a.body.part is Bytes
                     close_body(io, &a.body)
-                    return Err("response body too large")
+                    return Err(if sized { "response body too large" } else { "malformed or too large chunked body" })
                 }
                 size = size + len(d)
                 parts = push(parts, d)

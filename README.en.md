@@ -543,7 +543,7 @@ The detailed plan (tracks, dependencies and completion criteria, in Japanese) is
 - [x] **S26** Reading a file in pieces, cutting it off, and waiting until it is on the disk (`reader`, `truncate` and `sync` in `std/fs`)
 - [x] **S27** Receiving an HTTP body in pieces, with typed reasons for a failure (`open` and `read` in `std/http`)
 - [x] **S28** Putting an element into the middle of an array and taking one out (`insert` and `remove` in `std/arrays`)
-- [x] **S29** Paths that never leave a directory, whatever name a client sends (`beneath` in `std/fs`), and files that stay open while they are read
+- [x] **S29** Functions that never leave a directory, whatever name a client sends (`read_beneath` and others in `std/fs`), and files that stay open while they are read
 - [x] **S30** Bodies that come and go in pieces in the HTTP server (`receive_part` and `send_part` in `std/http`)
 - [x] **X22** Hidden tests with hostile input in the AI benchmark (`08-share`, and tests marked `@hostile`)
 - [x] **D25** A test counts when only a loop invariant could not be judged, and `kei test --json` says why a function ran fewer cases and what to do

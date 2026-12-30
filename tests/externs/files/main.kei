@@ -234,17 +234,55 @@ struct Step {
     ok: Bool,
 }
 
-// The path of p in the directory root, in one of two ways. Nothing here is a
-// symbolic link, so they mean the same.
-fn place(root: Str, p: Str, inout d: Dice) -> Str {
-    let how = roll(&d, 2)
-    return if how == 0 { root + "/" + p } else { fs.beneath(root, p) }
+// Names in the directory root, for the functions of std/fs with `_beneath` and
+// for those without it. Nothing here is a symbolic link, so they do the same.
+struct Place {
+    root: Str,
+    beneath: Bool,
+}
+
+fn write(io: Io, w: Place, p: Str, data: Str) -> Result<Int, fs.Error> {
+    return if w.beneath { fs.write_beneath(io, w.root, p, data) } else { fs.write(io, w.root + "/" + p, data) }
+}
+
+fn append(io: Io, w: Place, p: Str, data: Str) -> Result<Int, fs.Error> {
+    return if w.beneath { fs.append_beneath(io, w.root, p, data) } else { fs.append(io, w.root + "/" + p, data) }
+}
+
+fn read(io: Io, w: Place, p: Str) -> Result<Str, fs.Error> {
+    return if w.beneath { fs.read_beneath(io, w.root, p) } else { fs.read(io, w.root + "/" + p) }
+}
+
+fn stat(io: Io, w: Place, p: Str) -> Result<fs.Info, fs.Error> {
+    return if w.beneath { fs.stat_beneath(io, w.root, p) } else { fs.stat(io, w.root + "/" + p) }
+}
+
+fn list(io: Io, w: Place, p: Str) -> Result<[Str], fs.Error> {
+    return if w.beneath { fs.list_beneath(io, w.root, p) } else { fs.list(io, w.root + "/" + p) }
+}
+
+fn remove(io: Io, w: Place, p: Str) -> Result<Str, fs.Error> {
+    return if w.beneath { fs.remove_beneath(io, w.root, p) } else { fs.remove(io, w.root + "/" + p) }
+}
+
+fn rename(io: Io, w: Place, p: Str, to: Str) -> Result<Str, fs.Error> {
+    return if w.beneath { fs.rename_beneath(io, w.root, p, to) } else { fs.rename(io, w.root + "/" + p, w.root + "/" + to) }
+}
+
+fn sync(io: Io, w: Place, p: Str) -> Result<Str, fs.Error> {
+    return if w.beneath { fs.sync_beneath(io, w.root, p) } else { fs.sync(io, w.root + "/" + p) }
+}
+
+// What `remove`, `rename` and `sync` give back for p.
+fn named(w: Place, p: Str) -> Str {
+    return if w.beneath { p } else { w.root + "/" + p }
 }
 
 // Reads a part of a file that is opened for it, and looks whether a closed one
 // is refused.
-fn read_open(io: Io, p: Str, at: Int, n: Int) -> Result<Str, fs.Error> {
-    let f = fs.open(io, p)?
+fn read_open(io: Io, w: Place, p: Str, at: Int, n: Int) -> Result<Str, fs.Error> {
+    let opened = if w.beneath { fs.open_beneath(io, w.root, p) } else { fs.open(io, w.root + "/" + p) }
+    let f = opened?
     let part = fs.read_open(io, f, at, n)
     let i = fs.stat_open(io, f)?
     fs.close(io, f)
@@ -258,7 +296,9 @@ fn step(io: Io, root: Str, es: [Entry], inout d: Dice) -> Step {
     if bad == 0 {
         p = "a\0b"
     }
-    let full = place(root, p, &d)
+    let full = root + "/" + p
+    let how = roll(&d, 2)
+    let w = Place { root: root, beneath: how == 1 }
     let what = roll(&d, 14)
     let k = find(es, p)
     let there = k >= 0
@@ -271,13 +311,13 @@ fn step(io: Io, root: Str, es: [Entry], inout d: Dice) -> Step {
         let may = writing(es, p)
         let next = if len(may) == 0 { written(es, p, data, what == 1) } else { es }
         if what == 0 {
-            return Step { es: next, did: "fs.write " + p, ok: agrees(fs.write(io, full, data), len(data), may) }
+            return Step { es: next, did: "fs.write " + p, ok: agrees(write(io, w, p, data), len(data), may) }
         }
-        return Step { es: next, did: "fs.append " + p, ok: agrees(fs.append(io, full, data), len(data), may) }
+        return Step { es: next, did: "fs.append " + p, ok: agrees(append(io, w, p, data), len(data), may) }
     }
     if what == 2 {
         let may = if there && e.dir { [fs.IsDir] } else { at }
-        return Step { es: es, did: "fs.read " + p, ok: agrees(fs.read(io, full), e.data, may) }
+        return Step { es: es, did: "fs.read " + p, ok: agrees(read(io, w, p), e.data, may) }
     }
     if what == 3 || what == 13 {
         let may = if there && e.dir { [fs.IsDir] } else { at }
@@ -288,12 +328,12 @@ fn step(io: Io, root: Str, es: [Entry], inout d: Dice) -> Step {
         let hi = if lo + n < len(e.data) { lo + n } else { len(e.data) }
         let did = "fs.read_at " + p + " " + to_str(from) + " " + to_str(n)
         if what == 13 {
-            return Step { es: es, did: "fs.open, " + did, ok: agrees(read_open(io, full, from, n), substr(e.data, lo, hi), may) }
+            return Step { es: es, did: "fs.open, " + did, ok: agrees(read_open(io, w, p, from, n), substr(e.data, lo, hi), may) }
         }
         return Step { es: es, did: did, ok: agrees(fs.read_at(io, full, from, n), substr(e.data, lo, hi), may) }
     }
     if what == 4 {
-        let ok = match fs.stat(io, full) {
+        let ok = match stat(io, w, p) {
             Ok(i) => there && 0 <= i.mode && i.mode < 4096 && i.mtime > 1500000000
                 && (if e.dir { i.kind == fs.Dir } else { i.kind == fs.File && i.size == len(e.data) }),
             Err(x) => among(at, x.kind),
@@ -309,18 +349,17 @@ fn step(io: Io, root: Str, es: [Entry], inout d: Dice) -> Step {
     if what == 7 {
         let may = if there && e.dir && has_entries(es, p) { [fs.NotEmpty, fs.Exists] } else { at }
         let next = if len(may) == 0 { without(es, p) } else { es }
-        return Step { es: next, did: "fs.remove " + p, ok: agrees(fs.remove(io, full), full, may) }
+        return Step { es: next, did: "fs.remove " + p, ok: agrees(remove(io, w, p), named(w, p), may) }
     }
     if what == 8 {
         let q = some_path(&d)
         let may = renaming(es, p, q)
         let next = if len(may) == 0 { renamed(es, p, q) } else { es }
-        let to = place(root, q, &d)
-        return Step { es: next, did: "fs.rename " + p + " " + q, ok: agrees(fs.rename(io, full, to), to, may) }
+        return Step { es: next, did: "fs.rename " + p + " " + q, ok: agrees(rename(io, w, p, q), named(w, q), may) }
     }
     if what == 9 {
         let may = if there && !e.dir { [fs.NotDir] } else { at }
-        let ok = match fs.list(io, full) {
+        let ok = match list(io, w, p) {
             Ok(ns) => len(may) == 0 && strings.join(ns, " ") == names_in(es, p),
             Err(x) => among(may, x.kind),
         }
@@ -336,7 +375,7 @@ fn step(io: Io, root: Str, es: [Entry], inout d: Dice) -> Step {
         return Step { es: next, did: "fs.truncate " + p + " " + to_str(size), ok: agrees(fs.truncate(io, full, size), size, may) }
     }
     if what == 11 {
-        return Step { es: es, did: "fs.sync " + p, ok: agrees(fs.sync(io, full), full, at) }
+        return Step { es: es, did: "fs.sync " + p, ok: agrees(sync(io, w, p), named(w, p), at) }
     }
     let real = os.real_path(io, root + "/" + p)
     return Step { es: es, did: "os.real_path " + p, ok: real == (if there { os.real_path(io, root) + "/" + p } else { "" }) }
