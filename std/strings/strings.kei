@@ -51,7 +51,7 @@ pub fn index(s: Str, sub: Str) -> Option<Int>
         invariant 0 <= i && first_from(s, sub, i) == first_from(s, sub, 0)
         decreases len(s) - len(sub) - i + 1
     {
-        if substr(s, i, i + len(sub)) == sub {
+        if s[i] == sub[0] && substr(s, i, i + len(sub)) == sub {
             return Some(i)
         }
         i = i + 1
@@ -63,12 +63,15 @@ pub fn index(s: Str, sub: Str) -> Option<Int>
 pub fn last_index(s: Str, sub: Str) -> Option<Int>
     ensures match result { Some(i) => at(s, sub, i) && i == last_from(s, sub, len(s) - len(sub)), None => last_from(s, sub, len(s) - len(sub)) == -1 }
 {
+    if len(sub) == 0 {
+        return Some(len(s))
+    }
     var i = len(s) - len(sub)
     while i >= 0
         invariant i <= len(s) - len(sub) && last_from(s, sub, i) == last_from(s, sub, len(s) - len(sub))
         decreases i + 1
     {
-        if substr(s, i, i + len(sub)) == sub {
+        if s[i] == sub[0] && substr(s, i, i + len(sub)) == sub {
             return Some(i)
         }
         i = i - 1
@@ -117,7 +120,7 @@ pub fn count(s: Str, sub: Str) -> Int
         invariant n + count_from(s, sub, i) == count_from(s, sub, 0)
         decreases len(s) - i + 1
     {
-        if substr(s, i, i + len(sub)) == sub {
+        if s[i] == sub[0] && substr(s, i, i + len(sub)) == sub {
             n = n + 1
             i = i + len(sub)
         } else {
@@ -143,7 +146,7 @@ pub fn split(s: Str, sep: Str) -> [Str]
         invariant len(out) + count_from(s, sep, i) == count_from(s, sep, 0)
         decreases len(s) - i + 1
     {
-        if substr(s, i, i + len(sep)) == sep {
+        if s[i] == sep[0] && substr(s, i, i + len(sep)) == sep {
             out = push(out, substr(s, start, i))
             i = i + len(sep)
             start = i
@@ -151,7 +154,8 @@ pub fn split(s: Str, sep: Str) -> [Str]
             i = i + 1
         }
     }
-    return push(out, substr(s, start, len(s)))
+    out = push(out, substr(s, start, len(s)))
+    return out
 }
 
 pub struct Cut {
@@ -273,7 +277,7 @@ pub fn replace_all(s: Str, old: Str, new: Str) -> Str
         invariant 0 <= start && start <= i && i <= len(s) + 1
         decreases len(s) - i + 1
     {
-        if substr(s, i, i + len(old)) == old {
+        if s[i] == old[0] && substr(s, i, i + len(old)) == old {
             o = o + substr(s, start, i) + new
             i = i + len(old)
             start = i
