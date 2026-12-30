@@ -25,6 +25,8 @@ fn head_of(c: Ck, ty: Str, k: Int) -> Head {
     } else if n.kind == "bind" {
         h.name = variant_here(c, n.text, ty)
         h.any = h.name == ""
+    } else if n.kind == "pat" && ty != "Bool" {
+        h.name = variant_here(c, n.text, ty)
     } else if n.kind == "int" {
         h.name = to_str(n.num)
     } else if n.kind == "str" {

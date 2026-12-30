@@ -48,13 +48,12 @@
     ],
     "exit": 1,
     "stderr_has": [
-      "bad.kei:17:22: error[K0217]: a call that passes `&x` can only stand where a statement always computes it",
       "bad.kei:27:60: error[K0217]: a call that passes `&x` can only stand where a statement always computes it",
       "bad.kei:32:16: error[K0217]: a call that passes `&x` can only stand where a statement always computes it",
       "bad.kei:39:17: error[K0217]: a call that passes `&x` can only stand where a statement always computes it",
       "bad.kei:44:18: error[K0217]: `x` is both passed as `&x` and assigned the result",
       "bad.kei:49:18: error[K0217]: this function value uses `x`, which `&x` in an argument after it changes",
       "bad.kei:54:21: error[K0203]: cannot pass immutable `x` as `&x`"
-    ], "stderr_lacks": ["bad.kei:22:"]
+    ], "stderr_lacks": ["bad.kei:17:", "bad.kei:22:"]
   }
 ]

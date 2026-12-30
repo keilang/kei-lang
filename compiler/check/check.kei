@@ -1698,6 +1698,24 @@ fn check_type_names(inout c: Ck) {
     }
 }
 
+// The types that a `type` without a `where` names. Every use of the name is
+// the type itself by now (ADR 0210), so an error in it is reported here alone.
+fn check_named_types(inout c: Ck) {
+    let units = c.prog.units
+    for u, unit in units {
+        for d in unit.p.decls {
+            let n = parse.node(unit.p, d)
+            if n.kind == "alias" {
+                let t = tstr(unit.p, kid(n, 0))
+                c.cur = u
+                if !is_fn_type(t) && !is_chan(t) && !is_chan_end(t) && !is_shared(t) && !is_cap(t) && t != "Never" && t != "()" {
+                    check_value_type(&c, t, kid(n, 0))
+                }
+            }
+        }
+    }
+}
+
 fn check_aliases(inout c: Ck) {
     let g = c.prog
     var i = 0
@@ -3055,7 +3073,7 @@ fn expr_apply(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
         return ""
     }
     if !ok {
-        errh(&c, "K0217", k, q(bn.text + ".apply(...)") + " can only stand where a statement always computes it: not to the right of `&&` or `||`, in a function value or in the condition of a loop",
+        errh(&c, "K0217", k, q(bn.text + ".apply(...)") + " can only stand where a statement always computes it: not in a function value or in the condition of a loop",
             "write `let r = " + bn.text + ".apply(...)` on its own line, where it is known that the call is needed")
     }
     if len(n.kids) < 2 || g == 0 {
@@ -3867,25 +3885,18 @@ fn after_slash(n: Str) -> Str {
     return substr(n, from, len(n))
 }
 
-// Says at k that `name` is no variant of the enum en. The variants of an
-// imported enum are written with its package.
+// Says at k that `name` is no variant of the enum en.
 fn no_variant(inout c: Ck, k: Int, name: Str, en: Str) {
-    let msg = q(as_written(c, name)) + " is not a variant of " + q(en)
-    let pkg = package_of(en)
-    let e = enum_inst(c.prog, en)
-    if variant_index(e, pkg + "." + name) < 0 {
-        err(&c, "K0201", k, msg)
-        return
-    }
-    errh(&c, "K0201", k, msg, "write " + q(after_slash(pkg) + "." + name) + ": a variant of an imported enum is written with its package")
+    err(&c, "K0201", k, q(as_written(c, name)) + " is not a variant of " + q(en))
 }
 
-// The variant of the type ty that `name` stands for in the package that is
-// checked, or "". A variant of another package is written with its package.
+// The variant of the type ty that `name` stands for in a pattern, or "". The
+// type says which enum is meant, so a variant of an imported one can go
+// without its package: `Pending` for `net.Pending` (ADR 0210).
 fn variant_here(c: Ck, name: Str, ty: Str) -> Str {
+    let short = as_written(c, name)
     for v in enum_inst(c.prog, ty).variants {
-        let own = if c.pkg == "" { name } else { c.pkg + "." + name }
-        if v.name == own || v.name == name || v.name == "std/core." + name {
+        if v.name == name || type_param(v.name) == short {
             return v.name
         }
     }
@@ -3911,7 +3922,6 @@ fn field_pattern(inout c: Ck, ty: Str, pk: Int, k: Int, fuel: Int) -> Frame
             let got = fields_pattern(&c, t, v, pk, k, fuel - 1)
             return got
         }
-        other_variant(&c, pk, pn.text, t)
         var out = frame()
         out.names = [pn.text]
         out.tys = [ty]
@@ -3924,18 +3934,6 @@ fn field_pattern(inout c: Ck, ty: Str, pk: Int, k: Int, fuel: Int) -> Frame
     }
     let got = pattern(&c, t, pk, k, fuel - 1)
     return got
-}
-
-// `Some(Red)`, where the field holds a variant `shapes.Red` of another
-// package, reads as that variant, but would name the field.
-fn other_variant(inout c: Ck, k: Int, name: Str, ty: Str) {
-    for v in enum_inst(c.prog, ty).variants {
-        if type_param(v.name) == name {
-            errh(&c, "K0205", k, q(name) + " is a variant of " + q(ty) + ", so it cannot name the field",
-                "write " + q(after_slash(v.name)) + " for the variant: a variant of an imported enum is written with its package")
-            return
-        }
-    }
 }
 
 fn one_pattern(inout c: Ck, en: Str, pk: Int, k: Int, fuel: Int) -> Frame
@@ -3967,14 +3965,13 @@ fn one_pattern(inout c: Ck, en: Str, pk: Int, k: Int, fuel: Int) -> Frame
         }
         return frame()
     }
-    let e = enum_inst(c.prog, en)
-    let vi = variant_index(e, pn.text)
-    if vi < 0 {
+    let v = variant_here(c, pn.text, en)
+    if v == "" {
         no_variant(&c, pk, pn.text, en)
         return frame()
     }
-    record_variant(&c, pk, pn.text, en)
-    let got = fields_pattern(&c, en, pn.text, pk, k, fuel - 1)
+    record_variant(&c, pk, pn.text, v, en)
+    let got = fields_pattern(&c, en, v, pk, k, fuel - 1)
     return got
 }
 
@@ -4023,7 +4020,8 @@ fn check_exhaustive(inout c: Ck, en: Str, arms: [Int], k: Int) {
     {
         for pk in patterns_of(c, kid(nd(c, arms[i]), 0)) {
             let pn = nd(c, pk)
-            let shown = if pn.kind == "int" { to_str(pn.num) } else { pn.text }
+            let v = if pn.kind == "pat" { variant_here(c, pn.text, en) } else { "" }
+            let shown = if pn.kind == "int" { to_str(pn.num) } else if v != "" { v } else { pn.text }
             if pn.kind == "wild" {
                 wildcard = true
             } else if contains(covered, shown) {
@@ -4354,11 +4352,11 @@ fn expr0(inout c: Ck, k: Int, md: Int, fuel: Int) -> Str
     if n.kind == "is" {
         let en = scrut_enum(&c, kid(n, 0), md, f)
         if en != "" {
-            let e = enum_inst(c.prog, en)
-            if variant_index(e, n.text) < 0 {
+            let v = variant_here(c, n.text, en)
+            if v == "" {
                 no_variant(&c, k, n.text, en)
             } else {
-                record_variant(&c, k, n.text, en)
+                record_variant(&c, k, n.text, v, en)
             }
         }
         return "Bool"
@@ -4408,7 +4406,7 @@ fn expr_try(inout c: Ck, k: Int, n: parse.Node, want0: Str, md: Int, g: Int) -> 
     let t = expr(&c, kid(n, 0), md, g)
     c.args_first = false
     if !allowed || md != 0 {
-        errh(&c, "K0225", k, "`?` can only stand where a statement always computes it: not to the right of `&&` or `||`, in a function value or in the condition of a loop",
+        errh(&c, "K0225", k, "`?` can only stand where a statement always computes it: not in a function value or in the condition of a loop",
             "write `let v = f()?` as a statement of its own, where it is known that the value is needed")
         return ""
     }
@@ -5902,9 +5900,11 @@ fn record(inout c: Ck, k: Int, name: Str) {
 }
 
 // A variant `v` of enum instance `en` names the variant's instance (`Some<Int>`).
-fn record_variant(inout c: Ck, k: Int, v: Str, en: Str) {
+fn record_variant(inout c: Ck, k: Int, written: Str, v: Str, en: Str) {
     if mono.has_args(en) {
         record(&c, k, v + "<" + mono.join(mono.targs(en), ",") + ">")
+    } else if v != written {
+        record(&c, k, v)
     }
 }
 
@@ -7010,7 +7010,7 @@ fn call_variant(inout c: Ck, k: Int, name: Str, e0: EDecl, args: [Int], want: St
             return ""
         }
         e = enum_inst(c.prog, e0.name + "<" + mono.join(binds, ",") + ">")
-        record_variant(&c, k, name, e.name)
+        record_variant(&c, k, name, name, e.name)
     }
     let vi = variant_index(e, name)
     if vi < 0 {
@@ -7152,7 +7152,7 @@ fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_step: Bool
         return
     }
     if !ok_step {
-        errh(&c, "K0217", a, "a call that passes " + q("&" + n) + " can only stand where a statement always computes it: not to the right of `&&` or `||`, in a function value, in the condition of a loop or in a contract",
+        errh(&c, "K0217", a, "a call that passes " + q("&" + n) + " can only stand where a statement always computes it: not in a function value, in the condition of a loop or in a contract",
             "write " + q("let r = " + name + "(&" + n + ", ...)") + " on its own line, where it is known that the call is needed")
     }
     let v = lookup(c, root)
@@ -7538,6 +7538,11 @@ pub fn check_all(units: [load.Unit]) -> Checked {
         chan_args: array(0, 0), held: -1, ch_names: array(0, ""), ch_scopes: array(0, ""), ch_depths: array(0, 0), scope_depths: array(0, 0),
         timed: array(0, ""), pure_uses: array(0, PureUse { unit: 0, node: 0, name: "", in_spec: false }) }
     check_type_names(&c)
+    let named = len(c.diags)
+    check_named_types(&c)
+    if len(c.diags) > named {
+        return Checked { diags: c.diags, ann_u: c.ann_u, ann_k: c.ann_k, ann_t: c.ann_t }
+    }
     check_generics(&c)
     check_constraints(&c)
     check_aliases(&c)

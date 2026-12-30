@@ -1,0 +1,44 @@
+// Contracts that forget that the right side of `&&` and `||` may not run, or
+// that it changes a variable. None of them is proved.
+fn bump(inout n: Int, by: Int) -> Bool
+    requires 0 <= n && n < 1000 && 0 <= by && by < 1000
+    ensures n == old(n) + by && result == (n > 5)
+{
+    n = n + by
+    return n > 5
+}
+
+fn wrong_both(a: Int, b: Int) -> Int
+    requires 0 <= a && a < 100 && 0 < b && b < 100
+    ensures result == a + b
+{
+    var n = 0
+    let big = bump(&n, a) && bump(&n, b)
+    return n
+}
+
+fn wrong_one(a: Int, b: Int) -> Int
+    requires 0 <= a && a < 100 && 0 < b && b < 100
+    ensures result == a
+{
+    var n = 0
+    if bump(&n, a) || bump(&n, b) {
+        return n
+    }
+    return n
+}
+
+fn wrong_none(a: Option<Int>, b: Bool) -> Option<Bool>
+    ensures a is None ==> result is None
+{
+    return Some(b || a? > 3)
+}
+
+fn wrong_looks(a: Option<Int>, b: Bool) -> Option<Int>
+    ensures result == Some(1)
+{
+    if (if b { true } else { a? > 3 }) {
+        return Some(1)
+    }
+    return Some(2)
+}

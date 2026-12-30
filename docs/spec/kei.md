@@ -35,7 +35,7 @@ import    = "import" [name] string
 decl      = ["spec" | "opaque" "spec" | "lemma"] "fn" sig block | "extern" "fn" sig
           | "property" sig block | "example" name block
           | "const" name ":" type "=" expr
-          | "type" name "=" type "where" expr | "capability" name "=" qname { "+" qname }
+          | "type" name "=" type ["where" expr] | "capability" name "=" qname { "+" qname }
           | ["opaque"] "struct" name [tparams] [":" has] "{" [field { "," field } [","]] "}" ["where" expr]
           | "enum" name [tparams] [":" has] "{" [variant { "," variant } [","]] "}"
           | protocol | actor
@@ -104,7 +104,7 @@ A struct literal's type name starts with an uppercase letter, and a `return` wit
 ## Programs, packages and modules
 
 - The `.kei` files of a directory form a package. A single file given to `kei` is one on its own.
-- Only declarations marked `pub` are visible to other packages, and they are named `alias.name` there (also for struct literals, `geom.Point { x: 1, y: 2 }`, enum variants, `shapes.Circle(3)`, and patterns, `x509.RsaKey(n, e)`).
+- Only declarations marked `pub` are visible to other packages, and they are named `alias.name` there (also for struct literals, `geom.Point { x: 1, y: 2 }`, enum variants, `shapes.Circle(3)`, and patterns, where the alias is optional, `RsaKey(n, e)`).
 - `const LIMIT: Int = 4 * 1024` names a number, `Bool`, `Str` or variant, made from literals, operators and other constants, also for contracts. No local or pattern variable can have its name.
 - The alias defaults to the last element of the import path. An unused import is `K0223`, an import cycle `K0221`.
 - A program's main package has `fn main()` or `fn main(io: Io)` without contracts (`K0211`).
@@ -145,7 +145,7 @@ replace github.com/alice/vec => ../vec
 | `[T]` | Array with value semantics (reference counted, copied on write). The elements can be arrays: each row of a `[[Int]]` has a length of its own, and `g[y][x] = v` changes one cell. |
 | `struct S { f: T, ... }` | Struct, a value type. `struct Span { lo: Int, hi: Int } where self.lo <= self.hi`: the condition holds of every `Span`. |
 | `enum E { A(T, ...), B }` | Enum (algebraic data type). |
-| `type T = B where P` | Refinement type: a base type (`Int`, `Bool`, `Str`, `F64`, `U64` or another refinement) restricted by a predicate over `self`. Storing a value into it is a proof obligation. |
+| `type T = B where P` | Refinement type: `Int`, `Bool`, `Str`, `F64`, `U64` or another refinement, with a condition on `self`. Storing into it is a proof obligation. Without `where`, `T` only names `B`. |
 | `Byte`, `U16`, `U32`, `I32` | Fixed-width integers: refinements of `Int` from the prelude. |
 | `U64` | 64-bit unsigned integer stored as a bit pattern, never an `Int`. |
 | `Option<T>`, `Result<T, E>` | From `std/core`, available without import: `Some(x)`, `None`, `Ok(x)`, `Err(e)`. |
@@ -305,7 +305,7 @@ fn lerp(a: Unit, b: Unit, t: Unit) -> F64
 
 ### Option, Result and `?`
 
-`e?` gives the value inside `Ok`/`Some`, and otherwise returns the `Err`/`None` from the current function, which must return a `Result` with the same error type or an `Option` (`K0225`). `?` can stand wherever a statement always computes it (`return Ok(f(a()?, b()? + 1))`): not right of `&&` or `||`, in a function value or in the condition of a `while`. `core.map_err(r, f)?` turns an error `e` into `f(e)`.
+`e?` gives the value inside `Ok`/`Some`, and otherwise returns the `Err`/`None` from the current function, which must return a `Result` with the same error type or an `Option` (`K0225`). `?` can stand wherever a statement always computes it (`return Ok(f(a()?, b()? + 1))`), not in a function value or in the condition of a `while`. `core.map_err(r, f)?` turns an error `e` into `f(e)`.
 
 ```kei
 fn digit(c: Int) -> Result<Int, Str>
