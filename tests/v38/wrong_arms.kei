@@ -1,0 +1,23 @@
+// The arms' types say nothing that is not true of the value.
+type Micros = Int where 0 <= self && self < 1000
+
+fn wrong_last(minus: Bool, m: Micros) -> Int
+    ensures result >= 0
+{
+    let price = if minus { -m } else { m }
+    return price
+}
+
+fn wrong_first(minus: Bool, m: Micros) -> Int
+    ensures result >= 0
+{
+    let price = if minus { m } else { -m }
+    return price
+}
+
+fn wrong_narrow(a: Bool, k: Int, m: Micros) -> Micros {
+    let v = if a { k } else { m }
+    return v
+}
+
+fn main() {}

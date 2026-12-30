@@ -1,0 +1,53 @@
+// What a loop leaves alone keeps its value, without an invariant (ADR 0211).
+struct Client {
+    inp: Str,
+    out: Str,
+    sent: Int,
+    closing: Bool,
+} where 0 <= self.sent && self.sent <= len(self.out)
+
+// `c` changes only on a way that leaves
+fn consume(text: Str, inout c: Client)
+    requires len(c.out) == 0
+    ensures len(c.out) <= 6
+{
+    c.sent = 0
+    var i = 0
+    while i < len(text) {
+        if text[i] == '\n' {
+            c.out = "error\n"
+            c.closing = true
+            return
+        }
+        i = i + 1
+    }
+}
+
+// one field of `c` changes
+fn mark(text: Str, inout c: Client)
+    ensures c.out == old(c).out && c.sent == old(c).sent
+{
+    for i in 0..len(text) {
+        c.closing = !c.closing
+        for j in 0..i {
+            c.inp = ""
+        }
+    }
+}
+
+// and a variable changed right before a `break` is still what it was at the
+// start of the round
+fn find(xs: [Int], x: Int) -> Int
+    ensures result == -1 || 0 <= result && result < len(xs) && xs[result] == x
+{
+    var at = -1
+    for i in 0..len(xs) {
+        if xs[i] == x {
+            at = i
+            break
+        }
+    }
+    return at
+}
+
+fn main() {}
