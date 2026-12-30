@@ -730,6 +730,62 @@ fn binary(inout p: P, op: Str, t: lex.Token, a: Int, b: Int) -> Int
     return k
 }
 
+// Whether the expression at k can leave the function (`?`) or changes a
+// variable of its caller (`f(&x)`, `x.apply(f)`), so that it matters if it is
+// computed. A function value does so when it is called.
+fn acts(p: P, k: Int, fuel: Int) -> Bool
+    decreases fuel
+{
+    if k < 0 || k >= len(p.nodes) || fuel <= 0 {
+        return false
+    }
+    let n = p.nodes[k]
+    if n.kind == "try" || n.kind == "inout" || n.kind == "apply" {
+        return true
+    }
+    if n.kind == "lambda" {
+        return false
+    }
+    for c in n.kids {
+        if acts(p, c, fuel - 1) {
+            return true
+        }
+    }
+    return false
+}
+
+// `a && b` or `a || b`. When b acts, they are the `if` that they stand for
+// (ADR 0210): `if a { b } else { false }` or `if a { true } else { b }`.
+fn logic(inout p: P, op: Str, t: lex.Token, a: Int, b: Int) -> Int
+    requires tree(p) && ref(p, a) && ref(p, b)
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    if !acts(p, b, len(p.nodes)) {
+        let k = binary(&p, op, t, a, b)
+        return k
+    }
+    let c = add(&p, mk("bool", if op == "&&" { "false" } else { "true" }, t.line, t.col, none()))
+    let k = if op == "&&" { choice(&p, t, a, b, c) } else { choice(&p, t, a, c, b) }
+    return k
+}
+
+// `if cond { a } else { b }` as the match on a Bool that it is.
+fn choice(inout p: P, t: lex.Token, cond: Int, a: Int, b: Int) -> Int
+    requires tree(p) && ref(p, cond) && ref(p, a) && ref(p, b)
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    let pt = add(&p, mk("pat", "true", t.line, t.col, none()))
+    let at = add(&p, mk("arm", "", t.line, t.col, [pt, a]))
+    let pf = add(&p, mk("pat", "false", t.line, t.col, none()))
+    let af = add(&p, mk("arm", "", t.line, t.col, [pf, b]))
+    let k = add(&p, mk("match", "", t.line, t.col, [cond, at, af]))
+    return k
+}
+
 fn implies(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
@@ -780,7 +836,7 @@ fn or(toks: [lex.Token], inout p: P) -> Int
         if p.failed {
             return -1
         }
-        lhs = binary(&p, "||", t, lhs, rhs)
+        lhs = logic(&p, "||", t, lhs, rhs)
     }
     return lhs
 }
@@ -810,7 +866,7 @@ fn and(toks: [lex.Token], inout p: P) -> Int
         if p.failed {
             return -1
         }
-        lhs = binary(&p, "&&", t, lhs, rhs)
+        lhs = logic(&p, "&&", t, lhs, rhs)
     }
     return lhs
 }
@@ -1984,11 +2040,7 @@ fn if_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
             return -1
         }
     }
-    let pt = add(&p, mk("pat", "true", t.line, t.col, none()))
-    let at = add(&p, mk("arm", "", t.line, t.col, [pt, a]))
-    let pf = add(&p, mk("pat", "false", t.line, t.col, none()))
-    let af = add(&p, mk("arm", "", t.line, t.col, [pf, b]))
-    let k = add(&p, mk("match", "", t.line, t.col, [cond, at, af]))
+    let k = choice(&p, t, cond, a, b)
     return k
 }
 
@@ -3107,6 +3159,10 @@ fn type_alias(toks: [lex.Token], inout p: P, public: Int) -> Int
     if p.failed {
         return -1
     }
+    if !is_sym(toks, p.pos, "where") {
+        fail_at(&p, "K0110", t.line, t.col, "`type " + name + "` needs a `where`: `type` names the values of a type that satisfy a condition, as in `type Port = Int where 0 < self && self < 65536`. Write the type itself where you use it, or a struct with one field")
+        return -1
+    }
     expect(toks, &p, "where", "`where`")
     if p.failed {
         return -1
@@ -3578,6 +3634,7 @@ fn fn_decl(toks: [lex.Token], inout p: P, kind: Str, public: Int) -> Int
     if kind == "extern" {
         body = add(&p, mk("block", "", t.line, t.col, none()))
     } else {
+        give_back(toks, &p, s2)
         body = block(toks, &p)
         if p.failed {
             return -1
@@ -4676,6 +4733,32 @@ fn call_like(inout p: P, f: Int, line: Int, col: Int) -> Int
     }
     let k = add(&p, mk("call", fname, line, col, args))
     return k
+}
+
+// The empty body in `ensures x < LIMIT {}` reads as a struct without fields,
+// `LIMIT {}`. When no other body follows, the braces are the body.
+fn give_back(toks: [lex.Token], inout p: P, from: Int)
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && !p.failed && p.pos <= old(p).pos
+    ensures from <= old(p).pos ==> from <= p.pos
+    ensures len(p.nodes) == len(old(p).nodes)
+{
+    let at = p.pos - 2
+    if at < from || at < 0 || is_sym(toks, p.pos, "{") || !is_sym(toks, at, "{") || !is_sym(toks, at + 1, "}") {
+        return
+    }
+    var k = len(p.nodes) - 1
+    while k >= 0 && (p.nodes[k].kind != "lit" || len(p.nodes[k].kids) > 0)
+        invariant k < len(p.nodes)
+        decreases k
+    {
+        k = k - 1
+    }
+    if k < 0 {
+        return
+    }
+    p.nodes[k].kind = "var"
+    p.pos = at
 }
 
 fn contract_word(toks: [lex.Token], pos: Int) -> Int

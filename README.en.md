@@ -546,6 +546,8 @@ The detailed plan (tracks, dependencies and completion criteria, in Japanese) is
 - [x] **S29** Paths that never leave a directory, whatever name a client sends (`beneath` in `std/fs`), and files that stay open while they are read
 - [x] **S30** Bodies that come and go in pieces in the HTTP server (`receive_part` and `send_part` in `std/http`)
 - [x] **X22** Hidden tests with hostile input in the AI benchmark (`08-share`, and tests marked `@hostile`)
+- [x] **D25** A test counts when only a loop invariant could not be judged, and `kei test --json` says why a function ran fewer cases and what to do
+- [x] **L32** `?` and `f(&x)` to the right of `&&` and `||`, and variants without their package in patterns
 - [x] **L31** `?` in the branches of an `if` or a `match` in the middle of an expression (`return Ok(match a { Some(s) => Some(num(s)?), None => None })`)
 - [x] **P12** Faster first builds: the solver is not asked again what was already shown, and only the functions of the cryptographic libraries that are used are compiled (50 s to 6.8 s for the ray tracer of the AI benchmark)
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed

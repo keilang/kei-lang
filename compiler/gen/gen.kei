@@ -1716,7 +1716,9 @@ fn expr_of(inout g: Cg, k: Int, inspec: Bool, fuel: Int) -> CE
         let r = task_expr(&g, k, inspec, fuel - 1)
         return r
     }
-    return ce("0", "Int")
+    // compiler/mono leaves nothing else: a name that C does not know, rather
+    // than a value that is wrong
+    return ce("kei_not_lowered_" + n.kind, "Int")
 }
 
 // A number and a string of the program in C.

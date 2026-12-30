@@ -1,0 +1,127 @@
+// `&&` and `||` whose right side has a `?` or changes a variable: it runs only
+// when the left side asks for it (ADR 0210).
+import "std/fs"
+
+const MODULUS: Int = 2147483648
+
+struct Unit {}
+
+struct Tally { sum: Int } where 0 <= self.sum && self.sum < 1000
+
+// the empty body after a name that starts like a type
+lemma fn same_rest(p: Int, q: Int, k: Int)
+    requires 0 <= p && 0 <= q && p == q + k * MODULUS
+    ensures p % MODULUS == q % MODULUS
+{
+}
+
+// and a value of a struct without fields, which it is not
+fn unit() -> Unit
+    ensures result == Unit {}
+{
+    return Unit {}
+}
+
+fn kind(k: Option<fs.FileKind>) -> Str {
+    return match k { Some(Dir) => "d", Some(File | fs.Special) => "f", None => "-" }
+}
+
+fn plain(k: fs.FileKind) -> Bool {
+    return k is File || k is fs.Special
+}
+
+fn bump(inout n: Int, by: Int) -> Bool
+    requires 0 <= n && n < 1000 && 0 <= by && by < 1000
+    ensures n == old(n) + by && result == (n > 5)
+{
+    n = n + by
+    return n > 5
+}
+
+fn word(ws: [Str], inout n: Int) -> Option<Int>
+    requires 0 <= n && n < 1000
+    ensures n == old(n) + (if len(ws) == 0 { 0 } else { 1 })
+    ensures (result is None) == (len(ws) == 0)
+{
+    if len(ws) == 0 {
+        return None
+    }
+    n = n + 1
+    return Some(n)
+}
+
+fn read(ws: [Str], go: Bool) -> Int
+    ensures !go ==> result == -1
+    ensures go && len(ws) == 1 ==> result == 1
+{
+    var n = 0
+    if len(ws) > 3 && go {
+        return 0
+    } else if !go || word(ws, &n) is None {
+        return -1
+    } else if len(ws) == 1 && n == 1 {
+        return 1
+    }
+    return 2
+}
+
+fn chain(a: Int, b: Int) -> Int
+    requires 0 <= a && a < 100 && 0 <= b && b < 100
+    ensures result == (if a > 5 { a + b } else { a })
+{
+    var n = 0
+    let big = bump(&n, a) && bump(&n, b)
+    return n
+}
+
+fn asks(a: Option<Int>, b: Bool) -> Option<Bool>
+    ensures !b ==> result == Some(false)
+    ensures b && a is None ==> result is None
+{
+    return Some(b && a? > 3)
+}
+
+// a branch with a `?` as all that an `if` or a `match` looks at
+fn looks(a: Option<Int>, b: Bool) -> Option<Int>
+    ensures b ==> result == Some(1)
+    ensures !b && a is None ==> result is None
+{
+    if (if b { true } else { a? > 3 }) {
+        return Some(1)
+    }
+    match (if b { a } else { Some(a? + 0) }) {
+        Some(v) => { return Some(v) }
+        None => { return Some(3) }
+    }
+}
+
+fn add(inout t: Tally, n: Int) -> Bool
+    requires 0 <= n && n < 10
+{
+    if t.sum + n >= 1000 {
+        return false
+    }
+    t.sum = t.sum + n
+    return true
+}
+
+fn shown(a: Option<Bool>) -> Str {
+    return match a { Some(true) => "t", Some(false) => "f", None => "n" }
+}
+
+fn main(io: Io) {
+    println(io, kind(Some(fs.Dir)) + kind(Some(fs.Special)) + kind(None) + to_str(plain(fs.Dir)))
+    println(io, to_str(read(["a"], true)) + to_str(read([], true)) + to_str(read(["a", "b"], true)))
+    println(io, to_str(chain(3, 4)) + " " + to_str(chain(6, 4)))
+    println(io, shown(asks(None, false)) + shown(asks(Some(4), true)) + shown(asks(None, true)))
+    println(io, looks(Some(9), false) is None)
+    let none = unit()
+    if none == Unit {} {
+        scope s {
+            let t: Shared<Tally> = s.shared(Tally { sum: 0 })
+            let first = t.apply(add, 3) && t.apply(add, 4)
+            let second = first || t.apply(add, 5)
+            println(io, second && t.apply(add, 1))
+        }
+    }
+}

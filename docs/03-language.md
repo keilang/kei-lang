@@ -257,7 +257,7 @@ fn count_of(r: Option<Result<Int, Str>>) -> Int {
 }
 ```
 
-フィールドの場所に書いた名前が、そのフィールドの型のヴァリアントなら、ヴァリアントを表します（`Some(None)`）。ほかの名前は、フィールドの値に付ける名前です。ほかのパッケージのヴァリアントは `shapes.Red` と書きます。足りない腕は `Some(Err(_))` のようにパターンの形で示し、前の腕に取り尽くされて当てはまる値がないパターンもエラーにします。
+フィールドの場所に書いた名前が、そのフィールドの型のヴァリアントなら、ヴァリアントを表します（`Some(None)`）。ほかの名前は、フィールドの値に付ける名前です。ほかのパッケージのヴァリアントは、パターンでは `shapes.Red` とも `Red` とも書けます。どの列挙型かは、調べる値の型で決まるからです（[ADR 0210](adr/0210-forms-that-models-write.md)）。足りない腕は `Some(Err(_))` のようにパターンの形で示し、前の腕に取り尽くされて当てはまる値がないパターンもエラーにします。
 
 `Int` と `Str` の `match` には、整数・文字・文字列のリテラルを書けます。`_` は必ず要り、同じ値を 2 回書くと K0214 です。`|` で、同じ分岐に進むパターンを並べられます。`|` は列挙型にも使えますが、フィールドに名前は付けられません（`Num(_) | Neg(_)`）。小数、変数の名前、範囲は書けないので、`if` で比べます（[ADR 0162](adr/0162-values-in-patterns.md)）。
 
@@ -576,7 +576,7 @@ fn two(s: Str) -> Result<Int, Str>
 ```
 
 - `e?` は `Ok(v)`/`Some(v)` なら `v` になり、`Err(x)`/`None` なら関数からそれを返します。関数の戻り値は対応する `Result<_, E>`（エラー型 `E` も同じ）または `Option<_>` でなければなりません（K0225）。
-- `?` は、文がいつも計算する所なら、式の途中にも書けます（`return Ok(digit(s[0])? * 10 + digit(s[1])?)`、[ADR 0161](adr/0161-question-marks-inside-expressions.md)）。`if`・`match` 式の分岐の中にも書けます（`return Ok(if s == "" { 0 } else { digit(s[0])? })`、[ADR 0203](adr/0203-question-marks-in-branches.md)）。書けないのは、`&&`・`||` の右側、関数の値の中、`while` の条件です。計算されないことがある、または何度も計算されるからです。
+- `?` は、文がいつも計算する所なら、式の途中にも書けます（`return Ok(digit(s[0])? * 10 + digit(s[1])?)`、[ADR 0161](adr/0161-question-marks-inside-expressions.md)）。`if`・`match` 式の分岐の中にも書けます（`return Ok(if s == "" { 0 } else { digit(s[0])? })`、[ADR 0203](adr/0203-question-marks-in-branches.md)）。`&&`・`||` の右側にも書けて、左側で決まったときは計算しません（`return Ok(s != "" && digit(s[0])? > 4)`、[ADR 0210](adr/0210-forms-that-models-write.md)）。書けないのは、関数の値の中と `while` の条件です。何度も計算されるからです。
 - `if`・`match` 式が、`let`・変数への代入・`return` の値の全体なら、分岐の中に `return` も書けます。`return` で終わる分岐には値が要らないので、値があるときだけ先へ進む形を、入れ子にせずに書けます（[ADR 0189](adr/0189-arms-that-leave.md)）。
 
 ```kei

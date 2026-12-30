@@ -438,7 +438,8 @@ fn is_live(live: [Bool], k: Int) -> Bool {
 //   var $arm1: T = unset   match e { P => { $arm1 = a } Q => { return b } }
 //   let v = $arm1
 // and `x = match ..` and `return match ..` have `x = a` and `return a` in the
-// arms. Where the `match` is a part of the value, it gets a `let` before. `unset` is a value of T of which nothing is known: every arm that goes
+// arms. Where the `match` is a part of the value, it gets a `let` before; where
+// it is all that an `if` or a `match` looks at, the variable. `unset` is a value of T of which nothing is known: every arm that goes
 // on gives the variable another.
 fn lower_arms(inout p: parse.P, live: [Bool]) {
     var nodes = p.nodes
@@ -533,7 +534,8 @@ fn lower_arms_of(inout nodes: [parse.Node], s: Int, inout temps: Int, inout out:
         return
     }
     let m = nodes[v]
-    let binds = n.kind == "let" || n.kind == "var"
+    // `if match ..` and `match match ..` read it from the variable as well
+    let binds = n.kind == "let" || n.kind == "var" || n.kind == "if" || n.kind == "smatch"
     if n.kind != "expr" && !((binds || n.kind == "assign" || n.kind == "return") && parse.arms_step(nodes, v, fuel)) {
         out = push(out, s)
         return

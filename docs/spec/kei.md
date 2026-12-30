@@ -104,7 +104,7 @@ A struct literal's type name starts with an uppercase letter, and a `return` wit
 ## Programs, packages and modules
 
 - The `.kei` files of a directory form a package. A single file given to `kei` is one on its own.
-- Only declarations marked `pub` are visible to other packages, and they are named `alias.name` there (also for struct literals, `geom.Point { x: 1, y: 2 }`, enum variants, `shapes.Circle(3)`, and patterns, `x509.RsaKey(n, e)`).
+- Only declarations marked `pub` are visible to other packages, and they are named `alias.name` there (also for struct literals, `geom.Point { x: 1, y: 2 }`, enum variants, `shapes.Circle(3)`, and patterns, where the alias is optional, `RsaKey(n, e)`).
 - `const LIMIT: Int = 4 * 1024` names a number, `Bool`, `Str` or variant, made from literals, operators and other constants, also for contracts. No local or pattern variable can have its name.
 - The alias defaults to the last element of the import path. An unused import is `K0223`, an import cycle `K0221`.
 - A program's main package has `fn main()` or `fn main(io: Io)` without contracts (`K0211`).
@@ -305,7 +305,7 @@ fn lerp(a: Unit, b: Unit, t: Unit) -> F64
 
 ### Option, Result and `?`
 
-`e?` gives the value inside `Ok`/`Some`, and otherwise returns the `Err`/`None` from the current function, which must return a `Result` with the same error type or an `Option` (`K0225`). `?` can stand wherever a statement always computes it (`return Ok(f(a()?, b()? + 1))`): not right of `&&` or `||`, in a function value or in the condition of a `while`. `core.map_err(r, f)?` turns an error `e` into `f(e)`.
+`e?` gives the value inside `Ok`/`Some`, and otherwise returns the `Err`/`None` from the current function, which must return a `Result` with the same error type or an `Option` (`K0225`). `?` can stand wherever a statement always computes it (`return Ok(f(a()?, b()? + 1))`), not in a function value or in the condition of a `while`. `core.map_err(r, f)?` turns an error `e` into `f(e)`.
 
 ```kei
 fn digit(c: Int) -> Result<Int, Str>
