@@ -1,0 +1,11 @@
+// A package whose types have names for others to use.
+
+pub struct Point { x: Int, y: Int }
+
+pub type Path = [Point]
+
+type Kept = Option<Path>
+
+pub fn first(p: Path) -> Kept {
+    return if len(p) > 0 { Some(p) } else { None }
+}
