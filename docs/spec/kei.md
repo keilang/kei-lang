@@ -64,7 +64,7 @@ stmt      = ("let" | "var") name [":" type] "=" expr | place "=" expr
           | if | "while" expr { "invariant" expr | "decreases" (expr | "*") } block
           | "for" name "in" expr ".." expr { "invariant" expr } block
           | "for" [name ","] name "in" expr { "invariant" expr } block
-          | "match" expr "{" { pattern "=>" block [","] } "}"
+          | "match" expr "{" { pattern "=>" (block | stmt) [","] } "}"
           | "select" "{" { arm "=>" block [","] } "}" | "scope" name ["cancels"] block
           | "return" [expr] | "break" | "continue" | "assert" expr | "reveal" qname | expr
 if        = "if" expr block ["else" (block | if)]
@@ -74,7 +74,8 @@ arm       = "after_millis" "(" expr "," expr ")" | stmt
 expr      = or ["==>" expr]
 or        = and { "||" and }
 and       = cmp { "&&" cmp }
-cmp       = sum [("==" | "!=" | "<" | "<=" | ">" | ">=") sum | "is" qname]
+cmp       = test [("==" | "!=" | "<" | "<=" | ">" | ">=") test]
+test      = sum ["is" qname]
 sum       = term { ("+" | "-") term }
 term      = unary { ("*" | "/" | "%") unary }
 unary     = ("-" | "!") unary | postfix
@@ -370,8 +371,8 @@ The check covers the Kei source: what the C compiler and the processor make of i
 
 ## Expressions
 
-- Precedence from lowest: `==>` (right associative, specifications only), `||`, `&&`, comparisons `== != < <= > >=` (they do not chain: `a < b < c` is an error), `+ -`, `* / %`, unary `- !`, then calls, indexing `a[i]`, fields `a.f`, `?` and `with`.
-- `/` and `%` truncate toward zero; a zero divisor and `MIN / -1` are obligations.
+- Precedence from lowest: `==>` (right associative, specifications only), `||`, `&&`, comparisons `== != < <= > >=` (no chains: `a < b < c`), `is`, `+ -`, `* / %`, unary `- !`, then calls, indexing `a[i]`, fields `a.f`, `?` and `with`.
+- `/` and `%` truncate toward zero.
 - `&&`, `||` and `==>` short-circuit, so `i < len(xs) && xs[i] > 0` is safe. Everything else is computed from left to right.
 - `if c { a } else { b }` is an expression (the `else` is required; `else if` chains), and so is a `match` with arms `Pattern => expression,`. A branch may have `?` and `f(&x)`; if it is the whole value of a `let`, a `return` or an assignment to a variable, also `return`: `let v = match r { Ok(v) => v, Err(_) => return 0 }`. An arm may then be a block that ends in `return`, `break`, `continue` or a call that never returns.
 - In code, `==` and `!=` work on types with `Eq`, and `<` `<=` `>` `>=` on `Int`, `F64` and types with `Ord` (see Constraints). In specifications `==` and `!=` compare any two values of the same type structurally (fields, elements, variants).

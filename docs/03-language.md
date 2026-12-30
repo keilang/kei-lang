@@ -594,6 +594,8 @@ fn port(s: Str) -> Result<Int, Str>
 ```
 
 - `match` の分岐には、`{ .. }` のブロックも書けます。ブロックは値を返さないので、`return`・`break`・`continue` か、戻らない関数の呼び出しで終わらなければなりません（K0206）。ブロックのあとの `,` は省けます。`if` 式の `{ }` の中に書けるのは、値か `return` だけです。
+- 文としての `match` では、分岐の文が 1 つなら波かっこを省けます: `match find(xs, 3) { Some(i) => println(io, i), None => return, }`。`let` は使う所がないので書けません。値だけの分岐（`Some(i) => i`）もエラーです。値が欲しいときは `let v = match ..` と書きます（[ADR 0213](adr/0213-short-arms-and-is.md)）。
+- `is` は比較より強く結びつきます。`result is None == (n < 0)` は `(result is None) == (n < 0)` です。
 - コンパイラは `?` を `match` に展開し、後続の文を `Ok`/`Some` の分岐に入れます（[ADR 0008](adr/0008-option-result-and-question-mark.md)）。
 - `unwrap_or`・`ok`・`ok_or`・`map_err` は `import "std/core"` を書いて `core.unwrap_or(o, 0)` のように呼びます。
 - `?` は、エラーの型が同じ関数でだけ使えます。違うときは `map_err` で変えます。同じ型のエラーに、起きた場所を書き足すときにも使えます（[ADR 0169](adr/0169-changing-errors-and-large-floats.md)）。
