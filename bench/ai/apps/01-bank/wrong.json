@@ -72,5 +72,32 @@
   "fails": [
    "client_that_does_not_read"
   ]
+ },
+ {
+  "what": "a line can be as long as the client likes",
+  "from": "main.go",
+  "replace": [
+   [
+    "in.ReadSlice('\\n')",
+    "in.ReadBytes('\\n')"
+   ]
+  ],
+  "fails": [
+   "lines_without_end",
+   "long_line"
+  ]
+ },
+ {
+  "what": "the connection of a client that has gone away stays open",
+  "from": "main.go",
+  "replace": [
+   [
+    "func (b *bank) serve(c net.Conn) {\n\tdefer c.Close()\n",
+    "var held sync.Map\n\nfunc (b *bank) serve(c net.Conn) {\n\theld.Store(c, true)\n"
+   ]
+  ],
+  "fails": [
+   "clients_that_go_away"
+  ]
  }
 ]
