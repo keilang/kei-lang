@@ -9547,7 +9547,7 @@ fn of_recursive(g: Prog, t: Str) -> Bool {
 // counterexample to a recursion that does not end.
 fn array_size(g: G, name: Str, t: Str) -> Def {
     let sort = arr_name(g.prog, arr_elem(t))
-    return Def { name: name, head: "", body: "", before: "(declare-fun " + name + " (" + sort + ") Int)\n", axioms: "", declared: "", equation: "" }
+    return Def { name: name, head: "", body: "", before: "(declare-fun " + name + " (" + sort + ") Int)\n", axioms: "", declared: "", equation: "", law: "" }
 }
 
 // Notes that the element x of the array a, of type ta, is smaller than a, if it
@@ -9778,6 +9778,8 @@ struct Def {
     // `declared` is there for each that has a body.
     declared: Str,
     equation: Str,
+    // what is true of its values for any arguments (see `real_length`)
+    law: Str,
 }
 
 // Adds to `out` the names in t, a text for the solver, of recursive definitions
@@ -9914,7 +9916,7 @@ fn prepare_rec(inout g: G, own: Int, said: [Str], fuel: Int)
             heads = heads + d.head
             bodies = bodies + " " + d.body
             all_declared = all_declared + d.declared
-            openings = push(openings, Opening { name: d.name, body: d.body })
+            openings = push(openings, Opening { name: d.name, body: d.body, law: d.law })
             if d.equation == "" {
                 heads_proof = heads_proof + d.head
                 bodies_proof = bodies_proof + " " + d.body
@@ -9942,7 +9944,7 @@ fn hidden_promises(g: Prog) -> [Str] {
 }
 
 fn no_def() -> Def {
-    return Def { name: "", head: "", body: "", before: "", axioms: "", declared: "", equation: "" }
+    return Def { name: "", head: "", body: "", before: "", axioms: "", declared: "", equation: "", law: "" }
 }
 
 fn def_of(defs: [Def], name: Str) -> Def {
@@ -9975,7 +9977,7 @@ fn define(inout g: G, own: Int, name: Str, fuel: Int) -> Def
         }
         let f = g.prog.fns[fi]
         let law = promise(&g, f, name, "", fuel)
-        return Def { name: name, head: "", body: "", before: "", axioms: "(assert " + law + ")\n", declared: "", equation: "" }
+        return Def { name: name, head: "", body: "", before: "", axioms: "(assert " + law + ")\n", declared: "", equation: "", law: "" }
     }
     let so = sort(g.prog, n)
     let x = " ((x$ " + so + "))"
@@ -9985,7 +9987,7 @@ fn define(inout g: G, own: Int, name: Str, fuel: Int) -> Def
     if kind == "ks" {
         let app = "(" + name + " x$)"
         let axiom = "(assert (forall" + x + " (! (<= 0 " + app + ") :pattern (" + app + "))))\n"
-        return Def { name: name, head: " (" + name + x + " Int)", body: size_body(g, n, "x$"), before: "", axioms: axiom, declared: "(declare-fun " + name + " (" + so + ") Int)\n", equation: "" }
+        return Def { name: name, head: " (" + name + x + " Int)", body: size_body(g, n, "x$"), before: "", axioms: axiom, declared: "(declare-fun " + name + " (" + so + ") Int)\n", equation: "", law: "" }
     }
     // unlike `wf_T`, the other two say everything that makes x$ a T, also of
     // the elements of its arrays: a value that a specification makes is
@@ -9995,7 +9997,7 @@ fn define(inout g: G, own: Int, name: Str, fuel: Int) -> Def
     let body = unfolded(&g, n, fuel)
     g.math = false
     g.whole = false
-    return Def { name: name, head: " (" + name + x + " Bool)", body: body, before: "", axioms: "", declared: "(declare-fun " + name + " (" + so + ") Bool)\n", equation: "" }
+    return Def { name: name, head: " (" + name + x + " Bool)", body: body, before: "", axioms: "", declared: "(declare-fun " + name + " (" + so + ") Bool)\n", equation: "", law: "" }
 }
 
 // The parameters of a recursive spec fn in its definition.
@@ -10043,9 +10045,12 @@ fn promises(g: Prog, f: FDecl) -> Bool {
 // that has a parameter of that very type. (For the functions of its own
 // recursion group see `kept`.)
 fn promised(g: G, fi: Int) -> Bool {
-    if fi < 0 || fi >= len(g.prog.fns) || !promises(g.prog, g.prog.fns[fi]) {
-        return false
-    }
+    return 0 <= fi && fi < len(g.prog.fns) && promises(g.prog, g.prog.fns[fi]) && relied_on(g, fi)
+}
+
+// Whether what is being verified can rely on what has been proved of function
+// fi (see `promised`).
+fn relied_on(g: G, fi: Int) -> Bool {
     let mine = g.mgrp >= 0 && fi < len(g.prog.grp) && g.prog.grp[fi] == g.mgrp
     return len(g.below) == 0 || (fi < len(g.below) && g.below[fi] && !mine)
 }
@@ -10065,14 +10070,7 @@ fn promise_of(inout g: G, f: FDecl, env: [Bind], value: Str, most: Str, fuel: In
     let whole = g.whole
     g.math = true
     g.whole = true
-    var given = array(0, "")
-    for i in 0..len(f.params) {
-        let e = env_get(env, f.params[i].name)
-        if e >= 0 {
-            let fits = type_facts_strings(&g, f.params[i].ty, env[e].t, fuel - 1)
-            given = append_strs(given, fits)
-        }
-    }
+    var given = arguments_fit(&g, f, env, fuel - 1)
     if most != "" {
         var scratch = array(0, 0)
         let d = eval(&g, f.unit, f.dec, env, &scratch, true, fuel - 1)
@@ -10083,6 +10081,48 @@ fn promise_of(inout g: G, f: FDecl, env: [Bind], value: Str, most: Str, fuel: In
     g.math = math
     g.whole = whole
     return if len(given) == 0 { all_of(fits) } else { "(=> " + all_of(given) + " " + all_of(fits) + ")" }
+}
+
+// That the arguments in env satisfy the types of f's parameters.
+fn arguments_fit(inout g: G, f: FDecl, env: [Bind], fuel: Int) -> [Str]
+    requires fuel >= 0
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return ["false"]
+    }
+    var given: [Str] = []
+    for i in 0..len(f.params) {
+        let e = env_get(env, f.params[i].name)
+        if e >= 0 {
+            let fits = type_facts_strings(&g, f.params[i].ty, env[e].t, fuel - 1)
+            given = append_strs(given, fits)
+        }
+    }
+    return given
+}
+
+// That `value`, what the spec fn f gives for the arguments in env, has a length
+// of at least 0 if it is a string or an array; "" for other types. The solver
+// has values with a negative length, but no program does: a specification that
+// reads out of bounds, as `substr(s, 3, 1)` does, is an error in f itself. That
+// was shown of arguments that satisfy their types, so it is said of no others.
+fn real_length(inout g: G, f: FDecl, env: [Bind], value: Str, fuel: Int) -> Str
+    requires fuel >= 0
+{
+    if f.ret != "Str" && !is_arr(f.ret) {
+        return ""
+    }
+    let math = g.math
+    let whole = g.whole
+    g.math = true
+    g.whole = true
+    let given = arguments_fit(&g, f, env, fuel)
+    g.math = math
+    g.whole = whole
+    let real = "(<= 0 (ln_" + (if f.ret == "Str" { "Str" } else { arr_name(g.prog, arr_elem(f.ret)) }) + " " + value + "))"
+    return if len(given) == 0 { real } else { "(=> " + all_of(given) + " " + real + ")" }
 }
 
 // The promise of f for all arguments: `name` is the function of the solver
@@ -10135,11 +10175,12 @@ fn define_spec(inout g: G, own: Int, n: Str, fuel: Int) -> Def
     let signature = " (" + sorts + ") " + sort(g.prog, f.ret) + ")\n"
     let b = expr_body(g.prog, f)
     if own >= 0 && group_of(g.prog, n) == own {
-        return Def { name: sf, head: "", body: "", before: "(declare-fun " + sf + signature, axioms: "", declared: "", equation: "" }
+        return Def { name: sf, head: "", body: "", before: "(declare-fun " + sf + signature, axioms: "", declared: "", equation: "", law: "" }
     }
     if b < 0 {
         return no_def()
     }
+    let lengths = if relied_on(g, fi) { real_length(&g, f, env, "(" + sf + vars + ")", fuel) } else { "" }
     let equality = len(f.params) == 2 && (starts(n, "__eq<") || starts(n, "__ne<"))
     // no F64 of a program is not a number (NaN), but the solver's values of the
     // type can hold one, which `fp.eq` keeps apart from itself: the axiom below
@@ -10174,7 +10215,7 @@ fn define_spec(inout g: G, own: Int, n: Str, fuel: Int) -> Def
         let app = "(" + sf + vars + ")"
         equation = "(assert (forall (" + ps + ") (! (= " + app + " " + def + ") :pattern (" + app + "))))\n"
     }
-    return Def { name: sf, head: " (" + sf + " (" + ps + ") " + sort(g.prog, f.ret) + ")", body: def, before: before, axioms: axioms, declared: "(declare-fun " + sf + signature, equation: equation }
+    return Def { name: sf, head: " (" + sf + " (" + ps + ") " + sort(g.prog, f.ret) + ")", body: def, before: before, axioms: axioms, declared: "(declare-fun " + sf + signature, equation: equation, law: lengths }
 }
 
 // What is true of `eq`, the `==` of a recursive type of sort `so`, or of its

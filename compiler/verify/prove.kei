@@ -219,9 +219,6 @@ fn question(jb: Job, q: Query, way: Way, timeout: Int) -> Str
     }
     if way.by == First || way.by == Opened {
         // the fast pass may know already that these facts do not prove it
-        if way.by == Opened && len(jb.g.openings) == 0 {
-            return ""
-        }
         if 0 <= q.i && q.i < len(jb.st) && jb.st[q.i] == "sat" {
             return ""
         }

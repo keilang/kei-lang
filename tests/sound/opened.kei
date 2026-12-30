@@ -145,6 +145,38 @@ lemma fn wrong_bound(xs: [Int], m: Int)
 {
 }
 
+// Strings in a row: the order counts, and where one begins does not.
+spec fn copies(b: Byte, n: Int) -> Str
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { "" } else { copies(b, n - 1) + from_byte(b) }
+}
+
+lemma fn wrong_swapped(a: Str, b: Byte, n: Int)
+    ensures a + copies(b, n) == copies(b, n) + a
+{
+}
+
+lemma fn wrong_middle(a: Str, b: Byte, c: Str, n: Int)
+    ensures (a + copies(b, n)) + c == a + (c + copies(b, n))
+{
+}
+
+lemma fn wrong_copies(b: Byte, n: Int)
+    ensures len(copies(b, n)) == n
+{
+}
+
+lemma fn wrong_nothing(a: Str, b: Byte, n: Int)
+    ensures a + copies(b, n) == a
+{
+}
+
+lemma fn wrong_long(b: Byte, n: Int)
+    ensures len(copies(b, n)) <= 281474976710656
+{
+}
+
 // Its own `ensures` says nothing of a call that is not smaller.
 lemma fn wrong_circle(xs: [Int], n: Int)
     requires 0 <= n && n <= len(xs)

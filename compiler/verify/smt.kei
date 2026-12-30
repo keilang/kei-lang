@@ -931,7 +931,10 @@ fn first_question(g: G, p: Pruning, i: Int, way: Way, timeout_ms: Int, fp: Bool)
         let pv = p.pruned[k]
         if pv.i == original {
             let known = alone(g, pv)
-            let equations = if way.by is Opened { opened(g.openings, known, 1) } else { "" }
+            let equations = if way.by is Opened { equations_for(g.openings, known) } else { "" }
+            if way.by is Opened && equations == "" {
+                return ""
+            }
             let asserted = known + equations
             let limit = limits(timeout_ms, fp, way.share, bit_work(asserted))
             let start = fast_start(g, push(asked_texts(g, [pv]), equations), p.used, limit, way.seed, fp, way.by)

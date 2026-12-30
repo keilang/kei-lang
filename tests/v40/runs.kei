@@ -1,0 +1,100 @@
+// Text made of runs of one byte: AI models wrote this proof first, and it was
+// not found (ADR 0214).
+pub struct Run { byte: Byte, count: Int }
+
+// n copies of one byte.
+spec fn copies(b: Byte, n: Int) -> Str
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 { "" } else { copies(b, n - 1) + from_byte(b) }
+}
+
+// A string has a length of at least 0, also one that a definition makes.
+lemma fn real(b: Byte, n: Int)
+    ensures len(copies(b, n)) >= 0
+{
+}
+
+lemma fn regrouped(a: Str, b: Byte, c: Byte, n: Int, m: Int)
+    ensures a + (copies(b, n) + copies(c, m)) == a + copies(b, n) + copies(c, m)
+{
+}
+
+// The text that the first n runs stand for.
+spec fn decode(runs: [Run], n: Int) -> Str
+    decreases if n > 0 { n } else { 0 }
+{
+    return if n <= 0 || n > len(runs) { "" } else { decode(runs, n - 1) + copies(runs[n - 1].byte, runs[n - 1].count) }
+}
+
+lemma fn decode_same(a: [Run], b: [Run], n: Int)
+    requires 0 <= n && n <= len(a) && n <= len(b)
+    requires forall i in 0..n: a[i] == b[i]
+    ensures decode(a, n) == decode(b, n)
+    decreases n
+{
+    if n > 0 {
+        decode_same(a, b, n - 1)
+        assert a[n - 1] == b[n - 1]
+    }
+}
+
+fn add_run(runs: [Run], b: Byte, n: Int) -> [Run]
+    requires n >= 1
+    requires forall i in 0..len(runs): runs[i].count >= 1
+    requires forall i in 1..len(runs): runs[i - 1].byte != runs[i].byte
+    requires len(runs) > 0 ==> runs[len(runs) - 1].byte != b
+    ensures len(result) == len(runs) + 1
+    ensures result[len(result) - 1].byte == b
+    ensures decode(result, len(result)) == decode(runs, len(runs)) + copies(b, n)
+    ensures forall i in 0..len(result): result[i].count >= 1
+    ensures forall i in 1..len(result): result[i - 1].byte != result[i].byte
+{
+    let out = push(runs, Run { byte: b, count: n })
+    decode_same(out, runs, len(runs))
+    return out
+}
+
+pub fn encode(s: Str) -> [Run]
+    ensures decode(result, len(result)) == s
+    ensures forall i in 0..len(result): result[i].count >= 1
+    ensures forall i in 1..len(result): result[i - 1].byte != result[i].byte
+{
+    var runs: [Run] = []
+    if len(s) == 0 {
+        return runs
+    }
+    var b: Byte = s[0]
+    var n = 1
+    assert copies(b, 0) == ""
+    assert copies(b, 1) == from_byte(b)
+    assert substr(s, 0, 1) == from_byte(b)
+    for i in 1..len(s)
+        invariant 1 <= n && n <= i
+        invariant decode(runs, len(runs)) + copies(b, n) == substr(s, 0, i)
+        invariant forall j in 0..len(runs): runs[j].count >= 1
+        invariant forall j in 1..len(runs): runs[j - 1].byte != runs[j].byte
+        invariant len(runs) > 0 ==> runs[len(runs) - 1].byte != b
+    {
+        let c: Byte = s[i]
+        assert substr(s, 0, i + 1) == substr(s, 0, i) + from_byte(c)
+        if c == b {
+            assert copies(b, n + 1) == copies(b, n) + from_byte(b)
+            n = n + 1
+        } else {
+            runs = add_run(runs, b, n)
+            b = c
+            n = 1
+            assert copies(c, 0) == ""
+            assert copies(c, 1) == from_byte(c)
+        }
+    }
+    assert substr(s, 0, len(s)) == s
+    return add_run(runs, b, n)
+}
+
+fn main(io: Io) {
+    for r in encode("aaabccdddd") {
+        println(io, from_byte(r.byte) + " " + to_str(r.count))
+    }
+}
