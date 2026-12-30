@@ -29,12 +29,42 @@ its messages shows here.
 | v1.0.1+3f716de-dirty | [2026-12-27](2026-12-27-v1.0.1-apps.tsv) | claude-opus-5-6 | medium | `apps/` in Go | 4/4 (100%) | 4/4 (100%) | 10,064 |
 | v1.0.1+338436b | [2026-12-27](2026-12-27-v1.0.1-bill.tsv) | claude-opus-5-6 | medium | `apps/` | 1/1 (100%) | 1/1 (100%) | 22,173 |
 | v1.0.1+338436b | [2026-12-27](2026-12-27-v1.0.1-bill.tsv) | claude-opus-5-6 | medium | `apps/` in Go | 1/1 (100%) | 1/1 (100%) | 5,643 |
+| v1.1.0 | [2026-12-30](2026-12-30-v1.1.0-apps.tsv) | claude-opus-5-6 | medium | `apps/` | 5/5 (100%) | 0/5 (0%) | 38,570 |
+| v1.1.0 | [2026-12-30](2026-12-30-v1.1.0.tsv) | claude-opus-5-6 | medium | `tasks/` | 50/50 (100%) | 50/50 (100%) | 729 |
+| v1.1.0 | [2026-12-30](2026-12-30-v1.1.0.tsv) | claude-opus-5-6 | medium | `hard/` | 31/32 (97%) | 27/32 (84%) | 3,618 |
+| v1.1.0 | [2026-12-30](2026-12-30-v1.1.0.tsv) | claude-opus-5-6 | medium | `upkeep/` | 13/13 (100%) | 10/13 (77%) | 2,165 |
 <!-- /history -->
 
 A task counts once, however often it was run: three passes in four runs count
 as 0.75. The set of tasks may grow between two lines, and one run of a task is
 one throw of a die. Look at the runs, not at the table alone, before you call
 a small change a change.
+
+## Kei 1.1.0
+
+30 December 2026, with the released kei, on the machine and with the settings of the
+measurements below: Claude Opus 5.6 at effort `medium`, every task once
+([`2026-12-30-v1.1.0.tsv`](2026-12-30-v1.1.0.tsv),
+[`2026-12-30-v1.1.0-apps.tsv`](2026-12-30-v1.1.0-apps.tsv)).
+
+- **94 of the 95 small tasks passed**, 87 of them on the first check (95 and
+  89 with Kei 1.0.0). With one run of each task, that is no change.
+- **The one that failed was proved but not tested**: `hard/67-heap-push`, as
+  with Kei 0.5.0. An invariant of the answer holds for every `Int`. A test
+  looks at such a range in part and then says nothing, so not one case
+  counted, and `check` still said that the tests pass. The model stopped with
+  nine checks left.
+- **All 5 whole programs passed, but none on the first check**, where 4 of 5
+  did with Kei 1.0.1. They took 192,850 output tokens against 144,094. One
+  run each: these numbers are rough, but they do not show that whole programs
+  have become easier to write.
+- **What the failed checks of the programs found**: `net.` missing before a
+  variant such as `net.Pending` in two programs, a proof that the solver could
+  not decide in three, a syntax error in two, a counterexample to a
+  precondition in one, and `&` in a call to the right of `||` in one
+  (`K0217`).
+- **`04-ray` waited 13 minutes for its checks**: 758 of its 1,062 seconds. Two
+  of its three checks took more than six minutes each.
 
 ## Kei 1.0.1, whole programs
 
