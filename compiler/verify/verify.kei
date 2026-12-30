@@ -10051,8 +10051,8 @@ fn promised(g: G, fi: Int) -> Bool {
 // Whether what is being verified can rely on what has been proved of function
 // fi (see `promised`).
 fn relied_on(g: G, fi: Int) -> Bool {
-    let mine = g.mgrp >= 0 && fi < len(g.prog.grp) && g.prog.grp[fi] == g.mgrp
-    return len(g.below) == 0 || (fi < len(g.below) && g.below[fi] && !mine)
+    let mine = g.mgrp >= 0 && 0 <= fi && fi < len(g.prog.grp) && g.prog.grp[fi] == g.mgrp
+    return len(g.below) == 0 || (0 <= fi && fi < len(g.below) && g.below[fi] && !mine)
 }
 
 // The promise of f for the arguments in env, where its value is `value`:
