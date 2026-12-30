@@ -29,6 +29,18 @@ fn sum(io: Io, inout c: http.Conn) -> Result<Str, http.Status> {
     }
 }
 
+// At least n zeros, and exactly n if that is a power of 2.
+fn zeros(n: Int) -> Str {
+    var out = "0"
+    while len(out) < n && len(out) <= 536870912
+        invariant len(out) > 0
+        decreases n - len(out)
+    {
+        out = out + out
+    }
+    return out
+}
+
 // Sends n bytes, `size` at a time, until the client has gone.
 fn fill(io: Io, inout c: http.Conn, n: Int, size: Int)
     requires 0 <= n && 1 <= size && size <= 1000000
@@ -48,6 +60,13 @@ fn fill(io: Io, inout c: http.Conn, n: Int, size: Int)
             return
         }
         left = left - k
+    }
+}
+
+// Ends an answer, and says so if the client did not get all of it.
+fn finish(io: Io, inout c: http.Conn) {
+    if !http.send_end(io, &c) {
+        println(io, "cut short")
     }
 }
 
@@ -79,22 +98,34 @@ fn answer(io: Io, inout c: http.Conn, req: http.Request) {
     } else if req.path == "/known" {
         let _ = http.send_head(io, &c, 200, [http.Header { name: "x-a", value: "b" }], Some(n))
         fill(io, &c, n, 10000)
-        http.send_end(io, &c)
+        finish(io, &c)
     } else if req.path == "/unknown" {
         let _ = http.send_head(io, &c, 200, [], None)
         fill(io, &c, n, 20)
-        http.send_end(io, &c)
+        finish(io, &c)
     } else if req.path == "/less" {
         let _ = http.send_head(io, &c, 200, [], Some(10))
         fill(io, &c, 5, 5)
-        http.send_end(io, &c)
+        finish(io, &c)
     } else if req.path == "/more" {
         let _ = http.send_head(io, &c, 200, [], Some(10))
         fill(io, &c, 25, 6)
+    } else if req.path == "/after" {
+        // one more piece after the last
+        let _ = http.send_head(io, &c, 200, [], Some(10))
+        fill(io, &c, 15, 5)
+        finish(io, &c)
+    } else if req.path == "/last" {
+        // all of it in one piece
+        let _ = http.send_head(io, &c, 200, [], Some(n))
+        if !http.send_part(io, &c, zeros(n)) {
+            println(io, "not sent")
+        }
+        finish(io, &c)
     } else if req.path == "/none" {
         let _ = http.send_head(io, &c, 204, [http.Header { name: "x\r\nevil", value: "b" }], None)
         fill(io, &c, 5, 5)
-        http.send_end(io, &c)
+        finish(io, &c)
     } else if req.path == "/forgotten" {
         let _ = http.send_head(io, &c, 200, [], None)
         fill(io, &c, 5, 5)

@@ -7,8 +7,8 @@
 // system, so "a\0b" can never silently mean "a". There is deliberately no
 // recursive delete: removing a tree is written out with `list` and `remove`.
 //
-// A path that comes from somebody else, such as a client, is only safe with
-// `beneath`: it cannot lead out of a directory.
+// A name that comes from somebody else, such as a client, is only safe with the
+// functions whose names end in `_beneath`: it cannot lead out of a directory.
 import "std/path"
 
 // Why an operation failed.
@@ -30,8 +30,8 @@ pub struct Error {
     message: Str,
 }
 
-// What a path names. Symbolic links are followed; below a directory (see
-// `beneath`) they are not, and are `Special`.
+// What a path names. Symbolic links are followed; `stat_beneath` does not follow
+// them, and calls them `Special`.
 pub enum FileKind {
     File,
     Dir,
@@ -123,21 +123,14 @@ pub fn valid(p: Str) -> Bool
 }
 
 fn invalid(op: Str, p: Str) -> Error {
-    return Error { op: op, path: shown(p), kind: Invalid, message: "empty path or NUL byte in path" }
+    return Error { op: op, path: p, kind: Invalid, message: "empty path or NUL byte in path" }
 }
 
-// A path for the functions of this package that names what `name` means in the
-// directory `dir`, and never anything outside of it: with a `..` in `name`, or
-// with a symbolic link on the way or at its end, they fail (`stat` calls a link
-// at the end `Special`, and `list` shows it without a `/`). They also open
-// nothing but files and directories there. An empty `name` is `dir` itself.
-// More can be added to the path, as in `fs.beneath(dir, name) + ".new"`.
-//
-// This holds even if others change the directory at the same time, which a
-// look at the path beforehand cannot promise.
-//
-//     match fs.read(io, fs.beneath("public", name)) { .. }
-pub fn beneath(dir: Str, name: Str) -> Str {
+// What `name` means in the directory `dir`, as a path for the runtime, which
+// then looks it up one step at a time and never leaves `dir`. Only the functions
+// `.._beneath` pass one on: a path from outside of this package that contains a
+// NUL byte is refused, so that nobody can write one of these.
+fn beneath(dir: Str, name: Str) -> Str {
     return "\0" + dir + "\0" + name
 }
 
@@ -162,10 +155,6 @@ fn name_at(p: Str) -> Int
     return i + 1
 }
 
-fn usable(p: Str) -> Bool {
-    return valid(p) || name_at(p) >= 0
-}
-
 // p for a message.
 fn shown(p: Str) -> Str {
     let i = name_at(p)
@@ -177,9 +166,13 @@ fn shown(p: Str) -> Str {
 
 // The whole contents of a file.
 pub fn read(fs: Fs, p: Str) -> Result<Str, Error> {
-    if !usable(p) {
+    if !valid(p) {
         return Err(invalid("read", p))
     }
+    return read_any(fs, p)
+}
+
+fn read_any(fs: Fs, p: Str) -> Result<Str, Error> {
     let data = fs_read(fs, p)
     let e = fs_error(fs)
     if e != 0 {
@@ -194,7 +187,7 @@ pub fn read_at(fs: Fs, p: Str, at: Int, n: Int) -> Result<Str, Error>
     requires 0 <= at && 1 <= n && n <= 1073741824
     ensures match result { Ok(s) => len(s) <= n, Err(_) => true }
 {
-    if !usable(p) {
+    if !valid(p) {
         return Err(invalid("read", p))
     }
     let data = fs_read_at(fs, p, at, n)
@@ -217,9 +210,13 @@ pub opaque struct File { h: Int, path: Str }
 //     let part = fs.read_open(io, f, 0, 65536)
 //     fs.close(io, f)
 pub fn open(fs: Fs, p: Str) -> Result<File, Error> {
-    if !usable(p) {
+    if !valid(p) {
         return Err(invalid("open", p))
     }
+    return open_any(fs, p)
+}
+
+fn open_any(fs: Fs, p: Str) -> Result<File, Error> {
     let h = fs_open(fs, p)
     if h < 0 {
         return Err(fail("open", p, fs_error(fs)))
@@ -408,9 +405,13 @@ pub fn next(fs: Fs, inout r: Reader, n: Int) -> Result<Str, Error>
 // Creates or truncates a file and writes data to it; the result is the
 // number of bytes written.
 pub fn write(fs: Fs, p: Str, data: Str) -> Result<Int, Error> {
-    if !usable(p) {
+    if !valid(p) {
         return Err(invalid("write", p))
     }
+    return write_any(fs, p, data)
+}
+
+fn write_any(fs: Fs, p: Str, data: Str) -> Result<Int, Error> {
     let e = fs_write(fs, p, data)
     if e != 0 {
         return Err(fail("write", p, e))
@@ -421,9 +422,13 @@ pub fn write(fs: Fs, p: Str, data: Str) -> Result<Int, Error> {
 // Appends data to a file, creating it if needed; the result is the number of
 // bytes written.
 pub fn append(fs: Fs, p: Str, data: Str) -> Result<Int, Error> {
-    if !usable(p) {
+    if !valid(p) {
         return Err(invalid("append", p))
     }
+    return append_any(fs, p, data)
+}
+
+fn append_any(fs: Fs, p: Str, data: Str) -> Result<Int, Error> {
     let e = fs_append(fs, p, data)
     if e != 0 {
         return Err(fail("append", p, e))
@@ -433,7 +438,7 @@ pub fn append(fs: Fs, p: Str, data: Str) -> Result<Int, Error> {
 
 // What p names, following symbolic links.
 pub fn stat(fs: Fs, p: Str) -> Result<Info, Error> {
-    if !usable(p) {
+    if !valid(p) {
         return Err(invalid("stat", p))
     }
     return info_of("stat", p, fs_stat(fs, p))
@@ -456,7 +461,7 @@ fn info_of(op: Str, p: Str, v: [Int]) -> Result<Info, Error>
 
 // p names an existing regular file.
 pub fn is_file(fs: Fs, p: Str) -> Bool {
-    if !usable(p) {
+    if !valid(p) {
         return false
     }
     let v = fs_stat(fs, p)
@@ -465,16 +470,17 @@ pub fn is_file(fs: Fs, p: Str) -> Bool {
 
 // p names an existing directory.
 pub fn is_dir(fs: Fs, p: Str) -> Bool {
-    if !usable(p) {
-        return false
-    }
+    return valid(p) && names_dir(fs, p)
+}
+
+fn names_dir(fs: Fs, p: Str) -> Bool {
     let v = fs_stat(fs, p)
     return v[0] == 0 && v[1] == 1
 }
 
 // Creates the directory p; its parent must exist. The result is p.
 pub fn mkdir(fs: Fs, p: Str) -> Result<Str, Error> {
-    if !usable(p) {
+    if !valid(p) {
         return Err(invalid("mkdir", p))
     }
     let e = fs_mkdir(fs, p)
@@ -487,9 +493,13 @@ pub fn mkdir(fs: Fs, p: Str) -> Result<Str, Error> {
 // Creates the directory p and any missing parents. An existing directory is
 // not an error; an existing file in the way is. The result is p cleaned.
 pub fn mkdir_all(fs: Fs, p: Str) -> Result<Str, Error> {
-    if !usable(p) {
+    if !valid(p) {
         return Err(invalid("mkdir", p))
     }
+    return mkdir_all_any(fs, p)
+}
+
+fn mkdir_all_any(fs: Fs, p: Str) -> Result<Str, Error> {
     let i = name_at(p)
     let from = if i < 0 { 0 } else { i }
     let c = substr(p, 0, from) + path.clean(substr(p, from, len(p)))
@@ -501,9 +511,9 @@ pub fn mkdir_all(fs: Fs, p: Str) -> Result<Str, Error> {
         // create each prefix that ends a segment: "a", "a/b", "a/b/c"
         if k == len(c) - 1 || c[k + 1] == '/' {
             let d = substr(c, 0, k + 1)
-            if !is_dir(fs, d) {
+            if !names_dir(fs, d) {
                 let e = fs_mkdir(fs, d)
-                if e != 0 && !is_dir(fs, d) {
+                if e != 0 && !names_dir(fs, d) {
                     return Err(fail("mkdir", d, e))
                 }
             }
@@ -515,9 +525,13 @@ pub fn mkdir_all(fs: Fs, p: Str) -> Result<Str, Error> {
 
 // Removes a file or an empty directory. The result is p.
 pub fn remove(fs: Fs, p: Str) -> Result<Str, Error> {
-    if !usable(p) {
+    if !valid(p) {
         return Err(invalid("remove", p))
     }
+    return remove_any(fs, p)
+}
+
+fn remove_any(fs: Fs, p: Str) -> Result<Str, Error> {
     let e = fs_remove(fs, p)
     if e != 0 {
         return Err(fail("remove", p, e))
@@ -528,12 +542,16 @@ pub fn remove(fs: Fs, p: Str) -> Result<Str, Error> {
 // Renames (moves) a file or directory, replacing `to` if it is a file on
 // systems that allow it. The result is `to`.
 pub fn rename(fs: Fs, from: Str, to: Str) -> Result<Str, Error> {
-    if !usable(from) {
+    if !valid(from) {
         return Err(invalid("rename", from))
     }
-    if !usable(to) {
+    if !valid(to) {
         return Err(invalid("rename", to))
     }
+    return rename_any(fs, from, to)
+}
+
+fn rename_any(fs: Fs, from: Str, to: Str) -> Result<Str, Error> {
     let e = fs_rename(fs, from, to)
     if e != 0 {
         return Err(fail("rename", from, e))
@@ -546,7 +564,7 @@ pub fn rename(fs: Fs, from: Str, to: Str) -> Result<Str, Error> {
 pub fn truncate(fs: Fs, p: Str, size: Int) -> Result<Int, Error>
     requires 0 <= size
 {
-    if !usable(p) {
+    if !valid(p) {
         return Err(invalid("truncate", p))
     }
     let e = fs_truncate(fs, p, size)
@@ -563,9 +581,13 @@ pub fn truncate(fs: Fs, p: Str, size: Int) -> Result<Int, Error>
 // To replace a file so that it always has the old or the new contents: `write`
 // another file, `sync` it, `rename` it, and `sync` the directory.
 pub fn sync(fs: Fs, p: Str) -> Result<Str, Error> {
-    if !usable(p) {
+    if !valid(p) {
         return Err(invalid("sync", p))
     }
+    return sync_any(fs, p)
+}
+
+fn sync_any(fs: Fs, p: Str) -> Result<Str, Error> {
     let e = fs_sync(fs, p)
     if e != 0 {
         return Err(fail("sync", p, e))
@@ -576,15 +598,99 @@ pub fn sync(fs: Fs, p: Str) -> Result<Str, Error> {
 // The entries of a directory, sorted by name, without `.` and `..`; names
 // of subdirectories end with `/`.
 pub fn list(fs: Fs, p: Str) -> Result<[Str], Error> {
-    if !usable(p) {
+    if !valid(p) {
         return Err(invalid("list", p))
     }
+    return list_any(fs, p)
+}
+
+fn list_any(fs: Fs, p: Str) -> Result<[Str], Error> {
     let names = fs_list(fs, p)
     let e = fs_error(fs)
     if e != 0 {
         return Err(fail("list", p, e))
     }
     return Ok(names)
+}
+
+// ---- names from somebody else
+//
+// These do what the functions without `_beneath` do, for what `name` means in
+// the directory `dir`, and never touch anything outside of it: with a `..` in
+// `name`, or with a symbolic link on the way or at its end, they fail. They also
+// open nothing but files and directories there. An empty `name` is `dir` itself.
+//
+// This holds even if others change the directory at the same time, which a
+// look at the path beforehand cannot promise.
+//
+//     match fs.read_beneath(io, "public", name) { .. }
+
+// `name` in `dir` for the runtime.
+fn closed_in(op: Str, dir: Str, name: Str) -> Result<Str, Error> {
+    let p = beneath(dir, name)
+    return if name_at(p) >= 0 { Ok(p) } else { Err(invalid(op, dir + "/" + name)) }
+}
+
+// The whole contents of a file in `dir`.
+pub fn read_beneath(fs: Fs, dir: Str, name: Str) -> Result<Str, Error> {
+    return read_any(fs, closed_in("read", dir, name)?)
+}
+
+// Opens a file in `dir` for `read_open`.
+pub fn open_beneath(fs: Fs, dir: Str, name: Str) -> Result<File, Error> {
+    return open_any(fs, closed_in("open", dir, name)?)
+}
+
+// Creates or truncates a file in `dir` and writes data to it; the result is the
+// number of bytes written.
+pub fn write_beneath(fs: Fs, dir: Str, name: Str, data: Str) -> Result<Int, Error> {
+    return write_any(fs, closed_in("write", dir, name)?, data)
+}
+
+// Appends data to a file in `dir`, creating it if needed; the result is the
+// number of bytes written.
+pub fn append_beneath(fs: Fs, dir: Str, name: Str, data: Str) -> Result<Int, Error> {
+    return append_any(fs, closed_in("append", dir, name)?, data)
+}
+
+// What `name` is in `dir`. A symbolic link at its end is `Special`.
+pub fn stat_beneath(fs: Fs, dir: Str, name: Str) -> Result<Info, Error> {
+    let p = closed_in("stat", dir, name)?
+    return info_of("stat", p, fs_stat(fs, p))
+}
+
+// The entries of a directory in `dir`, as `list` gives them. Symbolic links are
+// among them, without a `/`.
+pub fn list_beneath(fs: Fs, dir: Str, name: Str) -> Result<[Str], Error> {
+    return list_any(fs, closed_in("list", dir, name)?)
+}
+
+// Creates a directory in `dir` and any missing parents of it there. The result
+// is `name`.
+pub fn mkdir_all_beneath(fs: Fs, dir: Str, name: Str) -> Result<Str, Error> {
+    let _ = mkdir_all_any(fs, closed_in("mkdir", dir, name)?)?
+    return Ok(name)
+}
+
+// Removes a file, an empty directory or a symbolic link in `dir`. The result is
+// `name`.
+pub fn remove_beneath(fs: Fs, dir: Str, name: Str) -> Result<Str, Error> {
+    let _ = remove_any(fs, closed_in("remove", dir, name)?)?
+    return Ok(name)
+}
+
+// Renames a file or directory in `dir`, as `rename` does. The result is `to`.
+pub fn rename_beneath(fs: Fs, dir: Str, from: Str, to: Str) -> Result<Str, Error> {
+    let old_path = closed_in("rename", dir, from)?
+    let _ = rename_any(fs, old_path, closed_in("rename", dir, to)?)?
+    return Ok(to)
+}
+
+// Waits until a file or a directory in `dir` is on the disk, as `sync` does. The
+// result is `name`.
+pub fn sync_beneath(fs: Fs, dir: Str, name: Str) -> Result<Str, Error> {
+    let _ = sync_any(fs, closed_in("sync", dir, name)?)?
+    return Ok(name)
 }
 
 // A one-line description of an error, such as

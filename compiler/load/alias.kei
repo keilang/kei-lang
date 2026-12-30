@@ -186,8 +186,16 @@ fn expand_type_names(inout l: L) {
                         nodes[k] = whole
                     }
                 } else if whole.kind == "ty" && k < len(nodes) {
-                    // `Name { .. }`, a value of the struct that it names
-                    nodes[k] = n with { text = whole.text }
+                    // `Name { .. }`, a value of the struct that it names. For
+                    // `type Name = Box<Int>` the node keeps where that type is.
+                    var made = n with { text = whole.text }
+                    if len(whole.kids) > 0 {
+                        nodes = push(nodes, whole)
+                        made.num = len(nodes) - 1
+                    }
+                    if k < len(nodes) {
+                        nodes[k] = made
+                    }
                 }
             }
         }

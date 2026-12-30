@@ -6,6 +6,13 @@ pub type Path = [Point]
 
 type Kept = Option<Path>
 
+pub struct Box<T> { v: T }
+
+// a type in a type in a type, whose names all stand for others
+pub type Boxes = Option<Option<Box<Path>>>
+
+pub type Sizes = Box<[Int]>
+
 pub fn first(p: Path) -> Kept {
     return if len(p) > 0 { Some(p) } else { None }
 }

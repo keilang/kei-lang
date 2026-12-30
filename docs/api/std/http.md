@@ -925,12 +925,14 @@ closed.
 ### `send_end`
 
 ```kei
-pub fn send_end(io: Serve, inout c: Conn)
+pub fn send_end(io: Serve, inout c: Conn) -> Bool
 ```
 
 Completes the answer that `send_head` began. If fewer bytes were sent than
 announced, the connection is closed, so that the client can tell. After an
-answer of known length that is complete it does nothing.
+answer of known length that is complete it does nothing. False if the client
+did not get all of the answer, as far as the server knows: it has gone, or
+some of the body is missing.
 
 ### `bad_segment_at`
 

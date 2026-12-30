@@ -56,7 +56,7 @@ fn target(path: Str) -> Option<Target> {
     return Some(Target { names: names, slash: false })
 }
 
-// The names as a path for `fs.beneath`.
+// The names as one name for the functions `fs.*_beneath`.
 fn joined(names: [Str]) -> Str {
     var o = ""
     for n in names {
@@ -89,17 +89,25 @@ fn name_of(e: Entry) -> Str {
     return e.name
 }
 
+// What there is under a name in root. Nobody follows a symbolic link.
+fn kind(io: Io, root: Str, name: Str) -> Option<fs.FileKind> {
+    return match fs.stat_beneath(io, root, name) {
+        Ok(i) => Some(i.kind),
+        Err(_) => None,
+    }
+}
+
 // What a directory shows, sorted by name. Nobody sees anything but files and
 // directories with a NAME.
 fn entries(io: Io, root: Str, dir: Str) -> Result<[Entry], fs.Error> {
     var out: [Entry] = []
-    for e in fs.list(io, fs.beneath(root, dir))? {
+    for e in fs.list_beneath(io, root, dir)? {
         if len(e) > 0 && e[len(e) - 1] == '/' {
             let name = substr(e, 0, len(e) - 1)
             if is_name(name) {
                 out = push(out, Entry { name: name, dir: true })
             }
-        } else if is_name(e) && fs.is_file(io, fs.beneath(root, dir + "/" + e)) {
+        } else if is_name(e) && kind(io, root, dir + "/" + e) == Some(fs.File) {
             out = push(out, Entry { name: e, dir: false })
         }
     }
@@ -140,13 +148,12 @@ fn send_file(io: Io, inout c: http.Conn, f: fs.File, size: Int)
             }
         }
     }
-    http.send_end(io, &c)
+    let _ = http.send_end(io, &c)
 }
 
 fn get(io: Io, inout c: http.Conn, root: Str, t: Target, only_head: Bool) {
     let path = joined(t.names)
-    let at = fs.beneath(root, path)
-    if fs.is_dir(io, at) {
+    if kind(io, root, path) == Some(fs.Dir) {
         if !t.slash {
             var to = ""
             for n in t.names {
@@ -165,7 +172,7 @@ fn get(io: Io, inout c: http.Conn, root: Str, t: Target, only_head: Bool) {
         say(io, &c, 404, [])
         return
     }
-    match fs.open(io, at) {
+    match fs.open_beneath(io, root, path) {
         Ok(f) => {
             match fs.stat_open(io, f) {
                 Ok(i) => { send_file(io, &c, f, if i.size < 0 { 0 } else { i.size }) }
@@ -189,8 +196,8 @@ fn skip(io: Io, inout c: http.Conn) -> Result<Bool, http.Status> {
 }
 
 // Writes the body to a new file.
-fn save(io: Io, inout c: http.Conn, new: Str) -> Result<Bool, http.Status> {
-    if fs.write(io, new, "") is Err {
+fn save(io: Io, inout c: http.Conn, root: Str, new: Str) -> Result<Bool, http.Status> {
+    if fs.write_beneath(io, root, new, "") is Err {
         return Err(500)
     }
     while true
@@ -200,7 +207,7 @@ fn save(io: Io, inout c: http.Conn, new: Str) -> Result<Bool, http.Status> {
         if p == "" {
             return Ok(true)
         }
-        if fs.append(io, new, p) is Err {
+        if fs.append_beneath(io, root, new, p) is Err {
             return Err(500)
         }
     }
@@ -211,19 +218,19 @@ fn obstacle(io: Io, root: Str, dir: Str, at: Str, slash: Bool) -> Option<http.St
     if slash {
         return Some(409)
     }
-    if !fs.is_dir(io, fs.beneath(root, dir)) {
+    if kind(io, root, dir) != Some(fs.Dir) {
         return Some(404)
     }
-    return match fs.stat(io, at) {
-        Ok(i) => if i.kind is fs.File { None } else { Some(409) },
-        Err(_) => None,
+    return match kind(io, root, at) {
+        Some(k) => if k is fs.File { None } else { Some(409) },
+        None => None,
     }
 }
 
 fn put(io: Io, inout c: http.Conn, root: Str, t: Target) {
     let n = len(t.names)
     let dir = joined(if n > 0 { arrays.slice(t.names, 0, n - 1) } else { [] })
-    let at = fs.beneath(root, joined(t.names))
+    let at = joined(t.names)
     match obstacle(io, root, dir, at, t.slash) {
         Some(status) => {
             say(io, &c, match skip(io, &c) { Ok(_) => status, Err(e) => e }, [])
@@ -231,19 +238,19 @@ fn put(io: Io, inout c: http.Conn, root: Str, t: Target) {
         }
         None => {}
     }
-    let new = fs.beneath(root, dir + "/.share-" + encoding.hex_encode(rand.bytes(io, 16)))
+    let new = dir + "/.share-" + encoding.hex_encode(rand.bytes(io, 16))
     var status: http.Status = 500
-    match save(io, &c, new) {
+    match save(io, &c, root, new) {
         Ok(_) => {
-            let known = fs.is_file(io, at)
-            if fs.rename(io, new, at) is Ok {
+            let known = kind(io, root, at) == Some(fs.File)
+            if fs.rename_beneath(io, root, new, at) is Ok {
                 status = if known { 204 } else { 201 }
             }
         }
         Err(e) => { status = e }
     }
     if status >= 400 {
-        let _ = fs.remove(io, new)
+        let _ = fs.remove_beneath(io, root, new)
         say(io, &c, status, [])
         return
     }

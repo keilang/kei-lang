@@ -767,12 +767,13 @@ fn logic(inout p: P, op: Str, t: lex.Token, a: Int, b: Int) -> Int
         return k
     }
     let c = add(&p, mk("bool", if op == "&&" { "false" } else { "true" }, t.line, t.col, none()))
-    let k = if op == "&&" { choice(&p, t, a, b, c) } else { choice(&p, t, a, c, b) }
+    let k = if op == "&&" { choice(&p, op, t, a, b, c) } else { choice(&p, op, t, a, c, b) }
     return k
 }
 
-// `if cond { a } else { b }` as the match on a Bool that it is.
-fn choice(inout p: P, t: lex.Token, cond: Int, a: Int, b: Int) -> Int
+// `if cond { a } else { b }` as the match on a Bool that it is. `op`: what is
+// written, `&&` or `||`, or "" if it is an `if`.
+fn choice(inout p: P, op: Str, t: lex.Token, cond: Int, a: Int, b: Int) -> Int
     requires tree(p) && ref(p, cond) && ref(p, a) && ref(p, b)
     ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
     ensures len(old(p).nodes) <= len(p.nodes)
@@ -782,7 +783,7 @@ fn choice(inout p: P, t: lex.Token, cond: Int, a: Int, b: Int) -> Int
     let at = add(&p, mk("arm", "", t.line, t.col, [pt, a]))
     let pf = add(&p, mk("pat", "false", t.line, t.col, none()))
     let af = add(&p, mk("arm", "", t.line, t.col, [pf, b]))
-    let k = add(&p, mk("match", "", t.line, t.col, [cond, at, af]))
+    let k = add(&p, mk("match", op, t.line, t.col, [cond, at, af]))
     return k
 }
 
@@ -1531,6 +1532,33 @@ pub fn passes_inout(nodes: [Node], k: Int) -> Bool {
     return false
 }
 
+// The type that node k stands for, as text: `[Int]`, `Option<Str>`. Its parts
+// can come after it: a `type` name is replaced by the type it names, whose parts
+// are added at the end.
+pub fn type_text(nodes: [Node], k: Int, fuel: Int) -> Str
+    requires 0 <= fuel
+    decreases fuel
+{
+    if k < 0 || k >= len(nodes) {
+        return ""
+    }
+    let n = nodes[k]
+    if fuel == 0 || len(n.kids) == 0 {
+        return n.text
+    }
+    if n.kind == "tarr" {
+        return "[" + type_text(nodes, n.kids[0], fuel - 1) + "]"
+    }
+    if n.kind != "ty" {
+        return n.text
+    }
+    var out = n.text + "<"
+    for i, part in n.kids {
+        out = out + (if i > 0 { "," } else { "" }) + type_text(nodes, part, fuel - 1)
+    }
+    return out + ">"
+}
+
 // Whether node k ends the function or changes a variable: a `?`, a call that
 // passes `&x`, or a `match` with one of these in an arm.
 pub fn is_step(nodes: [Node], k: Int) -> Bool {
@@ -2059,7 +2087,7 @@ fn if_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
             return -1
         }
     }
-    let k = choice(&p, t, cond, a, b)
+    let k = choice(&p, "", t, cond, a, b)
     return k
 }
 
@@ -3123,7 +3151,16 @@ fn assign_path(inout p: P, target: Int, value: Int, line: Int, col: Int) -> Int
         var ix = idxs[j]
         if kinds[j] == 1 {
             let n = node(p, ix)
-            if n.kind != "int" && n.kind != "var" {
+            // an index further on, as `f(&i)` in `a[i][f(&i)] = v`, can change
+            // the variable that this one reads
+            var changed = false
+            for q in 0..j
+                invariant n0 <= len(p.nodes) && tree(p) && refs(p, fidx) && refs(p, idxs) && ref(p, value)
+                invariant j < m && len(idxs) == m && p.pos == p0
+            {
+                changed = changed || has_step(p.nodes, idxs[q], len(p.nodes))
+            }
+            if n.kind != "int" && (n.kind != "var" || changed) {
                 let tn = next_temp(&p)
                 let t = "$idx" + to_str(tn)
                 let s = stmt_node(&p, "let", t, "", line, col, [-1, ix])

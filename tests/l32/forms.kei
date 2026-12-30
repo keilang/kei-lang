@@ -109,6 +109,28 @@ fn shown(a: Option<Bool>) -> Str {
     return match a { Some(true) => "t", Some(false) => "f", None => "n" }
 }
 
+// The indexes of a place are computed in order, each once: `next` changes i
+// after a[i] was found.
+fn next(inout i: Int) -> Int
+    ensures i == 1 && result == 0
+{
+    i = 1
+    return 0
+}
+
+fn in_order(b: Bool) -> Int
+    ensures result == 7
+{
+    var a = [[0], [0]]
+    var i = 0
+    if b {
+        a[i][next(&i)] = 7
+    } else {
+        a[i][if b { 0 } else { next(&i) }] = 7
+    }
+    return a[0][0]
+}
+
 fn main(io: Io) {
     println(io, kind(Some(fs.Dir)) + kind(Some(fs.Special)) + kind(None) + to_str(plain(fs.Dir)))
     println(io, to_str(read(["a"], true)) + to_str(read([], true)) + to_str(read(["a", "b"], true)))
@@ -124,4 +146,5 @@ fn main(io: Io) {
             println(io, second && t.apply(add, 1))
         }
     }
+    println(io, in_order(true) + in_order(false))
 }

@@ -9,8 +9,8 @@ Paths containing a NUL byte are rejected before they reach the operating
 system, so "a\0b" can never silently mean "a". There is deliberately no
 recursive delete: removing a tree is written out with `list` and `remove`.
 
-A path that comes from somebody else, such as a client, is only safe with
-`beneath`: it cannot lead out of a directory.
+A name that comes from somebody else, such as a client, is only safe with the
+functions whose names end in `_beneath`: it cannot lead out of a directory.
 
 ## Contents
 
@@ -22,7 +22,6 @@ A path that comes from somebody else, such as a client, is only safe with
 - [`Lines`](#lines)
 - [`Reader`](#reader)
 - [`valid`](#valid)
-- [`beneath`](#beneath)
 - [`read`](#read)
 - [`read_at`](#read_at)
 - [`open`](#open)
@@ -46,6 +45,16 @@ A path that comes from somebody else, such as a client, is only safe with
 - [`truncate`](#truncate)
 - [`sync`](#sync)
 - [`list`](#list)
+- [`read_beneath`](#read_beneath)
+- [`open_beneath`](#open_beneath)
+- [`write_beneath`](#write_beneath)
+- [`append_beneath`](#append_beneath)
+- [`stat_beneath`](#stat_beneath)
+- [`list_beneath`](#list_beneath)
+- [`mkdir_all_beneath`](#mkdir_all_beneath)
+- [`remove_beneath`](#remove_beneath)
+- [`rename_beneath`](#rename_beneath)
+- [`sync_beneath`](#sync_beneath)
 - [`describe`](#describe)
 
 ## Types
@@ -88,8 +97,8 @@ pub enum FileKind {
 }
 ```
 
-What a path names. Symbolic links are followed; below a directory (see
-`beneath`) they are not, and are `Special`.
+What a path names. Symbolic links are followed; `stat_beneath` does not follow
+them, and calls them `Special`.
 
 ### `Info`
 
@@ -142,26 +151,6 @@ pub fn valid(p: Str) -> Bool
 ```
 
 p can be passed to the operating system: not empty and without NUL.
-
-### `beneath`
-
-```kei
-pub fn beneath(dir: Str, name: Str) -> Str {
-    return "\0" + dir + "\0" + name
-}
-```
-
-A path for the functions of this package that names what `name` means in the
-directory `dir`, and never anything outside of it: with a `..` in `name`, or
-with a symbolic link on the way or at its end, they fail (`stat` calls a link
-at the end `Special`, and `list` shows it without a `/`). They also open
-nothing but files and directories there. An empty `name` is `dir` itself.
-More can be added to the path, as in `fs.beneath(dir, name) + ".new"`.
-
-This holds even if others change the directory at the same time, which a
-look at the path beforehand cannot promise.
-
-    match fs.read(io, fs.beneath("public", name)) { .. }
 
 ### `read`
 
@@ -321,7 +310,9 @@ p names an existing regular file.
 ### `is_dir`
 
 ```kei
-pub fn is_dir(fs: Fs, p: Str) -> Bool
+pub fn is_dir(fs: Fs, p: Str) -> Bool {
+    return valid(p) && names_dir(fs, p)
+}
 ```
 
 p names an existing directory.
@@ -391,6 +382,102 @@ pub fn list(fs: Fs, p: Str) -> Result<[Str], Error>
 
 The entries of a directory, sorted by name, without `.` and `..`; names
 of subdirectories end with `/`.
+
+### `read_beneath`
+
+```kei
+pub fn read_beneath(fs: Fs, dir: Str, name: Str) -> Result<Str, Error> {
+    return read_any(fs, closed_in("read", dir, name)?)
+}
+```
+
+The whole contents of a file in `dir`.
+
+### `open_beneath`
+
+```kei
+pub fn open_beneath(fs: Fs, dir: Str, name: Str) -> Result<File, Error> {
+    return open_any(fs, closed_in("open", dir, name)?)
+}
+```
+
+Opens a file in `dir` for `read_open`.
+
+### `write_beneath`
+
+```kei
+pub fn write_beneath(fs: Fs, dir: Str, name: Str, data: Str) -> Result<Int, Error> {
+    return write_any(fs, closed_in("write", dir, name)?, data)
+}
+```
+
+Creates or truncates a file in `dir` and writes data to it; the result is the
+number of bytes written.
+
+### `append_beneath`
+
+```kei
+pub fn append_beneath(fs: Fs, dir: Str, name: Str, data: Str) -> Result<Int, Error> {
+    return append_any(fs, closed_in("append", dir, name)?, data)
+}
+```
+
+Appends data to a file in `dir`, creating it if needed; the result is the
+number of bytes written.
+
+### `stat_beneath`
+
+```kei
+pub fn stat_beneath(fs: Fs, dir: Str, name: Str) -> Result<Info, Error>
+```
+
+What `name` is in `dir`. A symbolic link at its end is `Special`.
+
+### `list_beneath`
+
+```kei
+pub fn list_beneath(fs: Fs, dir: Str, name: Str) -> Result<[Str], Error> {
+    return list_any(fs, closed_in("list", dir, name)?)
+}
+```
+
+The entries of a directory in `dir`, as `list` gives them. Symbolic links are
+among them, without a `/`.
+
+### `mkdir_all_beneath`
+
+```kei
+pub fn mkdir_all_beneath(fs: Fs, dir: Str, name: Str) -> Result<Str, Error>
+```
+
+Creates a directory in `dir` and any missing parents of it there. The result
+is `name`.
+
+### `remove_beneath`
+
+```kei
+pub fn remove_beneath(fs: Fs, dir: Str, name: Str) -> Result<Str, Error>
+```
+
+Removes a file, an empty directory or a symbolic link in `dir`. The result is
+`name`.
+
+### `rename_beneath`
+
+```kei
+pub fn rename_beneath(fs: Fs, dir: Str, from: Str, to: Str) -> Result<Str, Error>
+```
+
+Renames a file or directory in `dir`, as `rename` does. The result is `to`.
+
+### `sync_beneath`
+
+```kei
+pub fn sync_beneath(fs: Fs, dir: Str, name: Str) -> Result<Str, Error>
+```
+
+Waits until a file or a directory in `dir` is on the disk, as `sync` does. The
+result is `name`.
 
 ### `describe`
 

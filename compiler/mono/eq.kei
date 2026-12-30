@@ -62,7 +62,7 @@ fn ty_of(p: parse.P, k: Int) -> Str {
     if k < 0 || k >= len(p.nodes) {
         return ""
     }
-    return flat_ty(p.nodes, k)
+    return parse.type_text(p.nodes, k, len(p.nodes))
 }
 
 // t with type aliases replaced by their base type.

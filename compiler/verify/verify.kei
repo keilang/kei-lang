@@ -255,37 +255,8 @@ fn kid(n: parse.Node, i: Int) -> Int {
     return -1
 }
 
-fn ty_str(p: parse.P, k: Int, fuel: Int) -> Str
-    requires fuel >= 0
-    decreases fuel
-{
-    let n = parse.node(p, k)
-    if fuel == 0 {
-        return n.text
-    }
-    if n.kind == "tarr" {
-        return "[" + ty_str(p, kid(n, 0), fuel - 1) + "]"
-    }
-    if n.kind == "ty" && len(n.kids) > 0 {
-        var o = n.text + "<"
-        var i = 0
-        while i < len(n.kids)
-            invariant 0 <= i && i <= len(n.kids)
-            decreases len(n.kids) - i
-        {
-            if i > 0 {
-                o = o + ","
-            }
-            o = o + ty_str(p, n.kids[i], fuel - 1)
-            i = i + 1
-        }
-        return o + ">"
-    }
-    return n.text
-}
-
 fn tstr(p: parse.P, k: Int) -> Str {
-    return ty_str(p, k, len(p.nodes))
+    return parse.type_text(p.nodes, k, len(p.nodes))
 }
 
 // The named type an array type is made of: "[[T]]" -> "T".
@@ -7748,6 +7719,9 @@ fn part_of(g: G, p: parse.P, k: Int, env: [Bind], fuel: Int) -> Str
         return ""
     }
     let t = env[i].t
+    if t == some_fit() {
+        return t
+    }
     let c = tok_at_id(t, 0, len(t))
     let known = c >= 1 && c < len(g.decls) && g.decls[c].name == t && !has_int(g.loose, c)
     return if known { t } else { "" }
@@ -7763,8 +7737,8 @@ fn part_of(g: G, p: parse.P, k: Int, env: [Bind], fuel: Int) -> Str
 //
 // `top`: k stands in the function being verified, whose variables are in env.
 // In the body of a `spec fn`, env has its parameters, each with the constant
-// that its argument is a part of, or "" (`part_of`). `fns`: the bodies that
-// were looked at; those may call each other.
+// that its argument is a part of, or "" (`part_of`), or `some_fit()`. `fns`: the
+// bodies that were looked at; those may call each other.
 fn proper(g: G, u: Int, k: Int, env: [Bind], top: Bool, astray: Bool, inout fns: [Str], fuel: Int) -> Bool
     requires fuel >= 0
     decreases fuel
@@ -7842,6 +7816,30 @@ fn proper(g: G, u: Int, k: Int, env: [Bind], top: Bool, astray: Bool, inout fns:
         }
     }
     return true
+}
+
+// Stands in an env of `proper` for an argument that is known only to satisfy
+// its type.
+fn some_fit() -> Str {
+    return "fits$"
+}
+
+// Whether the body of the spec fn f gives no string or array of a negative
+// length for any arguments that satisfy the types of its parameters.
+fn proper_body(g: G, f: FDecl, fuel: Int) -> Bool
+    requires fuel >= 0
+{
+    let body = expr_body(g.prog, f)
+    if body < 0 {
+        return false
+    }
+    var env = array(0, Bind { name: "", t: "", ty: "" })
+    for i in 0..len(f.params) {
+        env = push(env, Bind { name: f.params[i].name, t: some_fit(), ty: f.params[i].ty })
+    }
+    var fns = array(0, "")
+    let ok = proper(g, f.unit, body, env, false, false, &fns, fuel)
+    return ok
 }
 
 // Adds the names that the pattern pk gives to fields, as parts of `whose`.
@@ -10108,10 +10106,13 @@ fn arguments_fit(inout g: G, f: FDecl, env: [Bind], fuel: Int) -> [Str]
 // has values with a negative length, but no program does: a specification that
 // reads out of bounds, as `substr(s, 3, 1)` does, is an error in f itself. That
 // was shown of arguments that satisfy their types, so it is said of no others.
+// And it is said of no f that can give such a length all the same: by
+// `array(n, x)`, or because it calls itself with arguments that do not satisfy
+// their types, which its definition is not refused for (`proper_body`).
 fn real_length(inout g: G, f: FDecl, env: [Bind], value: Str, fuel: Int) -> Str
     requires fuel >= 0
 {
-    if f.ret != "Str" && !is_arr(f.ret) {
+    if (f.ret != "Str" && !is_arr(f.ret)) || !proper_body(g, f, fuel) {
         return ""
     }
     let math = g.math

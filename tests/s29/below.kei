@@ -36,33 +36,20 @@ fn listed(r: Result<[Str], fs.Error>) -> Str {
     }
 }
 
-fn pieces(io: Fs, p: Str) -> Result<Str, fs.Error> {
-    var ls = fs.lines(p)
-    var r = fs.reader(p, 0)
-    let first = fs.next(io, &r, 2)?
-    let line = fs.next_line(io, &ls)?
-    return Ok(first + "+" + match line { Some(l) => l, None => "none" })
-}
-
-fn run(io: Fs, op: Str, p: Str, to: Str) -> Str {
+fn run(io: Fs, op: Str, d: Str, p: Str, to: Str) -> Str {
     if op == "read" {
-        return match fs.read(io, p) { Ok(s) => s, Err(e) => fs.describe(e) }
+        return match fs.read_beneath(io, d, p) { Ok(s) => s, Err(e) => fs.describe(e) }
     }
-    if op == "pieces" {
-        return match pieces(io, p) { Ok(s) => s, Err(e) => fs.describe(e) }
-    }
-    if op == "stat" { return looked(fs.stat(io, p)) }
-    if op == "list" { return listed(fs.list(io, p)) }
-    if op == "write" { return match fs.write(io, p, "new") { Ok(_) => "ok", Err(e) => fs.describe(e) } }
-    if op == "append" { return match fs.append(io, p, "more") { Ok(_) => "ok", Err(e) => fs.describe(e) } }
-    if op == "truncate" { return match fs.truncate(io, p, 1) { Ok(_) => "ok", Err(e) => fs.describe(e) } }
-    if op == "mkdir" { return told(fs.mkdir(io, p)) }
-    if op == "mkdir_all" { return told(fs.mkdir_all(io, p)) }
-    if op == "remove" { return told(fs.remove(io, p)) }
-    if op == "sync" { return told(fs.sync(io, p)) }
-    if op == "rename" { return told(fs.rename(io, p, to)) }
+    if op == "stat" { return looked(fs.stat_beneath(io, d, p)) }
+    if op == "list" { return listed(fs.list_beneath(io, d, p)) }
+    if op == "write" { return match fs.write_beneath(io, d, p, "new") { Ok(_) => "ok", Err(e) => fs.describe(e) } }
+    if op == "append" { return match fs.append_beneath(io, d, p, "more") { Ok(_) => "ok", Err(e) => fs.describe(e) } }
+    if op == "mkdir_all" { return told(fs.mkdir_all_beneath(io, d, p)) }
+    if op == "remove" { return told(fs.remove_beneath(io, d, p)) }
+    if op == "sync" { return told(fs.sync_beneath(io, d, p)) }
+    if op == "rename" { return told(fs.rename_beneath(io, d, p, to)) }
     if op == "open" {
-        match fs.open(io, p) {
+        match fs.open_beneath(io, d, p) {
             Ok(f) => {
                 fs.close(io, f)
                 return "ok"
@@ -75,9 +62,23 @@ fn run(io: Fs, op: Str, p: Str, to: Str) -> Str {
     return "?"
 }
 
+// What the functions for paths make of a path with NUL bytes: it is one that
+// they refuse, whatever a NUL byte means to the runtime.
+fn plain(io: Fs, p: Str) -> Bool {
+    var ls = fs.lines(p)
+    var r = fs.reader(p, 0)
+    return fs.read(io, p) is Err && fs.read_at(io, p, 0, 1) is Err && fs.open(io, p) is Err && fs.stat(io, p) is Err
+        && fs.list(io, p) is Err && fs.write(io, p, "x") is Err && fs.append(io, p, "x") is Err && fs.truncate(io, p, 0) is Err
+        && fs.mkdir(io, p) is Err && fs.mkdir_all(io, p) is Err && fs.remove(io, p) is Err && fs.sync(io, p) is Err
+        && fs.rename(io, p, "t") is Err && fs.rename(io, "a", p) is Err && !fs.is_file(io, p) && !fs.is_dir(io, p)
+        && fs.next(io, &r, 1) is Err && fs.next_line(io, &ls) is Err
+}
+
 fn main(io: Io) {
     let a = os.args(io)
     if len(a) >= 3 {
-        println(io, a[0] + " " + a[2] + ": " + run(io, a[0], fs.beneath(a[1], a[2]), if len(a) > 3 { fs.beneath(a[1], a[3]) } else { "" }))
+        println(io, a[0] + " " + a[2] + ": " + run(io, a[0], a[1], a[2], if len(a) > 3 { a[3] } else { "" }))
+    } else {
+        println(io, if plain(io, "\0d\0a") && plain(io, "\0d\0sub") && plain(io, "\0d\0new") { "refused" } else { "taken" })
     }
 }

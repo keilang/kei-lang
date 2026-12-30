@@ -198,7 +198,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0203](0203-question-marks-in-branches.md) | 式の途中の `if`・`match` の分岐にも `?` を書ける | 採用 |
 | [0204](0204-goal-in-four-parts.md) | 当面の目標を 4 つに分け、それぞれを Go と並べて測る | 採用 |
 | [0205](0205-ask-only-for-what-is-new.md) | 初回のビルドでは、もう確かめたことを聞き直さず、使わないコードをコンパイルしない | 採用 |
-| [0206](0206-paths-beneath-a-directory.md) | 外から来た名前は、ディレクトリの下に閉じ込めたパスにして渡す | 採用 |
+| [0206](0206-paths-beneath-a-directory.md) | 外から来た名前は、ディレクトリの外に出ない関数で開く | 採用 |
 | [0207](0207-server-bodies-in-pieces.md) | HTTP サーバーの本文は、読み終えた分だけ次を受け取り、相手が受け取った分だけ次を送る | 採用 |
 | [0208](0208-hostile-input-in-the-benchmark.md) | セキュアさは、攻撃する側の入力を送る隠しテストで測る | 採用 |
 | [0209](0209-invariants-that-say-nothing.md) | ループの不変条件を判定できなくても、契約を試した結果は数える | 採用 |
