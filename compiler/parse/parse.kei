@@ -888,6 +888,27 @@ fn cmp_op(toks: [lex.Token], pos: Int) -> Str
     }
 }
 
+// `e is V` if `is` follows the expression e. It binds more tightly than a
+// comparison: `result is None == (n < 0)`.
+fn is_test(toks: [lex.Token], inout p: P, e: Int) -> Int
+    requires good(toks, p) && !p.failed && ref(p, e)
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    if !is_sym(toks, p.pos, "is") {
+        return e
+    }
+    let t = toks[p.pos]
+    bump(toks, &p)
+    let v = qident(toks, &p, "variant name")
+    if p.failed {
+        return -1
+    }
+    let k = add(&p, mk("is", v, t.line, t.col, [e]))
+    return k
+}
+
 fn cmp(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
@@ -896,19 +917,13 @@ fn cmp(toks: [lex.Token], inout p: P) -> Int
     ensures ref(p, result)
     decreases (len(toks) - p.pos) * 16 + 6
 {
-    let lhs = add_expr(toks, &p)
+    let left = add_expr(toks, &p)
     if p.failed {
         return -1
     }
-    if is_sym(toks, p.pos, "is") {
-        let t = toks[p.pos]
-        bump(toks, &p)
-        let v = qident(toks, &p, "variant name")
-        if p.failed {
-            return -1
-        }
-        let k = add(&p, mk("is", v, t.line, t.col, [lhs]))
-        return k
+    let lhs = is_test(toks, &p, left)
+    if p.failed {
+        return -1
     }
     let op = cmp_op(toks, p.pos)
     if op == "" {
@@ -916,7 +931,11 @@ fn cmp(toks: [lex.Token], inout p: P) -> Int
     }
     let t = toks[p.pos]
     bump(toks, &p)
-    let rhs = add_expr(toks, &p)
+    let right = add_expr(toks, &p)
+    if p.failed {
+        return -1
+    }
+    let rhs = is_test(toks, &p, right)
     if p.failed {
         return -1
     }
@@ -2351,7 +2370,7 @@ fn stmt(toks: [lex.Token], inout p: P) -> Int
     }
     if is_sym(toks, p.pos, "return") {
         bump(toks, &p)
-        if is_sym(toks, p.pos, "}") {
+        if is_sym(toks, p.pos, "}") || is_sym(toks, p.pos, ",") {
             let k = stmt_node(&p, "return", "", "", t.line, t.col, [-1])
             return k
         }
@@ -2502,7 +2521,8 @@ fn jump_stmt(toks: [lex.Token], inout p: P) -> Int
     let t = toks[p.pos]
     let w = ident_at(toks, p.pos)
     bump(toks, &p)
-    if !is_sym(toks, p.pos, "}") {
+    // `,` ends an arm without braces
+    if !is_sym(toks, p.pos, "}") && !is_sym(toks, p.pos, ",") {
         fail(toks, &p, "nothing can follow `" + w + "` in its block, because it would never run")
         return -1
     }
@@ -2874,6 +2894,41 @@ fn assigner(p: P, k0: Int, v: Str) -> Int
     return -1
 }
 
+// The arm of a `match` statement without braces: one statement that does
+// something, as a block (`None => return,`, ADR 0213).
+fn act(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+    decreases (len(toks) - p.pos) * 16 + 14
+{
+    let t = toks[p.pos]
+    if is_sym(toks, p.pos, "let") || is_sym(toks, p.pos, "var") {
+        fail(toks, &p, "a variable of an arm without braces could not be used: write `=> { .. }`")
+        return -1
+    }
+    let s = stmt(toks, &p)
+    if p.failed {
+        return -1
+    }
+    if node(p, s).kind == "expr" && only_value(node(p, kid(node(p, s), 0)).kind) {
+        fail_at(&p, "K0110", t.line, t.col, "an arm of a `match` statement does something, `Some(x) => f(x),` or `Some(x) => { .. }`; for a value, write `return match` or `let y = match`")
+        return -1
+    }
+    let stmts = push(p.pre, s)
+    p.pre = none()
+    let k = add(&p, mk("block", "", t.line, t.col, stmts))
+    return k
+}
+
+// Whether an expression of this kind has a value and does nothing.
+fn only_value(kind: Str) -> Bool {
+    return kind == "var" || kind == "int" || kind == "float" || kind == "str" || kind == "bool" || kind == "bin" || kind == "neg" || kind == "not" || kind == "field"
+        || kind == "index" || kind == "array" || kind == "lit" || kind == "is"
+}
+
 fn match_stmt(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
@@ -2908,17 +2963,18 @@ fn match_stmt(toks: [lex.Token], inout p: P) -> Int
         if p.failed {
             return -1
         }
-        if !is_sym(toks, p.pos, "{") {
-            fail(toks, &p, "an arm of a `match` statement is a block, `Some(x) => { .. }`; for a value, write `return match` or `let y = match`")
-            return -1
-        }
-        let body = block(toks, &p)
+        let braces = is_sym(toks, p.pos, "{")
+        let body = if braces { block(toks, &p) } else { act(toks, &p) }
         if p.failed {
             return -1
         }
         let arm = add(&p, mk("arm", "", t.line, t.col, [pat, body]))
         kids = push(kids, arm)
-        let _ = eat(toks, &p, ",")
+        let comma = eat(toks, &p, ",")
+        if !comma && !braces && !is_sym(toks, p.pos, "}") {
+            fail(toks, &p, "expected `,` after an arm without braces")
+            return -1
+        }
     }
     bump(toks, &p)
     let k = add(&p, mk("smatch", "", t.line, t.col, kids))

@@ -550,6 +550,7 @@ The detailed plan (tracks, dependencies and completion criteria, in Japanese) is
 - [x] **L32** `?` and `f(&x)` to the right of `&&` and `||`, and variants without their package in patterns
 - [x] **V38** The prover knows that the fields a loop leaves alone keep their values, without an invariant
 - [x] **V39** The ranges of `F64` results are computed from the numbers in types and contracts
+- [x] **L33** An arm of a `match` statement can be one statement without braces (`None => return,`), and the result of `is` can be compared without parentheses
 - [x] **V40** Proofs about recursive `spec fn`s need fewer lemmas: the definitions are opened only at the calls that the question names
 - [x] **L31** `?` in the branches of an `if` or a `match` in the middle of an expression (`return Ok(match a { Some(s) => Some(num(s)?), None => None })`)
 - [x] **P12** Faster first builds: the solver is not asked again what was already shown, and only the functions of the cryptographic libraries that are used are compiled (50 s to 6.8 s for the ray tracer of the AI benchmark)
