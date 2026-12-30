@@ -234,14 +234,32 @@ struct Step {
     ok: Bool,
 }
 
+// The path of p in the directory root, in one of two ways. Nothing here is a
+// symbolic link, so they mean the same.
+fn place(root: Str, p: Str, inout d: Dice) -> Str {
+    let how = roll(&d, 2)
+    return if how == 0 { root + "/" + p } else { fs.beneath(root, p) }
+}
+
+// Reads a part of a file that is opened for it, and looks whether a closed one
+// is refused.
+fn read_open(io: Io, p: Str, at: Int, n: Int) -> Result<Str, fs.Error> {
+    let f = fs.open(io, p)?
+    let part = fs.read_open(io, f, at, n)
+    let i = fs.stat_open(io, f)?
+    fs.close(io, f)
+    let late = fs.read_open(io, f, at, n)
+    return if i.kind == fs.File && late is Err { part } else { Ok("closed: " + to_str(i.size)) }
+}
+
 fn step(io: Io, root: Str, es: [Entry], inout d: Dice) -> Step {
     var p = some_path(&d)
     let bad = roll(&d, 50)
     if bad == 0 {
         p = "a\0b"
     }
-    let full = root + "/" + p
-    let what = roll(&d, 13)
+    let full = place(root, p, &d)
+    let what = roll(&d, 14)
     let k = find(es, p)
     let there = k >= 0
     let e = if there { es[k] } else { Entry { path: p, dir: false, data: "" } }
@@ -261,7 +279,7 @@ fn step(io: Io, root: Str, es: [Entry], inout d: Dice) -> Step {
         let may = if there && e.dir { [fs.IsDir] } else { at }
         return Step { es: es, did: "fs.read " + p, ok: agrees(fs.read(io, full), e.data, may) }
     }
-    if what == 3 {
+    if what == 3 || what == 13 {
         let may = if there && e.dir { [fs.IsDir] } else { at }
         let from = roll(&d, len(e.data) + 3)
         let more = roll(&d, 100)
@@ -269,6 +287,9 @@ fn step(io: Io, root: Str, es: [Entry], inout d: Dice) -> Step {
         let lo = if from < len(e.data) { from } else { len(e.data) }
         let hi = if lo + n < len(e.data) { lo + n } else { len(e.data) }
         let did = "fs.read_at " + p + " " + to_str(from) + " " + to_str(n)
+        if what == 13 {
+            return Step { es: es, did: "fs.open, " + did, ok: agrees(read_open(io, full, from, n), substr(e.data, lo, hi), may) }
+        }
         return Step { es: es, did: did, ok: agrees(fs.read_at(io, full, from, n), substr(e.data, lo, hi), may) }
     }
     if what == 4 {
@@ -294,7 +315,7 @@ fn step(io: Io, root: Str, es: [Entry], inout d: Dice) -> Step {
         let q = some_path(&d)
         let may = renaming(es, p, q)
         let next = if len(may) == 0 { renamed(es, p, q) } else { es }
-        let to = root + "/" + q
+        let to = place(root, q, &d)
         return Step { es: next, did: "fs.rename " + p + " " + q, ok: agrees(fs.rename(io, full, to), to, may) }
     }
     if what == 9 {
@@ -317,7 +338,7 @@ fn step(io: Io, root: Str, es: [Entry], inout d: Dice) -> Step {
     if what == 11 {
         return Step { es: es, did: "fs.sync " + p, ok: agrees(fs.sync(io, full), full, at) }
     }
-    let real = os.real_path(io, full)
+    let real = os.real_path(io, root + "/" + p)
     return Step { es: es, did: "os.real_path " + p, ok: real == (if there { os.real_path(io, root) + "/" + p } else { "" }) }
 }
 

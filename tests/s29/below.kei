@@ -1,0 +1,83 @@
+// tests/s29: paths that stay below a directory. The arguments are an operation,
+// a directory and names below it; one line says what came of it.
+import "std/fs"
+import "std/os"
+
+fn told(r: Result<Str, fs.Error>) -> Str {
+    return match r {
+        Ok(_) => "ok",
+        Err(e) => fs.describe(e),
+    }
+}
+
+fn looked(r: Result<fs.Info, fs.Error>) -> Str {
+    return match r {
+        Ok(i) => match i.kind {
+            fs.File => "file " + to_str(i.size),
+            fs.Dir => "dir",
+            fs.Special => "special",
+        },
+        Err(e) => fs.describe(e),
+    }
+}
+
+fn listed(r: Result<[Str], fs.Error>) -> Str {
+    match r {
+        Ok(names) => {
+            var o = ""
+            for i in 0..len(names) {
+                o = o + (if i > 0 { " " } else { "" }) + names[i]
+            }
+            return o
+        }
+        Err(e) => {
+            return fs.describe(e)
+        }
+    }
+}
+
+fn pieces(io: Fs, p: Str) -> Result<Str, fs.Error> {
+    var ls = fs.lines(p)
+    var r = fs.reader(p, 0)
+    let first = fs.next(io, &r, 2)?
+    let line = fs.next_line(io, &ls)?
+    return Ok(first + "+" + match line { Some(l) => l, None => "none" })
+}
+
+fn run(io: Fs, op: Str, p: Str, to: Str) -> Str {
+    if op == "read" {
+        return match fs.read(io, p) { Ok(s) => s, Err(e) => fs.describe(e) }
+    }
+    if op == "pieces" {
+        return match pieces(io, p) { Ok(s) => s, Err(e) => fs.describe(e) }
+    }
+    if op == "stat" { return looked(fs.stat(io, p)) }
+    if op == "list" { return listed(fs.list(io, p)) }
+    if op == "write" { return match fs.write(io, p, "new") { Ok(_) => "ok", Err(e) => fs.describe(e) } }
+    if op == "append" { return match fs.append(io, p, "more") { Ok(_) => "ok", Err(e) => fs.describe(e) } }
+    if op == "truncate" { return match fs.truncate(io, p, 1) { Ok(_) => "ok", Err(e) => fs.describe(e) } }
+    if op == "mkdir" { return told(fs.mkdir(io, p)) }
+    if op == "mkdir_all" { return told(fs.mkdir_all(io, p)) }
+    if op == "remove" { return told(fs.remove(io, p)) }
+    if op == "sync" { return told(fs.sync(io, p)) }
+    if op == "rename" { return told(fs.rename(io, p, to)) }
+    if op == "open" {
+        match fs.open(io, p) {
+            Ok(f) => {
+                fs.close(io, f)
+                return "ok"
+            }
+            Err(e) => {
+                return fs.describe(e)
+            }
+        }
+    }
+    return "?"
+}
+
+fn main(io: Io) {
+    let a = os.args(io)
+    if len(a) >= 3 {
+        println(io, a[0] + " " + a[2] + ": " + run(io, a[0], fs.beneath(a[1], a[2]), if len(a) > 3 { fs.beneath(a[1], a[3]) } else { "" }))
+    }
+}

@@ -855,7 +855,7 @@ Everything is proved except calls of the OS and the bundled verified C cryptogra
 | `std/encoding` | hex, base64 (padded), base64url (unpadded), `is_utf8`, percent encoding; decoders return a `Result`; `be_bytes(n, 4)`, `be_int(s, at, 4)`, `le_bytes`, `le_int`: numbers in 1 to 8 bytes |
 | `std/hash` | `crc32(s)`, `crc32_more(crc, s)`, `adler32` |
 | `std/path` | `clean`, `join`, `split`, `base`, `dir`, `ext`, `is_abs`, `local` (a path that cannot escape with `..`) |
-| `std/fs` | `read`, `lines` with `next_line(io, &ls)` (`None` at the end; nothing to close), `reader(p, 0)` with `next(io, &r, n)`, `read_at`, `write`, `append`, `truncate`, `sync` (to disk), `stat`, `is_file`, `is_dir`, `mkdir`, `mkdir_all`, `remove`, `rename`, `list`, `describe`; they return `Result<_, fs.Error>` |
+| `std/fs` | `beneath(dir, name)` (for a `name` from outside: never leaves `dir`), `read`, `lines` with `next_line(io, &ls)` (`None` at the end), `reader(p, 0)` with `next(io, &r, n)`, `read_at`, `open`, `write`, `append`, `truncate`, `sync` (to disk), `stat`, `is_file`, `mkdir_all`, `remove`, `rename`, `list`, `describe`; they return `Result<_, fs.Error>` |
 | `std/time` | `unix_seconds`, `unix_millis`, `monotonic_millis`, `sleep_millis`; `utc`, `unix_of`, `weekday`, `format`, `parse` (RFC 3339) |
 | `std/rand` | `bytes`, `below`, `range`, `shuffle` (secure) |
 | `std/os` | `read_stdin`, `print`, `eprint`, `args` (no program name), `exit`, `real_path`, `run`, `env` (an `Option<Str>`), `environ` |

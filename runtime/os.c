@@ -27,6 +27,92 @@ static char *kei_name(kei_arr *s) {
     if (kei_has_nul(s)) p[0] = 0;
     return p;
 }
+#ifndef _WIN32
+/* What a path of std/fs names, for the system calls that take a directory and
+   a name in it. A path that `beneath` made is "\0DIR\0NAME": NAME is looked up
+   from DIR part by part, no part may be `..` or a symbolic link, and so it
+   leads nowhere else than below DIR, whatever others do to the tree
+   meanwhile. `kei_place_open` returns an errno value, 0 for success; then
+   `kei_place_close` has to follow. */
+typedef struct { char *buf; const char *name; int dir; bool below; } kei_place;
+#ifdef O_PATH
+#define KEI_WALK (O_PATH | O_DIRECTORY | O_CLOEXEC)
+#else
+#define KEI_WALK (O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+#endif
+static void kei_place_close(kei_place *q) {
+    int e = errno;
+    if (q->below && q->dir >= 0) close(q->dir);
+    free(q->buf);
+    errno = e;
+}
+static int kei_place_open(kei_place *q, kei_arr *path) {
+    q->below = path->len > 0 && path->data[0] == 0;
+    q->dir = AT_FDCWD;
+    if (!q->below) { q->buf = kei_name(path); q->name = q->buf; return 0; }
+    q->buf = kei_cstr(path);
+    char *base = q->buf + 1, *end = q->buf + path->len;
+    char *at = base + strlen(base);
+    if (at < end) at++;
+    q->name = ".";
+    if (strlen(at) != (size_t)(end - at)) { free(q->buf); return EINVAL; }
+    q->dir = open(base, KEI_WALK);
+    bool more = false;
+    while (q->dir >= 0) {
+        while (*at == '/') at++;
+        if (!*at) return 0;
+        char *part = at;
+        at += strcspn(at, "/");
+        if (*at) *at++ = 0;
+        if (!strcmp(part, "..")) { errno = EACCES; break; }
+        if (!strcmp(part, ".")) continue;
+        if (more) {
+            int d = openat(q->dir, q->name, KEI_WALK | O_NOFOLLOW);
+            int e = errno;
+            close(q->dir);
+            errno = e;
+            q->dir = d;
+            if (d < 0) break;
+        }
+        more = true;
+        q->name = part;
+    }
+    int e = errno ? errno : EIO;
+    kei_place_close(q);
+    return e;
+}
+/* The file that a path of std/fs names, or -1 with errno. Below a directory
+   nothing but a file or a directory is opened: no symbolic link, and nothing
+   that could keep the program waiting. */
+static int kei_open(kei_arr *path, int flags) {
+    kei_place q;
+    int e = kei_place_open(&q, path);
+    if (e) { errno = e; return -1; }
+    int f = openat(q.dir, q.name, flags | O_CLOEXEC | (q.below ? O_NOFOLLOW | O_NONBLOCK : 0), 0666);
+    kei_place_close(&q);
+    struct stat st;
+    if (f >= 0 && q.below && (fstat(f, &st) != 0 || !(S_ISREG(st.st_mode) || S_ISDIR(st.st_mode)))) {
+        close(f);
+        errno = EACCES;
+        return -1;
+    }
+    return f;
+}
+#endif
+static FILE *kei_fopen(kei_arr *path, const char *mode) {
+#ifdef _WIN32
+    char *p = kei_name(path);
+    FILE *fp = fopen(p, mode);
+    free(p);
+    return fp;
+#else
+    int f = kei_open(path, mode[0] == 'r' ? O_RDONLY : O_WRONLY | O_CREAT | (mode[0] == 'a' ? O_APPEND : O_TRUNC));
+    if (f < 0) return NULL;
+    FILE *fp = fdopen(f, mode);
+    if (!fp) { int e = errno; close(f); errno = e; }
+    return fp;
+#endif
+}
 /* A program and its arguments for exec, or NULL if there is no program or a
    string among them has a NUL byte. */
 static char **kei_argv_c(kei_arr *argv) {
@@ -63,29 +149,44 @@ static int kei_cmp_names(const void *a, const void *b) {
     int c = memcmp(x->data, y->data, (size_t)n);
     return c ? c : (x->len > y->len) - (x->len < y->len);
 }
-/* Directory entries sorted by name; directories get a trailing '/'. NULL on error. */
+/* Directory entries sorted by name; directories get a trailing '/', and so do
+   symbolic links to one, but not below a directory. NULL on error. */
 static kei_arr *kei_list_dir(kei_arr *path) {
+#ifdef _WIN32
     char *p = kei_name(path);
     DIR *d = opendir(p);
     if (!d) { free(p); return 0; }
+#else
+    bool below = path->len > 0 && path->data[0] == 0;
+    int f = kei_open(path, O_RDONLY | O_DIRECTORY);
+    DIR *d = f < 0 ? NULL : fdopendir(f);
+    if (!d) { int e = errno; if (f >= 0) close(f); errno = e; return 0; }
+#endif
     kei_arr *a = kei_arr_alloc(0, sizeof(kei_arr *), 0);
     struct dirent *e;
     while ((e = readdir(d))) {
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
-        size_t pl = strlen(p), nl = strlen(e->d_name);
+        size_t nl = strlen(e->d_name);
+        struct stat st;
+#ifdef _WIN32
+        size_t pl = strlen(p);
         char *full = (char *)malloc(pl + nl + 2);
         if (!full) kei_no_memory();
         memcpy(full, p, pl); full[pl] = '/'; memcpy(full + pl + 1, e->d_name, nl + 1);
-        struct stat st;
         int dir = stat(full, &st) == 0 && S_ISDIR(st.st_mode);
         free(full);
+#else
+        int dir = fstatat(dirfd(d), e->d_name, &st, below ? AT_SYMLINK_NOFOLLOW : 0) == 0 && S_ISDIR(st.st_mode);
+#endif
         kei_arr *s = kei_arr_alloc((int64_t)nl + dir, 1, 0);
         memcpy(s->data, e->d_name, nl);
         if (dir) s->data[nl] = '/';
         kei_push(&a, &s, 0, 0);
     }
     closedir(d);
+#ifdef _WIN32
     free(p);
+#endif
     qsort(a->data, (size_t)a->len, sizeof(kei_arr *), kei_cmp_names);
     return a;
 }
@@ -477,7 +578,8 @@ static int64_t kei_x_sys_child_stop(int64_t id) {
 /* ---- std/fs, std/time and std/rand. File operations return an errno value
    (0 on success) or keep it in kei_fs_err for the next fs_error call, so the
    Kei side turns every failure into an `fs.Error` value. std/fs rejects a
-   path with a NUL byte before it calls this code. */
+   path with a NUL byte before it calls this code, except those that its own
+   `beneath` makes. */
 #include <time.h>
 #ifdef _WIN32
 #include <direct.h>
@@ -510,9 +612,7 @@ static kei_arr *kei_x_fs_message(int64_t e) {
     return kei_str_lit(m, (int64_t)strlen(m));
 }
 static kei_arr *kei_x_fs_read(kei_arr *path) {
-    char *p = kei_name(path);
-    FILE *fp = fopen(p, "rb");
-    free(p);
+    FILE *fp = kei_fopen(path, "rb");
     if (!fp) { kei_fs_err = errno; return kei_str_lit("", 0); }
     kei_arr *a = kei_read_all(fp);
     int e = errno;
@@ -525,9 +625,7 @@ static kei_arr *kei_x_fs_read(kei_arr *path) {
    (a pipe, a terminal) is an error. The file is opened for each call, so
    nothing stays open between them. */
 static kei_arr *kei_x_fs_read_at(kei_arr *path, int64_t at, int64_t n) {
-    char *p = kei_name(path);
-    FILE *fp = fopen(p, "rb");
-    free(p);
+    FILE *fp = kei_fopen(path, "rb");
     if (!fp) { kei_fs_err = errno; return kei_str_lit("", 0); }
     kei_arr *a;
     errno = 0;
@@ -553,9 +651,7 @@ static kei_arr *kei_x_fs_read_at(kei_arr *path, int64_t at, int64_t n) {
     return a;
 }
 static int64_t kei_fs_put(kei_arr *path, kei_arr *data, const char *mode) {
-    char *p = kei_name(path);
-    FILE *fp = fopen(p, mode);
-    free(p);
+    FILE *fp = kei_fopen(path, mode);
     if (!fp) return errno;
     size_t w = fwrite(data->data, 1, (size_t)data->len, fp);
     int e = w == (size_t)data->len ? 0 : (errno ? errno : EIO);
@@ -565,88 +661,226 @@ static int64_t kei_fs_put(kei_arr *path, kei_arr *data, const char *mode) {
 static int64_t kei_x_fs_write(kei_arr *path, kei_arr *data) { return kei_fs_put(path, data, "wb"); }
 static int64_t kei_x_fs_append(kei_arr *path, kei_arr *data) { return kei_fs_put(path, data, "ab"); }
 /* [errno, kind (0 file, 1 directory, 2 other), size, permission bits,
-   modification time in Unix seconds], following symbolic links. */
-static kei_arr *kei_x_fs_stat(kei_arr *path) {
-    char *p = kei_name(path);
-    struct stat st;
-    int r = stat(p, &st);
-    int e = errno;
-    free(p);
+   modification time in Unix seconds]. */
+static kei_arr *kei_fs_info(int e, const struct stat *st) {
     kei_arr *a = kei_arr_alloc(5, sizeof(int64_t), 0);
     int64_t *v = (int64_t *)a->data;
     memset(v, 0, 5 * sizeof(int64_t));
-    if (r != 0) { v[0] = e ? e : EIO; return a; }
-    v[1] = S_ISREG(st.st_mode) ? 0 : S_ISDIR(st.st_mode) ? 1 : 2;
-    v[2] = st.st_size < 0 ? 0 : (int64_t)st.st_size;
-    v[3] = (int64_t)(st.st_mode & 07777);
-    v[4] = (int64_t)st.st_mtime;
+    if (e) { v[0] = e; return a; }
+    v[1] = S_ISREG(st->st_mode) ? 0 : S_ISDIR(st->st_mode) ? 1 : 2;
+    v[2] = st->st_size < 0 ? 0 : (int64_t)st->st_size;
+    v[3] = (int64_t)(st->st_mode & 07777);
+    v[4] = (int64_t)st->st_mtime;
     return a;
 }
+/* Follows symbolic links, but below a directory they are something other. */
+static kei_arr *kei_x_fs_stat(kei_arr *path) {
+    struct stat st;
+#ifdef _WIN32
+    char *p = kei_name(path);
+    int e = stat(p, &st) == 0 ? 0 : errno ? errno : EIO;
+    free(p);
+#else
+    kei_place q;
+    int e = kei_place_open(&q, path);
+    if (!e) {
+        if (fstatat(q.dir, q.name, &st, q.below ? AT_SYMLINK_NOFOLLOW : 0) != 0) e = errno ? errno : EIO;
+        kei_place_close(&q);
+    }
+#endif
+    return kei_fs_info(e, &st);
+}
+#ifdef _WIN32
 static int64_t kei_x_fs_mkdir(kei_arr *path) {
     char *p = kei_name(path);
-#ifdef _WIN32
-    int r = _mkdir(p);
-#else
-    int r = mkdir(p, 0777);
-#endif
-    int e = errno;
-    free(p);
-    return r == 0 ? 0 : e;
-}
-static int64_t kei_x_fs_remove(kei_arr *path) {
-    char *p = kei_name(path);
-    int r = remove(p);
-    int e = errno;
-#ifdef _WIN32
-    if (r != 0) { r = _rmdir(p); if (r != 0) e = errno; }
-#endif
-    free(p);
-    return r == 0 ? 0 : e;
-}
-static int64_t kei_x_fs_rename(kei_arr *from, kei_arr *to) {
-    char *a = kei_name(from), *b = kei_name(to);
-    int r = rename(a, b);
-    int e = errno;
-    free(a);
-    free(b);
-    return r == 0 ? 0 : e;
-}
-static int64_t kei_x_fs_truncate(kei_arr *path, int64_t size) {
-    char *p = kei_name(path);
-#ifdef _WIN32
-    int f = _open(p, _O_WRONLY | _O_BINARY);
-    int e = f < 0 ? errno : _chsize_s(f, size);
-    if (f >= 0) _close(f);
-#else
-    int e = (int64_t)(off_t)size != size ? EFBIG : truncate(p, (off_t)size) == 0 ? 0 : errno;
-#endif
+    int e = _mkdir(p) == 0 ? 0 : errno;
     free(p);
     return e;
 }
+static int64_t kei_x_fs_remove(kei_arr *path) {
+    char *p = kei_name(path);
+    int e = remove(p) == 0 || _rmdir(p) == 0 ? 0 : errno;
+    free(p);
+    return e;
+}
+static int64_t kei_x_fs_rename(kei_arr *from, kei_arr *to) {
+    char *a = kei_name(from), *b = kei_name(to);
+    int e = rename(a, b) == 0 ? 0 : errno;
+    free(a);
+    free(b);
+    return e;
+}
+static int64_t kei_x_fs_truncate(kei_arr *path, int64_t size) {
+    char *p = kei_name(path);
+    int f = _open(p, _O_WRONLY | _O_BINARY);
+    int e = f < 0 ? errno : _chsize_s(f, size);
+    if (f >= 0) _close(f);
+    free(p);
+    return e;
+}
+#else
+static int64_t kei_x_fs_mkdir(kei_arr *path) {
+    kei_place q;
+    int e = kei_place_open(&q, path);
+    if (e) return e;
+    e = mkdirat(q.dir, q.name, 0777) == 0 ? 0 : errno;
+    kei_place_close(&q);
+    return e;
+}
+static int64_t kei_x_fs_remove(kei_arr *path) {
+    kei_place q;
+    int e = kei_place_open(&q, path);
+    if (e) return e;
+    struct stat st;
+    int dir = fstatat(q.dir, q.name, &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(st.st_mode);
+    e = unlinkat(q.dir, q.name, dir ? AT_REMOVEDIR : 0) == 0 ? 0 : errno;
+    kei_place_close(&q);
+    return e;
+}
+static int64_t kei_x_fs_rename(kei_arr *from, kei_arr *to) {
+    kei_place a, b;
+    int e = kei_place_open(&a, from);
+    if (e) return e;
+    e = kei_place_open(&b, to);
+    if (!e) {
+        e = renameat(a.dir, a.name, b.dir, b.name) == 0 ? 0 : errno;
+        kei_place_close(&b);
+    }
+    kei_place_close(&a);
+    return e;
+}
+static int64_t kei_x_fs_truncate(kei_arr *path, int64_t size) {
+    if ((int64_t)(off_t)size != size) return EFBIG;
+    int f = kei_open(path, O_WRONLY | O_NONBLOCK);
+    if (f < 0) return errno;
+    int e = ftruncate(f, (off_t)size) == 0 ? 0 : errno;
+    close(f);
+    return e;
+}
+#endif
+/* Open files. A handle is (generation << 32) | descriptor, as for sockets, so
+   that one used after `close` is refused even if its number was given out
+   again; a descriptor is closed when no call uses it any more. */
+typedef struct { uint32_t gen, busy; bool open, closing; } kei_file;
+KEI_STATE(kei_file *kei_files, 0);
+KEI_STATE(int kei_nfiles, 0);
+#ifdef KEI_THREADS
+KEI_STATE(pthread_mutex_t kei_files_mu, PTHREAD_MUTEX_INITIALIZER);
+#define KEI_FILES_LOCK() pthread_mutex_lock(&kei_files_mu)
+#define KEI_FILES_UNLOCK() pthread_mutex_unlock(&kei_files_mu)
+#else
+#define KEI_FILES_LOCK() ((void)0)
+#define KEI_FILES_UNLOCK() ((void)0)
+#endif
+#ifdef _WIN32
+static int64_t kei_x_fs_open(kei_arr *path) { (void)path; kei_fs_err = ENOSYS; return -1; }
+static kei_arr *kei_x_fs_file_info(int64_t h) { struct stat st; (void)h; return kei_fs_info(EBADF, &st); }
+static kei_arr *kei_x_fs_file_read(int64_t h, int64_t at, int64_t n) { (void)h; (void)at; (void)n; kei_fs_err = EBADF; return kei_str_lit("", 0); }
+static void kei_x_fs_close(int64_t h) { (void)h; }
+#else
+/* A handle of the file for reading, or -1. What is no file is an error. */
+static int64_t kei_x_fs_open(kei_arr *path) {
+    int f = kei_open(path, O_RDONLY | O_NONBLOCK);
+    if (f < 0) { kei_fs_err = errno; return -1; }
+    struct stat st;
+    int e = fstat(f, &st) != 0 ? errno : S_ISREG(st.st_mode) ? 0 : S_ISDIR(st.st_mode) ? EISDIR : EINVAL;
+    if (e) { close(f); kei_fs_err = e; return -1; }
+    KEI_FILES_LOCK();
+    if (f >= kei_nfiles) {
+        int n = kei_nfiles ? kei_nfiles : 64;
+        while (n <= f) n *= 2;
+        kei_file *t = (kei_file *)realloc(kei_files, (size_t)n * sizeof *t);
+        if (!t) kei_no_memory();
+        memset(t + kei_nfiles, 0, (size_t)(n - kei_nfiles) * sizeof *t);
+        kei_files = t;
+        kei_nfiles = n;
+    }
+    kei_file *t = &kei_files[f];
+    t->gen = (t->gen + 1) & 0x7fffffff;
+    t->open = true;
+    t->closing = false;
+    int64_t h = ((int64_t)t->gen << 32) | f;
+    KEI_FILES_UNLOCK();
+    kei_fs_err = 0;
+    return h;
+}
+/* The descriptor of a handle for one call, or -1. `kei_file_done` follows. */
+static int kei_file_use(int64_t h) {
+    int f = (int)(h & 0xffffffff);
+    KEI_FILES_LOCK();
+    if (h < 0 || f >= kei_nfiles || !kei_files[f].open || (int64_t)kei_files[f].gen != (h >> 32)) f = -1;
+    else kei_files[f].busy++;
+    KEI_FILES_UNLOCK();
+    return f;
+}
+static void kei_file_done(int f) {
+    KEI_FILES_LOCK();
+    bool last = --kei_files[f].busy == 0 && kei_files[f].closing;
+    if (last) kei_files[f].closing = false;
+    KEI_FILES_UNLOCK();
+    if (last) close(f);
+}
+static kei_arr *kei_x_fs_file_info(int64_t h) {
+    struct stat st;
+    int f = kei_file_use(h);
+    if (f < 0) return kei_fs_info(EBADF, &st);
+    int e = fstat(f, &st) == 0 ? 0 : errno;
+    kei_file_done(f);
+    return kei_fs_info(e, &st);
+}
+/* Up to n bytes from an offset; fewer only at the end. */
+static kei_arr *kei_x_fs_file_read(int64_t h, int64_t at, int64_t n) {
+    int f = kei_file_use(h);
+    if (f < 0) { kei_fs_err = EBADF; return kei_str_lit("", 0); }
+    kei_arr *a = kei_arr_alloc(n, 1, 0);
+    int64_t got = 0;
+    int e = 0;
+    while (got < n) {
+        ssize_t k = at > INT64_MAX - n || (int64_t)(off_t)(at + n) != at + n ? 0 : pread(f, a->data + got, (size_t)(n - got), (off_t)(at + got));
+        if (k < 0 && errno == EINTR) continue;
+        if (k < 0) e = errno;
+        if (k <= 0) break;
+        got += k;
+    }
+    kei_file_done(f);
+    kei_fs_err = e;
+    if (got == n) return a;
+    kei_arr *b = kei_str_lit((const char *)a->data, e ? 0 : got);
+    kei_release(a, 0);
+    return b;
+}
+static void kei_x_fs_close(int64_t h) {
+    int f = kei_file_use(h);
+    if (f < 0) return;
+    KEI_FILES_LOCK();
+    kei_files[f].open = false;
+    kei_files[f].closing = true;
+    KEI_FILES_UNLOCK();
+    kei_file_done(f);
+}
+#endif
 /* Writes what the system still holds of a file or a directory to the disk.
    Opening it again is enough: fsync is about the file, not the descriptor. On
    macOS only F_FULLFSYNC also empties the cache of the disk itself; file
    systems without it get fsync. */
 static int64_t kei_x_fs_sync(kei_arr *path) {
-    char *p = kei_name(path);
 #ifdef _WIN32
+    char *p = kei_name(path);
     int f = _open(p, _O_WRONLY | _O_BINARY);
     int e = f < 0 ? errno : _commit(f) == 0 ? 0 : errno;
     if (f >= 0) _close(f);
-#else
-    int f = open(p, O_RDONLY | O_CLOEXEC);
-    int e = f < 0 ? errno : 0;
-    if (f >= 0) {
-#ifdef F_FULLFSYNC
-        int r = fcntl(f, F_FULLFSYNC) == 0 ? 0 : fsync(f);
-#else
-        int r = fsync(f);
-#endif
-        if (r != 0) e = errno;
-        close(f);
-    }
-#endif
     free(p);
+#else
+    int f = kei_open(path, O_RDONLY);
+    if (f < 0) return errno;
+#ifdef F_FULLFSYNC
+    int r = fcntl(f, F_FULLFSYNC) == 0 ? 0 : fsync(f);
+#else
+    int r = fsync(f);
+#endif
+    int e = r == 0 ? 0 : errno;
+    close(f);
+#endif
     return e;
 }
 static kei_arr *kei_x_fs_list(kei_arr *path) {
