@@ -1,4 +1,4 @@
-/* keifront, compiled by itself from compiler/ (sources 6abf791f42d45f81); `kei __seed` writes it */
+/* keifront, compiled by itself from compiler/ (sources db9e9f8ca16488fc); `kei __seed` writes it */
 #define KEI_THREADS 1
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE /* accept4 */
@@ -118465,28 +118465,28 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Bound
     {
         bool kl_c17064 = true;
         if (kl_c17064) {
-            kei_arr * v__x24_in_455_5 = v_assume;
-            int64_t v__x24_lo_455_5 = INT64_C(0);
-            int64_t v__x24_hi_455_5 = kei_len(v__x24_in_455_5);
-            int64_t v__x24_at_455_5 = v__x24_lo_455_5;
+            kei_arr * v__x24_in_456_5 = v_assume;
+            int64_t v__x24_lo_456_5 = INT64_C(0);
+            int64_t v__x24_hi_456_5 = kei_len(v__x24_in_456_5);
+            int64_t v__x24_at_456_5 = v__x24_lo_456_5;
             for (;;) {
-                bool kl_c17065 = (v__x24_at_455_5 < v__x24_hi_455_5);
+                bool kl_c17065 = (v__x24_at_456_5 < v__x24_hi_456_5);
                 if (!kl_c17065) break;
-                int64_t v_f = (((int64_t *)(v__x24_in_455_5)->data)[v__x24_at_455_5]);
+                int64_t v_f = (((int64_t *)(v__x24_in_456_5)->data)[v__x24_at_456_5]);
                 {
                     bool kl_c17066 = ((INT64_C(0) <= v_f) && (v_f < kei_len((v_g).f_orders)));
                     if (kl_c17066) {
                         {
                             bool kl_c17067 = true;
                             if (kl_c17067) {
-                                kei_arr * v__x24_in_457_13 = ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Orders *)((v_g).f_orders)->data)[v_f])).f_of;
-                                int64_t v__x24_lo_457_13 = INT64_C(0);
-                                int64_t v__x24_hi_457_13 = kei_len(v__x24_in_457_13);
-                                int64_t v__x24_at_457_13 = v__x24_lo_457_13;
+                                kei_arr * v__x24_in_458_13 = ((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Orders *)((v_g).f_orders)->data)[v_f])).f_of;
+                                int64_t v__x24_lo_458_13 = INT64_C(0);
+                                int64_t v__x24_hi_458_13 = kei_len(v__x24_in_458_13);
+                                int64_t v__x24_at_458_13 = v__x24_lo_458_13;
                                 for (;;) {
-                                    bool kl_c17068 = (v__x24_at_457_13 < v__x24_hi_457_13);
+                                    bool kl_c17068 = (v__x24_at_458_13 < v__x24_hi_458_13);
                                     if (!kl_c17068) break;
-                                    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Order v_o = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Order *)(v__x24_in_457_13)->data)[v__x24_at_457_13]);
+                                    kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Order v_o = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Order *)(v__x24_in_458_13)->data)[v__x24_at_458_13]);
                                     {
                                         bool kl_c17069 = kei_str_eq((v_o).f_low, v_t);
                                         if (kl_c17069) {
@@ -118499,13 +118499,13 @@ kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Bound
                                             v_r = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_both_bounds(v_r, k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_above(v_g, v_assume, (v_o).f_low, v_more));
                                         }
                                     }
-                                    v__x24_at_457_13 = (v__x24_at_457_13 + INT64_C(1));
+                                    v__x24_at_458_13 = (v__x24_at_458_13 + INT64_C(1));
                                 }
                             }
                         }
                     }
                 }
-                v__x24_at_455_5 = (v__x24_at_455_5 + INT64_C(1));
+                v__x24_at_456_5 = (v__x24_at_456_5 + INT64_C(1));
             }
         }
     }
@@ -118547,7 +118547,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_n
             {
                 int64_t kl_i17084 = v_i;
                 kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Bounds kl_v17085 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_both_bounds((((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Bounds *)(((v_g).f_ranges).f_of)->data)[v_i]), v_r);
-                v_g.f_ranges.f_of = kei_unique(v_g.f_ranges.f_of, 0, 500);
+                v_g.f_ranges.f_of = kei_unique(v_g.f_ranges.f_of, 0, 501);
                 (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Bounds *)(v_g.f_ranges.f_of)->data)[kl_i17084]) = kl_v17085;
             }
             *pp_g = v_g;
@@ -118558,7 +118558,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_n
     kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Ix *kl_p17086 = &v_g.f_ranges.f_ix;
     (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_ix_put(kl_p17086, v_t, v__x24_arg7));
     {
-        { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Bounds kl_v17088 = v_r; kei_push(&v_g.f_ranges.f_of, &kl_v17088, 0, 504); }
+        { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Bounds kl_v17088 = v_r; kei_push(&v_g.f_ranges.f_of, &kl_v17088, 0, 505); }
     }
     *pp_g = v_g;
 }
@@ -118589,7 +118589,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_a
             kei_arr * kl_t17101 = {0};
             kei_arr * kl_t17102 = {0};
             kei_arr * kl_t17103 = {0};
-            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_push_type_fact((&v_g), (&v_assume), (kl_t17103 = kei_str_cat((kl_t17102 = kei_str_cat((kl_t17100 = kei_str_cat((kl_t17099 = kei_str_cat((kl_t17098 = kei_str_cat((kl_t17097 = kei_str_cat((kl_t17096 = kei_str_cat((kl_t17095 = kei_str_cat((kl_t17094 = kei_str_cat((kl_t17093 = kei_str_cat((kl_t17092 = kei_str_cat((kl_t17091 = kei_str_cat(KEI_LIT("(=> (and ", 9), (kl_t17090 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_positive((v_a).f_t)), 517)), KEI_LIT(" (fp.lt (_ +zero 11 53) ", 24), 517)), (v_b).f_t, 517)), KEI_LIT(") (fp.leq ", 10), 517)), (v_a).f_t, 517)), KEI_LIT(" ", 1), 517)), (v_b).f_t, 517)), KEI_LIT(")) (fp.leq ", 11), 517)), v_c, 517)), KEI_LIT(" ", 1), 517)), (kl_t17101 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_power(KEI_LIT("01111111111", 11))), 517)), KEI_LIT("))", 2), 517))));
+            (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_push_type_fact((&v_g), (&v_assume), (kl_t17103 = kei_str_cat((kl_t17102 = kei_str_cat((kl_t17100 = kei_str_cat((kl_t17099 = kei_str_cat((kl_t17098 = kei_str_cat((kl_t17097 = kei_str_cat((kl_t17096 = kei_str_cat((kl_t17095 = kei_str_cat((kl_t17094 = kei_str_cat((kl_t17093 = kei_str_cat((kl_t17092 = kei_str_cat((kl_t17091 = kei_str_cat(KEI_LIT("(=> (and ", 9), (kl_t17090 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_positive((v_a).f_t)), 518)), KEI_LIT(" (fp.lt (_ +zero 11 53) ", 24), 518)), (v_b).f_t, 518)), KEI_LIT(") (fp.leq ", 10), 518)), (v_a).f_t, 518)), KEI_LIT(" ", 1), 518)), (v_b).f_t, 518)), KEI_LIT(")) (fp.leq ", 11), 518)), v_c, 518)), KEI_LIT(" ", 1), 518)), (kl_t17101 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_power(KEI_LIT("01111111111", 11))), 518)), KEI_LIT("))", 2), 518))));
             kei_release(kl_t17090, 0);
             kei_release(kl_t17091, 0);
             kei_release(kl_t17092, 0);
@@ -118610,7 +118610,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_a
     kei_arr * kl_t17104 = {0};
     kei_arr * kl_t17105 = {0};
     kei_arr * kl_t17106 = {0};
-    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_assume_range((&v_g), (&v_assume), (kl_t17106 = kei_str_cat((kl_t17104 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_in_bounds((v_a).f_t, v_ra)), (kl_t17105 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_in_bounds((v_b).f_t, v_rb)), 520)), v_c, v_r));
+    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_assume_range((&v_g), (&v_assume), (kl_t17106 = kei_str_cat((kl_t17104 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_in_bounds((v_a).f_t, v_ra)), (kl_t17105 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_in_bounds((v_b).f_t, v_rb)), 521)), v_c, v_r));
     kei_release(kl_t17104, 0);
     kei_release(kl_t17105, 0);
     kei_release(kl_t17106, 0);
@@ -118644,11 +118644,11 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_a
     {
         bool kl_c17110 = true;
         if (kl_c17110) {
-            int64_t v__x24_lo_535_5 = ({ bool kl_m17111 = (v_n > INT64_C(8)); int64_t kl_r17112; if (kl_m17111) { kl_r17112 = (v_n - INT64_C(8)); } else { kl_r17112 = INT64_C(0); } kl_r17112; });
-            int64_t v__x24_hi_535_5 = v_n;
-            int64_t v_i = v__x24_lo_535_5;
+            int64_t v__x24_lo_536_5 = ({ bool kl_m17111 = (v_n > INT64_C(8)); int64_t kl_r17112; if (kl_m17111) { kl_r17112 = (v_n - INT64_C(8)); } else { kl_r17112 = INT64_C(0); } kl_r17112; });
+            int64_t v__x24_hi_536_5 = v_n;
+            int64_t v_i = v__x24_lo_536_5;
             for (;;) {
-                bool kl_c17113 = (v_i < v__x24_hi_535_5);
+                bool kl_c17113 = (v_i < v__x24_hi_536_5);
                 if (!kl_c17113) break;
                 kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Order v_o = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Order *)(v_ints)->data)[v_i]);
                 {
@@ -118670,7 +118670,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_a
                         kei_arr * kl_t17128 = {0};
                         kei_arr * kl_t17129 = {0};
                         kei_arr * kl_t17130 = {0};
-                        (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_push_type_fact((&v_g), (&v_assume), (kl_t17130 = kei_str_cat((kl_t17129 = kei_str_cat((kl_t17128 = kei_str_cat((kl_t17127 = kei_str_cat((kl_t17126 = kei_str_cat((kl_t17125 = kei_str_cat((kl_t17124 = kei_str_cat((kl_t17123 = kei_str_cat((kl_t17122 = kei_str_cat((kl_t17121 = kei_str_cat((kl_t17120 = kei_str_cat((kl_t17119 = kei_str_cat((kl_t17118 = kei_str_cat((kl_t17117 = kei_str_cat((kl_t17116 = kei_str_cat((kl_t17115 = kei_str_cat(KEI_LIT("(and (=> (<= ", 13), (v_x).f_t, 538)), KEI_LIT(" ", 1), 538)), (v_o).f_low, 538)), KEI_LIT(") (fp.leq ", 10), 538)), v_c, 538)), KEI_LIT(" ", 1), 538)), (v_o).f_high, 538)), KEI_LIT(")) (=> (<= ", 11), 538)), (v_o).f_low, 538)), KEI_LIT(" ", 1), 538)), (v_x).f_t, 538)), KEI_LIT(") (fp.leq ", 10), 538)), (v_o).f_high, 538)), KEI_LIT(" ", 1), 538)), v_c, 538)), KEI_LIT(")))", 3), 538))));
+                        (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_push_type_fact((&v_g), (&v_assume), (kl_t17130 = kei_str_cat((kl_t17129 = kei_str_cat((kl_t17128 = kei_str_cat((kl_t17127 = kei_str_cat((kl_t17126 = kei_str_cat((kl_t17125 = kei_str_cat((kl_t17124 = kei_str_cat((kl_t17123 = kei_str_cat((kl_t17122 = kei_str_cat((kl_t17121 = kei_str_cat((kl_t17120 = kei_str_cat((kl_t17119 = kei_str_cat((kl_t17118 = kei_str_cat((kl_t17117 = kei_str_cat((kl_t17116 = kei_str_cat((kl_t17115 = kei_str_cat(KEI_LIT("(and (=> (<= ", 13), (v_x).f_t, 539)), KEI_LIT(" ", 1), 539)), (v_o).f_low, 539)), KEI_LIT(") (fp.leq ", 10), 539)), v_c, 539)), KEI_LIT(" ", 1), 539)), (v_o).f_high, 539)), KEI_LIT(")) (=> (<= ", 11), 539)), (v_o).f_low, 539)), KEI_LIT(" ", 1), 539)), (v_x).f_t, 539)), KEI_LIT(") (fp.leq ", 10), 539)), (v_o).f_high, 539)), KEI_LIT(" ", 1), 539)), v_c, 539)), KEI_LIT(")))", 3), 539))));
                         kei_release(kl_t17115, 0);
                         kei_release(kl_t17116, 0);
                         kei_release(kl_t17117, 0);
@@ -118693,7 +118693,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_a
             }
         }
     }
-    { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Order kl_v17131 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Order){ .f_low = kei_share((v_x).f_t), .f_high = kei_share(v_c) }); kei_push(&v_g.f_of_ints, &kl_v17131, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Order, 541); }
+    { kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Order kl_v17131 = ((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Order){ .f_low = kei_share((v_x).f_t), .f_high = kei_share(v_c) }); kei_push(&v_g.f_of_ints, &kl_v17131, kse_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Order, 542); }
     kei_release(v_ints, kre_n_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Order);
     *pp_g = v_g;
     *pp_assume = v_assume;
@@ -118719,14 +118719,14 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_
     {
         bool kl_c17135 = true;
         if (kl_c17135) {
-            kei_arr * v__x24_in_557_5 = (v_g).f_of_ints;
-            int64_t v__x24_lo_557_5 = INT64_C(0);
-            int64_t v__x24_hi_557_5 = kei_len(v__x24_in_557_5);
-            int64_t v__x24_at_557_5 = v__x24_lo_557_5;
+            kei_arr * v__x24_in_558_5 = (v_g).f_of_ints;
+            int64_t v__x24_lo_558_5 = INT64_C(0);
+            int64_t v__x24_hi_558_5 = kei_len(v__x24_in_558_5);
+            int64_t v__x24_at_558_5 = v__x24_lo_558_5;
             for (;;) {
-                bool kl_c17136 = (v__x24_at_557_5 < v__x24_hi_557_5);
+                bool kl_c17136 = (v__x24_at_558_5 < v__x24_hi_558_5);
                 if (!kl_c17136) break;
-                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Order v_o = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Order *)(v__x24_in_557_5)->data)[v__x24_at_557_5]);
+                kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Order v_o = (((kt_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_Order *)(v__x24_in_558_5)->data)[v__x24_at_558_5]);
                 {
                     bool kl_c17137 = kei_str_eq((v_o).f_high, v_c);
                     if (kl_c17137) {
@@ -118734,7 +118734,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_
                         return kl_ret17138;
                     }
                 }
-                v__x24_at_557_5 = (v__x24_at_557_5 + INT64_C(1));
+                v__x24_at_558_5 = (v__x24_at_558_5 + INT64_C(1));
             }
         }
     }
@@ -118750,18 +118750,18 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_
     kei_arr * kl_t17144 = {0};
     kei_arr * kl_t17145 = {0};
     kei_arr * kl_t17146 = {0};
-    kei_arr * v_low = ({ bool kl_m17140 = (!(v_r).f_low); kei_arr * kl_r17141; if (kl_m17140) { kl_r17141 = KEI_LIT("", 0); } else { kl_r17141 = ({ bool kl_m17142 = kei_str_eq(v_lo, KEI_LIT("", 0)); kei_arr * kl_r17143; if (kl_m17142) { kl_r17143 = KEI_LIT(" false", 6); } else { kl_r17143 = kei_str_cat((kl_t17146 = kei_str_cat((kl_t17145 = kei_str_cat((kl_t17144 = kei_str_cat(KEI_LIT(" (<= ", 5), v_lo, 571)), KEI_LIT(" ", 1), 571)), v_t, 571)), KEI_LIT(")", 1), 571); } kl_r17143; }); } kl_r17141; });
+    kei_arr * v_low = ({ bool kl_m17140 = (!(v_r).f_low); kei_arr * kl_r17141; if (kl_m17140) { kl_r17141 = KEI_LIT("", 0); } else { kl_r17141 = ({ bool kl_m17142 = kei_str_eq(v_lo, KEI_LIT("", 0)); kei_arr * kl_r17143; if (kl_m17142) { kl_r17143 = KEI_LIT(" false", 6); } else { kl_r17143 = kei_str_cat((kl_t17146 = kei_str_cat((kl_t17145 = kei_str_cat((kl_t17144 = kei_str_cat(KEI_LIT(" (<= ", 5), v_lo, 572)), KEI_LIT(" ", 1), 572)), v_t, 572)), KEI_LIT(")", 1), 572); } kl_r17143; }); } kl_r17141; });
     kei_release(kl_t17144, 0);
     kei_release(kl_t17145, 0);
     kei_release(kl_t17146, 0);
     kei_arr * kl_t17151 = {0};
     kei_arr * kl_t17152 = {0};
     kei_arr * kl_t17153 = {0};
-    kei_arr * v_high = ({ bool kl_m17147 = (!(v_r).f_high); kei_arr * kl_r17148; if (kl_m17147) { kl_r17148 = KEI_LIT("", 0); } else { kl_r17148 = ({ bool kl_m17149 = kei_str_eq(v_hi, KEI_LIT("", 0)); kei_arr * kl_r17150; if (kl_m17149) { kl_r17150 = KEI_LIT(" false", 6); } else { kl_r17150 = kei_str_cat((kl_t17153 = kei_str_cat((kl_t17152 = kei_str_cat((kl_t17151 = kei_str_cat(KEI_LIT(" (<= ", 5), v_t, 572)), KEI_LIT(" ", 1), 572)), v_hi, 572)), KEI_LIT(")", 1), 572); } kl_r17150; }); } kl_r17148; });
+    kei_arr * v_high = ({ bool kl_m17147 = (!(v_r).f_high); kei_arr * kl_r17148; if (kl_m17147) { kl_r17148 = KEI_LIT("", 0); } else { kl_r17148 = ({ bool kl_m17149 = kei_str_eq(v_hi, KEI_LIT("", 0)); kei_arr * kl_r17150; if (kl_m17149) { kl_r17150 = KEI_LIT(" false", 6); } else { kl_r17150 = kei_str_cat((kl_t17153 = kei_str_cat((kl_t17152 = kei_str_cat((kl_t17151 = kei_str_cat(KEI_LIT(" (<= ", 5), v_t, 573)), KEI_LIT(" ", 1), 573)), v_hi, 573)), KEI_LIT(")", 1), 573); } kl_r17150; }); } kl_r17148; });
     kei_release(kl_t17151, 0);
     kei_release(kl_t17152, 0);
     kei_release(kl_t17153, 0);
-    kei_arr * kl_ret17154 = kei_str_cat(v_low, v_high, 573);
+    kei_arr * kl_ret17154 = kei_str_cat(v_low, v_high, 574);
     kei_release(v_lo, 0);
     kei_release(v_hi, 0);
     kei_release(v_low, 0);
@@ -118789,7 +118789,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_
     }
     kei_arr * kl_t17161 = {0};
     kei_arr * kl_t17162 = {0};
-    kei_arr * kl_ret17163 = ({ bool kl_m17159 = (v_n > (-INT64_C(9000000000000000000))); kei_arr * kl_r17160; if (kl_m17159) { kl_r17160 = kei_str_cat((kl_t17162 = kei_str_cat(KEI_LIT("(- ", 3), (kl_t17161 = kei_str_of_int((-v_n))), 585)), KEI_LIT(")", 1), 585); } else { kl_r17160 = KEI_LIT("", 0); } kl_r17160; });
+    kei_arr * kl_ret17163 = ({ bool kl_m17159 = (v_n > (-INT64_C(9000000000000000000))); kei_arr * kl_r17160; if (kl_m17159) { kl_r17160 = kei_str_cat((kl_t17162 = kei_str_cat(KEI_LIT("(- ", 3), (kl_t17161 = kei_str_of_int((-v_n))), 586)), KEI_LIT(")", 1), 586); } else { kl_r17160 = KEI_LIT("", 0); } kl_r17160; });
     kei_release(kl_t17161, 0);
     kei_release(kl_t17162, 0);
     return kl_ret17163;
@@ -118801,7 +118801,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_
     kei_arr * v_t = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_fp_lit((kl_t17164 = kei_show_f64(__builtin_fabs(v_x))));
     kei_release(kl_t17164, 0);
     kei_arr * kl_t17167 = {0};
-    kei_arr * kl_ret17168 = ({ bool kl_m17165 = (v_x < (0.0)); kei_arr * kl_r17166; if (kl_m17165) { kl_r17166 = kei_str_cat((kl_t17167 = kei_str_cat(KEI_LIT("(fp.neg ", 8), v_t, 590)), KEI_LIT(")", 1), 590); } else { kl_r17166 = kei_share(v_t); } kl_r17166; });
+    kei_arr * kl_ret17168 = ({ bool kl_m17165 = (v_x < (0.0)); kei_arr * kl_r17166; if (kl_m17165) { kl_r17166 = kei_str_cat((kl_t17167 = kei_str_cat(KEI_LIT("(fp.neg ", 8), v_t, 591)), KEI_LIT(")", 1), 591); } else { kl_r17166 = kei_share(v_t); } kl_r17166; });
     kei_release(kl_t17167, 0);
     kei_release(v_t, 0);
     return kl_ret17168;
@@ -118813,7 +118813,7 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_
     kei_arr * kl_t17172 = {0};
     kei_arr * kl_t17173 = {0};
     kei_arr * kl_t17174 = {0};
-    kei_arr * v_low = ({ bool kl_m17169 = (v_r).f_low; kei_arr * kl_r17170; if (kl_m17169) { kl_r17170 = kei_str_cat((kl_t17174 = kei_str_cat((kl_t17173 = kei_str_cat((kl_t17172 = kei_str_cat(KEI_LIT(" (fp.leq ", 9), (kl_t17171 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_float_term((v_r).f_lo)), 595)), KEI_LIT(" ", 1), 595)), v_t, 595)), KEI_LIT(")", 1), 595); } else { kl_r17170 = KEI_LIT("", 0); } kl_r17170; });
+    kei_arr * v_low = ({ bool kl_m17169 = (v_r).f_low; kei_arr * kl_r17170; if (kl_m17169) { kl_r17170 = kei_str_cat((kl_t17174 = kei_str_cat((kl_t17173 = kei_str_cat((kl_t17172 = kei_str_cat(KEI_LIT(" (fp.leq ", 9), (kl_t17171 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_float_term((v_r).f_lo)), 596)), KEI_LIT(" ", 1), 596)), v_t, 596)), KEI_LIT(")", 1), 596); } else { kl_r17170 = KEI_LIT("", 0); } kl_r17170; });
     kei_release(kl_t17171, 0);
     kei_release(kl_t17172, 0);
     kei_release(kl_t17173, 0);
@@ -118822,12 +118822,12 @@ kei_arr * k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_
     kei_arr * kl_t17178 = {0};
     kei_arr * kl_t17179 = {0};
     kei_arr * kl_t17180 = {0};
-    kei_arr * v_high = ({ bool kl_m17175 = (v_r).f_high; kei_arr * kl_r17176; if (kl_m17175) { kl_r17176 = kei_str_cat((kl_t17180 = kei_str_cat((kl_t17178 = kei_str_cat((kl_t17177 = kei_str_cat(KEI_LIT(" (fp.leq ", 9), v_t, 596)), KEI_LIT(" ", 1), 596)), (kl_t17179 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_float_term((v_r).f_hi)), 596)), KEI_LIT(")", 1), 596); } else { kl_r17176 = KEI_LIT("", 0); } kl_r17176; });
+    kei_arr * v_high = ({ bool kl_m17175 = (v_r).f_high; kei_arr * kl_r17176; if (kl_m17175) { kl_r17176 = kei_str_cat((kl_t17180 = kei_str_cat((kl_t17178 = kei_str_cat((kl_t17177 = kei_str_cat(KEI_LIT(" (fp.leq ", 9), v_t, 597)), KEI_LIT(" ", 1), 597)), (kl_t17179 = k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_float_term((v_r).f_hi)), 597)), KEI_LIT(")", 1), 597); } else { kl_r17176 = KEI_LIT("", 0); } kl_r17176; });
     kei_release(kl_t17177, 0);
     kei_release(kl_t17178, 0);
     kei_release(kl_t17179, 0);
     kei_release(kl_t17180, 0);
-    kei_arr * kl_ret17181 = kei_str_cat(v_low, v_high, 597);
+    kei_arr * kl_ret17181 = kei_str_cat(v_low, v_high, 598);
     kei_release(v_low, 0);
     kei_release(v_high, 0);
     return kl_ret17181;
@@ -118852,7 +118852,7 @@ void k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_a
     kei_arr * kl_t17184 = {0};
     kei_arr * kl_t17185 = {0};
     kei_arr * kl_t17186 = {0};
-    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_push_type_fact((&v_g), (&v_assume), (kl_t17186 = kei_str_cat((kl_t17185 = kei_str_cat((kl_t17184 = kei_str_cat((kl_t17183 = kei_str_cat(KEI_LIT("(=> (and true", 13), v_operands, 607)), KEI_LIT(") (and true", 11), 607)), v_result, 607)), KEI_LIT("))", 2), 607))));
+    (void)(k_github_x2e_com_x2f_keilang_x2f_kei_x2d_lang_x2f_compiler_x2f_verify_x2e_push_type_fact((&v_g), (&v_assume), (kl_t17186 = kei_str_cat((kl_t17185 = kei_str_cat((kl_t17184 = kei_str_cat((kl_t17183 = kei_str_cat(KEI_LIT("(=> (and true", 13), v_operands, 608)), KEI_LIT(") (and true", 11), 608)), v_result, 608)), KEI_LIT("))", 2), 608))));
     kei_release(kl_t17183, 0);
     kei_release(kl_t17184, 0);
     kei_release(kl_t17185, 0);
