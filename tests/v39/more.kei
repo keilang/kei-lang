@@ -1,0 +1,42 @@
+// Bounds come from a type, a `requires`, an `invariant`, an `ensures` and a
+// constant (ADR 0212).
+const TOP: F64 = 250.0
+
+type Level = F64 where 0.0 <= self && self <= TOP
+
+fn grey(r: Level, g: Level, b: Level) -> Level {
+    return r * 0.3 + g * 0.58 + b * 0.11
+}
+
+fn scaled(x: F64, y: F64) -> F64
+    requires -1.0e6 <= x && x <= 1.0e6 && 0.5 <= y && y <= 2.0
+    ensures -2.0e6 <= result && result <= 2.0e6
+{
+    return x / y
+}
+
+fn smoothed(xs: [Level]) -> F64
+    ensures 0.0 <= result && result <= 250.0
+{
+    var out = 0.0
+    for x in xs
+        invariant 0.0 <= out && out <= TOP
+    {
+        out = out * 0.75 + x * 0.25
+    }
+    return out
+}
+
+fn distance(x: F64, y: F64) -> F64
+    requires -3.0 <= x && x <= 3.0 && -4.0 <= y && y <= 4.0
+    ensures 0.0 <= result && result <= 5.0
+{
+    return f64_sqrt(x * x + y * y)
+}
+
+fn main(io: Io) {
+    println(io, grey(250.0, 250.0, 250.0))
+    println(io, scaled(3.0, 0.5))
+    println(io, smoothed([100.0, 200.0]))
+    println(io, distance(3.0, -4.0))
+}

@@ -1648,6 +1648,8 @@ struct G {
     qdepth: Int,
     // declared constants: the id of decls[i] is i (decls[0] is not one)
     decls: [Decl],
+    // how large the floats among them can be
+    ranges: AllBounds,
     facts: [Fact],
     // interned facts without a definition or selectors, keyed by text directly
     cache: Ix,
@@ -1780,7 +1782,7 @@ struct Reads { name: Str, sels: [Str] }
 struct SlitF { cid: Int, lenf: Int, full: Int }
 
 fn new_gen(prog: Prog) -> G {
-    return G { prog: prog, qdepth: 0, decls: array(1, Decl { name: "", sort: "", ty: "" }), facts: array(0, Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
+    return G { prog: prog, qdepth: 0, ranges: no_ranges(), decls: array(1, Decl { name: "", sort: "", ty: "" }), facts: array(0, Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
         cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", sizes: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, paths: 1, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, goal: false, side: Holds, mgrp: -1, mterm: "", defining: false, below: [], ghost: false, math: false, whole: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
         pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), coded: [], alike: [], fa_vals: array(0, ""), unfold: false, wf_body: false, in_def: false, def_lits: [], rec_defs: "", rec_defs_proof: "", fits_sels: [], asks_all: [],
         told_all: array(0, ""), revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }), open: false }), part_facts: array(0, 0), reveal_facts: array(0, 0),
@@ -4670,6 +4672,11 @@ fn eval_node(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspe
         if tbase(g.prog, a.ty) == "F64" {
             let b = eval(&g, u, kid(n, 1), env, &assume, inspec, fuel - 1)
             let x = f64_bin(&g, op, a.t, b.t, n.line, n.col, &assume, inspec)
+            if !inspec && x.ty == "F64" {
+                let ra = range_at(g, u, kid(n, 0), a)
+                let rb = range_at(g, u, kid(n, 1), b)
+                assume_range(&g, &assume, in_bounds(a.t, ra) + in_bounds(b.t, rb), x.t, range_of_bin(op, ra, rb, a.t == b.t))
+            }
             return x
         }
         var tb = ""
@@ -5124,6 +5131,10 @@ fn f64_call(inout g: G, u: Int, k: Int, targs: [T2], inout assume: [Int], inspec
         push_type_fact(&g, &assume, "(and " + up_to("(fp.abs " + c + ")", "10000111110") + " (=> (<= 0 " + x + ") " + positive(c) + ") (=> (<= 1 " + x + ") " + from_on(c, one) + "))")
     } else if op == "f64_sqrt" {
         push_type_fact(&g, &assume, "(and " + positive(c) + " (or (fp.leq " + c + " " + x + ") " + up_to(c, one) + ") (=> " + from_on(x, one) + " " + from_on(c, one) + "))")
+    }
+    if op != "f64_from" {
+        let of = range_at(g, u, kid(n, 0), targs[0])
+        assume_range(&g, &assume, in_bounds(x, of), c, range_of_call(op, of))
     }
     return t2(c, "F64")
 }
@@ -7160,6 +7171,11 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             push_code_facts(&g, &facts, f.ret, r, unrun, fuel - 1)
         }
         env_set(&post_env, "result", r, f.ret)
+        if tbase(g.prog, f.ret) == "F64" {
+            for post in f.posts {
+                note_range(&g, r, said_of(g.prog, f.unit, post, "result", 100))
+            }
+        }
     }
     g.in_assert = asserting
     g.math = math
@@ -7966,6 +7982,9 @@ fn bind(inout g: G, inout st: State, name: Str, ty: Str, term: Str, fuel: Int)
     let c = fresh_const(&g, name, ty)
     var a = st.assume
     push_def(&g, &a, cid, "(= " + c + " " + term + ")")
+    if tbase(g.prog, ty) == "F64" {
+        note_range(&g, c, range_of_term(g, term, ty, 8))
+    }
     if g.ghost {
         // code tells this where the value is made
         push_type_facts(&g, &a, ty, c, fuel)
@@ -9299,6 +9318,9 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
     var shown = h.assume
     assume_shown(&g, u, s, changes, st.env, h.env, &shown)
     h.assume = shown
+    for inv in invs {
+        note_said(&g, u, inv, h.env)
+    }
     i = 0
     while i < len(invs)
         invariant 0 <= i && i <= len(invs)
@@ -9485,6 +9507,7 @@ fn entry_state(inout g: G, f: FDecl, fuel: Int) -> State
         decreases len(f.pres) - i
     {
         spec_wf_vc(&g, f.unit, f.pres[i], st.env, st.assume, fuel)
+        note_said(&g, f.unit, f.pres[i], st.env)
         var a = array(0, 0)
         let x = eval(&g, f.unit, f.pres[i], st.env, &a, true, fuel)
         var sa = append(st.assume, a)

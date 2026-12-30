@@ -1,0 +1,83 @@
+// Functions of a ray tracer after those that a model wrote (the AI benchmark of
+// v1.1.0): they prove from the bounds that their types give (ADR 0212).
+type Co = F64 where -1.0e15 <= self && self <= 1.0e15
+type Near = F64 where -1000.0 <= self && self <= 1000.0
+type Wide = F64 where -1.0e16 <= self && self <= 1.0e16
+type Un = F64 where -2.0 <= self && self <= 2.0
+type Dist = F64 where -1.0 <= self && self <= 1.0e17
+type Radius = F64 where 0.001 <= self && self <= 1000.0
+type Tangent = F64 where 0.01 <= self && self <= 100.0
+type Count = F64 where 1.0 <= self && self <= 4000.0
+
+struct Point { x: Co, y: Co, z: Co }
+struct Dir { x: Un, y: Un, z: Un }
+struct Sphere { x: Near, y: Near, z: Near, radius: Radius }
+
+fn co(x: F64) -> Co {
+    if x < -1.0e15 {
+        return -1.0e15
+    }
+    if x > 1.0e15 {
+        return 1.0e15
+    }
+    return x
+}
+
+fn dist(x: F64) -> Dist {
+    if x < -1.0 {
+        return -1.0
+    }
+    if x > 1.0e17 {
+        return 1.0e17
+    }
+    return x
+}
+
+fn unit(x: Wide, y: Wide, z: Wide) -> Dir {
+    return Dir { x: 0.0, y: 0.0, z: 0.0 }
+}
+
+fn dot(a: Dir, b: Dir) -> F64
+    ensures -100.0 <= result && result <= 100.0
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+fn hit_sphere(o: Point, d: Dir, s: Sphere) -> Dist {
+    let x = o.x - s.x
+    let y = o.y - s.y
+    let z = o.z - s.z
+    let b = x * d.x + y * d.y + z * d.z
+    let c = x * x + y * y + z * z - s.radius * s.radius
+    if b > 0.0 && c > 0.0 {
+        return -1.0
+    }
+    let q = b * b - c
+    if q < 0.0 {
+        return -1.0
+    }
+    let h = f64_sqrt(q)
+    let t = -b - h
+    if t > 0.0001 {
+        return dist(t)
+    }
+    return dist(h - b)
+}
+
+fn normal(p: Point, s: Sphere) -> Dir {
+    return unit(p.x - s.x, p.y - s.y, p.z - s.z)
+}
+
+fn view(f: Dir, r: Dir, u: Dir, t: Tangent, w: Count, h: Count, x: F64, y: F64) -> Dir
+    requires 0.0 <= x && x <= 5000.0 && 0.0 <= y && y <= 5000.0
+{
+    let a = co((2.0 * x / w - 1.0) * t * w / h)
+    let b = co((1.0 - 2.0 * y / h) * t)
+    return unit(
+        f.x + a * r.x + b * u.x,
+        f.y + a * r.y + b * u.y,
+        f.z + a * r.z + b * u.z
+    )
+}
+
+fn main() {}

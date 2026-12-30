@@ -1,0 +1,4 @@
+[
+  {"name": "the ranges of floats follow from the bounds in types", "sh": "$KEI verify tests/v39/ray.kei 2>&1 | grep -E '^  [a-zA-Z]+ +function|^verif'", "exit": 0, "stdout": "  proved   function `co` (6/6 obligations)\n  proved   function `dist` (6/6 obligations)\n  proved   function `unit` (6/6 obligations)\n  proved   function `dot` (7/7 obligations)\n  proved   function `hit_sphere` (24/24 obligations)\n  proved   function `normal` (9/9 obligations)\n  proved   function `view` (28/28 obligations)\n  proved   function `main` (0/0 obligations)\nverification succeeded\n"},
+  {"name": "and from those in a `requires`, an `invariant`, an `ensures` and a constant", "args": ["run", "tests/v39/more.kei"], "exit": 0, "stdout": "247.5\n6.0\n68.75\n5.0\n"}
+]

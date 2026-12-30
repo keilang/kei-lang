@@ -413,6 +413,19 @@ fn proved_by_size(jobs: [Job], segs: [Str]) -> [Job] {
     return out
 }
 
+// What is asked of the jobs after `without_exact`: the same, with the sums.
+fn sums_script(jobs: [Job], timeout: Int) -> Str {
+    var out = ""
+    for j in 0..len(jobs) {
+        let jb = jobs[j]
+        let left = without_exact(jb.g, with_sums(jb.g, unproved(jb.p.pruned, jb.st)), false)
+        if len(left) > 0 {
+            out = out + marker("@@FN", j) + join_all(fast_chunks(jb.g, left, jb.p.used, timeout, 5, 64))
+        }
+    }
+    return out
+}
+
 // The fast pass of the jobs: what it asks for the obligations not proved yet.
 fn fast_script(jobs: [Job], timeout: Int) -> Str {
     var out = ""
@@ -454,7 +467,7 @@ fn verdict(proc: Proc, inout solver: Solver, inout views: [View], prog: Prog, fi
                 }
                 i = i + 1
             }
-            let sized = without_exact(g, p.pruned)
+            let sized = without_exact(g, p.pruned, true)
             if len(sized) > 0 {
                 sizes = sizes + marker("@@FN", len(jobs)) + join_all(fast_chunks(g, sized, p.used, timeout, 5, 64))
             }
@@ -465,6 +478,11 @@ fn verdict(proc: Proc, inout solver: Solver, inout views: [View], prog: Prog, fi
     if sizes != "" {
         let out = ask_solver(proc, &solver, sizes)
         jobs = proved_by_size(jobs, segments(out, "@@FN", len(jobs)))
+        let more = sums_script(jobs, timeout)
+        if more != "" {
+            let sums = ask_solver(proc, &solver, more)
+            jobs = proved_by_size(jobs, segments(sums, "@@FN", len(jobs)))
+        }
     }
     let fast = fast_script(jobs, timeout)
     if fast != "" {

@@ -1,0 +1,304 @@
+// How large the floats of a function can be (ADR 0212).
+//
+// `a.x * b.x + a.y * b.y` with coordinates from -2 to 2 is from -8 to 8.
+// Rounding keeps the order of the exact results, so the bounds of a result are
+// the rounded results of the bounds of its operands: this file calculates them
+// with the same operations, and the solver gets
+//
+//     -2 <= a && a <= 2 && -2 <= b && b <= 2 ==> -4 <= a * b && a * b <= 4
+//
+// It would have to go through the bits of the operation for that. Such a fact
+// is true of all floats. Where the bounds of the operands come from (the
+// `where` of a type, a `requires`, an `invariant`, what a function that was
+// called ensures) only decides which fact is worth stating: a wrong bound makes
+// a fact whose condition the solver cannot show, not a false one.
+import "github.com/keilang/kei-lang/compiler/parse"
+import "std/strconv"
+
+// The floats up to 1e150: a product of two is finite. A bound beyond that is
+// taken as none.
+type Mid = F64 where -1.0e150 <= self && self <= 1.0e150
+
+// Bounds of a value; `lo` counts only if `low`, and `hi` only if `high`.
+struct Bounds {
+    low: Bool,
+    lo: Mid,
+    high: Bool,
+    hi: Mid,
+}
+
+// The ranges of terms, by their text.
+struct AllBounds {
+    ix: Ix,
+    of: [Bounds],
+}
+
+fn no_ranges() -> AllBounds {
+    return AllBounds { ix: ix_new(), of: [] }
+}
+
+fn no_range() -> Bounds {
+    return Bounds { low: false, lo: 0.0, high: false, hi: 0.0 }
+}
+
+fn is_mid(x: F64) -> Bool
+    ensures result == (-1.0e150 <= x && x <= 1.0e150)
+{
+    return -1.0e150 <= x && x <= 1.0e150
+}
+
+fn bounds(low: Bool, lo: F64, high: Bool, hi: F64) -> Bounds {
+    var r = no_range()
+    if low && is_mid(lo) {
+        r.low = true
+        r.lo = lo
+    }
+    if high && is_mid(hi) {
+        r.high = true
+        r.hi = hi
+    }
+    return r
+}
+
+fn full(r: Bounds) -> Bool {
+    return r.low && r.high
+}
+
+// What two ranges of one value say together.
+fn both_bounds(a: Bounds, b: Bounds) -> Bounds {
+    var r = a
+    if b.low && (!a.low || a.lo < b.lo) {
+        r.low = true
+        r.lo = b.lo
+    }
+    if b.high && (!a.high || b.hi < a.hi) {
+        r.high = true
+        r.hi = b.hi
+    }
+    return r
+}
+
+fn lesser(a: F64, b: F64) -> F64
+    ensures result == a || result == b
+{
+    return if a < b { a } else { b }
+}
+
+fn greater(a: F64, b: F64) -> F64
+    ensures result == a || result == b
+{
+    return if a < b { b } else { a }
+}
+
+// The least and the greatest of four values at the corners of two ranges.
+fn corners(a: F64, b: F64, c: F64, d: F64) -> Bounds {
+    return bounds(true, lesser(lesser(a, b), lesser(c, d)), true, greater(greater(a, b), greater(c, d)))
+}
+
+// The range of a op b. `same` says that both are one value.
+fn range_of_bin(op: Str, a: Bounds, b: Bounds, same: Bool) -> Bounds {
+    if op == "+" {
+        return bounds(a.low && b.low, a.lo + b.lo, a.high && b.high, a.hi + b.hi)
+    }
+    if op == "-" {
+        return bounds(a.low && b.high, a.lo - b.hi, a.high && b.low, a.hi - b.lo)
+    }
+    if op == "*" {
+        if full(a) && full(b) {
+            let r = corners(a.lo * b.lo, a.lo * b.hi, a.hi * b.lo, a.hi * b.hi)
+            if same && r.low && r.lo < 0.0 {
+                return bounds(true, 0.0, r.high, r.hi)
+            }
+            return r
+        }
+        return bounds(a.low && b.low && a.lo >= 0.0 && b.lo >= 0.0, a.lo * b.lo, false, 0.0)
+    }
+    if op == "/" && full(a) && full(b) && (b.lo >= 1.0e-150 || b.hi <= -1.0e-150) && b.lo <= b.hi {
+        return quotients(a, b.lo, b.hi)
+    }
+    return no_range()
+}
+
+fn quotients(a: Bounds, lo: Mid, hi: Mid) -> Bounds {
+    if (lo >= 1.0e-150 || lo <= -1.0e-150) && (hi >= 1.0e-150 || hi <= -1.0e-150) {
+        return corners(a.lo / lo, a.lo / hi, a.hi / lo, a.hi / hi)
+    }
+    return no_range()
+}
+
+// The range of a built-in function of a float.
+fn range_of_call(op: Str, x: Bounds) -> Bounds {
+    if op == "f64_sqrt" {
+        return bounds(true, if x.low && x.lo > 0.0 { f64_sqrt(x.lo) } else { 0.0 }, x.high && x.hi >= 0.0, if x.hi >= 0.0 { f64_sqrt(x.hi) } else { 0.0 })
+    }
+    if op == "f64_floor" {
+        return bounds(x.low, f64_floor(x.lo), x.high, f64_floor(x.hi))
+    }
+    if op == "f64_ceil" {
+        return bounds(x.low, f64_ceil(x.lo), x.high, f64_ceil(x.hi))
+    }
+    if op == "f64_abs" {
+        let least = if x.low && x.lo > 0.0 { x.lo } else if x.high && x.hi < 0.0 { -x.hi } else { 0.0 }
+        return bounds(true, least, full(x), greater(f64_abs(x.lo), f64_abs(x.hi)))
+    }
+    return no_range()
+}
+
+fn negated(r: Bounds) -> Bounds {
+    return Bounds { low: r.high, lo: -r.hi, high: r.low, hi: -r.lo }
+}
+
+// The number that the expression k is: a literal, the negative of one, or a
+// constant that is one.
+fn number_at(g: Prog, u: Int, k: Int, fuel: Int) -> Option<F64>
+    requires 0 <= fuel
+    decreases fuel
+{
+    if fuel == 0 {
+        return None
+    }
+    let p = unit_p(g, u)
+    let n = parse.node(p, k)
+    if n.kind == "float" {
+        return match strconv.parse_float(n.text) {
+            Ok(x) => Some(x),
+            Err(e) => None,
+        }
+    }
+    if n.kind == "neg" {
+        return match number_at(g, u, kid(n, 0), fuel - 1) {
+            Some(x) => Some(-x),
+            None => None,
+        }
+    }
+    if n.kind == "call" && len(n.kids) == 0 {
+        let i = find_fn(g, n.text)
+        if i >= 0 && len(g.fns[i].params) == 0 {
+            let f = g.fns[i]
+            let body = parse.node(unit_p(g, f.unit), f.body)
+            let last = parse.node(unit_p(g, f.unit), kid(body, 0))
+            if len(body.kids) == 1 && last.kind == "return" {
+                return number_at(g, f.unit, kid(last, 0), fuel - 1)
+            }
+        }
+    }
+    return None
+}
+
+// What the condition k of unit u says by itself of the variable `name`: the
+// comparisons with numbers that it joins with `&&`.
+fn said_of(g: Prog, u: Int, k: Int, name: Str, fuel: Int) -> Bounds
+    requires 0 <= fuel
+    decreases fuel
+{
+    if fuel == 0 {
+        return no_range()
+    }
+    let p = unit_p(g, u)
+    let n = parse.node(p, k)
+    if n.kind != "bin" {
+        return no_range()
+    }
+    if n.text == "&&" {
+        return both_bounds(said_of(g, u, kid(n, 0), name, fuel - 1), said_of(g, u, kid(n, 1), name, fuel - 1))
+    }
+    let a = parse.node(p, kid(n, 0))
+    let b = parse.node(p, kid(n, 1))
+    let less = n.text == "<" || n.text == "<="
+    if !less && n.text != ">" && n.text != ">=" {
+        return no_range()
+    }
+    if a.kind == "var" && a.text == name {
+        return match number_at(g, u, kid(n, 1), 8) {
+            Some(x) => bounds(!less, x, less, x),
+            None => no_range(),
+        }
+    }
+    if b.kind == "var" && b.text == name {
+        return match number_at(g, u, kid(n, 0), 8) {
+            Some(x) => bounds(less, x, !less, x),
+            None => no_range(),
+        }
+    }
+    return no_range()
+}
+
+// What the `where` of the type ty says, and of the types that it refines.
+fn range_of_type(g: Prog, ty: Str, fuel: Int) -> Bounds
+    requires 0 <= fuel
+    decreases fuel
+{
+    let i = ix_get(g.tix, ty)
+    if fuel == 0 || i < 0 || i >= len(g.types) {
+        return no_range()
+    }
+    let d = g.types[i]
+    let own = if d.pred >= 0 { said_of(g, d.unit, d.pred, "self", 100) } else { no_range() }
+    return both_bounds(own, range_of_type(g, d.base, fuel - 1))
+}
+
+// The range of the value of the expression k of unit u.
+fn range_at(g: G, u: Int, k: Int, x: T2) -> Bounds {
+    return match number_at(g.prog, u, k, 8) {
+        Some(v) => bounds(true, v, true, v),
+        None => range_of_term(g, x.t, x.ty, 8),
+    }
+}
+
+fn range_of_term(g: G, t: Str, ty: Str, fuel: Int) -> Bounds
+    requires 0 <= fuel
+    decreases fuel
+{
+    let i = ix_get(g.ranges.ix, t)
+    let own = if 0 <= i && i < len(g.ranges.of) { g.ranges.of[i] } else { no_range() }
+    if fuel > 0 && len(t) > 9 && starts(t, "(fp.neg ") {
+        return both_bounds(own, negated(range_of_term(g, substr(t, 8, len(t) - 1), ty, fuel - 1)))
+    }
+    return both_bounds(own, range_of_type(g.prog, ty, 8))
+}
+
+// From now on the term t is known to be in the range r.
+fn note_range(inout g: G, t: Str, r: Bounds) {
+    if !r.low && !r.high {
+        return
+    }
+    let i = ix_get(g.ranges.ix, t)
+    if 0 <= i && i < len(g.ranges.of) {
+        g.ranges.of[i] = both_bounds(g.ranges.of[i], r)
+        return
+    }
+    ix_put(&g.ranges.ix, t, len(g.ranges.of))
+    g.ranges.of = push(g.ranges.of, r)
+}
+
+// Notes what the condition k says of the floats among the variables `env`.
+fn note_said(inout g: G, u: Int, k: Int, env: [Bind]) {
+    for b in env {
+        if tbase(g.prog, b.ty) == "F64" {
+            note_range(&g, b.t, said_of(g.prog, u, k, b.name, 100))
+        }
+    }
+}
+
+fn float_term(x: F64) -> Str {
+    let t = fp_lit(to_str(f64_abs(x)))
+    return if x < 0.0 { "(fp.neg " + t + ")" } else { t }
+}
+
+// That t is in the range r, as conditions in a row; "" if nothing is known.
+fn in_bounds(t: Str, r: Bounds) -> Str {
+    let low = if r.low { " (fp.leq " + float_term(r.lo) + " " + t + ")" } else { "" }
+    let high = if r.high { " (fp.leq " + t + " " + float_term(r.hi) + ")" } else { "" }
+    return low + high
+}
+
+// Assumes that c, the result of an operation, is in the range r if its
+// operands are in theirs (`operands`), and notes it.
+fn assume_range(inout g: G, inout assume: [Int], operands: Str, c: Str, r: Bounds) {
+    let result = in_bounds(c, r)
+    if result == "" {
+        return
+    }
+    push_type_fact(&g, &assume, "(=> (and true" + operands + ") (and true" + result + "))")
+    note_range(&g, c, r)
+}
