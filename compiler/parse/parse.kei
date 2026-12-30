@@ -3151,6 +3151,11 @@ fn type_alias(toks: [lex.Token], inout p: P, public: Int) -> Int
     if p.failed {
         return -1
     }
+    if is_sym(toks, p.pos, "<") && p.pos < len(toks) {
+        let at = toks[p.pos]
+        fail_at(&p, "K0110", at.line, at.col, "a `type` has no type parameters: name one type, as in `type Table = [U32]`, or declare a `struct` or an `enum`")
+        return -1
+    }
     expect(toks, &p, "=", "`=`")
     if p.failed {
         return -1
@@ -3160,8 +3165,10 @@ fn type_alias(toks: [lex.Token], inout p: P, public: Int) -> Int
         return -1
     }
     if !is_sym(toks, p.pos, "where") {
-        fail_at(&p, "K0110", t.line, t.col, "`type " + name + "` needs a `where`: `type` names the values of a type that satisfy a condition, as in `type Port = Int where 0 < self && self < 65536`. Write the type itself where you use it, or a struct with one field")
-        return -1
+        // only a name for the type: the loader writes it out (ADR 0210)
+        var a = mk("alias", name, t.line, t.col, [base])
+        a.num = public
+        return add(&p, a)
     }
     expect(toks, &p, "where", "`where`")
     if p.failed {

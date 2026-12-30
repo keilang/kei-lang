@@ -432,7 +432,7 @@ fn pkg_info(key: Str, files: [parse.P]) -> PkgInfo {
         {
             let n = parse.node(p, p.decls[i])
             let public = if parse.is_public(n) { 2 } else { 1 }
-            if n.kind == "fn" || n.kind == "type" || n.kind == "struct" || n.kind == "enum" || n.kind == "capability" {
+            if n.kind == "fn" || n.kind == "type" || n.kind == "struct" || n.kind == "enum" || n.kind == "capability" || n.kind == "alias" {
                 index.set(&decls, n.text, public)
             }
             if parse.is_const(n) {
@@ -650,7 +650,7 @@ fn name_kind(kind: Str, text: Str) -> Str {
     if kind == "fn" {
         return "fn"
     }
-    if kind == "type" || kind == "struct" || kind == "enum" || kind == "lit" || kind == "capability" {
+    if kind == "type" || kind == "struct" || kind == "enum" || kind == "lit" || kind == "capability" || kind == "alias" {
         return "type"
     }
     if kind == "ty" && text != "inout" && !is_builtin_type(text) {
@@ -936,6 +936,10 @@ pub fn load_with(io: Io, input: Str, deps: [Dep], resolved: Bool) -> LoadResult 
     if len(l.diags) > 0 {
         return LoadFailed(l.diags)
     }
+    expand_type_names(&l)
+    if len(l.diags) > 0 {
+        return LoadFailed(l.diags)
+    }
     expand_capabilities(&l)
     if len(l.diags) > 0 {
         return LoadFailed(l.diags)
@@ -1216,7 +1220,7 @@ fn decl_names(units: [Unit]) -> [Str] {
             decreases len(p.decls) - i
         {
             let n = parse.node(p, p.decls[i])
-            if n.kind == "fn" || n.kind == "type" || n.kind == "struct" || n.kind == "enum" {
+            if n.kind == "fn" || n.kind == "type" || n.kind == "alias" || n.kind == "struct" || n.kind == "enum" {
                 out = push(out, n.text)
             }
             i = i + 1
