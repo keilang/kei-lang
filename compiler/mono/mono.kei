@@ -422,6 +422,12 @@ fn instance_of(gs: [Gen], t: Str) -> Str {
 
 // ---- a `match` that gives a value and can leave
 
+// How compiler/check starts what it notes at a `let` without a type that
+// needs one: the type follows.
+pub fn typed_mark() -> Str {
+    return "$typed:"
+}
+
 // What compiler/check notes at an arm of such a `match` that never returns.
 pub fn no_value_mark() -> Str {
     return "$never"
@@ -1446,7 +1452,13 @@ fn flatten(inout p: parse.P, ks: [Int], texts: [Str]) -> Has {
         let k = ks[i]
         if 0 <= k && k < len(nodes) {
             var m = nodes[k]
-            m.text = texts[i]
+            let mark = len(typed_mark())
+            if m.kind == "let" && len(texts[i]) > mark && len(m.kids) == 2 {
+                m.kids = [len(nodes), m.kids[1]]
+                nodes = push(nodes, mk("ty", substr(texts[i], mark, len(texts[i])), m.line, m.col, []))
+            } else {
+                m.text = texts[i]
+            }
             if m.kind == "bind" {
                 // the checker found that `None` in `Some(None)` is a variant
                 m.kind = "pat"

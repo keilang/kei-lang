@@ -17,6 +17,10 @@
 // - A `while a < b` starts no round once `a` has reached `b`. If a round lets
 //   the distance shrink by at most c, then `a < b + c` holds after it: a
 //   counter that goes up by 1 stops exactly at its bound.
+// - What only changes on a way that leaves the function or the loop, in a
+//   block that ends with `return` or `break`, has the value that it had before
+//   the loop. So has each field of a struct that nothing in the body assigns,
+//   when only other fields of it are assigned (ADR 0211).
 //
 // All hold at the head of every round by induction over the rounds, for any
 // way through the body that gets there. They are read from the body
@@ -27,11 +31,12 @@
 import "github.com/keilang/kei-lang/compiler/parse"
 
 // Where code is: a statement of the loop's body, in a branch or another
-// part of one, or in a loop of the body.
+// part of one, in a loop of the body, or on a way that starts no other round.
 enum Place {
     Always,
     Sometimes,
     Often,
+    Leaving,
 }
 
 // How the body of a loop changes a variable: its value, or its length for an
@@ -51,6 +56,9 @@ struct Change {
     elements: Bool,
     // it changes in another way, or it is declared in the body
     other: Bool,
+    // if so, only these fields do
+    only_fields: Bool,
+    fields: [Str],
 } where 0 <= self.up && self.up <= 2000000000 && 0 <= self.down && self.down <= 2000000000
 
 fn unchanged(name: Str) -> Change {
@@ -63,6 +71,8 @@ fn unchanged(name: Str) -> Change {
         sometimes: false,
         elements: false,
         other: false,
+        only_fields: true,
+        fields: [],
     }
 }
 
@@ -98,6 +108,37 @@ fn adds_element(p: parse.P, assign: parse.Node) -> Bool {
     return e.kind == "call" && e.text == "push" && len(e.kids) == 2 && a.kind == "var" && a.text == assign.text
 }
 
+// Whether the block k always ends in a `return`, or a `break` out of the loop
+// itself, not one in it (`inner`), and nothing in it starts another round.
+fn goes_out(p: parse.P, k: Int, inner: Bool) -> Bool {
+    let n = parse.node(p, k)
+    if n.kind != "block" || len(n.kids) == 0 {
+        return false
+    }
+    let last = parse.node(p, n.kids[len(n.kids) - 1]).kind
+    return (last == "return" || last == "break" && !inner) && !continues(p, k, 1000)
+}
+
+// Whether there is a `continue` below k, or it is too deep to tell.
+fn continues(p: parse.P, k: Int, fuel: Int) -> Bool
+    requires 0 <= fuel
+    decreases fuel
+{
+    if k < 0 {
+        return false
+    }
+    let n = parse.node(p, k)
+    if fuel == 0 || n.kind == "continue" {
+        return true
+    }
+    for c in n.kids {
+        if continues(p, c, fuel - 1) {
+            return true
+        }
+    }
+    return false
+}
+
 // Notes what the code below k does to variables. False if it is nested too
 // deeply to be read. `skips` is set if it can go to the next round before the
 // end of the body.
@@ -110,11 +151,16 @@ fn note_changes(inout cs: [Change], inout skips: Bool, p: parse.P, k: Int, place
     }
     let n = parse.node(p, k)
     let inside = place is Often
-    if n.kind == "assign" {
+    if place is Leaving {
+        if n.kind == "assign" || n.kind == "assign-index" || n.kind == "assign-field" || n.kind == "inout" {
+            let i = change_of(&cs, n.text)
+        }
+    } else if n.kind == "assign" {
         let c = constant_step(p, n)
         let adds = adds_element(p, n)
         let i = change_of(&cs, n.text)
         cs[i].sometimes = cs[i].sometimes || !(place is Always)
+        cs[i].only_fields = false
         if n.aux == "step" || c < 0 && !adds || cs[i].up > 1000000000 || cs[i].down > 1000000000 {
             cs[i].other = true
         } else if adds {
@@ -131,16 +177,23 @@ fn note_changes(inout cs: [Change], inout skips: Bool, p: parse.P, k: Int, place
     } else if n.kind == "assign-index" {
         let i = change_of(&cs, n.text)
         cs[i].elements = true
-    } else if n.kind == "assign-field" || n.kind == "inout" || n.kind == "let" || n.kind == "var" && len(n.kids) > 0 || n.kind == "bind" {
+        cs[i].only_fields = false
+    } else if n.kind == "assign-field" {
         let i = change_of(&cs, n.text)
         cs[i].other = true
+        cs[i].fields = push(cs[i].fields, n.aux)
+    } else if n.kind == "inout" || n.kind == "let" || n.kind == "var" && len(n.kids) > 0 || n.kind == "bind" {
+        let i = change_of(&cs, n.text)
+        cs[i].other = true
+        cs[i].only_fields = false
     } else if n.kind == "continue" && !inside {
         skips = true
     }
-    let below = if inside || n.kind == "while" { Often } else { Sometimes }
+    let below = if place is Leaving { Leaving } else if inside || n.kind == "while" { Often } else { Sometimes }
     for i in 0..len(n.kids) {
         if n.kids[i] >= 0 {
-            let read = note_changes(&cs, &skips, p, n.kids[i], below, fuel - 1)
+            let on = if goes_out(p, n.kids[i], inside || n.kind == "while") { Leaving } else { below }
+            let read = note_changes(&cs, &skips, p, n.kids[i], on, fuel - 1)
             if !read {
                 return false
             }
@@ -316,19 +369,63 @@ fn rounds_of(g: G, p: parse.P, k: Int, cs: [Change], skips: Bool, before: [Bind]
     return out
 }
 
-// Assumes what the loop s shows about the variables it changes:
-// `before` is what they were before the loop, `head` at the head of a round.
-fn assume_shown(inout g: G, u: Int, s: parse.Node, before: [Bind], head: [Bind], inout assume: [Int]) {
+// What the body of a loop does to variables; nothing is known unless `read`.
+struct Changes {
+    read: Bool,
+    cs: [Change],
+    skips: Bool,
+}
+
+fn changes_of(g: G, u: Int, s: parse.Node) -> Changes {
     let p = unit_p(g.prog, u)
-    var cs = array(0, unchanged(""))
+    var cs: [Change] = []
     var skips = false
     let body = parse.node(p, kid(s, 3)).kids
     for i in 0..len(body) {
         let read = note_changes(&cs, &skips, p, body[i], Always, 1000)
         if !read {
-            return
+            return Changes { read: false, cs: [], skips: true }
         }
     }
+    return Changes { read: true, cs: cs, skips: skips }
+}
+
+// Whether the variable has at the head of every round the value that it had
+// before the loop.
+fn stays(all: Changes, name: Str) -> Bool {
+    for c in all.cs {
+        if c.name == name {
+            return !c.other && !c.elements && c.up == 0 && c.down == 0
+        }
+    }
+    return false
+}
+
+// Assumes that the fields of a struct that the loop does not assign are what
+// they were.
+fn assume_fields(inout g: G, c: Change, was: Bind, now: Bind, inout assume: [Int]) {
+    let i = struct_of(g.prog, tbase(g.prog, now.ty))
+    if !c.other || !c.only_fields || i < 0 || !ported(g.prog, now.ty) {
+        return
+    }
+    let sd = g.prog.structs[i]
+    for f in sd.fields {
+        if !has(c.fields, f.name) {
+            let get = "(" + sd.smt + "__" + f.name + " "
+            push_fact(&g, &assume, "(= " + get + now.t + ") " + get + was.t + "))")
+        }
+    }
+}
+
+// Assumes what the loop s shows about the variables it changes:
+// `before` is what they were before the loop, `head` at the head of a round.
+fn assume_shown(inout g: G, u: Int, s: parse.Node, all: Changes, before: [Bind], head: [Bind], inout assume: [Int]) {
+    if !all.read {
+        return
+    }
+    let p = unit_p(g.prog, u)
+    let cs = all.cs
+    let skips = all.skips
     let rounds = rounds_of(g, p, kid(s, 0), cs, skips, before, head)
     if rounds.term != "" {
         push_fact(&g, &assume, "(>= " + rounds.term + " 0)")
@@ -339,7 +436,10 @@ fn assume_shown(inout g: G, u: Int, s: parse.Node, before: [Bind], head: [Bind],
     for c in cs {
         let b = env_get(before, c.name)
         let h = env_get(head, c.name)
-        if !c.other && c.name != rounds.name && b >= 0 && h >= 0 {
+        if b >= 0 && h >= 0 && c.other {
+            assume_fields(&g, c, before[b], head[h], &assume)
+        }
+        if !c.other && c.name != rounds.name && b >= 0 && h >= 0 && !stays(all, c.name) {
             let was = measured(g, c, before[b])
             let now = measured(g, c, head[h])
             if was == "" || now == "" {

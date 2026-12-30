@@ -384,7 +384,7 @@ The check covers the Kei source: what the C compiler and the processor make of i
 
 ### Loops
 
-A `while` has zero or more `invariant` clauses and a `decreases` clause, optional if the condition compares `Int`s (`a < b` gives `b - a`), else `K0210`. The prover checks that each invariant holds on entry and is preserved by the body, and that `decreases` is non-negative and smaller after each iteration. After the loop it knows the negated condition, the invariants, how far a variable changed only by constants (`v = v + 1`) or a length changed only by `push` has moved, and where `i < n` stops `i`: invariants must say the rest about what it modifies.
+A `while` has zero or more `invariant` clauses and a `decreases` clause, optional if the condition compares `Int`s (`a < b` gives `b - a`), else `K0210`. The prover checks that each invariant holds on entry and is preserved by the body, and that `decreases` is non-negative and smaller after each iteration. After the loop it knows the negated condition, the invariants, how far a variable changed only by constants (`v = v + 1`) or a length changed only by `push` has moved, which fields it leaves alone, and where `i < n` stops `i`: invariants must say the rest about what it modifies.
 
 `for i in lo..hi` runs its block for `i` from `lo` up to `hi - 1`, reading the bounds once. `lo <= i <= hi` (for a non-empty range) and its end are known. `for x in xs` visits the elements that an array has at the start (or the bytes of a `Str`), and `for i, x in xs` also names the index, for invariants (`x == xs[i]`). `i` and `x` cannot be assigned (`K0203`).
 

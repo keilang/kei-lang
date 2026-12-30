@@ -1,0 +1,151 @@
+// What a loop leaves alone keeps its value (ADR 0211). Each `wrong_` function
+// says it of something that the loop does change. None of them is proved.
+struct Two { a: Int, b: Int, xs: [Int] }
+
+fn set(inout t: Two) {
+    t.a = 7
+}
+
+// the loop ends with the change
+fn wrong_break(n: Int) -> Int
+    ensures result == 0
+{
+    var x = 0
+    var i = 0
+    while i < n {
+        if i == 3 {
+            x = 1
+            break
+        }
+        i = i + 1
+    }
+    return x
+}
+
+// a `continue` in a block that ends with `break`
+fn wrong_continue(n: Int) -> Int
+    ensures result == 0
+{
+    var x = 0
+    for i in 0..n {
+        if i > 1 {
+            x = 1
+            if i < 5 {
+                continue
+            }
+            break
+        }
+    }
+    return x
+}
+
+// the `break` leaves only the inner loop
+fn wrong_inner(n: Int) -> Int
+    ensures result == 0
+{
+    var x = 0
+    for i in 0..n {
+        for j in 0..n {
+            if j == 2 {
+                x = 1
+                break
+            }
+        }
+    }
+    return x
+}
+
+fn wrong_field(n: Int) -> Two
+    ensures result.a == 0
+{
+    var t = Two { a: 0, b: 0, xs: [] }
+    for i in 0..n {
+        t.b = i
+        if i > 3 {
+            t.a = 1
+        }
+    }
+    return t
+}
+
+fn wrong_whole(n: Int) -> Two
+    ensures result.a == 0
+{
+    var t = Two { a: 0, b: 0, xs: [] }
+    for i in 0..n {
+        t.b = i
+        if i > 3 {
+            t = Two { a: 1, b: 0, xs: [] }
+        }
+    }
+    return t
+}
+
+fn wrong_passed(n: Int) -> Two
+    ensures result.a == 0
+{
+    var t = Two { a: 0, b: 0, xs: [] }
+    for i in 0..n {
+        t.b = i
+        set(&t)
+    }
+    return t
+}
+
+fn wrong_place(n: Int) -> Two
+    ensures len(result.xs) == 1 && result.xs[0] == 0
+{
+    var t = Two { a: 0, b: 0, xs: [0] }
+    for i in 0..n {
+        t.b = i
+        t.xs[0] = i
+    }
+    return t
+}
+
+fn wrong_inner_field(n: Int) -> Two
+    ensures result.a == 0
+{
+    var t = Two { a: 0, b: 0, xs: [] }
+    for i in 0..n {
+        t.b = i
+        for j in 0..n {
+            t.a = j
+        }
+    }
+    return t
+}
+
+// it holds in the block that leaves, not before it
+fn wrong_seen(n: Int) -> Int
+    ensures result <= 0
+{
+    var x = 0
+    for i in 0..n {
+        if i == 3 {
+            x = 1
+            return x
+        }
+    }
+    return x
+}
+
+// a match whose arm leaves, after another arm changed the variable
+fn wrong_arm(xs: [Option<Int>]) -> Int
+    ensures result == 0
+{
+    var x = 0
+    for e in xs {
+        match e {
+            Some(v) => {
+                if v > 3 { return 0 }
+                x = 1
+            }
+            None => {
+                x = 2
+                return 0
+            }
+        }
+    }
+    return x
+}

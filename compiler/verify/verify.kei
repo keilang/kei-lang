@@ -9276,6 +9276,7 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
             close(&g, st.env[j], " where the loop starts", s.line, s.col, st.assume, fuel - 1)
         }
     }
+    let changes = changes_of(g, u, s)
     var h = st
     i = 0
     while i < len(modified)
@@ -9283,7 +9284,7 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
         decreases len(modified) - i
     {
         let j = env_get(h.env, modified[i])
-        if j >= 0 {
+        if j >= 0 && !stays(changes, modified[i]) {
             let ty = h.env[j].ty
             let c = fresh_const(&g, modified[i], ty)
             var a = h.assume
@@ -9296,7 +9297,7 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
         i = i + 1
     }
     var shown = h.assume
-    assume_shown(&g, u, s, st.env, h.env, &shown)
+    assume_shown(&g, u, s, changes, st.env, h.env, &shown)
     h.assume = shown
     i = 0
     while i < len(invs)

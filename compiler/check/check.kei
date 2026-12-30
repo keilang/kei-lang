@@ -139,6 +139,11 @@ struct Ck {
     // variable or of a `return`, -1 for none: if it is a `match` or an `if`,
     // its arms may leave with a `return`
     whole: Int,
+    // of the last `match` with a value that was checked: the type of its last
+    // arm, and whether another arm has a different one (`Int` and a type
+    // that refines it)
+    arm_ty: Str,
+    arms_differ: Bool,
     // the expression being checked is the argument for a parameter of
     // function type, where a function literal or a function's name is allowed
     fn_ok: Bool,
@@ -2941,6 +2946,11 @@ fn stmt_let(inout c: Ck, k: Int, s: parse.Node, h: Int)
     }
     if t == "" && len(c.diags) == 0 {
         t = "Int"
+    }
+    if ty == "" && s.kind == "let" && nd(c, init).kind == "match" && c.arms_differ && base(c.prog, c.arm_ty) != c.arm_ty {
+        // `let v = if c { -m } else { m }` is an Int, though m is of a type
+        // that refines it (ADR 0211)
+        record(&c, k, mono.typed_mark() + base(c.prog, c.arm_ty))
     }
     // of a value that is already an error nothing more is said ("")
     declare(&c, s.text, t, s.kind == "var", k)
@@ -6199,6 +6209,8 @@ fn expr_match(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, never_ok: 
     check_exhaustive(&c, en, arms, k)
     let as_statement = steps && parse.arms_step(cur_p(c).nodes, k, small(len(cur_p(c).nodes)))
     var out = ""
+    var last = ""
+    var differ = false
     var nevers = 0
     var i = 0
     while i < len(arms)
@@ -6243,6 +6255,10 @@ fn expr_match(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, never_ok: 
         if t == "Never" {
             nevers = nevers + 1
         } else if t != "" {
+            let inner = nd(c, body).kind == "match"
+            let own = if inner { c.arm_ty } else { t }
+            differ = differ || inner && c.arms_differ || last != "" && last != own
+            last = own
             if out == "" {
                 out = t
             } else if !compatible(c, out, t) {
@@ -6258,6 +6274,8 @@ fn expr_match(inout c: Ck, k: Int, n: parse.Node, want: Str, md: Int, never_ok: 
         // the type of the variable that compiler/mono makes for the value
         record(&c, k, if want != "" { want } else { base(c.prog, out) })
     }
+    c.arm_ty = last
+    c.arms_differ = differ
     return out
 }
 
@@ -7513,7 +7531,7 @@ fn uses_inside(c: Ck, f: FDecl) -> Bool {
 pub fn check_all(units: [load.Unit]) -> Checked {
     let g = program_of(units)
     var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }), vars: array(0, frame()),
-        result_ty: "", self_ty: "", inouts: array(0, ""), inout_ok: false, ghost: false, ex_assert: false, ex_call: false, never_ok: false, old_ok: false, cur: 0, io_fn: false, loops: 0,
+        result_ty: "", arm_ty: "", arms_differ: false, self_ty: "", inouts: array(0, ""), inout_ok: false, ghost: false, ex_assert: false, ex_call: false, never_ok: false, old_ok: false, cur: 0, io_fn: false, loops: 0,
         tvars: array(0, ""), tbounds: array(0, ""), needs: array(0, Need { name: "", param: 0, con: "" }), want: "", args_first: false, no_json: array(0, ""), ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "", pkg: "", part: -1, in_contract: false, shown: "", reveal_u: array(0, 0), reveal_k: array(0, 0), reveal_f: array(0, 0),
         fn_ret: "", tries: array(0, 0), whole: -1, fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
         scopes: array(0, ""), scope_cancel: array(0, 0), spawn_ok: false, spawn_stmt: false,

@@ -1,0 +1,5 @@
+[
+  {"name": "what a loop leaves alone keeps its value without an invariant", "sh": "$KEI verify tests/v38/kept.kei 2>&1 | grep -E '^  (proved|FAILED)|^verif'", "exit": 0, "stdout": "  proved   function `consume` (14/14 obligations)\n  proved   function `mark` (18/18 obligations)\n  proved   function `find` (9/9 obligations)\n  proved   function `main` (0/0 obligations)\nverification succeeded\n"},
+  {"name": "a `let` of arms with different types has the type that all of them have", "args": ["run", "tests/v38/arms.kei"], "exit": 0, "stdout": "-7\n7\n-7\n-4993\n7\n-3\n7\n2\n"},
+  {"name": "and its type claims nothing that an arm breaks", "sh": "$KEI verify tests/v38/wrong_arms.kei 2>&1 | grep -E '^  (proved|FAILED)'", "exit": 0, "stdout": "  FAILED   function `wrong_last` (1/2 obligations)\n  FAILED   function `wrong_first` (1/2 obligations)\n  FAILED   function `wrong_narrow` (1/2 obligations)\n  proved   function `main` (0/0 obligations)\n"}
+]

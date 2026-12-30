@@ -1,0 +1,47 @@
+// The value of an `if` or a `match` whose arms have different types has the
+// type that all of them have, wherever the refined one stands (ADR 0211).
+type Micros = Int where 0 <= self && self < 1000
+
+fn signed(minus: Bool, m: Micros) -> Int
+    ensures result == (if minus { -m } else { m })
+{
+    let price = if minus { -m } else { m }
+    return price
+}
+
+fn turned(minus: Bool, m: Micros) -> Int {
+    let price = if !minus { m } else { -m }
+    return price
+}
+
+fn inner(a: Bool, b: Bool, m: Micros) -> Int {
+    let v = if a { m } else if b { m - 5000 } else { m }
+    return v
+}
+
+fn picked(o: Option<Int>, m: Micros) -> Int {
+    let v = match o {
+        Some(x) => x,
+        None => m,
+    }
+    return v
+}
+
+fn listed(o: Option<[Int]>, ms: [Micros]) -> Int {
+    let v = match o {
+        Some(xs) => xs,
+        None => [],
+    }
+    return len(v)
+}
+
+fn main(io: Io) {
+    println(io, signed(true, 7))
+    println(io, signed(false, 7))
+    println(io, turned(true, 7))
+    println(io, inner(false, true, 7))
+    println(io, inner(false, false, 7))
+    println(io, picked(Some(-3), 7))
+    println(io, picked(None, 7))
+    println(io, listed(Some([4, 5]), []))
+}
