@@ -1,0 +1,5 @@
+[
+  {"name": "asserts about definitions that call functions", "args": ["run", "--strict", "tests/v41/names.kei"], "exit": 0, "stdout": "true\n"},
+  {"name": "the asserts hold in runs", "args": ["test", "tests/v41/names.kei"], "exit": 0, "stderr_has": ["all property-based tests passed"]},
+  {"name": "false asserts are not proved", "args": ["verify", "--no-replay", "tests/v41/wrong.kei"], "exit": 1, "stderr_has": ["in `not_plain`: cannot prove assertion", "in `plain_not`: cannot prove assertion", "in `any`: cannot prove assertion", "in `never`: cannot prove assertion", "in `wrong_way`: cannot prove assertion"]}
+]

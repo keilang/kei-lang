@@ -1,0 +1,44 @@
+// Asserts that are false must not be proved.
+fn name_byte(c: Int) -> Bool {
+    return 'a' <= c && c <= 'z'
+}
+
+// Speaks only of its own arguments: what it returns for others is not known.
+fn counted(c: Int) -> Bool
+    requires 0 <= c
+    ensures result
+{
+    return c >= 0
+}
+
+spec fn plain(s: Str) -> Bool {
+    return forall i in 0..len(s): name_byte(s[i])
+}
+
+spec fn all_counted(xs: [Int]) -> Bool {
+    return forall i in 0..len(xs): 0 <= xs[i] ==> counted(xs[i])
+}
+
+fn not_plain() {
+    assert plain("aB")
+}
+
+fn plain_not() {
+    assert !plain("ab")
+}
+
+fn any(s: Str) {
+    assert plain(s)
+}
+
+fn never(s: Str) {
+    assert !plain(s)
+}
+
+fn counts(xs: [Int]) {
+    assert all_counted(xs)
+}
+
+fn wrong_way(xs: [Int]) {
+    assert !all_counted(xs)
+}
