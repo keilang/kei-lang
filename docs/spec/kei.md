@@ -63,7 +63,7 @@ block     = "{" { stmt } "}"
 stmt      = ("let" | "var") name [":" type] "=" expr | place "=" expr
           | if | "while" expr { "invariant" expr | "decreases" (expr | "*") } block
           | "for" name "in" expr ".." expr { "invariant" expr } block
-          | "for" [name ","] name "in" expr { "invariant" expr } block
+          | "for" [name ","] name "in" expr { "invariant" expr } ["decreases" "*"] block
           | "match" expr "{" { pattern "=>" (block | stmt) [","] } "}"
           | "select" "{" { arm "=>" block [","] } "}" | "scope" name ["cancels"] block
           | "return" [expr] | "break" | "continue" | "assert" expr | "reveal" qname | expr
@@ -631,7 +631,7 @@ fn total(xs: [Small]) -> Int
 
 ### Channels
 
-`let ch: Chan<T> = s.channel(n)` makes a channel with capacity `n >= 1` inside a scope; only functions that take a capability can make one. Tasks receive its ends as `Send<T>` or `Recv<T>` parameters. `tx.send(v)` returns `false` (and drops `v`) when no receiver is left; `rx.recv()` returns `Some(v)`, or `None` once every sending task has returned and the buffer is empty. Only tasks send; there is no `close`. The prover checks that sent values satisfy `T` and knows only that received values do. Ends are capabilities (`K0209`, `K0229`). A cycle of waiting tasks or of `select`s without a time limit stops the program with `kei: deadlock` and exit status 105.
+`let ch: Chan<T> = s.channel(n)` makes a channel of capacity `n >= 1`; only functions that take a capability can make one. Tasks receive its ends as `Send<T>` or `Recv<T>` parameters. `tx.send(v)` returns `false` (and drops `v`) when no receiver is left; `rx.recv()` returns `Some(v)`, or `None` once every sending task has returned and the buffer is empty; `for x in rx decreases * { ... }` runs until then. Only tasks send; there is no `close`. The prover checks that sent values satisfy `T` and knows only that received values do. Ends are capabilities (`K0209`, `K0229`). A cycle of waiting tasks or of `select`s without a time limit stops the program with `kei: deadlock` and exit status 105.
 
 ```kei
 type Small = Int where 0 <= self && self < 1000000
@@ -646,15 +646,13 @@ fn produce(tx: Send<Small>, n: Int)
 
 fn drain(rx: Recv<Small>) -> Int {
     var sum = 0
-    while true
+    for x in rx
         invariant 0 <= sum && sum < 1000000
         decreases *
     {
-        match rx.recv() {
-            Some(x) => { sum = (sum + x) % 1000000 }
-            None => { return sum }
-        }
+        sum = (sum + x) % 1000000
     }
+    return sum
 }
 
 fn main(io: Io) {

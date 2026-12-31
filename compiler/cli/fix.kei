@@ -1087,6 +1087,13 @@ pub fn suggest(d: load.Diag, src: Str) -> Option<Fix> {
     if d.code == "K0201" {
         return unknown_name(d, src, ls, l, col)
     }
+    if d.code == "K0202" && contains(d.msg, "`for` receives from a channel") {
+        // `for x in rx {`: the loop may run forever
+        return match word_at(line, col) {
+            Some(rx) => fixed("add `decreases *`", one(edit(d.line, rx.e, rx.e, " decreases *"))),
+            None => None,
+        }
+    }
     if d.code == "K0202" {
         return types(d, ls, l, col)
     }

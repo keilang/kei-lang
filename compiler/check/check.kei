@@ -2891,6 +2891,11 @@ fn loop_hint(h: Str) -> Str {
     return "loop over an array that the value holds"
 }
 
+// Whether v is a channel, or its receiving end.
+fn receives(v: Var) -> Bool {
+    return v.found && (is_chan(v.ty) || applies(v.ty, "Recv<"))
+}
+
 fn stmt_let(inout c: Ck, k: Int, s: parse.Node, h: Int)
     requires h >= 1
     decreases h * 8 + 9
@@ -2902,6 +2907,13 @@ fn stmt_let(inout c: Ck, k: Int, s: parse.Node, h: Int)
     }
     if nd(c, init).kind == "shared" {
         stmt_shared(&c, k, s, init, h)
+        return
+    }
+    if starts_with(s.text, "$in_") && nd(c, init).kind == "var" && receives(lookup(c, nd(c, init).text)) {
+        // the array of a `for x in xs` (compiler/parse)
+        errh(&c, "K0202", init, "`for` receives from a channel until it is closed, which may never happen",
+            "say so: `for x in " + nd(c, init).text + " decreases * {`")
+        declare(&c, s.text, "", false, k)
         return
     }
     var ty = ""
@@ -3217,6 +3229,12 @@ fn chan_end(inout c: Ck, k: Int, n: parse.Node, what: Str, md: Int) -> Str {
         if v.found && (is_chan(v.ty) || is_chan_end(v.ty)) {
             return v.ty
         }
+    }
+    if n.aux == "for" {
+        // `for x in xs decreases *` (compiler/parse)
+        errr(&c, "K0229", "needs_channel", k, "`for .. decreases *` receives from a channel, `Chan<T>` or `Recv<T>`",
+            "a loop over an array or a range ends by itself: leave out `decreases *`")
+        return ""
     }
     errr(&c, "K0229", "needs_channel", k, q(what) + " needs a channel",
         "make one with `let ch: Chan<T> = s.channel(n)`; tasks take its ends as `Send<T>` / `Recv<T>` parameters")
