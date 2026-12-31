@@ -377,7 +377,7 @@ The check covers the Kei source: what the C compiler and the processor make of i
 - `if c { a } else { b }` is an expression (the `else` is required; `else if` chains), and so is a `match` with arms `Pattern => expression,`. A branch may have `?` and `f(&x)`; if it is the whole value of a `let`, a `return` or an assignment to a variable, also `return`, `break`, `continue`: `let v = match r { Ok(v) => v, Err(_) => return 0 }`. An arm may then be a block that ends in one or in a call that never returns.
 - In code, `==` and `!=` work on types with `Eq`, and `<` `<=` `>` `>=` on `Int`, `F64` and types with `Ord` (see Constraints). In specifications `==` and `!=` compare any two values of the same type structurally (fields, elements, variants).
 - `old(p)` is the entry value of an `inout` parameter `p`, in `ensures`, invariants, `assert` and lemma calls.
-- `b with { accounts[i].balance = v, fees = [] }` is b with each place replaced in turn (b is unchanged); indexes are obligations as in `a[i]`. `ensures result == b with { ... }` says what changes and that nothing else does. To change a variable, assign to it.
+- `b with { accounts[i].balance = v, fees = [] }` is b with each place replaced in turn; indexes are obligations as in `a[i]`. `ensures result == b with { ... }` says what changes and that nothing else does. To change a variable, assign to it.
 
 ## Statements
 
@@ -385,7 +385,7 @@ The check covers the Kei source: what the C compiler and the processor make of i
 
 ### Loops
 
-A `while` takes `invariant`s and a `decreases`, optional if the condition compares `Int`s (`a < b` gives `b - a`), else `K0210`. Each invariant must hold on entry and after the body, before the condition (`while next(&p)`) is computed, and `decreases` must be non-negative and get smaller. After the loop the prover knows the negated condition, the invariants, how far a variable changed only by constants (`v = v + 1`) or a length changed only by `push` has moved, which fields it leaves alone, and where `i < n` stops `i`: invariants must say the rest about what it modifies.
+A `while` takes `invariant`s and a `decreases`, optional if the condition compares `Int`s (`a < b` gives `b - a`), else `K0210`. Each invariant must hold on entry and after the body, before the condition (`while next(&p)`) is computed, and `decreases` must be non-negative and get smaller. After the loop the prover knows the negated condition, the invariants, how far a variable changed only by constants (`v = v + 1`) or a length changed only by `push` has moved, which fields and lengths it leaves alone, and where `i < n` stops `i`: invariants must say the rest about what it modifies.
 
 `for i in lo..hi` runs its block for `i` from `lo` to `hi - 1`, reading the bounds once. `lo <= i <= hi` (for a non-empty range) and its end are known. `for x in xs` visits what an array has at the start (or the bytes of a `Str`), and `for i, x in xs` also names the index, for invariants (`x == xs[i]`). `i` and `x` cannot be assigned (`K0203`).
 
@@ -436,7 +436,7 @@ fn digit_sum(n: Int) -> Int
 
 ### inout parameters
 
-An `inout` parameter changes the caller's variable in place. The caller passes `&x` for a `var` or its own `inout` parameter, or a place in it, in a call that stands where a `?` may: `return Ok(Neg(expr(&p)?))`. Left of the call, `x` is the old value, right of it the new one. The other arguments are computed first and may read `x`. A second `&` must part from the first at a field, before any index (`K0217`): `f(&x.a, &x.b[i])`. In `ensures`, `p` is the final value and `old(p)` the entry value; after the call it knows only the types and the `ensures`, so state what stays unchanged too (`with` does both). Functions with `inout` parameters cannot be called in specifications.
+An `inout` parameter changes the caller's variable in place. The caller passes `&x` for a `var` or its own `inout` parameter, or a place in it, in a call that stands where a `?` may: `return Ok(Neg(expr(&p)?))`. Left of the call, `x` is the old value, right of it the new one. The other arguments are computed first and may read `x`. A second `&` must part from the first at a field, before any index (`K0217`): `f(&x.a, &x.b[i])`. In `ensures`, `p` is the final value; after the call the caller knows the types, the `ensures` and which fields and lengths a function of its package leaves alone: state the rest (`with` does all). Functions with `inout` parameters cannot be called in specifications.
 
 ```kei
 struct Counter { n: Int }

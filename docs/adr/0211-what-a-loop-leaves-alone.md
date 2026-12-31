@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用（ロードマップ V38）。[ADR 0140](0140-what-a-loop-shows.md)（ループの文から分かること）を広げる。
+採用（ロードマップ V38）。[ADR 0140](0140-what-a-loop-shows.md)（ループの文から分かること）を広げる。関数の呼び出しに [ADR 0223](0223-what-a-function-leaves-alone.md) で広げた。
 
 ## 背景
 

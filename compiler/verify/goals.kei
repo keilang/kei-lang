@@ -22,6 +22,7 @@
 import "github.com/keilang/kei-lang/compiler/parse"
 import "std/crypto"
 import "std/encoding"
+import "std/strings"
 
 // A function to prove: its name, its kind, about how much work it is, and the
 // key of its proof ("" when there is none: it is too deep to read).
@@ -404,6 +405,8 @@ fn key_of(g: Prog, inout ps: Parts, fi: Int, salt: Str, inout q: Reached, inout 
     }
     let group = group_of(g, g.fns[fi].name)
     let step = step_of(g, g.fns[fi].name)
+    // the action of the protocol, whose body is run next to this one
+    let act = if 0 <= step && step < len(g.steps) { ix_get(g.fix, g.steps[step].act) } else { -1 }
     r.out = salt
     r.deep = false
     q.at[fi] = 0
@@ -426,15 +429,20 @@ fn key_of(g: Prog, inout ps: Parts, fi: Int, salt: Str, inout q: Reached, inout 
             put_int(&r, if mine < 0 { 0 } else if mine == group { 2 } else { 1 })
             put_int(&r, if runs.grows { 1 } else { 0 })
             put_int(&r, if runs.timed { 1 } else { 0 })
+            // only calls inside a package read what a function leaves alone
+            let near = package_at(g, f.unit) == package_at(g, g.fns[fi].unit) || 0 <= act && act < len(g.fns) && package_at(g, f.unit) == package_at(g, g.fns[act].unit)
+            if near && d < len(g.leaves) {
+                for changed in g.leaves[d].places {
+                    put_text(&r, strings.join(changed, " "))
+                }
+            }
             put_int(&r, if whole { 1 } else { 0 })
             if whole && d < len(ps.bodies) {
                 put_part(body_of(g, &ps, d), &q, &r)
             }
         }
         if i == 0 && 0 <= step && step < len(g.steps) {
-            // the action of the protocol, whose body is run next to this one,
-            // and the view that the states are compared through
-            let act = ix_get(g.fix, g.steps[step].act)
+            // the action, and the view that the states are compared through
             let view = ix_get(g.fix, g.steps[step].view)
             put_part(Part { sum: "step", refs: [act, view], stmts: 0, deep: false }, &q, &r)
             if 0 <= act && act < len(ps.bodies) {

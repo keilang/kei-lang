@@ -1,0 +1,20 @@
+// A function of another package is known by its contract alone.
+import "example.com/v42/page"
+
+fn told(p0: page.Page) {
+    var p = p0
+    page.back(&p)
+    page.steps(&p)
+    assert p.lines == p0.lines
+}
+
+fn untold(p0: page.Page) {
+    var p = p0
+    page.step(&p)
+    assert p.lines == p0.lines
+}
+
+fn main() {
+    told(page.Page { lines: [], at: 1 })
+    untold(page.Page { lines: [], at: 1 })
+}

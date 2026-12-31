@@ -1,0 +1,119 @@
+// What a function leaves alone is known to its callers of the same package.
+struct Line { text: Str, uses: Int }
+
+struct Page { lines: [Line], names: [Str], at: Int }
+
+struct Book { page: Page, title: Str, count: Int }
+
+fn mark(inout p: Page, i: Int) {
+    if 0 <= i && i < len(p.lines) {
+        p.lines[i].uses = 1
+    }
+}
+
+// Through another function, and into a part of a part.
+fn mark_all(inout b: Book) {
+    for i in 0..len(b.page.lines) {
+        mark(&b.page, i)
+    }
+}
+
+fn step(inout p: Page) {
+    if p.at < 1000 {
+        p.at = p.at + 1
+    }
+}
+
+fn fill(inout xs: [Int], v: Int) {
+    for i in 0..len(xs) {
+        xs[i] = v
+    }
+}
+
+fn first_use(p0: Page) -> Int
+    requires 0 < len(p0.lines)
+{
+    var p = p0
+    mark(&p, 3)
+    step(&p)
+    mark(&p, 0)
+    assert p.names == p0.names
+    return p.lines[0].uses
+}
+
+fn titles(b0: Book) -> Book
+    ensures result.title == b0.title && result.count == b0.count
+    ensures len(result.page.lines) == len(b0.page.lines)
+    ensures result.page.names == b0.page.names && result.page.at == b0.page.at
+{
+    var b = b0
+    mark_all(&b)
+    return b
+}
+
+// Calls in a loop.
+fn rounds(b0: Book, n: Int) -> Book
+    ensures result.title == b0.title && len(result.page.lines) == len(b0.page.lines)
+{
+    var b = b0
+    for i in 0..n {
+        mark(&b.page, i)
+        step(&b.page)
+        if b.page.at == 7 {
+            b.title = ""
+            return b0
+        }
+    }
+    return b
+}
+
+fn sum(n: Int) -> Int
+    requires 0 < n && n <= 100
+{
+    var xs = array(n, 0)
+    fill(&xs, 2)
+    var ys = [xs]
+    fill(&ys[0], 3)
+    return xs[n - 1] % 10 + len(ys[0])
+}
+
+// Functions that call each other.
+fn even(inout b: Book, n: Int)
+    requires 0 <= n
+    decreases n
+{
+    if n > 0 {
+        b.count = 1
+        odd(&b, n - 1)
+    }
+}
+
+fn odd(inout b: Book, n: Int)
+    requires 0 <= n
+    decreases n
+{
+    if n > 0 {
+        step(&b.page)
+        even(&b, n - 1)
+    }
+}
+
+fn both(b0: Book) -> Str
+    ensures result == b0.title
+{
+    var b = b0
+    even(&b, 10)
+    assert len(b.page.lines) == len(b0.page.lines)
+    return b.title
+}
+
+fn main(io: Io) {
+    let p = Page { lines: [Line { text: "a", uses: 0 }], names: ["n"], at: 5 }
+    let b = Book { page: p, title: "t", count: 0 }
+    println(io, first_use(p))
+    println(io, titles(b).title)
+    println(io, rounds(b, 1).page.at)
+    println(io, rounds(b, 3).page.at)
+    println(io, sum(4))
+    println(io, both(b))
+}

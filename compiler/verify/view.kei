@@ -303,6 +303,8 @@ fn view(prog: Prog, closed: [Str]) -> Prog {
     g.fns = fns
     summarize(&g)
     g.seed = prog.seed
+    g.packages = prog.packages
+    g.leaves = prog.leaves
     return g
 }
 

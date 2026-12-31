@@ -1,0 +1,322 @@
+// ---- what a function leaves alone (ADR 0223)
+//
+// After `f(&x)` the caller knows of x only its type and what the `ensures` of
+// f say. Most of what they would say is what f does not touch, and for a
+// function of the same package its statements show that:
+//
+// - a field that nothing in f assigns has the value that it had before;
+// - an array of which f only replaces elements, or changes something inside
+//   them, has the length that it had before.
+//
+// The same holds at the head of a loop for what its body does not touch.
+//
+// What a function does to a variable is a set of places, written as paths:
+// "" is the variable itself, "a/b" its field a.b, "a/*" an element of its field
+// a (or something inside one). Every change that the function makes to the
+// variable is at one of the places or inside it. A place in an array is held in
+// a variable of its own while it changes, and then written back:
+//
+//     var h = x.a
+//     h[i] = e
+//     x.a = h
+//
+// `x.a = h` changes what `h[i] = e` does, an element of x.a, if every
+// declaration of h starts as x.a: what h was copied from has, by induction over
+// the steps of the run, at most changed at the places of the set.
+//
+// A function of another package is known by its contract alone, so it can
+// change the whole of what it is given. So can an `extern`.
+
+import "github.com/keilang/kei-lang/compiler/parse"
+
+// The parameter `param` of function `fun` is given the variable, or what is at
+// `at` in it.
+struct Given { at: Str, fun: Int, param: Int }
+
+struct Writes { places: [Str], given: [Given] }
+
+const DEEP: Int = 4
+
+// The place `inner` of what is at `at`. Beyond DEEP names it is the place
+// around it.
+fn place_in(at: Str, inner: Str) -> Str {
+    if inner == "" || at == "*" || ends(at, "/*") {
+        return at
+    }
+    let all = if at == "" { inner } else { at + "/" + inner }
+    var names = 1
+    for i, c in all {
+        if c == '/' {
+            if names == DEEP {
+                return substr(all, 0, i)
+            }
+            names = names + 1
+        }
+    }
+    return all
+}
+
+fn ends(s: Str, t: Str) -> Bool {
+    return len(s) >= len(t) && substr(s, len(s) - len(t), len(s)) == t
+}
+
+fn add_place(inout ps: [Str], at: Str) {
+    if !has(ps, at) && !has(ps, "") {
+        ps = if at == "" { [""] } else { push(ps, at) }
+    }
+}
+
+// The statements below k that change or declare a variable, and the calls that
+// are given one to change. In a loop's body (`round`) those that lead to no
+// other round are left out (see `goes_out`; `inner`: in a loop of the body).
+// False if k is nested too deeply to be read.
+fn changing(p: parse.P, k: Int, round: Bool, inner: Bool, inout out: [Int], fuel: Int) -> Bool
+    requires 0 <= fuel
+    decreases fuel
+{
+    if k < 0 {
+        return true
+    }
+    if fuel == 0 {
+        return false
+    }
+    let n = parse.node(p, k)
+    if n.kind == "assign" || n.kind == "assign-index" || n.kind == "assign-field" || n.kind == "let" || n.kind == "bind" || n.kind == "inout" || n.kind == "var" && len(n.kids) > 0 {
+        out = push(out, k)
+    }
+    if n.kind == "call" {
+        for c in n.kids {
+            if parse.node(p, c).kind == "inout" && !(len(out) > 0 && out[len(out) - 1] == k) {
+                out = push(out, k)
+            }
+        }
+    }
+    for c in n.kids {
+        let within = inner || n.kind == "while"
+        // a call says itself what becomes of `&x`
+        let said = n.kind == "call" && parse.node(p, c).kind == "inout"
+        if !said && !(round && goes_out(p, c, within)) && !changing(p, c, round, within, &out, fuel - 1) {
+            return false
+        }
+    }
+    return true
+}
+
+// Whether every declaration of the variable h starts as `v.f`.
+fn copies(p: parse.P, ks: [Int], h: Str, v: Str, f: Str) -> Bool {
+    var found = false
+    for k in ks {
+        let n = parse.node(p, k)
+        if n.text == h && (n.kind == "let" || n.kind == "var" || n.kind == "bind") {
+            let from = parse.node(p, kid(n, 1))
+            let base = parse.node(p, kid(from, 0))
+            if n.kind == "bind" || from.kind != "field" || from.text != f || base.kind != "var" || base.text != v || len(base.kids) > 0 {
+                return false
+            }
+            found = true
+        }
+    }
+    return found
+}
+
+// What the statements ks, of a function of unit u, do to the variable v, which
+// is at `at` in the one that is asked about.
+fn note_writes(g: Prog, u: Int, ks: [Int], v: Str, at: Str, inout out: Writes, fuel: Int)
+    requires 0 <= fuel
+    decreases fuel
+{
+    if fuel == 0 {
+        add_place(&out.places, at)
+        return
+    }
+    let p = unit_p(g, u)
+    for k in ks {
+        let n = parse.node(p, k)
+        if n.kind == "call" {
+            let f = ix_get(g.fix, n.text)
+            for j, a in n.kids {
+                let x = parse.node(p, a)
+                if x.kind == "inout" && x.text == v {
+                    if len(x.kids) == 0 && 0 <= f && f < len(g.fns) && g.fns[f].kind == "function" && package_at(g, g.fns[f].unit) == package_at(g, u) {
+                        out.given = push(out.given, Given { at: at, fun: f, param: j })
+                    } else {
+                        add_place(&out.places, at)
+                    }
+                }
+            }
+        } else if n.text == v && (n.kind == "assign" || n.kind == "inout") {
+            add_place(&out.places, at)
+        } else if n.text == v && n.kind == "assign-index" {
+            add_place(&out.places, place_in(at, "*"))
+        } else if n.text == v && n.kind == "assign-field" {
+            let from = parse.node(p, kid(n, 0))
+            if from.kind == "var" && len(from.kids) == 0 && copies(p, ks, from.text, v, n.aux) {
+                note_writes(g, u, ks, from.text, place_in(at, n.aux), &out, fuel - 1)
+            } else {
+                add_place(&out.places, place_in(at, n.aux))
+            }
+        }
+    }
+}
+
+// What a round of the loop s of unit u does to the variable v before the next.
+fn places_in(g: Prog, u: Int, s: parse.Node, v: Str) -> [Str] {
+    let p = unit_p(g, u)
+    var ks: [Int] = []
+    for k in parse.node(p, kid(s, 3)).kids {
+        if !(k >= 0 && goes_out(p, k, false)) && !changing(p, k, true, false, &ks, 1000) {
+            return [""]
+        }
+    }
+    for k in ks {
+        let n = parse.node(p, k)
+        // another variable of the name, declared in the body
+        if n.text == v && (n.kind == "let" || n.kind == "var" || n.kind == "bind") {
+            return [""]
+        }
+    }
+    var w = Writes { places: [], given: [] }
+    note_writes(g, u, ks, v, "", &w, DEEP + 1)
+    return through(g.leaves, w)
+}
+
+// The places of w with those that its calls change.
+fn through(all: [Leaves], w: Writes) -> [Str] {
+    var out = w.places
+    for c in w.given {
+        if 0 <= c.fun && c.fun < len(all) && 0 <= c.param && c.param < len(all[c.fun].places) {
+            for q in all[c.fun].places[c.param] {
+                add_place(&out, place_in(c.at, q))
+            }
+        } else {
+            add_place(&out, c.at)
+        }
+    }
+    return out
+}
+
+// Whether the set `now`, which contains `was`, has more places.
+fn grown(was: [Str], now: [Str]) -> Bool {
+    return len(was) != len(now) || has(was, "") != has(now, "")
+}
+
+// What a function does to each of its parameters.
+pub struct Leaves { places: [[Str]] }
+
+struct Asked { fun: Int, param: Int, writes: Writes }
+
+// The least sets that contain what each function does itself and what the
+// functions do that it calls: a change is made by a run, and every run is a
+// finite number of steps.
+fn all_left(g: Prog) -> [Leaves] {
+    var out: [Leaves] = []
+    var asked: [Asked] = []
+    for i, f in g.fns {
+        var places: [[Str]] = []
+        var ks: [Int] = []
+        var read = false
+        for j, q in f.params {
+            var known: [Str] = []
+            if q.byref {
+                if f.kind != "function" || f.body < 0 {
+                    known = [""]
+                } else {
+                    if len(ks) == 0 && !read {
+                        read = changing(unit_p(g, f.unit), f.body, false, false, &ks, 1000)
+                    }
+                    var w = Writes { places: [""], given: [] }
+                    if read {
+                        w = Writes { places: [], given: [] }
+                        note_writes(g, f.unit, ks, q.name, "", &w, DEEP + 1)
+                    }
+                    known = w.places
+                    if len(w.given) > 0 {
+                        asked = push(asked, Asked { fun: i, param: j, writes: w })
+                    }
+                }
+            }
+            places = push(places, known)
+        }
+        out = push(out, Leaves { places: places })
+    }
+    var changed = true
+    var pass = 0
+    while changed && pass <= 1000
+        invariant 0 <= pass
+        decreases 1001 - pass
+    {
+        changed = false
+        pass = pass + 1
+        for a in asked {
+            if 0 <= a.fun && a.fun < len(out) && 0 <= a.param && a.param < len(out[a.fun].places) {
+                var now = through(out, a.writes)
+                // what cannot be settled in time is said to change
+                if pass > 1000 {
+                    now = [""]
+                }
+                if grown(out[a.fun].places[a.param], now) {
+                    out[a.fun].places[a.param] = now
+                    changed = true
+                }
+            }
+        }
+    }
+    return out
+}
+
+// The places of `ps` inside the field f.
+fn in_field(ps: [Str], f: Str) -> [Str] {
+    var out: [Str] = []
+    for q in ps {
+        if q == f {
+            return [""]
+        }
+        if starts(q, f + "/") {
+            out = push(out, substr(q, len(f) + 1, len(q)))
+        }
+    }
+    return out
+}
+
+fn length_of(g: Prog, ty: Str, t: Str) -> Str {
+    return "(ln_" + arr_name(g, arr_elem(ty)) + " " + t + ")"
+}
+
+// Assumes that a constant `now` of type ty differs from `was` at most at
+// `places`. Each fact is told as a definition of a part of `now`, which a proof
+// that reads neither the part nor what became of it goes without.
+fn assume_left(inout g: G, ty: Str, was: Str, now: Str, places: [Str], inout assume: [Int]) {
+    let c = extract(now, len(g.decls), false).syms
+    if len(c) == 1 {
+        assume_part(&g, c[0], array(0, ""), ty, was, now, places, &assume, DEEP + 1)
+    }
+}
+
+// The same of the part `now` of the constant c, which the first of the
+// selectors `first` reads.
+fn assume_part(inout g: G, c: Int, first: [Str], ty: Str, was: Str, now: Str, places: [Str], inout assume: [Int], fuel: Int)
+    requires 0 <= fuel
+    decreases fuel
+{
+    if has(places, "") || !ported(g.prog, ty) || fuel == 0 {
+        return
+    }
+    if len(places) == 0 {
+        push_part(&g, &assume, c, first, "(= " + now + " " + was + ")")
+        return
+    }
+    let b = tbase(g.prog, ty)
+    if is_arr(b) {
+        push_part(&g, &assume, c, first, "(= " + length_of(g.prog, b, now) + " " + length_of(g.prog, b, was) + ")")
+        return
+    }
+    let i = struct_of(g.prog, b)
+    if i >= 0 {
+        let sd = g.prog.structs[i]
+        for f in sd.fields {
+            let get = sd.smt + "__" + f.name
+            let by = if len(first) == 0 { array(1, get) } else { first }
+            assume_part(&g, c, by, f.ty, "(" + get + " " + was + ")", "(" + get + " " + now + ")", in_field(places, f.name), &assume, fuel - 1)
+        }
+    }
+}

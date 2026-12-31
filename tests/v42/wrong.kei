@@ -1,0 +1,105 @@
+// What a function can change is not known to be what it was.
+struct Page { lines: [Str], at: Int }
+
+struct Book { page: Page, title: Str }
+
+fn grow(inout p: Page) {
+    p.lines = push(p.lines, "x")
+}
+
+fn through(inout b: Book) {
+    grow(&b.page)
+}
+
+fn swap(inout b: Book) {
+    b = Book { page: b.page, title: "" }
+}
+
+fn other(inout b: Book, p: Page) {
+    var q = p
+    if len(q.lines) > 0 {
+        q.lines[0] = ""
+    }
+    b.page = q
+}
+
+fn twice(inout b: Book, p: Page) {
+    if p.at == 1 {
+        let q = b.page
+        b.page = q
+    } else {
+        let q = p
+        b.page = q
+    }
+}
+
+fn into(inout to: Page, inout from: Page) {
+    to.at = 1
+    from.lines = []
+}
+
+fn a(b0: Book) {
+    var b = b0
+    through(&b)
+    assert b.title == b0.title
+    assert len(b.page.lines) == len(b0.page.lines)
+}
+
+fn c(b0: Book) {
+    var b = b0
+    swap(&b)
+    assert b.title == b0.title
+}
+
+fn d(b0: Book, p: Page) {
+    var b = b0
+    other(&b, p)
+    assert len(b.page.lines) == len(b0.page.lines)
+}
+
+fn e(b0: Book, p: Page) {
+    var b = b0
+    twice(&b, p)
+    assert b.page.at == b0.page.at
+}
+
+fn f(p0: Page, q0: Page) {
+    var p = p0
+    var q = q0
+    into(&p, &q)
+    assert p.lines == p0.lines
+    assert q.at == q0.at
+    assert len(q.lines) == len(q0.lines)
+}
+
+fn g(b0: Book, n: Int) {
+    var b = b0
+    for i in 0..n {
+        assert len(b.page.lines) == len(b0.page.lines)
+        through(&b)
+    }
+}
+
+fn h(b0: Book, n: Int) {
+    var b = b0
+    var i = 0
+    while i < n {
+        assert b.page.at == b0.page.at
+        i = i + 1
+        if i > 3 {
+            b.page.at = 0
+            continue
+        }
+    }
+}
+
+// Only one arm calls it.
+fn arm(b0: Book, n: Int) {
+    var b = b0
+    if n > 0 {
+        through(&b)
+    }
+    assert n > 0 || len(b.page.lines) == len(b0.page.lines)
+    assert b.title == b0.title
+    assert len(b.page.lines) == len(b0.page.lines)
+}
