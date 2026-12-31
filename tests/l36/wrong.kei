@@ -1,0 +1,15 @@
+fn none(a: Option<Int>) -> Int {
+    return match a { Some(v) => v, None => break }
+}
+
+fn part(xs: [Option<Int>]) -> Int {
+    var n = 0
+    for x in xs {
+        n = 1 + match x { Some(_) => 1, None => continue }
+        let m = [if n > 0 { n } else { break }]
+        n = match x { Some(_) => break, None => break }
+    }
+    return n
+}
+
+fn main(io: Io) {}

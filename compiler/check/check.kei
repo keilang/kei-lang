@@ -6357,7 +6357,8 @@ fn leaving_arm(inout c: Ck, body: Int, whole: Bool, g: Int)
 {
     let n = nd(c, body)
     if !whole {
-        let what = if n.kind == "return" { "`return`" } else { "a block" }
+        let word = parse.jump_word(n)
+        let what = if n.kind == "return" { "`return`" } else { if word != "" { q(word) } else { "a block" } }
         errh(&c, "K0225", body, what + " can only be an arm of a `match` or an `if` that is the whole value of a `let`, of an assignment to a variable or of a `return`",
             "write `let v = match x { .. }` as a statement of its own, and use `v` here")
         return

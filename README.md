@@ -557,6 +557,7 @@ Kei 1.0 は、[互換性を約束する](docs/07-compatibility.md)最初の版�
 - [x] **D26** パッケージ・構造体・列挙型にない名前を書いたときのエラーに、ある名前を並べる。`spec fn` をコードから呼んだときは、それを計算する関数を示す
 - [x] **L34** 1 つの変数の 2 か所を、違うフィールドに分かれる所なら、同じ呼び出しに渡せる（`pay(&s.bank, &s.clients[i], 5)`）
 - [x] **L35** `println(io, x)` が、`Show` を持つ構造体・列挙型・配列・`Option` をそのまま表示する。配列も、要素が `Show` を持てば `to_str` で文字列にできる
+- [x] **L36** 値を返す `match` と `if` の分岐に、`return` と同じように `break` と `continue` も書ける: `let line = match os.read_line(io) { os.Line(l) => l, os.EndOfInput => break }`
 - [x] **L31** 式の途中の `if`・`match` の分岐でも `?` を使える（`return Ok(match a { Some(s) => Some(num(s)?), None => None })`）
 - [x] **P12** 初回のビルドを速くする: もう確かめたことをソルバーに聞き直さず、暗号のライブラリは使う関数だけをコンパイルする（AI ベンチのレイトレーサーで 50 秒から 6.8 秒）
 - [x] **R7** 証明の外にある部分を確かめる: `kei test --erased` は、実行時の検査を消したコードも同じ入力で動かして結果を比べる。CI は、gcc・clang・zig で作った 3 つの `kei` が同じ seed を書き出すことを確かめる
@@ -605,7 +606,7 @@ Kei は主に AI（Claude）が開発しています。コード・証明・テ�
 ```bash
 kei build compiler/testrun -o target/testrun && target/testrun   # tests/cases/*.json の全ケース（例題の証明・PBT・ビルド・エラーコード・セルフホスト）
 kei --smt examples/verified.kei                    # 生成された SMT スクリプトを見る
-KEI_TRACE=1 kei verify compiler/gen               # 関数ごとの証明時間と検証キャッシュのヒット数を見る
+KEI_TRACE=1 kei build examples/hello.kei           # ビルドの段階ごとの時間を見る
 KEI_NO_CACHE=1 kei verify compiler/...            # 検証キャッシュを使わずにすべて証明し直す
 kei verify std/strmap --stability 5 --timeout 3000 # シードと事実の並び順を変えて 5 回証明し、結果が揺れる関数を報告する（パッケージはいくつでも渡せる。--shard 1/2 と 2/2 で、関数を 2 つの実行に分けられる）
 kei verify examples/bugs.kei --save-regressions    # 反例を実行して確かめ、再現した入力を回帰テストとして保存する

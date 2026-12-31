@@ -555,6 +555,7 @@ The detailed plan (tracks, dependencies and completion criteria, in Japanese) is
 - [x] **D26** An error about a name that a package, a struct or an enum lacks lists the names that it has, and one about a `spec fn` in code names the function that computes it
 - [x] **L34** two places of one variable can be passed in the same call where they part at a field (`pay(&s.bank, &s.clients[i], 5)`)
 - [x] **L35** `println(io, x)` prints any struct, enum, array or `Option` that has `Show`; an array has it when its elements do
+- [x] **L36** `break` and `continue` can stand where a branch gives a value, as `return` can: `let line = match os.read_line(io) { os.Line(l) => l, os.EndOfInput => break }`
 - [x] **L31** `?` in the branches of an `if` or a `match` in the middle of an expression (`return Ok(match a { Some(s) => Some(num(s)?), None => None })`)
 - [x] **P12** Faster first builds: the solver is not asked again what was already shown, and only the functions of the cryptographic libraries that are used are compiled (50 s to 6.8 s for the ray tracer of the AI benchmark)
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
@@ -603,7 +604,7 @@ We track the share of merged PRs eligible for `trust` each week. For reviews wit
 ```bash
 kei build compiler/testrun -o target/testrun && target/testrun   # every case in tests/cases/*.json (proofs, PBT, builds, error codes, self-hosting)
 kei --smt examples/verified.kei                    # show the generated SMT scripts
-KEI_TRACE=1 kei verify compiler/gen               # show proof time per function and verification cache hits
+KEI_TRACE=1 kei build examples/hello.kei           # show the time of each step of a build
 KEI_NO_CACHE=1 kei verify compiler/...            # prove everything from scratch without the verification cache
 kei verify std/strmap --stability 5 --timeout 3000 # prove 5 times with different seeds and fact orders; report unstable functions (of any number of packages; --shard 1/2 and 2/2 split the functions between two runs)
 kei verify examples/bugs.kei --save-regressions    # run each counterexample and save confirmed failing inputs as regression tests

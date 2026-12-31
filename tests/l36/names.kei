@@ -1,0 +1,18 @@
+// Where a variable or a constant has the name, the word is that one.
+const continue: Int = 5
+
+fn pick(break: Int, x: Int) -> Int {
+    var out = 0
+    for i in 0..2
+        invariant i > 0 ==> out == (if x == 0 { break } else { if x == 1 { continue } else { 3 } })
+    {
+        out = match x { 0 => break, 1 => continue, _ => 3 }
+    }
+    return out
+}
+
+fn main(io: Io) {
+    let break = 1
+    println(io, if len("ab") == 2 { break } else { 2 })
+    println(io, [pick(7, 0), pick(7, 1), pick(7, 2)])
+}
