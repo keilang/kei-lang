@@ -20,6 +20,14 @@ typedef struct kei_task {
     int detached; /* started without a handle: its thread frees the record */
 } kei_task;
 static int kei_task_join_own(kei_task *t);
+/* what a loop that looks at a variable again and again does in between */
+static inline void kei_spin_pause(void) {
+#if defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#elif defined(__aarch64__)
+    __asm__ __volatile__("isb");
+#endif
+}
 #ifdef KEI_SIM
 static void kei_sim_spawn(kei_task *t);
 #endif
@@ -54,17 +62,25 @@ static void kei_task_exec(kei_task *t) {
 }
 /* ---- light tasks (roadmap C3c): tasks that may block (a capability or a
    channel end) run as fibers, each on a stack of its own, on a few
-   scheduler threads (one per processor). A fiber that waits (a channel, a
-   task, a socket, a timer) parks and its thread runs another; sockets are
-   watched by the thread's epoll/kqueue. A fiber stays on the thread it
-   started on, so thread-local state never moves under it. Where fibers are
-   not available (other processors, Windows) such tasks keep threads of
-   their own. Blocking calls the runtime does not know about (files,
-   processes, name lookup) block the scheduler thread, and with it the other
-   fibers on that thread, until they return. */
-#if defined(KEI_THREADS) && !defined(_WIN32) && (defined(__x86_64__) || defined(__aarch64__)) && !defined(KEI_NO_FIBERS)
-#define KEI_FIBERS 1
-#endif
+   scheduler threads: one per processor, and the main thread, whose own
+   stack becomes a fiber's when the first task starts. A fiber that waits (a
+   channel, a task, a socket, a timer) parks and its thread runs another;
+   sockets are watched by the epoll/kqueue of a scheduler.
+
+   A fiber that is woken goes on in the thread that woke it (ADR 0224): two
+   tasks that hand values to each other are then on one thread, and neither
+   has to wake a processor for each value. What a thread does not get to, the
+   others take over: its queue, and its sockets and timers while it is at one
+   fiber for long, for that computes, or is in a call that the runtime does
+   not know about (files, processes, name lookup). Two find such threads: one
+   that has just run out of work looks around before it sleeps
+   (kei_sched_search), and the watcher, a thread of its own, looks now and
+   then while any other is awake (kei_watch).
+
+   So a fiber can be in another thread after any wait. Its references are
+   its own, and what threads have of their own is reached through KEI_MY
+   (runtime/core.c). Where fibers are not available (other processors,
+   Windows) such tasks have threads of their own. */
 #if defined(KEI_SIM) && !defined(KEI_FIBERS)
 #error "kei test --simulate needs light tasks (x86-64 or AArch64, not Windows)"
 #endif
@@ -90,8 +106,11 @@ static bool kei_out_apart(pthread_mutex_t *m) {
 #include <sys/mman.h>
 #ifdef __linux__
 #include <sys/epoll.h>
+#include <sys/prctl.h>
+#include <poll.h>
 #else
 #include <sys/event.h>
+#include <poll.h>
 #endif
 #if defined(__SANITIZE_THREAD__)
 #define KEI_TSAN_FIBERS 1
@@ -145,14 +164,18 @@ struct kei_fiber {
     void *sp;
     unsigned char *stack;
     kei_task *task;
-    kei_sched *home;
+    kei_sched *last;             /* where it runs, or ran last */
     kei_fiber *next;             /* run queue */
     kei_fiber *cprev, *cnext;    /* waiters of a kei_cond */
     kei_cond *wcond;             /* the condition it waits on, if any */
-    int pstate;                  /* KEI_F_* below, under home->mu */
+    int pstate;                  /* KEI_F_* above, atomic */
     pthread_mutex_t *wait_mu;    /* the mutex of its timed wait */
     int64_t wake_at;             /* timer deadline (monotonic ms), -1: none */
-    int heap_i;                  /* index in its thread's timer heap, -1: none */
+    kei_sched *timer;            /* the scheduler that has its deadline */
+    int heap_i;                  /* index in the timer heap of that one, -1:
+                                    none; under its mu */
+    int firing;                  /* its deadline has passed, and a thread is
+                                    at kei_timer_fire; under that mu too */
     int wait_fd;                 /* the descriptor it waits on, -1: none */
     kei_fiber *fdnext;           /* the other fibers waiting on that descriptor */
     int ops;                     /* runtime calls since it last let others run */
@@ -165,9 +188,23 @@ struct kei_fiber {
 #endif
 };
 struct kei_sched {
-    pthread_mutex_t mu;          /* guards the run queue and `sleeping` */
+    pthread_mutex_t mu;          /* guards the run queue, `sleeping`, the
+                                    timer heap and the spare stacks */
     kei_fiber *rq_head, *rq_tail;
-    int sleeping;
+    uint64_t pushed, taken;      /* how many fibers the queue has got, and
+                                    how many have left it (written under mu) */
+    uint64_t saw_pushed, saw_taken; /* the same when the watcher last looked */
+    uint64_t look_taken;         /* and when an idle scheduler did, and how */
+    int look_same;               /* often in a row it was the same then */
+    uint64_t from_taken;         /* `taken` a short while ago, and when that */
+    int64_t from;                /* was: how long its fibers run (written by
+                                    its own thread) */
+    int64_t same_since;          /* when the watcher first saw it at the fiber
+                                    that it is still at */
+    bool late;                   /* it does not get to its fibers, its sockets
+                                    or its timers */
+    int behind;                  /* the same, for the one that is to help */
+    int sleeping;                /* waits for a poke, its sockets or a timer */
     int q;                       /* epoll / kqueue */
     int wake_r, wake_w;          /* a pipe that wakes the poller */
     void *sp;                    /* the scheduler's own context */
@@ -190,8 +227,19 @@ KEI_STATE(int kei_nscheds, 0);
 KEI_STATE(int64_t kei_sched_share, 1);
 KEI_STATE(unsigned kei_sched_next, 0);
 KEI_STATE(pthread_once_t kei_sched_once, PTHREAD_ONCE_INIT);
-KEI_STATE(KEI_TLS kei_fiber *kei_cur_fiber, 0);
-KEI_STATE(KEI_TLS kei_sched *kei_cur_sched, 0);
+/* the poller of the watcher's thread, which has no fibers, and whether that
+   takes a long nap: who queues more than one fiber then wakes it */
+KEI_STATE(kei_sched *kei_watcher, 0);
+KEI_STATE(int kei_long_nap, 0);
+/* whether an idle scheduler looks for work now, how many are to go to sleep
+   at once before the next one looks, and how many the last time */
+KEI_STATE(int kei_looking, 0);
+KEI_STATE(int kei_look_skip, 0);
+KEI_STATE(int kei_look_skips, 0);
+KEI_EACH(kei_fiber *kei_my_cur_fiber, kei_my_cur_fiber, 0);
+#define kei_cur_fiber KEI_MY(kei_my_cur_fiber)
+KEI_EACH(kei_sched *kei_my_cur_sched, kei_my_cur_sched, 0);
+#define kei_cur_sched KEI_MY(kei_my_cur_sched)
 #ifdef KEI_SIM
 /* ---- deterministic simulation (roadmap C4, `kei test --simulate`): every
    task, the program's main included, is a fiber on one scheduler that runs
@@ -218,15 +266,18 @@ static uint64_t kei_sim_next(uint64_t *s) {
     return z ^ (z >> 31);
 }
 #endif
+static int64_t kei_mono_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
 static int64_t kei_mono_ms(void) {
 #ifdef KEI_SIM
     return kei_sim_now;
 #endif
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+    return kei_mono_ns() / 1000000;
 }
-/* ---- the timer heap of a scheduler thread (only that thread touches it) */
+/* ---- the timer heap of a scheduler (under its mu) */
 static void kei_heap_swap(kei_sched *s, int i, int j) {
     kei_fiber *a = s->heap[i];
     s->heap[i] = s->heap[j]; s->heap[j] = a;
@@ -245,23 +296,8 @@ static void kei_heap_down(kei_sched *s, int i) {
         i = m;
     }
 }
-static void kei_timer_set(kei_fiber *f, int64_t at) {
-    kei_sched *s = f->home;
-    if (s->nheap == s->capheap) {
-        int n = s->capheap ? s->capheap * 2 : 64;
-        kei_fiber **h = (kei_fiber **)realloc(s->heap, (size_t)n * sizeof *h);
-        if (!h) kei_no_memory();
-        s->heap = h; s->capheap = n;
-    }
-    f->wake_at = at;
-    f->heap_i = s->nheap;
-    s->heap[s->nheap++] = f;
-    kei_heap_up(s, f->heap_i);
-}
-static void kei_timer_clear(kei_fiber *f) {
-    kei_sched *s = f->home;
+static void kei_heap_remove(kei_sched *s, kei_fiber *f) {
     int i = f->heap_i;
-    if (i < 0) return;
     f->heap_i = -1;
     s->nheap--;
     if (i != s->nheap) {
@@ -270,6 +306,37 @@ static void kei_timer_clear(kei_fiber *f) {
         kei_heap_down(s, i);
         kei_heap_up(s, i);
     }
+}
+static void kei_timer_set(kei_fiber *f, int64_t at) {
+    kei_sched *s = kei_cur_sched;
+    pthread_mutex_lock(&s->mu);
+    if (s->nheap == s->capheap) {
+        int n = s->capheap ? s->capheap * 2 : 64;
+        kei_fiber **h = (kei_fiber **)realloc(s->heap, (size_t)n * sizeof *h);
+        if (!h) kei_no_memory();
+        s->heap = h; s->capheap = n;
+    }
+    f->timer = s;
+    f->wake_at = at;
+    f->heap_i = s->nheap;
+    s->heap[s->nheap++] = f;
+    kei_heap_up(s, f->heap_i);
+    pthread_mutex_unlock(&s->mu);
+}
+/* The running fiber f has been woken: it forgets its deadline. If that has
+   just passed, a thread may still be looking at f. */
+static void kei_timer_clear(kei_fiber *f) {
+    kei_sched *s = f->timer;
+    if (!s) return;
+    pthread_mutex_lock(&s->mu);
+    while (f->firing) {
+        pthread_mutex_unlock(&s->mu);
+        sched_yield();
+        pthread_mutex_lock(&s->mu);
+    }
+    if (f->heap_i >= 0) kei_heap_remove(s, f);
+    pthread_mutex_unlock(&s->mu);
+    f->timer = 0;
 }
 /* ---- running and parking */
 static void kei_sched_poke(kei_sched *s) {
@@ -293,38 +360,55 @@ static void kei_rq_push(kei_sched *s, kei_fiber *f) {
 #endif
     if (s->rq_tail) s->rq_tail->next = f; else s->rq_head = f;
     s->rq_tail = f;
+    __atomic_store_n(&s->pushed, s->pushed + 1, __ATOMIC_SEQ_CST);
 }
-/* Makes a parked fiber runnable (from any thread, once per park). */
-static void kei_fiber_ready(kei_fiber *f) {
-    kei_sched *s = f->home;
+/* Takes the fiber that has waited longest off the queue, if there is one. */
+static kei_fiber *kei_rq_take(kei_sched *s) {
+    kei_fiber *f = s->rq_head;
+    if (!f) return 0;
+    s->rq_head = f->next;
+    if (!s->rq_head) s->rq_tail = 0;
+    __atomic_store_n(&s->taken, s->taken + 1, __ATOMIC_SEQ_CST);
+    return f;
+}
+/* Queues f on s, whose thread may sleep. */
+static void kei_fiber_queue(kei_sched *s, kei_fiber *f) {
     pthread_mutex_lock(&s->mu);
-    if (f->pstate == KEI_F_PARKING) {
-        f->pstate = KEI_F_WOKEN;
-        pthread_mutex_unlock(&s->mu);
-        return;
-    }
     kei_rq_push(s, f);
+    bool more = s->pushed - s->taken > 1;
     /* the scheduler's own thread looks at its queue after polling */
-    int poke = s->sleeping && kei_cur_sched != s;
-    if (poke) s->sleeping = 0;
+    bool poke = s->sleeping && kei_cur_sched != s;
+    if (poke) __atomic_store_n(&s->sleeping, 0, __ATOMIC_SEQ_CST);
     pthread_mutex_unlock(&s->mu);
     if (poke) kei_sched_poke(s);
+    if (KEI_UNLIKELY(more && __atomic_load_n(&kei_long_nap, __ATOMIC_RELAXED)) && __atomic_exchange_n(&kei_long_nap, 0, __ATOMIC_SEQ_CST)) kei_sched_poke(kei_watcher);
+}
+/* Makes a parked fiber runnable (from any thread, once per park). One that is
+   still on its way out is queued by its own thread. */
+static void kei_fiber_ready(kei_fiber *f) {
+    int st = KEI_F_PARKING;
+    if (__atomic_compare_exchange_n(&f->pstate, &st, KEI_F_WOKEN, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) return;
+    kei_sched *s = kei_cur_sched;
+    kei_fiber_queue(s ? s : f->last, f);
 }
 static void kei_switch_to_sched(kei_fiber *f) {
+    kei_sched *s = kei_cur_sched;
 #ifdef KEI_TSAN_FIBERS
-    __tsan_switch_to_fiber(f->home->tsan, 0);
+    __tsan_switch_to_fiber(s->tsan, 0);
 #endif
-    kei_ctx_switch(&f->sp, f->home->sp);
+    kei_ctx_switch(&f->sp, s->sp);
+    KEI_MOVED();
+}
+static void kei_fiber_parking(kei_fiber *f) {
+    f->polled = 0;
+    __atomic_store_n(&f->pstate, KEI_F_PARKING, __ATOMIC_SEQ_CST);
 }
 /* Parks the running fiber and releases `m` (held, may be null). A waker
    that comes before the fiber has switched out marks it WOKEN, and its
    thread queues it again right after the switch. */
 static void kei_fiber_park(pthread_mutex_t *m) {
     kei_fiber *f = kei_cur_fiber;
-    pthread_mutex_lock(&f->home->mu);
-    f->pstate = KEI_F_PARKING;
-    f->polled = 0;
-    pthread_mutex_unlock(&f->home->mu);
+    kei_fiber_parking(f);
     if (m) pthread_mutex_unlock(m);
     kei_switch_to_sched(f);
 }
@@ -334,9 +418,7 @@ static void kei_fiber_yield(void) {
     kei_fiber *f = kei_cur_fiber;
     if (!f) return;
     f->ops = 0;
-    pthread_mutex_lock(&f->home->mu);
-    f->pstate = KEI_F_WOKEN; /* queued again at the back once it has switched out */
-    pthread_mutex_unlock(&f->home->mu);
+    __atomic_store_n(&f->pstate, KEI_F_WOKEN, __ATOMIC_SEQ_CST); /* queued again at the back once it has switched out */
     kei_switch_to_sched(f);
 }
 /* Called by runtime operations that did not wait: a fiber that never waits
@@ -487,10 +569,10 @@ static int kei_fiber_wait_fd(int fd, uint32_t gen, bool wr, int64_t timeout_ms) 
     kei_fdw *w = kei_fdw_at(fd);
     if (!w->s || w->gen != gen) {
         /* a descriptor this table has not seen with this handle: watch it */
-        if (!kei_sched_watch(f->home, fd, gen)) { pthread_mutex_unlock(&kei_fdw_mu); return -1; }
+        if (!kei_sched_watch(kei_cur_sched, fd, gen)) { pthread_mutex_unlock(&kei_fdw_mu); return -1; }
         kei_fdw_wake(&w->rf);
         kei_fdw_wake(&w->wf);
-        w->s = f->home; w->gen = gen; w->rd = w->wr = w->empty = 0;
+        w->s = kei_cur_sched; w->gen = gen; w->rd = w->wr = w->empty = 0;
     }
     uint8_t *flag = wr ? &w->wr : &w->rd;
     if (*flag) { *flag = 0; pthread_mutex_unlock(&kei_fdw_mu); return 1; }
@@ -520,7 +602,7 @@ static void kei_fiber_fd_closed(int fd) {
     }
     pthread_mutex_unlock(&kei_fdw_mu);
 }
-/* Whether a read on fd (watched by this fiber's scheduler) would find
+/* Whether a read on fd would find
    nothing: the last one did, and no edge has arrived since. */
 static bool kei_fiber_fd_empty(int fd, uint32_t gen) {
     kei_fiber *f = kei_cur_fiber;
@@ -551,7 +633,8 @@ static void kei_fdw_event(kei_sched *s, int fd, uint32_t gen, bool rd, bool wr) 
     }
     pthread_mutex_unlock(&kei_fdw_mu);
 }
-/* A deadline passed (on the fiber's own thread). */
+/* The deadline of f has passed. f may have been woken already, and then
+   waits in kei_timer_clear for this to end. */
 static void kei_timer_fire(kei_fiber *f) {
     if (f->wait_fd >= 0) {
         pthread_mutex_lock(&kei_fdw_mu);
@@ -575,14 +658,29 @@ static void kei_timer_fire(kei_fiber *f) {
         kei_fiber_ready(f);
     }
 }
+/* Wakes the fibers of s whose deadlines have passed. */
+static void kei_timers_fire(kei_sched *s, int64_t now) {
+    for (;;) {
+        pthread_mutex_lock(&s->mu);
+        kei_fiber *f = s->nheap > 0 && s->heap[0]->wake_at <= now ? s->heap[0] : 0;
+        if (f) { kei_heap_remove(s, f); f->firing = 1; }
+        pthread_mutex_unlock(&s->mu);
+        if (!f) return;
+        kei_timer_fire(f);
+        pthread_mutex_lock(&s->mu);
+        f->firing = 0;
+        pthread_mutex_unlock(&s->mu);
+    }
+}
 /* Sleeps for ms milliseconds in a fiber; false outside one. */
 static bool kei_fiber_sleep(int64_t ms) {
     kei_fiber *f = kei_cur_fiber;
     if (!f) return false;
     f->wait_mu = 0;
     f->wait_fd = -1;
+    kei_fiber_parking(f); /* another thread may see the deadline pass before this one has switched out */
     kei_timer_set(f, kei_mono_ms() + (ms < 0 ? 0 : ms > KEI_WAIT_MAX ? KEI_WAIT_MAX : ms));
-    kei_fiber_park(0);
+    kei_switch_to_sched(f);
     kei_timer_clear(f);
     return true;
 }
@@ -601,13 +699,23 @@ static void kei_fiber_entry(void) {
     f->done = 1;
     kei_switch_to_sched(f);
 }
-static void kei_sched_poll(kei_sched *s, int timeout_ms) {
+/* Looks at the sockets of s and at its deadlines; waits for them up to ns
+   nanoseconds (< 0: no limit). A thread can do this for another one: what is
+   woken goes on here, but a poke is left to the thread it is for. */
+static void kei_sched_poll(kei_sched *s, int64_t ns) {
+    bool own = s == kei_cur_sched;
 #ifdef __linux__
     struct epoll_event ev[256];
+    int timeout_ms = ns < 0 ? -1 : (int)(ns / 1000000);
+    if (ns > 0 && ns < 1000000) {
+        struct pollfd p = { s->q, POLLIN, 0 };
+        struct timespec ts = { 0, (long)ns };
+        if (ppoll(&p, 1, &ts, 0) <= 0) goto timers;
+    }
     int n = epoll_wait(s->q, ev, 256, timeout_ms);
     for (int i = 0; i < n; i++) {
         uint64_t d = ev[i].data.u64;
-        if (d == UINT64_MAX) { char b[64]; while (read(s->wake_r, b, sizeof b) > 0) {} continue; }
+        if (d == UINT64_MAX) { char b[64]; while (own && read(s->wake_r, b, sizeof b) > 0) {} continue; }
         uint32_t e = ev[i].events;
         kei_fdw_event(s, (int)(uint32_t)d, (uint32_t)(d >> 32), e & (EPOLLIN | EPOLLRDHUP | EPOLLHUP | EPOLLERR),
                       e & (EPOLLOUT | EPOLLHUP | EPOLLERR));
@@ -615,24 +723,22 @@ static void kei_sched_poll(kei_sched *s, int timeout_ms) {
 #else
     struct kevent ev[256];
     struct timespec ts, *tp = 0;
-    if (timeout_ms >= 0) { ts.tv_sec = timeout_ms / 1000; ts.tv_nsec = (long)(timeout_ms % 1000) * 1000000; tp = &ts; }
+    if (ns >= 0) { ts.tv_sec = (time_t)(ns / 1000000000); ts.tv_nsec = (long)(ns % 1000000000); tp = &ts; }
     int n = kevent(s->q, 0, 0, ev, 256, tp);
     for (int i = 0; i < n; i++) {
         int fd = (int)ev[i].ident;
         if (fd == s->wake_r && ev[i].filter == EVFILT_READ && ev[i].udata == (void *)UINTPTR_MAX) {
-            char b[64]; while (read(s->wake_r, b, sizeof b) > 0) {}
+            char b[64]; while (own && read(s->wake_r, b, sizeof b) > 0) {}
             continue;
         }
         uint32_t gen = (uint32_t)(uintptr_t)ev[i].udata;
         kei_fdw_event(s, fd, gen, ev[i].filter == EVFILT_READ, ev[i].filter == EVFILT_WRITE);
     }
 #endif
-    int64_t now = kei_mono_ms();
-    while (s->nheap > 0 && s->heap[0]->wake_at <= now) {
-        kei_fiber *f = s->heap[0];
-        kei_timer_clear(f);
-        kei_timer_fire(f);
-    }
+#ifdef __linux__
+timers:
+#endif
+    kei_timers_fire(s, kei_mono_ms());
 }
 static void kei_fiber_free_stack(kei_sched *s, unsigned char *st) {
     pthread_mutex_lock(&s->mu);
@@ -641,62 +747,305 @@ static void kei_fiber_free_stack(kei_sched *s, unsigned char *st) {
     pthread_mutex_unlock(&s->mu);
     if (!keep) munmap(st, KEI_FIBER_STACK + 4096);
 }
+/* What there is to do for a fiber that has switched to the scheduler s. */
+static void kei_sched_left(kei_sched *s, kei_fiber *f) {
+    kei_cur_fiber = 0;
+    if (f->done) {
+#ifdef KEI_TSAN_FIBERS
+        __tsan_destroy_fiber(f->tsan);
+#endif
+        kei_fiber_free_stack(s, f->stack);
+        free(f);
+        return;
+    }
+    /* once it is PARKED, another thread can wake it and run it */
+    int st = KEI_F_PARKING;
+    if (!__atomic_compare_exchange_n(&f->pstate, &st, KEI_F_PARKED, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) kei_fiber_queue(s, f);
+}
+/* ---- taking over from another scheduler */
+/* From here on s measures how long its fibers run. */
+static void kei_sched_measure(kei_sched *s) {
+    __atomic_store_n(&s->from_taken, __atomic_load_n(&s->taken, __ATOMIC_RELAXED), __ATOMIC_RELAXED);
+    __atomic_store_n(&s->from, kei_mono_ns(), __ATOMIC_RELAXED);
+}
+/* Whether it helps to take over fibers of t, which has been at the same one
+   for `same` nanoseconds. Moving one costs a few microseconds. So the one
+   that they wait for, or those of t on average, have to run for some time
+   (KEI_RUN_LONG), or it is long until the last one of them runs
+   (KEI_QUEUE_LONG). */
+#define KEI_RUN_LONG INT64_C(20000)
+#define KEI_QUEUE_LONG INT64_C(250000)
+static bool kei_sched_worth(kei_sched *t, int64_t same) {
+    uint64_t taken = __atomic_load_n(&t->taken, __ATOMIC_SEQ_CST);
+    int64_t queued = (int64_t)(__atomic_load_n(&t->pushed, __ATOMIC_SEQ_CST) - taken);
+    if (queued <= 0) return false;
+    if (same >= KEI_RUN_LONG) return true;
+    int64_t runs = (int64_t)(taken - __atomic_load_n(&t->from_taken, __ATOMIC_RELAXED));
+    int64_t each = (kei_mono_ns() - __atomic_load_n(&t->from, __ATOMIC_RELAXED)) / (runs > 0 ? runs : 1);
+    return each >= KEI_RUN_LONG || each * queued >= KEI_QUEUE_LONG;
+}
+/* Moves half of the queue of t to that of s. */
+static void kei_sched_steal(kei_sched *s, kei_sched *t) {
+    kei_fiber *l = 0, **end = &l;
+    pthread_mutex_lock(&t->mu);
+    for (uint64_t n = (t->pushed - t->taken + 1) / 2; n > 0; n--) {
+        kei_fiber *f = kei_rq_take(t);
+        if (!f) break;
+        f->next = 0;
+        *end = f;
+        end = &f->next;
+    }
+    pthread_mutex_unlock(&t->mu);
+    pthread_mutex_lock(&s->mu);
+    while (l) {
+        kei_fiber *f = l;
+        l = f->next;
+        kei_rq_push(s, f);
+    }
+    pthread_mutex_unlock(&s->mu);
+}
+static bool kei_sched_empty(kei_sched *s) { return __atomic_load_n(&s->pushed, __ATOMIC_SEQ_CST) == __atomic_load_n(&s->taken, __ATOMIC_SEQ_CST); }
+/* How long s may sleep, at most ns (< 0: no limit). */
+static int64_t kei_sched_until(kei_sched *s, int64_t ns) {
+    pthread_mutex_lock(&s->mu);
+    int64_t at = s->nheap > 0 ? s->heap[0]->wake_at : -1;
+    pthread_mutex_unlock(&s->mu);
+    if (at < 0) return ns;
+    int64_t d = at - kei_mono_ms();
+    d = d < 0 ? 0 : d > 86400000 ? INT64_C(86400000000000) : d * 1000000;
+    return ns >= 0 && ns < d ? ns : d;
+}
+/* Whether s has nothing to do, and no need to be helped. */
+static bool kei_sched_rests(kei_sched *s) { return __atomic_load_n(&s->sleeping, __ATOMIC_SEQ_CST) && kei_sched_empty(s); }
+/* An idle scheduler takes over from those that the watcher found behind. */
+static void kei_sched_help(kei_sched *s) {
+    int n = kei_nscheds, me = (int)(s - kei_scheds);
+    for (int i = 1; i < n; i++) {
+        kei_sched *t = &kei_scheds[(me + i) % n];
+        if (!__atomic_load_n(&t->behind, __ATOMIC_SEQ_CST) || !__atomic_exchange_n(&t->behind, 0, __ATOMIC_SEQ_CST)) continue;
+        kei_sched_poll(t, 0);
+        kei_sched_steal(s, t);
+    }
+}
+/* A thread that has just run out of work often finds more at once: it looks
+   for it KEI_LOOKS times, every KEI_LOOK_EACH nanoseconds, before it sleeps.
+   It takes fibers from a thread that has been at the same one since the last
+   look. Two tasks that hand values to each other change places much faster
+   than that, and stay together. One thread at a time looks, and after looks
+   that found nothing more and more threads go to sleep without one. */
+#define KEI_LOOKS 5
+#define KEI_LOOK_EACH INT64_C(5000)
+#define KEI_LOOK_SKIPS 63
+static void kei_sched_search(kei_sched *s) {
+    int skip = __atomic_load_n(&kei_look_skip, __ATOMIC_RELAXED);
+    if (skip > 0) { __atomic_store_n(&kei_look_skip, skip - 1, __ATOMIC_RELAXED); return; }
+    if (__atomic_exchange_n(&kei_looking, 1, __ATOMIC_SEQ_CST)) return;
+    int n = kei_nscheds, me = (int)(s - kei_scheds);
+    int busy = 1; /* as many threads as there are processors are enough */
+    for (int k = 0; k <= KEI_LOOKS && 0 < busy && busy < n - 1 && kei_sched_empty(s); k++) {
+        if (k > 0) for (int64_t until = kei_mono_ns() + KEI_LOOK_EACH; kei_mono_ns() < until;) kei_spin_pause();
+        busy = 0;
+        for (int i = 1; i < n; i++) {
+            kei_sched *t = &kei_scheds[(me + i) % n];
+            if (kei_sched_rests(t)) continue;
+            busy++;
+            uint64_t taken = __atomic_load_n(&t->taken, __ATOMIC_SEQ_CST);
+            t->look_same = k > 0 && taken == t->look_taken ? t->look_same + 1 : 0;
+            if (t->look_same > 0 && kei_sched_worth(t, t->look_same * KEI_LOOK_EACH)) kei_sched_steal(s, t);
+            t->look_taken = taken;
+        }
+    }
+    if (busy > 0) {
+        int skips = kei_sched_empty(s) ? __atomic_load_n(&kei_look_skips, __ATOMIC_RELAXED) * 2 + 1 : 0;
+        if (skips > KEI_LOOK_SKIPS) skips = KEI_LOOK_SKIPS;
+        __atomic_store_n(&kei_look_skips, skips, __ATOMIC_RELAXED);
+        __atomic_store_n(&kei_look_skip, skips, __ATOMIC_RELAXED);
+    }
+    __atomic_store_n(&kei_looking, 0, __ATOMIC_SEQ_CST);
+}
+/* s has nothing to do. */
+static void kei_sched_idle(kei_sched *s) {
+    /* what the tasks have written goes out first */
+    if (kei_out_held()) { kei_out_write(); return; }
+    kei_sched_help(s);
+    if (s != kei_scheds) kei_sched_search(s); /* there is one more than there are processors */
+    pthread_mutex_lock(&s->mu);
+    bool idle = !s->rq_head;
+    if (idle) __atomic_store_n(&s->sleeping, 1, __ATOMIC_SEQ_CST);
+    pthread_mutex_unlock(&s->mu);
+    if (!idle) return;
+    kei_sched_poll(s, kei_sched_until(s, -1));
+    pthread_mutex_lock(&s->mu);
+    __atomic_store_n(&s->sleeping, 0, __ATOMIC_SEQ_CST);
+    pthread_mutex_unlock(&s->mu);
+    kei_sched_measure(s);
+    /* the watcher sleeps only while all the others do */
+    if (__atomic_load_n(&kei_watcher->sleeping, __ATOMIC_SEQ_CST) && __atomic_exchange_n(&kei_watcher->sleeping, 0, __ATOMIC_SEQ_CST)) kei_sched_poke(kei_watcher);
+}
+static void kei_exact_naps(void) {
+#ifdef __linux__
+    prctl(PR_SET_TIMERSLACK, 1000L); /* within a microsecond, not 50 */
+#endif
+}
+/* ---- the watcher, a thread that runs no fibers. It naps, looks at the
+   schedulers, and if one is behind while another sleeps wakes that one to
+   help. After a look that found nothing the next nap is a little longer, up
+   to KEI_NAP_MAX nanoseconds, for each costs a few microseconds. */
+#define KEI_NAP_MIN INT64_C(20000)
+#define KEI_NAP_MAX INT64_C(1000000)
+/* There are more schedulers than processors, and as many threads as there are
+   processors are enough while they get on. One that is at a fiber for so long
+   may be waiting in a call, and then another one takes its place. */
+#define KEI_STUCK INT64_C(1000000)
+/* Whether something of s is due that its thread has not looked at. */
+static bool kei_sched_due(kei_sched *s) {
+    if (kei_sched_until(s, -1) == 0) return true;
+    struct pollfd p = { s->q, POLLIN, 0 };
+    return poll(&p, 1, 0) > 0;
+}
+static bool kei_scheds_rest(void) {
+    for (int i = 0; i < kei_nscheds; i++) if (!kei_sched_rests(&kei_scheds[i])) return false;
+    return true;
+}
+/* True if a scheduler was behind and got help. */
+static bool kei_watch(void) {
+    kei_sched *rests = 0;
+    bool late = false, stuck = false;
+    int busy = 0;
+    int64_t now = kei_mono_ns();
+    for (int i = 0; i < kei_nscheds; i++) {
+        kei_sched *t = &kei_scheds[i];
+        uint64_t taken = __atomic_load_n(&t->taken, __ATOMIC_SEQ_CST);
+        uint64_t pushed = __atomic_load_n(&t->pushed, __ATOMIC_SEQ_CST);
+        if (kei_sched_rests(t)) {
+            rests = t;
+            t->late = false;
+        } else {
+            /* it is at the same fiber as at the last look, or a fiber that was in its queue then still is */
+            bool same = taken == t->saw_taken;
+            if (!same) t->same_since = now; /* a little later than it was */
+            busy++;
+            t->late = pushed != taken ? (same || (int64_t)(t->saw_pushed - taken) > 0) && kei_sched_worth(t, now - t->same_since) : same && kei_sched_due(t);
+            late |= t->late;
+            stuck |= t->late && same && now - t->same_since >= KEI_STUCK;
+        }
+        t->saw_taken = taken;
+        t->saw_pushed = pushed;
+    }
+    if (!rests || !(stuck || (late && busy < kei_nscheds - 1))) return false;
+    for (int i = 0; i < kei_nscheds; i++)
+        if (kei_scheds[i].late) { kei_scheds[i].late = false; __atomic_store_n(&kei_scheds[i].behind, 1, __ATOMIC_SEQ_CST); }
+    pthread_mutex_lock(&rests->mu);
+    bool poke = rests->sleeping;
+    __atomic_store_n(&rests->sleeping, 0, __ATOMIC_SEQ_CST);
+    pthread_mutex_unlock(&rests->mu);
+    if (poke) kei_sched_poke(rests);
+    return true;
+}
+static void *kei_watcher_main(void *arg) {
+    kei_sched *w = (kei_sched *)arg;
+    kei_cur_sched = w;
+    kei_exact_naps();
+    int64_t nap = KEI_NAP_MIN;
+    int rests = 0;
+    for (;;) {
+        bool lng = nap == KEI_NAP_MAX;
+        if (lng) __atomic_store_n(&kei_long_nap, 1, __ATOMIC_SEQ_CST);
+        kei_sched_poll(w, nap);
+        bool woken = lng && !__atomic_exchange_n(&kei_long_nap, 0, __ATOMIC_SEQ_CST);
+        nap = kei_watch() || woken ? KEI_NAP_MIN : nap + nap / 4 < KEI_NAP_MAX ? nap + nap / 4 : KEI_NAP_MAX;
+        /* what the tasks have written does not wait for them to pause */
+        if (lng) kei_out_settle();
+        rests = kei_scheds_rest() ? rests + 1 : 0;
+        if (rests < 32) continue;
+        __atomic_store_n(&w->sleeping, 1, __ATOMIC_SEQ_CST);
+        if (kei_scheds_rest()) kei_sched_poll(w, -1);
+        __atomic_store_n(&w->sleeping, 0, __ATOMIC_SEQ_CST);
+        rests = 0;
+        nap = KEI_NAP_MIN;
+    }
+    return 0;
+}
+static void kei_sched_loop(kei_sched *s) {
+    int turns = 0;
+    for (;;) {
+        pthread_mutex_lock(&s->mu);
+        kei_fiber *f = kei_rq_take(s);
+        pthread_mutex_unlock(&s->mu);
+        if (!f) { kei_sched_idle(s); continue; }
+        /* look at sockets and timers now and then even when busy */
+        if (++turns == 64) { turns = 0; kei_sched_poll(s, 0); kei_sched_measure(s); }
+        f->last = s;
+        kei_cur_fiber = f;
+#ifdef KEI_TSAN_FIBERS
+        __tsan_switch_to_fiber(f->tsan, 0);
+#endif
+        kei_ctx_switch(&s->sp, f->sp);
+        kei_sched_left(s, f);
+    }
+}
 static void *kei_sched_main(void *arg) {
     kei_sched *s = (kei_sched *)arg;
     kei_cur_sched = s;
 #ifdef KEI_TSAN_FIBERS
     s->tsan = __tsan_get_current_fiber();
 #endif
-    int turns = 0;
-    for (;;) {
-        pthread_mutex_lock(&s->mu);
-        kei_fiber *f = s->rq_head;
-        if (f) {
-            s->rq_head = f->next;
-            if (!s->rq_head) s->rq_tail = 0;
-            pthread_mutex_unlock(&s->mu);
-            /* look at sockets and timers now and then even when busy */
-            if (++turns == 64) { turns = 0; kei_sched_poll(s, 0); }
-            kei_cur_fiber = f;
-#ifdef KEI_TSAN_FIBERS
-            __tsan_switch_to_fiber(f->tsan, 0);
-#endif
-            kei_ctx_switch(&s->sp, f->sp);
-            kei_cur_fiber = 0;
-            if (f->done) {
-#ifdef KEI_TSAN_FIBERS
-                __tsan_destroy_fiber(f->tsan);
-#endif
-                kei_fiber_free_stack(s, f->stack);
-                free(f);
-            } else {
-                pthread_mutex_lock(&s->mu);
-                if (f->pstate == KEI_F_WOKEN) kei_rq_push(s, f);
-                else if (f->pstate == KEI_F_PARKING) f->pstate = KEI_F_PARKED;
-                pthread_mutex_unlock(&s->mu);
-            }
-            continue;
-        }
-        /* nothing to do: what the tasks have written goes out first */
-        if (kei_out_held()) {
-            pthread_mutex_unlock(&s->mu);
-            kei_out_write();
-            continue;
-        }
-        int timeout = -1;
-        if (s->nheap > 0) {
-            int64_t d = s->heap[0]->wake_at - kei_mono_ms();
-            timeout = d < 0 ? 0 : d > 86400000 ? 86400000 : (int)d;
-        }
-        s->sleeping = 1;
-        pthread_mutex_unlock(&s->mu);
-        kei_sched_poll(s, timeout);
-        pthread_mutex_lock(&s->mu);
-        s->sleeping = 0;
-        pthread_mutex_unlock(&s->mu);
-    }
+    kei_sched_loop(s);
     return 0;
 }
+static unsigned char *kei_stack_map(size_t size) {
+    void *m = mmap(0, size + 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON
+#ifdef MAP_NORESERVE
+                   | MAP_NORESERVE
+#endif
+                   , -1, 0);
+    /* each stack is two mappings: vm.max_map_count (65530 by default
+       on Linux) limits a process to about 32,000 light tasks */
+    if (m == MAP_FAILED || mprotect(m, 4096, PROT_NONE) != 0) {
+        fputs("kei: cannot allocate a task stack (too many tasks)\n", stderr);
+        exit(104);
+    }
+    return (unsigned char *)m;
+}
+/* The context that runs entry on the stack st when it is switched to. */
+static void *kei_stack_context(unsigned char *st, size_t size, void (*entry)(void)) {
+    uintptr_t top = ((uintptr_t)(st + 4096 + size)) & ~(uintptr_t)15;
+#if defined(__x86_64__)
+    void **sp = (void **)top;
+    *--sp = 0;                             /* the entry's (absent) return address */
+    *--sp = (void *)entry;                 /* where kei_ctx_switch returns */
+    for (int k = 0; k < 6; k++) *--sp = 0; /* rbp rbx r12 r13 r14 r15 */
+#else
+    void **sp = (void **)(top - 160);
+    memset(sp, 0, 160);
+    sp[11] = (void *)entry;                /* x30 */
+#endif
+    return sp;
+}
+#ifndef KEI_SIM
+#define KEI_SCHED_STACK ((size_t)1 << 20)
+/* The scheduler of the main thread begins when the program's main waits. */
+static void kei_main_sched_entry(void) {
+    kei_sched *s = kei_cur_sched;
+    kei_sched_left(s, kei_cur_fiber);
+    kei_sched_loop(s);
+}
+/* From here on the program's main is a fiber, on the stack it has. */
+static void kei_main_to_fiber(kei_sched *s) {
+    kei_fiber *f = (kei_fiber *)calloc(1, sizeof *f);
+    if (!f) kei_no_memory();
+    f->last = s;
+    f->wake_at = f->heap_i = f->wait_fd = -1;
+    s->sp = kei_stack_context(kei_stack_map(KEI_SCHED_STACK), KEI_SCHED_STACK, kei_main_sched_entry);
+#ifdef KEI_TSAN_FIBERS
+    f->tsan = __tsan_get_current_fiber();
+    s->tsan = __tsan_create_fiber(0);
+#endif
+    kei_cur_sched = s;
+    kei_cur_fiber = f;
+    kei_sched_measure(s);
+}
+#endif
 static void kei_scheds_init(void) {
 #ifdef KEI_SIM
     /* one scheduler, run by kei_sim_run on the main thread */
@@ -706,8 +1055,7 @@ static void kei_scheds_init(void) {
     kei_scheds[0].q = -1;
     kei_scheds[0].wake_r = kei_scheds[0].wake_w = -1;
     __atomic_store_n(&kei_nscheds, 1, __ATOMIC_RELEASE);
-    return;
-#endif
+#else
     long n = sysconf(_SC_NPROCESSORS_ONLN);
 #ifdef __linux__
     {   /* the CPUs this process may run on (taskset, container limits) */
@@ -719,9 +1067,11 @@ static void kei_scheds_init(void) {
     n /= kei_sched_share;
     if (n < 1) n = 1;
     if (n > 256) n = 256;
-    kei_scheds = (kei_sched *)calloc((size_t)n, sizeof(kei_sched));
+    n++; /* scheds[0] is that of the main thread */
+    kei_scheds = (kei_sched *)calloc((size_t)n + 1, sizeof(kei_sched));
     if (!kei_scheds) kei_no_memory();
-    for (long i = 0; i < n; i++) {
+    kei_watcher = &kei_scheds[n];
+    for (long i = 0; i <= n; i++) {
         kei_sched *s = &kei_scheds[i];
         pthread_mutex_init(&s->mu, 0);
         int p[2];
@@ -746,68 +1096,47 @@ static void kei_scheds_init(void) {
         EV_SET(&ch, p[0], EVFILT_READ, EV_ADD, 0, 0, (void *)UINTPTR_MAX);
         kevent(s->q, &ch, 1, 0, 0, 0);
 #endif
+    }
+    __atomic_store_n(&kei_nscheds, (int)n, __ATOMIC_RELEASE);
+    kei_main_to_fiber(&kei_scheds[0]);
+    for (long i = 1; i <= n; i++) {
         pthread_t th;
         pthread_attr_t at;
         pthread_attr_init(&at);
-        pthread_attr_setstacksize(&at, (size_t)1 << 20);
+        pthread_attr_setstacksize(&at, KEI_SCHED_STACK);
         pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-        if (pthread_create(&th, &at, kei_sched_main, s) != 0) { fputs("kei: cannot start a thread\n", stderr); exit(104); }
+        if (pthread_create(&th, &at, i < n ? kei_sched_main : kei_watcher_main, &kei_scheds[i]) != 0) { fputs("kei: cannot start a thread\n", stderr); exit(104); }
         pthread_attr_destroy(&at);
     }
-    __atomic_store_n(&kei_nscheds, (int)n, __ATOMIC_RELEASE);
+#endif
 }
-/* Starts task t as a fiber. */
+/* Starts task t as a fiber, on each of the schedulers in turn. */
 static void kei_fiber_start(kei_task *t) {
     pthread_once(&kei_sched_once, kei_scheds_init);
-    unsigned i = __atomic_fetch_add(&kei_sched_next, 1, __ATOMIC_RELAXED) % (unsigned)kei_nscheds;
-    kei_sched *s = &kei_scheds[i];
+#ifdef KEI_SIM
+    kei_sched *s = &kei_scheds[0];
+#else
+    kei_sched *s = &kei_scheds[1 + __atomic_fetch_add(&kei_sched_next, 1, __ATOMIC_RELAXED) % (unsigned)(kei_nscheds - 1)];
+#endif
     kei_fiber *f = (kei_fiber *)calloc(1, sizeof *f);
     if (!f) kei_no_memory();
     unsigned char *st = 0;
     pthread_mutex_lock(&s->mu);
     if (s->nspare > 0) st = s->spare[--s->nspare];
     pthread_mutex_unlock(&s->mu);
-    if (!st) {
-        void *m = mmap(0, KEI_FIBER_STACK + 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON
-#ifdef MAP_NORESERVE
-                       | MAP_NORESERVE
-#endif
-                       , -1, 0);
-        /* each stack is two mappings: vm.max_map_count (65530 by default
-           on Linux) limits a process to about 32,000 light tasks */
-        if (m == MAP_FAILED || mprotect(m, 4096, PROT_NONE) != 0) {
-            fputs("kei: cannot allocate a task stack (too many tasks)\n", stderr);
-            exit(104);
-        }
-        st = (unsigned char *)m;
-    }
+    if (!st) st = kei_stack_map(KEI_FIBER_STACK);
     f->stack = st;
     f->task = t;
-    f->home = s;
-    f->wake_at = -1;
-    f->heap_i = -1;
-    f->wait_fd = -1;
-    f->pstate = KEI_F_PARKED;
+    f->last = s;
+    f->wake_at = f->heap_i = f->wait_fd = -1;
 #ifdef KEI_SIM
     f->id = ++kei_sim_fibers;
 #endif
-    uintptr_t top = ((uintptr_t)(st + 4096 + KEI_FIBER_STACK)) & ~(uintptr_t)15;
-#if defined(__x86_64__)
-    void **sp = (void **)top;
-    *--sp = 0;                          /* the entry's (absent) return address */
-    *--sp = (void *)kei_fiber_entry;    /* where kei_ctx_switch returns */
-    for (int k = 0; k < 6; k++) *--sp = 0; /* rbp rbx r12 r13 r14 r15 */
-    f->sp = sp;
-#else
-    void **sp = (void **)(top - 160);
-    memset(sp, 0, 160);
-    sp[11] = (void *)kei_fiber_entry;   /* x30 */
-    f->sp = sp;
-#endif
+    f->sp = kei_stack_context(st, KEI_FIBER_STACK, kei_fiber_entry);
 #ifdef KEI_TSAN_FIBERS
     f->tsan = __tsan_create_fiber(0);
 #endif
-    kei_fiber_ready(f);
+    kei_fiber_queue(s, f);
 }
 #else
 static void kei_fiber_yield(void) {}
@@ -1164,7 +1493,8 @@ static bool kei_sel_try(kei_sel_arm *a) {
     return true;
 }
 #ifndef KEI_SIM
-KEI_STATE(KEI_TLS uint64_t kei_sel_seed, 0);
+KEI_EACH(uint64_t kei_my_sel_seed, kei_my_sel_seed, 0);
+#define kei_sel_seed KEI_MY(kei_my_sel_seed)
 #endif
 /* Waits until one of the n arms can go on and takes it, starting from a
    random arm so that no channel is always preferred; returns its index, or
@@ -1255,13 +1585,6 @@ static bool kei_shared_try(kei_shared *s) {
        held as it is after that, or the one that clears held misses it */
     return __atomic_load_n(&s->held, __ATOMIC_SEQ_CST) == 0
         && __atomic_compare_exchange_n(&s->held, &none, 1, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
-}
-static inline void kei_spin_pause(void) {
-#if defined(__x86_64__) || defined(__i386__)
-    __builtin_ia32_pause();
-#elif defined(__aarch64__)
-    __asm__ __volatile__("isb");
-#endif
 }
 /* Moves the value into out, waiting while another task has it. */
 static void kei_shared_take(kei_shared *s, void *out) {
@@ -1488,11 +1811,7 @@ static void kei_sim_spawn(kei_task *t) {
    the next deadline. Never returns: the program ends when its main does. */
 static void kei_sim_sched_main(kei_sched *s) {
     for (;;) {
-        while (s->nheap > 0 && s->heap[0]->wake_at <= kei_sim_now) {
-            kei_fiber *f = s->heap[0];
-            kei_timer_clear(f);
-            kei_timer_fire(f);
-        }
+        kei_timers_fire(s, kei_sim_now);
         int n = s->nsimq;
         if (n == 0) {
             if (s->nheap == 0) {
@@ -1507,11 +1826,7 @@ static void kei_sim_sched_main(kei_sched *s) {
             /* every ready task only polls (and finds nothing): time
                passes to the next deadline */
             if (s->nheap > 0 && s->heap[0]->wake_at > kei_sim_now) kei_sim_now = s->heap[0]->wake_at;
-            while (s->nheap > 0 && s->heap[0]->wake_at <= kei_sim_now) {
-                kei_fiber *f = s->heap[0];
-                kei_timer_clear(f);
-                kei_timer_fire(f);
-            }
+            kei_timers_fire(s, kei_sim_now);
             n = s->nsimq;
         }
         int k = (int)(kei_sim_next(&kei_sim_sched_rng) % (uint64_t)n);
@@ -1528,15 +1843,7 @@ static void kei_sim_sched_main(kei_sched *s) {
         kei_sim_hash = (kei_sim_hash ^ f->id) * UINT64_C(1099511628211);
         kei_cur_fiber = f;
         kei_ctx_switch(&s->sp, f->sp);
-        kei_cur_fiber = 0;
-        if (f->done) {
-            kei_fiber_free_stack(s, f->stack);
-            free(f);
-        } else if (f->pstate == KEI_F_WOKEN) {
-            kei_rq_push(s, f);
-        } else if (f->pstate == KEI_F_PARKING) {
-            f->pstate = KEI_F_PARKED;
-        }
+        kei_sched_left(s, f);
     }
 }
 /* With KEI_SIM_REPORT set, the run ends with a line on stderr that names

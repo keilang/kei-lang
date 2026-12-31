@@ -34,7 +34,8 @@ KEI_STATE(int kei_net_ndirty, 0);
 KEI_STATE(int kei_net_capdirty, 0);
 KEI_STATE(int kei_net_ngen, 0);
 KEI_STATE(int kei_net_q, -1);
-KEI_STATE(KEI_TLS int64_t kei_net_status, 0);
+KEI_EACH(int64_t kei_my_net_status, kei_my_net_status, 0);
+#define kei_net_status KEI_MY(kei_my_net_status)
 /* With tasks (roadmap C3) several threads use sockets: the handle table and
    the poller's bookkeeping are guarded by one lock. */
 #ifdef KEI_THREADS
@@ -214,8 +215,9 @@ static int64_t kei_x_sys_accept(int64_t l) {
 }
 /* Up to max bytes; when the result is empty, sys_status says why:
    1 = nothing to read yet, 2 = end of stream, 3 = error. */
-KEI_STATE(KEI_TLS unsigned char kei_net_buf[65536], {0});
-static kei_arr *kei_net_recv_fd(int fd, int64_t max, int flags) {
+KEI_EACH(unsigned char kei_net_buf[65536], kei_net_buf, {0}); /* without KEI_MY: only for the function below */
+/* not inlined: no wait comes while it has the address of the buffer */
+static KEI_NOINLINE kei_arr *kei_net_recv_fd(int fd, int64_t max, int flags) {
     if (max > (int64_t)sizeof kei_net_buf) max = (int64_t)sizeof kei_net_buf;
     if (max < 1) max = 1;
     for (;;) {
@@ -699,7 +701,8 @@ KEI_STATE(int64_t kei_sn_cap, 0);
 KEI_STATE(int64_t kei_sn_conns, 0);
 KEI_STATE(pthread_mutex_t kei_sn_mu, PTHREAD_MUTEX_INITIALIZER);
 KEI_STATE(kei_cond kei_sn_cv, KEI_COND_INIT);
-KEI_STATE(KEI_TLS int64_t kei_net_status, 0);
+KEI_EACH(int64_t kei_my_net_status, kei_my_net_status, 0);
+#define kei_net_status KEI_MY(kei_my_net_status)
 static int64_t kei_sn_new(uint8_t kind) {
     if (kei_sn_n == kei_sn_cap) {
         int64_t n = kei_sn_cap ? kei_sn_cap * 2 : 64;

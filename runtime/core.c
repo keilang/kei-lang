@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <setjmp.h>
+#include <errno.h>
 
 /* A program is one C file with everything in it static. But the C compiler
    uses one core for a file, so a large program is compiled in KEI_PARTS parts
@@ -88,11 +89,60 @@ static void kei_write_i64(FILE *fp, int64_t v) {
     fwrite(p, 1, (size_t)(e - p), fp);
 }
 
-/* per-thread state when tasks run on several threads (`scope`) */
-#ifdef KEI_THREADS
-#define KEI_TLS _Thread_local
+/* Tasks that may wait run as light tasks (runtime/threads.c) where there is
+   a switch between their stacks. */
+#if defined(KEI_THREADS) && !defined(_WIN32) && (defined(__x86_64__) || defined(__aarch64__)) && !defined(KEI_NO_FIBERS)
+#define KEI_FIBERS 1
+#endif
+/* What each thread has of its own when tasks run on several (`scope`):
+       KEI_EACH(kei_box *kei_my_boxes[N], kei_my_boxes, {0});
+       #define kei_boxes KEI_MY_ARRAY(kei_my_boxes)
+   A light task that has waited can go on in another thread (ADR 0224), in
+   the middle of a function. The C compiler does not know that, and may keep
+   the address of a _Thread_local variable, which is then that of the thread
+   before. So KEI_MY leaves the thread pointer to the processor (x86-64),
+   reads it again once KEI_MOVED() has run (AArch64), or asks a function whose
+   result the compiler cannot keep. */
+#ifndef KEI_THREADS
+#define KEI_EACH(declaration, name, ...) KEI_STATE(declaration, __VA_ARGS__)
+#define KEI_MY(name) name
+#elif !defined(KEI_FIBERS)
+#define KEI_EACH(declaration, name, ...) KEI_STATE(_Thread_local declaration, __VA_ARGS__)
+#define KEI_MY(name) name
+#elif defined(__ELF__)
+#define KEI_EACH(declaration, name, ...) KEI_STATE(_Thread_local __attribute__((used)) declaration, __VA_ARGS__)
+#if defined(__x86_64__)
+/* its place is a constant, and the processor adds the thread pointer */
+#define KEI_THREAD_OFFSET(name) ({ uintptr_t kl_my; __asm__("movq $" #name "@tpoff, %0" : "=r"(kl_my)); kl_my; })
+#define KEI_MY(name) (*(__typeof__(name) __seg_fs *)KEI_THREAD_OFFSET(name))
+#define KEI_MY_ARRAY(name) ((__typeof__((name)[0]) __seg_fs *)KEI_THREAD_OFFSET(name))
 #else
-#define KEI_TLS
+KEI_STATE(int kei_moves, 0);
+#define KEI_MOVED() __asm__ __volatile__("" : "+m"(kei_moves))
+static inline char *kei_thread_at(void) {
+    char *p;
+    __asm__("mrs %0, tpidr_el0" : "=r"(p) : "m"(kei_moves));
+    return p;
+}
+#define KEI_MY(name) (*({ __typeof__(name) *kl_my; __asm__("add %0, %1, #:tprel_hi12:" #name ", lsl #12\n\tadd %0, %0, #:tprel_lo12_nc:" #name : "=r"(kl_my) : "r"(kei_thread_at())); kl_my; }))
+#endif
+#else
+#define KEI_EACH(declaration, name, ...) \
+    KEI_STATE(_Thread_local declaration, __VA_ARGS__); \
+    static KEI_NOINLINE __typeof__(name) *kei_at_##name(void) { __typeof__(name) *p = &name; __asm__ __volatile__("" : "+r"(p) : : "memory"); return p; }
+#define KEI_MY(name) (*kei_at_##name())
+#endif
+#ifndef KEI_MOVED
+#define KEI_MOVED() ((void)0)
+#endif
+#ifndef KEI_MY_ARRAY /* gcc loses __seg_fs of a whole array */
+#define KEI_MY_ARRAY(name) KEI_MY(name)
+#endif
+#ifdef KEI_FIBERS
+/* errno is such a variable too */
+static KEI_NOINLINE int *kei_errno_at(void) { int *p = &errno; __asm__ __volatile__("" : "+r"(p) : : "memory"); return p; }
+#undef errno
+#define errno (*kei_errno_at())
 #endif
 /* The arithmetic of a specification has no bounds in a proof, and 64 bits
    here. When a value does not fit, kei_sp_* sets kei_spec_ovf, and the check
@@ -101,9 +151,12 @@ static void kei_write_i64(FILE *fp, int64_t v) {
    is: here it is 0.
    A check stands between kei_spec_begin and kei_spec_end. Checks nest: a
    contract can call functions, which check their own. */
-KEI_STATE(KEI_TLS int kei_spec_ovf, 0);
-KEI_STATE(KEI_TLS int kei_spec_depth, 0);
-KEI_STATE(KEI_TLS int kei_spec_open, 0); /* a check said nothing (for `kei test`) */
+KEI_EACH(int kei_my_spec_ovf, kei_my_spec_ovf, 0);
+#define kei_spec_ovf KEI_MY(kei_my_spec_ovf)
+KEI_EACH(int kei_my_spec_depth, kei_my_spec_depth, 0);
+#define kei_spec_depth KEI_MY(kei_my_spec_depth)
+KEI_EACH(int kei_my_spec_open, kei_my_spec_open, 0);
+#define kei_spec_open KEI_MY(kei_my_spec_open) /* a check said nothing (for `kei test`) */
 #define KEI_SPEC_LOST (kei_spec_depth > 0 && kei_spec_ovf)
 
 #if !KEI_CHUNK(0)
@@ -297,8 +350,10 @@ static inline kei_arr *kei_byte_str(unsigned char b) {
 /* the largest block of each kind of chunk: a box, a small array */
 #define KEI_CUT_MAX(arr) ((arr) ? (int64_t)KEI_LINE << (KEI_POOL_CUT - 1) : (int64_t)KEI_BOX_CLASSES * 8)
 /* the parts of the newest chunks that are not cut yet */
-KEI_STATE(KEI_TLS char *kei_cut_at[2], {0});
-KEI_STATE(KEI_TLS int64_t kei_cut_left[2], {0});
+KEI_EACH(char *kei_my_cut_at[2], kei_my_cut_at, {0});
+#define kei_cut_at KEI_MY_ARRAY(kei_my_cut_at)
+KEI_EACH(int64_t kei_my_cut_left[2], kei_my_cut_left, {0});
+#define kei_cut_left KEI_MY_ARRAY(kei_my_cut_left)
 #ifdef KEI_THREADS
 /* A thread that frees what others make would collect blocks for ever: when
    its list of a class holds KEI_POOL_KEEP bytes, it gives the list away, and
@@ -372,8 +427,10 @@ static void *kei_cut(int arr, int64_t size) {
 #define KEI_POOL_KEEP (INT64_C(8) << 20)
 #define KEI_POOL_BYTES(cls) (((int64_t)KEI_LINE << (cls)) - (int64_t)sizeof(kei_arr))
 #define KEI_POOL_MAX KEI_POOL_BYTES(KEI_POOL_CLASSES - 1)
-KEI_STATE(KEI_TLS kei_arr *kei_pool[KEI_POOL_CLASSES], {0});
-KEI_STATE(KEI_TLS int kei_pool_n[KEI_POOL_CLASSES], {0});
+KEI_EACH(kei_arr *kei_my_pool[KEI_POOL_CLASSES], kei_my_pool, {0});
+#define kei_pool KEI_MY_ARRAY(kei_my_pool)
+KEI_EACH(int kei_my_pool_n[KEI_POOL_CLASSES], kei_my_pool_n, {0});
+#define kei_pool_n KEI_MY_ARRAY(kei_my_pool_n)
 static inline int kei_pool_cls(int64_t need) {
 #if defined(__GNUC__) || defined(__clang__)
     /* KEI_LINE / 2: whatever fits in the first class is of it */
@@ -401,8 +458,10 @@ static inline void kei_sys_free(kei_arr *a) { free((char *)a - KEI_SYS_PAD); }
    give the pages back and ask for them again. */
 #define KEI_BIG 4u
 #define KEI_BIG_MAX (INT64_C(1) << 20)
-KEI_STATE(KEI_TLS kei_arr *kei_big[KEI_BIG], {0});
-KEI_STATE(KEI_TLS unsigned kei_big_at, 0);
+KEI_EACH(kei_arr *kei_my_big[KEI_BIG], kei_my_big, {0});
+#define kei_big KEI_MY_ARRAY(kei_my_big)
+KEI_EACH(unsigned kei_my_big_at, kei_my_big_at, 0);
+#define kei_big_at KEI_MY(kei_my_big_at)
 /* A buffer for `need` bytes of elements that no free list has; *bytes is what
    it has room for. A small one is cut from a chunk. A large one is one of
    those kept above, if that has room for at most a quarter more: the last one
@@ -560,10 +619,12 @@ static inline void kei_release_strs(kei_arr *a) {
    to the list of its size, in steps of 8 bytes, and stays there. */
 typedef struct kei_box { union { int64_t rc; struct kei_box *next; }; _Alignas(8) unsigned char data[]; } kei_box;
 #define KEI_CONST_BOX(T, ...) ({ static struct { union { int64_t rc; kei_box *next; }; T data; } kei_cb_ = { { KEI_IMMORTAL_RC }, __VA_ARGS__ }; (kei_box *)&kei_cb_; })
-KEI_STATE(KEI_TLS kei_box *kei_box_pool[KEI_BOX_CLASSES], {0});
+KEI_EACH(kei_box *kei_my_box_pool[KEI_BOX_CLASSES], kei_my_box_pool, {0});
+#define kei_box_pool KEI_MY_ARRAY(kei_my_box_pool)
 static inline int64_t kei_box_cls(int64_t esz) { return ((int64_t)sizeof(kei_box) + esz + 7) / 8 - 1; }
 #ifdef KEI_THREADS
-KEI_STATE(KEI_TLS int64_t kei_box_n[KEI_BOX_CLASSES], {0});
+KEI_EACH(int64_t kei_my_box_n[KEI_BOX_CLASSES], kei_my_box_n, {0});
+#define kei_box_n KEI_MY_ARRAY(kei_my_box_n)
 /* What this thread kept for reuse, given away when it ends. */
 static void kei_box_drain(void) {
     for (int64_t c = 0; c < KEI_BOX_CLASSES; c++) {

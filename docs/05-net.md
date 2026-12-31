@@ -187,7 +187,7 @@ fn send_file(io: Io, inout c: http.Conn, f: fs.File, size: Int) -> Bool
 - メソッドは `token`、ヘッダ名は `token`、ヘッダ値は `field_value` の条件を満たさなければ、何も送信せず `Err(理由)` を返します。Host・Content-Length・Connection は自動で付与し、`headers` 内のこれら（および Transfer-Encoding）は破棄します。
 - レスポンスはリクエストパーサと同じ証明済みの `fields`・`meta`・`chunked_body` で解析します。1xx の中間応答（101 を除く）は読み飛ばしますが、大きさはヘッダ部の上限に数えるので、送り続けられても終わります。Content-Length の重複や Transfer-Encoding との矛盾は `Err` として拒否します。
 - `ClientOptions` の `timeout_ms`（名前解決を除く処理全体、既定 30 秒）または `limits`（既定はヘッダ部 64 KiB・ヘッダ数 100 個・本文 16 MiB）を超えると `Err(理由)` を返します。
-- 呼び出し元のプロセスをブロックします。`http.serve` のハンドラ内から呼ぶと、そのワーカーが扱う全接続が止まります。1 接続 1 タスクのサーバー（`http.listen`）でも、名前解決は軽量タスクに対応していないため、その間はそのスケジューラのほかのタスクが待たされます。
+- 呼び出し元のプロセスをブロックします。`http.serve` のハンドラ内から呼ぶと、そのワーカーが扱う全接続が止まります。1 接続 1 タスクのサーバー（`http.listen`）でも、名前解決のあいだ、そのタスクは OS のスレッドを 1 本ふさぎます。ほかのタスクは、別のスレッドが引き継いで進めます。
 
 ```kei fragment
 let r = http.get(io, "http://127.0.0.1:8080/health")
