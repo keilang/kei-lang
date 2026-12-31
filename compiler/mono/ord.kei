@@ -27,7 +27,7 @@ fn helper(kind: Str, t: Str) -> Str {
 
 fn helper_kind(k: Str) -> Bool {
     return k == "eq" || k == "ne" || k == "eqc" || k == "nec" || k == "le" || k == "lt" || k == "lec" || k == "ltc" || k == "tag" || k == "tagc"
-        || k == "hash" || k == "hashc" || k == "showc"
+        || k == "hash" || k == "hashc" || k == "showc" || k == "println"
 }
 
 // A helper's kind and type, from its name `__KIND<T>`; kind "" if the name
@@ -125,18 +125,46 @@ fn lower_prims(inout units: [load.Unit]) {
         let n0 = len(units)
         let count = len(units[u].p.nodes)
         for k in 0..count
-            invariant len(units) == n0 && len(units[u].p.nodes) == count
+            invariant len(units) == n0 && len(units[u].p.nodes) >= count
         {
             if units[u].p.nodes[k].kind == "call" && len(units[u].p.nodes[k].text) >= 6 && units[u].p.nodes[k].text[0] == '_' && units[u].p.nodes[k].text[1] == '_' {
                 let n = units[u].p.nodes[k]
                 let h = helper_of(n.text)
-                if h.kind != "" {
+                if h.kind == "println" {
+                    units[u].p.nodes = lower_println(units, units[u].p.nodes, k, h.ty)
+                } else if h.kind != "" {
                     units[u].p.nodes[k] = lower_one(units, n, h)
                 }
             }
         }
         u = u + 1
     }
+}
+
+// The types whose values the builtin `println` prints.
+pub fn printed(b: Str) -> Bool {
+    return b == "Int" || b == "F64" || b == "Bool" || b == "Str" || b == "[Int]" || b == "[Bool]"
+}
+
+// `println(io, x)` of another type t at node k: `println(io, to_str(x))`.
+fn lower_println(units: [load.Unit], nodes0: [parse.Node], k: Int, t: Str) -> [parse.Node]
+    ensures len(result) >= len(nodes0)
+{
+    var nodes = nodes0
+    if k < 0 || k >= len(nodes) {
+        return nodes
+    }
+    var n = nodes[k]
+    n.text = "println"
+    let b = unalias(units, t)
+    if !printed(b) && len(n.kids) == 2 {
+        let shown = lower_one(units, mk_node("call", helper("showc", b), n.line, n.col, [n.kids[1]]), Helper { kind: "showc", ty: b })
+        n.kids[1] = add_node(&nodes, shown)
+    }
+    if k < len(nodes) {
+        nodes[k] = n
+    }
+    return nodes
 }
 
 fn lower_one(units: [load.Unit], n: parse.Node, h: Helper) -> parse.Node {
@@ -411,6 +439,40 @@ fn show_parts(inout g: Gen2, units: [load.Unit], inout c: Cat, labels: [Str], ty
         cat_val(&g, &c, v)
         i = i + 1
     }
+}
+
+// The function that shows an array of type t, the elements between brackets
+// and with a comma between them, as `println` does:
+//
+//     var __s = "["
+//     var __i = 0
+//     while __i < len(a) invariant 0 <= __i decreases len(a) - __i {
+//         let __x = a[__i]
+//         if 0 < __i { __s = __s + ", " }
+//         __s = __s + to_str(__x)
+//         __i = __i + 1
+//     }
+//     return __s + "]"
+fn show_array(inout g: Gen2, units: [load.Unit], t: Str, inout need: [Str]) -> [Int]
+    requires is_array(t) && len(t) >= 2
+{
+    let none = array(0, 0)
+    let open = nd(&g, "var", "__s", [-1, nd(&g, "str", "[", none)])
+    let start = nd(&g, "var", "__i", [-1, int_n(&g, 0)])
+    let x = nd(&g, "let", "__x", [-1, nd(&g, "index", "", [var_n(&g, "a"), var_n(&g, "__i")])])
+    let comma = nd(&g, "assign", "__s", [nd(&g, "bin", "+", [var_n(&g, "__s"), nd(&g, "str", ", ", none)])])
+    let later = nd(&g, "bin", "<", [int_n(&g, 0), var_n(&g, "__i")])
+    let sep = nd(&g, "if", "", [later, nd(&g, "block", "", [comma]), nd(&g, "block", "", none)])
+    let shown = show_n(&g, units, substr(t, 1, len(t) - 1), "__x", &need)
+    let more = nd(&g, "assign", "__s", [nd(&g, "bin", "+", [var_n(&g, "__s"), shown])])
+    let next = nd(&g, "assign", "__i", [nd(&g, "bin", "+", [var_n(&g, "__i"), int_n(&g, 1)])])
+    let body = nd(&g, "block", "", [x, sep, more, next])
+    let cond = nd(&g, "bin", "<", [var_n(&g, "__i"), nd(&g, "call", "len", [var_n(&g, "a")])])
+    let inv = nd(&g, "inv", "", [nd(&g, "bin", "<=", [int_n(&g, 0), var_n(&g, "__i")])])
+    let dec = nd(&g, "bin", "-", [nd(&g, "call", "len", [var_n(&g, "a")]), var_n(&g, "__i")])
+    let loop = nd(&g, "while", "", [cond, inv, dec, body])
+    let end = nd(&g, "return", "", [nd(&g, "bin", "+", [var_n(&g, "__s"), nd(&g, "str", "]", none)])])
+    return [open, start, loop, end]
 }
 
 // The body of `__showc<t>(a)` for a struct or enum t: `Name { f: .., g: .. }`
@@ -959,6 +1021,13 @@ fn gen_one(inout g: Gen2, units: [load.Unit], name: Str, inout need: [Str], inou
     }
     let show = h.kind == "showc"
     let d = helper_decl(&g, name, h.ty, two, ret, body, sp, is_code(h.kind) || show, show)
+    if show && is_array(h.ty) && len(h.ty) >= 2 && 0 <= d && d < len(g.nodes) && len(g.nodes[d].kids) == 6 {
+        let stmts = show_array(&g, units, h.ty, &need)
+        let block = nd(&g, "block", "", stmts)
+        if d < len(g.nodes) && len(g.nodes[d].kids) == 6 {
+            g.nodes[d].kids[5] = block
+        }
+    }
     if h.kind == "hashc" && is_opaque(units, h.ty) {
         promise_hash(&g, d)
     }

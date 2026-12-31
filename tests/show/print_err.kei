@@ -1,0 +1,18 @@
+struct Key { text: Str }
+
+struct Ring: Show { keys: [Key] }
+
+enum Tree: Show { Leaf, Node([Tree]) }
+
+fn show<T>(io: Io, x: [T]) {
+    println(io, x)
+}
+
+fn leak(io: Io, s: Secret<Str>) {
+    println(io, [s])
+}
+
+fn main(io: Io) {
+    println(io, Key { text: "k" })
+    println(io, [[Key { text: "k" }]])
+}
