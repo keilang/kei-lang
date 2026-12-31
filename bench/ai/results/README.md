@@ -33,12 +33,40 @@ its messages shows here.
 | v1.1.0 | [2026-12-30](2026-12-30-v1.1.0.tsv) | claude-opus-5-6 | medium | `tasks/` | 50/50 (100%) | 50/50 (100%) | 729 |
 | v1.1.0 | [2026-12-30](2026-12-30-v1.1.0.tsv) | claude-opus-5-6 | medium | `hard/` | 31/32 (97%) | 27/32 (84%) | 3,618 |
 | v1.1.0 | [2026-12-30](2026-12-30-v1.1.0.tsv) | claude-opus-5-6 | medium | `upkeep/` | 13/13 (100%) | 10/13 (77%) | 2,165 |
+| v1.2.0 | [2026-12-31](2026-12-31-v1.2.0-apps.tsv) | claude-opus-5-6 | medium | `apps/` | 3/3 (100%) | 2/3 (67%) | 28,397 |
+| v1.2.0 | [2026-12-31](2026-12-31-v1.2.0-apps.tsv) | claude-opus-5-6 | medium | `apps/` in Go | 2/3 (67%) | 2/3 (67%) | 24,495 |
 <!-- /history -->
 
 A task counts once, however often it was run: three passes in four runs count
 as 0.75. The set of tasks may grow between two lines, and one run of a task is
 one throw of a die. Look at the runs, not at the table alone, before you call
 a small change a change.
+
+## Kei 1.2.0, the harder programs
+
+31 December 2026, with the released kei and Go 1.22.2, on a Mac mini in
+normal use. Claude Opus 5.6 at effort `medium` wrote `06-market`,
+`07-market-change` and `08-share` once in Kei and once in Go
+([`2026-12-31-v1.2.0-apps.tsv`](2026-12-31-v1.2.0-apps.tsv)). These three
+were added because the first five do not tell the languages apart. One run
+of each: rough numbers.
+
+- **All 3 programs in Kei passed, and 2 of the 3 in Go**: 65 of 65 hidden
+  tests against 64. The one failure is in `08-share`: after sixty clients
+  that went away in the middle of an upload, a temporary file was left. The
+  same answer passed 9 of 11 more runs of that test, and the one in Kei 5 of
+  5. The answer in Go waits up to 60 seconds for a client, the one in Kei 5,
+  which may be the whole difference: the language did not prevent it.
+- **Kei took 1.2 times the output tokens of Go**, 85,190 against 73,486, and
+  1.6 times the price. In `08-share` it took fewer.
+- **Two first answers of three passed in either language.** The one in Go
+  that did not used `os.Root`, which Go has only since 1.24.
+- **Both failed checks in Kei are of `08-share`**: `while !state.apply(..)`,
+  which could stand only in a statement (`K0217`), and `assert !is_name("a/b")`
+  in an `example`, which the solver could not decide (`K0302`). The model
+  then took two of its assertions out, so the answer that passed claims less
+  than the one it wanted to give.
+- `06` and `07` passed at the first check, with 22 and 5 seconds in `kei`.
 
 ## Kei 1.1.0
 
