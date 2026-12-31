@@ -1,0 +1,22 @@
+pub struct Page { lines: [Str], at: Int }
+
+pub fn step(inout p: Page) {
+    if p.at < 1000 {
+        p.at = p.at + 1
+    }
+}
+
+// What it leaves alone is part of its contract.
+pub fn back(inout p: Page)
+    ensures p.lines == old(p).lines
+{
+    p.at = 0
+}
+
+pub fn steps(inout p: Page)
+    ensures p.lines == old(p).lines
+{
+    step(&p)
+    back(&p)
+    step(&p)
+}

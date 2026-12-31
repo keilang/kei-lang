@@ -215,6 +215,8 @@ pub struct Prog {
     grp: [Int],
     // what running each function can do
     runs: [Runs],
+    // which parts of its parameters it can change
+    leaves: [Leaves],
     rec_types: [Str],
     rec_specs: Bool,
     // while writing the equality of a recursive type: an F64 that is not a
@@ -312,6 +314,7 @@ pub fn program_of(units0: [load.Unit]) -> Prog {
     summarize(&g)
     g.packages = unit_packages(units)
     g.closing = closing(units)
+    g.leaves = all_left(g)
     return g
 }
 
@@ -321,7 +324,7 @@ fn tables(units: [load.Unit]) -> Prog {
         ret: "()", pres: array(0, 0), posts: array(0, 0), dec: -1, body: -1, closed: false }), fix: ix_new(),
         types: array(0, TDecl { name: "", base: "", unit: 0, pred: -1 }), tix: ix_new(), variants: ix_new(),
         structs: array(0, SDecl { name: "", smt: "", fields: array(0, Param { name: "", ty: "", byref: false }) }), six: ix_new(),
-        enums: array(0, EDecl { name: "", smt: "", vars: array(0, VDecl { name: "", fields: array(0, "") }) }), eix: ix_new(), calls: [], grp: array(0, 0), runs: array(0, no_runs()),
+        enums: array(0, EDecl { name: "", smt: "", vars: array(0, VDecl { name: "", fields: array(0, "") }) }), eix: ix_new(), calls: [], grp: array(0, 0), runs: array(0, no_runs()), leaves: [],
         rec_types: array(0, ""), rec_specs: false, nan_equal: false,
         steps: array(0, Step { fname: "", act: "", view: "", label: "", proto: "" }),
         s_ref: array(0, false), e_ref: array(0, false), s_port: array(0, false), e_port: array(0, false), s_where: array(0, false), e_where: array(0, false), seed: 0,
@@ -2625,7 +2628,12 @@ fn push_forall_fact(inout g: G, inout assume: [Int], text: Str, br: Bool) {
 }
 
 fn push_def(inout g: G, inout assume: [Int], lhs: Int, text: Str) {
-    let id = intern(&g, text, lhs, false, false, array(0, ""))
+    push_part(&g, &assume, lhs, array(0, ""), text)
+}
+
+// Defines the part of the constant lhs that the selectors sels read.
+fn push_part(inout g: G, inout assume: [Int], lhs: Int, sels: [Str], text: Str) {
+    let id = intern(&g, text, lhs, false, false, sels)
     assume = push(assume, id)
 }
 
@@ -7063,6 +7071,9 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
                 let c = fresh_const(&g, a.text, f.params[j].ty)
                 if known.ok {
                     push_code_facts(&g, &facts, f.params[j].ty, c, unrun, fuel - 1)
+                }
+                if !inspec && fi < len(g.prog.leaves) && j < len(g.prog.leaves[fi].places) && package_at(g.prog, f.unit) == package_at(g.prog, u) {
+                    assume_left(&g, f.params[j].ty, entry.t, c, g.prog.leaves[fi].places[j], &facts)
                 }
                 env_set(&cenv, old_key(pn), entry.t, entry.ty)
                 env_set(&cenv, pn, c, f.params[j].ty)

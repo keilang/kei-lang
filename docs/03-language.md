@@ -738,7 +738,7 @@ fn main() {
 ```
 
 - `ensures` の中では `c` は終了時の値、`old(c)` は呼び出し時の値です。`requires` の `c` は呼び出し時の値です。`old(c)` は、本体のループの `invariant`・`decreases`、`assert`、lemma の引数でも使えます（[ADR 0165](adr/0165-entry-values-inside-a-body.md)）。証明のための写しは要りません。計算には使えないので、要るときは `let before = c` と書きます。
-- 呼び出し側の検証では、呼び出し後の `x` について分かるのは引数の型と `ensures` だけです。変わらない部分も書く必要がありますが、`old(c) with { ... }` を使えば変わる部分と合わせて 1 本で書けます。
+- 呼び出し側の検証では、呼び出し後の `x` について分かるのは引数の型と `ensures` です。同じパッケージの関数なら、その関数がどこでも代入しないフィールドの値と、要素を置き換えるだけの配列の長さが変わらないことも、書かなくても分かります（[ADR 0223](adr/0223-what-a-function-leaves-alone.md)）。別のパッケージの関数では、変わらない部分も `ensures` に書きます。`old(c) with { ... }` を使えば、変わる部分と合わせて 1 本で書けます。
 - `&x` を含む呼び出しは、文がいつも計算する所なら、式の途中にも書けます（`return Ok(Neg(expr(&p)?))`、[ADR 0163](adr/0163-calls-that-change-a-variable-inside-expressions.md)）。`?` を書ける所と同じで、`while more(&p) decreases p.end - p.at { .. }` のように、ループの条件にも書けます（[ADR 0222](adr/0222-loop-conditions-that-act.md)）。不変条件は、条件を計算する前に成り立つことを書きます。式は左から右に計算するので、`x * 10 + bump(&x)` の左の `x` は、変わる前の値です。`x = f(&x)` は、`f` が `x` に書いた値が消えるのでエラーです。ほかの引数は呼び出しの前に計算するので、`x` を読めます（`push_all(&xs, len(xs))`）。`x` を使う関数の値は渡せません（K0217）。
 - 1 つの変数の 2 か所は、違うフィールドに分かれる所なら、同じ呼び出しに渡せます: `pay(&s.bank, &s.clients[i], 5)`（[ADR 0216](adr/0216-two-places-of-one-variable.md)）。`&x` を 2 回渡すこと、`&x.a` とその中の `&x.a.b` を渡すこと、添字の先で分かれる `&x.a[i]` と `&x.a[j]` を渡すことはできません（K0217）。
 - `inout` 引数を持つ関数は仕様の中では呼べません。`kei test` は、引数の写しを渡して動かします（[ADR 0154](adr/0154-functions-with-inout-parameters-are-tested.md)）。

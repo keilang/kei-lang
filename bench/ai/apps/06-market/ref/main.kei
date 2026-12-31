@@ -72,7 +72,6 @@ fn stock(m: strmap.Map<Stock>, k: Str) -> Stock {
 fn pay(inout m: Market, who: Str, all: Int, held: Int)
     requires -2000000000000000000 <= all && all <= 2000000000000000000
     requires -2000000000000000000 <= held && held <= 2000000000000000000
-    ensures len(m.books) == len(old(m).books)
 {
     strmap.put(&m.money, who, changed(stock(m.money, who), all, held))
 }
@@ -80,7 +79,6 @@ fn pay(inout m: Market, who: Str, all: Int, held: Int)
 fn move(inout m: Market, who: Str, share: Str, all: Int, held: Int)
     requires -2000000000000000000 <= all && all <= 2000000000000000000
     requires -2000000000000000000 <= held && held <= 2000000000000000000
-    ensures len(m.books) == len(old(m).books)
 {
     let k = who + " " + share
     strmap.put(&m.holdings, k, changed(stock(m.holdings, k), all, held))
@@ -183,7 +181,6 @@ fn order(inout m: Market, buy: Bool, who: Str, share: Str, qty: Size, price: Siz
 // no longer holds back.
 fn settle(inout m: Market, buyer: Str, seller: Str, share: Str, t: Trade, released: Int)
     requires -2000000000000000000 <= released && released <= 2000000000000000000
-    ensures len(m.books) == len(old(m).books)
 {
     let v = value(t.qty, t.price)
     pay(&m, buyer, -cost(t.qty, t.price), -released)
@@ -207,7 +204,6 @@ fn taken(inout side: [Order], number: Int) -> Option<Order> {
 
 fn cancel(inout m: Market, number: Int) -> Str {
     for i in 0..len(m.books)
-        invariant len(m.books) == len(old(m).books)
     {
         match taken(&m.books[i].buys, number) {
             Some(o) => {

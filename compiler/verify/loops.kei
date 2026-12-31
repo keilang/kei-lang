@@ -20,7 +20,7 @@
 // - What only changes on a way that leaves the function or the loop, in a
 //   block that ends with `return` or `break`, has the value that it had before
 //   the loop. So has each field of a struct that nothing in the body assigns,
-//   when only other fields of it are assigned (ADR 0211).
+//   also not in the functions that it calls (ADR 0211, frames.kei).
 //
 // All hold at the head of every round by induction over the rounds, for any
 // way through the body that gets there. They are read from the body
@@ -56,9 +56,6 @@ struct Change {
     elements: Bool,
     // it changes in another way, or it is declared in the body
     other: Bool,
-    // if so, only these fields do
-    only_fields: Bool,
-    fields: [Str],
 } where 0 <= self.up && self.up <= 2000000000 && 0 <= self.down && self.down <= 2000000000
 
 fn unchanged(name: Str) -> Change {
@@ -71,8 +68,6 @@ fn unchanged(name: Str) -> Change {
         sometimes: false,
         elements: false,
         other: false,
-        only_fields: true,
-        fields: [],
     }
 }
 
@@ -163,7 +158,6 @@ fn note_changes(inout cs: [Change], inout skips: Bool, p: parse.P, k: Int, place
         let adds = adds_element(p, n)
         let i = change_of(&cs, n.text)
         cs[i].sometimes = cs[i].sometimes || !(place is Always)
-        cs[i].only_fields = false
         if n.aux == "step" || c < 0 && !adds || cs[i].up > 1000000000 || cs[i].down > 1000000000 {
             cs[i].other = true
         } else if adds {
@@ -180,15 +174,12 @@ fn note_changes(inout cs: [Change], inout skips: Bool, p: parse.P, k: Int, place
     } else if n.kind == "assign-index" {
         let i = change_of(&cs, n.text)
         cs[i].elements = true
-        cs[i].only_fields = false
     } else if n.kind == "assign-field" {
         let i = change_of(&cs, n.text)
         cs[i].other = true
-        cs[i].fields = push(cs[i].fields, n.aux)
     } else if n.kind == "inout" || n.kind == "let" || n.kind == "var" && len(n.kids) > 0 || n.kind == "bind" {
         let i = change_of(&cs, n.text)
         cs[i].other = true
-        cs[i].only_fields = false
     } else if n.kind == "continue" && !inside {
         skips = true
     }
@@ -404,22 +395,6 @@ fn stays(all: Changes, name: Str) -> Bool {
     return false
 }
 
-// Assumes that the fields of a struct that the loop does not assign are what
-// they were.
-fn assume_fields(inout g: G, c: Change, was: Bind, now: Bind, inout assume: [Int]) {
-    let i = struct_of(g.prog, tbase(g.prog, now.ty))
-    if !c.other || !c.only_fields || i < 0 || !ported(g.prog, now.ty) {
-        return
-    }
-    let sd = g.prog.structs[i]
-    for f in sd.fields {
-        if !has(c.fields, f.name) {
-            let get = "(" + sd.smt + "__" + f.name + " "
-            push_fact(&g, &assume, "(= " + get + now.t + ") " + get + was.t + "))")
-        }
-    }
-}
-
 // Assumes what the loop s shows about the variables it changes:
 // `before` is what they were before the loop, `head` at the head of a round.
 fn assume_shown(inout g: G, u: Int, s: parse.Node, all: Changes, before: [Bind], head: [Bind], inout assume: [Int]) {
@@ -440,7 +415,7 @@ fn assume_shown(inout g: G, u: Int, s: parse.Node, all: Changes, before: [Bind],
         let b = env_get(before, c.name)
         let h = env_get(head, c.name)
         if b >= 0 && h >= 0 && c.other {
-            assume_fields(&g, c, before[b], head[h], &assume)
+            assume_left(&g, head[h].ty, before[b].t, head[h].t, places_in(g.prog, u, s, c.name), &assume)
         }
         if !c.other && c.name != rounds.name && b >= 0 && h >= 0 && !stays(all, c.name) {
             let was = measured(g, c, before[b])

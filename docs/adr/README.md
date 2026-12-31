@@ -215,6 +215,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0220](0220-loops-over-channels.md) | `for x in rx` で、閉じるまでチャネルから受け取る | 採用 |
 | [0221](0221-definitions-inside-asserts.md) | `assert` の中でも、定義が呼ぶ関数を開く | 採用 |
 | [0222](0222-loop-conditions-that-act.md) | 変数を変える呼び出しを、ループの条件に書く | 採用 |
+| [0223](0223-what-a-function-leaves-alone.md) | 関数が変えない部分を、契約に書かなくても使う | 採用 |
 
 ## 書き方
 

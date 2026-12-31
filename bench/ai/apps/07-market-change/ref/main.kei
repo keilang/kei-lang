@@ -81,7 +81,6 @@ fn stock(m: strmap.Map<Stock>, k: Str) -> Stock {
 fn pay(inout m: Market, who: Str, all: Int, held: Int)
     requires -2000000000000000000 <= all && all <= 2000000000000000000
     requires -2000000000000000000 <= held && held <= 2000000000000000000
-    ensures len(m.books) == len(old(m).books)
 {
     strmap.put(&m.money, who, changed(stock(m.money, who), all, held))
 }
@@ -89,7 +88,6 @@ fn pay(inout m: Market, who: Str, all: Int, held: Int)
 fn move(inout m: Market, who: Str, share: Str, all: Int, held: Int)
     requires -2000000000000000000 <= all && all <= 2000000000000000000
     requires -2000000000000000000 <= held && held <= 2000000000000000000
-    ensures len(m.books) == len(old(m).books)
 {
     let k = who + " " + share
     strmap.put(&m.holdings, k, changed(stock(m.holdings, k), all, held))
@@ -119,7 +117,6 @@ fn holds(o: Order, buy: Bool, n: Int) -> Cost
 
 fn hold(inout m: Market, buy: Bool, who: Str, share: Str, n: Int)
     requires -2000000000000000000 <= n && n <= 2000000000000000000
-    ensures len(m.books) == len(old(m).books)
 {
     if buy {
         pay(&m, who, 0, n)
@@ -217,7 +214,6 @@ fn trade(inout m: Market, buy: Bool, share: Str, o: Order) -> Str {
 
 // Moves the shares and the money of a trade of a buy order.
 fn settle(inout m: Market, share: Str, t: Trade, seller: Str, price: Size)
-    ensures len(m.books) == len(old(m).books)
 {
     let o = t.with
     let v = value(t.qty, price)
@@ -265,7 +261,6 @@ fn find(m: Market, number: Int) -> Option<Place>
 // Takes an order out of its place, with what it holds back.
 fn take(inout m: Market, p: Place)
     requires 0 <= p.book && p.book < len(m.books) && 0 <= p.at && p.at < len(side(m, p.book, p.buy))
-    ensures len(m.books) == len(old(m).books)
 {
     let o = side(m, p.book, p.buy)[p.at]
     let share = m.books[p.book].share
@@ -313,10 +308,8 @@ fn set_time(inout m: Market, t: Int) -> Str {
     }
     m.clock = t
     for i in 0..len(m.books)
-        invariant len(m.books) == len(old(m).books)
     {
         for buy in [true, false]
-            invariant len(m.books) == len(old(m).books)
         {
             let all = side(m, i, buy)
             let open = arrays.filter(all, fn(o: Order) -> Bool { return !ended(o, t) })
@@ -324,7 +317,6 @@ fn set_time(inout m: Market, t: Int) -> Str {
                 continue
             }
             for o in all
-                invariant len(m.books) == len(old(m).books)
             {
                 if ended(o, t) {
                     hold(&m, buy, o.who, m.books[i].share, -holds(o, buy, o.rest))
