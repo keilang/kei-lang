@@ -1,0 +1,128 @@
+// Conditions of loops that change a variable, that can end the function, and
+// that use a shared value.
+struct Page { at: Int, end: Int } where 0 <= self.at && self.at <= self.end
+
+fn next(inout p: Page) -> Bool
+    ensures p.end == old(p).end
+    ensures if result { p.at == old(p).at + 1 } else { p.at == p.end && p == old(p) }
+{
+    if p.at == p.end {
+        return false
+    }
+    p.at = p.at + 1
+    return true
+}
+
+fn to_end(p0: Page) -> Page
+    ensures result.at == p0.end && result.end == p0.end
+{
+    var p = p0
+    while next(&p)
+        invariant p.end == p0.end
+        decreases p.end - p.at
+    {
+    }
+    return p
+}
+
+// The part before the call is the condition that the measure comes from.
+fn at_most(p0: Page, n: Int) -> Int
+    requires 0 <= n
+    ensures result <= n
+{
+    var p = p0
+    var turns = 0
+    while turns < n && next(&p)
+        invariant turns <= n
+    {
+        turns = turns + 1
+        if turns == 2 {
+            continue
+        }
+    }
+    return turns
+}
+
+// A part after the call is computed only if the call says so.
+fn between(p0: Page) -> Page {
+    var p = p0
+    var turns = 0
+    while turns < 9 && next(&p) && p.at != 4 && !(p.at == 7) {
+        turns = turns + 1
+    }
+    return p
+}
+
+fn digit(s: Str, i: Int) -> Option<Bool>
+    ensures result is Some ==> 0 <= i && i < len(s)
+{
+    if i < 0 || i >= len(s) {
+        return None
+    }
+    if s[i] == ' ' {
+        return Some(false)
+    }
+    return if '0' <= s[i] && s[i] <= '9' { Some(true) } else { None }
+}
+
+// How many digits stand before the first space; None without one.
+fn digits(s: Str) -> Option<Int> {
+    var i = 0
+    while digit(s, i)?
+        invariant 0 <= i && i <= len(s)
+        decreases len(s) - i
+    {
+        i = i + 1
+    }
+    return Some(i)
+}
+
+// An inner loop computes its condition anew in every turn of the outer one.
+fn pairs(p0: Page, q0: Page) -> Int {
+    var p = p0
+    var n = 0
+    while next(&p) decreases p.end - p.at {
+        var q = q0
+        while next(&q) decreases q.end - q.at {
+            if q.at == 3 {
+                break
+            }
+            if n < 1000 {
+                n = n + 1
+            }
+        }
+    }
+    return n
+}
+
+struct Pages { left: Int } where 0 <= self.left
+
+fn take(inout p: Pages) -> Bool {
+    if p.left == 0 {
+        return false
+    }
+    p.left = p.left - 1
+    return true
+}
+
+fn worker(io: Io, pages: Shared<Pages>) {
+    while pages.apply(take) decreases * {
+        println(io, "page")
+    }
+}
+
+fn main(io: Io) {
+    println(io, to_end(Page { at: 1, end: 5 }).at)
+    println(io, at_most(Page { at: 0, end: 5 }, 3))
+    println(io, at_most(Page { at: 4, end: 5 }, 3))
+    println(io, between(Page { at: 1, end: 9 }).at)
+    println(io, between(Page { at: 4, end: 9 }).at)
+    println(io, digits("123 4"))
+    println(io, digits("12a4 "))
+    println(io, pairs(Page { at: 0, end: 4 }, Page { at: 0, end: 9 }))
+    scope s {
+        let pages: Shared<Pages> = s.shared(Pages { left: 3 })
+        s.spawn(worker, io, pages)
+        s.spawn(worker, io, pages)
+    }
+}

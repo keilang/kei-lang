@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用（ロードマップ C6）。関連: [ADR 0034](0034-channels.md)・[ADR 0045](0045-tasks-with-capabilities.md)・[ADR 0195](0195-functions-with-effects-as-arguments.md)
+採用（ロードマップ C6）。関連: [ADR 0034](0034-channels.md)・[ADR 0045](0045-tasks-with-capabilities.md)・[ADR 0195](0195-functions-with-effects-as-arguments.md)。「`while` の条件には書けない」は [ADR 0222](0222-loop-conditions-that-act.md) で置き換えた。
 
 ## 背景
 

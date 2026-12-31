@@ -1,0 +1,7 @@
+[
+  {"name": "conditions of loops that change a variable or end the function", "args": ["run", "--strict", "tests/l38/loops.kei"], "exit": 0, "stdout": "5\n3\n1\n4\n7\nSome(3)\nNone\n8\npage\npage\npage\n"},
+  {"name": "the same without the proof", "args": ["run", "--no-verify", "tests/l38/loops.kei"], "exit": 0, "stdout": "5\n3\n1\n4\n7\nSome(3)\nNone\n8\npage\npage\npage\n"},
+  {"name": "the contracts hold in runs", "args": ["test", "tests/l38/loops.kei"], "exit": 0, "stderr_has": ["all property-based tests passed"]},
+  {"name": "what they still refuse", "args": ["check", "tests/l38/wrong.kei"], "exit": 1, "stderr_has": ["wrong.kei:14:5: error[K0210]", "wrong.kei:24:51: error[K0217]: a call that passes `&p` can only stand where a statement always computes it, not in a function value", "wrong.kei:28:1: error[K0206]", "wrong.kei:36:12: error[K0225]"]},
+  {"name": "the invariants hold before the condition, and it is part of the measure", "args": ["verify", "--no-replay", "tests/l38/unproved.kei"], "exit": 1, "stderr_has": ["in `measure`: cannot prove loop measure (decreases) strictly decreases", "in `invariant_before`: cannot prove postcondition"]}
+]

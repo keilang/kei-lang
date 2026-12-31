@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用（ロードマップ L32）。[ADR 0203](0203-question-marks-in-branches.md) の「`&&`・`||` の右側には書けない」という決まりを緩める。関連: [ADR 0161](0161-question-marks-inside-expressions.md)、[ADR 0163](0163-calls-that-change-a-variable-inside-expressions.md)
+採用（ロードマップ L32）。[ADR 0203](0203-question-marks-in-branches.md) の「`&&`・`||` の右側には書けない」という決まりを緩める。関連: [ADR 0161](0161-question-marks-inside-expressions.md)、[ADR 0163](0163-calls-that-change-a-variable-inside-expressions.md)「`while` の条件には書けない」は [ADR 0222](0222-loop-conditions-that-act.md) で置き換えた。
 
 ## 背景
 

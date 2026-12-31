@@ -2632,15 +2632,23 @@ fn while_stmt(toks: [lex.Token], inout p: P) -> Int
         fail(toks, &p, "`while` takes a condition: take the value apart in the loop, `while true` with `let x = match o { Some(x) => x, None => break }`")
         return -1
     }
-    let cond = expr(toks, &p)
+    var cond = expr(toks, &p)
     if p.failed {
         return -1
+    }
+    // a condition that changes a variable or can end the function is computed
+    // in the body, where statements are, from the first part that acts (ADR 0222)
+    var rest = -1
+    if acts(p, cond, len(p.nodes)) {
+        let parts = guarded(&p, t, cond, 1000)
+        cond = parts.guard
+        rest = parts.rest
     }
     var invs = none()
     var dec = -1
     let start = p.pos
     while is_sym(toks, p.pos, "invariant") || is_sym(toks, p.pos, "decreases")
-        invariant n0 <= len(p.nodes) && ref(p, dec) && refs(p, invs) && ref(p, cond)
+        invariant n0 <= len(p.nodes) && ref(p, dec) && refs(p, invs) && ref(p, cond) && ref(p, rest)
         invariant good(toks, p) && !p.failed && start <= p.pos
         decreases len(toks) - p.pos
     {
@@ -2672,13 +2680,59 @@ fn while_stmt(toks: [lex.Token], inout p: P) -> Int
     }
     let outer = p.counter
     p.counter = ""
-    let body = block(toks, &p)
+    var body = block(toks, &p)
     p.counter = outer
     if p.failed {
         return -1
     }
+    if rest >= 0 {
+        let out = add(&p, mk("break", "", t.line, t.col, none()))
+        let leave = add(&p, mk("block", "", t.line, t.col, [out]))
+        let turn = add(&p, mk("if", "", t.line, t.col, [rest, body, leave]))
+        body = add(&p, mk("block", "", t.line, t.col, [turn]))
+    }
     let k = add(&p, mk("while", guessed, t.line, t.col, [cond, inv, dec, body]))
     return k
+}
+
+// The child i of node k, or -1.
+fn part(p: P, k: Int, i: Int) -> Int
+    requires tree(p)
+    ensures ref(p, result)
+{
+    if 0 <= k && k < len(p.nodes) && 0 <= i && i < len(p.nodes[k].kids) {
+        return p.nodes[k].kids[i]
+    }
+    return -1
+}
+
+// The condition of a loop that acts, in two parts: `while guard && rest { body }`
+// is `while guard { if rest { body } else { break } }`. `guard` is the part
+// before the first `&&` that has something to its right that acts, and `true`
+// if there is none.
+struct Guarded { guard: Int, rest: Int }
+
+fn guarded(inout p: P, t: lex.Token, k: Int, fuel: Int) -> Guarded
+    requires tree(p) && ref(p, k) && 0 <= fuel
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result.guard) && ref(p, result.rest)
+    decreases fuel
+{
+    let n = node(p, k)
+    let chosen = n.kind == "match" && n.text == "&&"
+    if fuel > 0 && (chosen || n.kind == "bin" && n.text == "&&") {
+        let a = part(p, k, 0)
+        let b = if chosen { part(p, part(p, k, 1), 1) } else { part(p, k, 1) }
+        if !acts(p, a, len(p.nodes)) {
+            return Guarded { guard: a, rest: b }
+        }
+        let first = guarded(&p, t, a, fuel - 1)
+        let rest = logic(&p, "&&", t with { line = n.line, col = n.col }, first.rest, b)
+        return Guarded { guard: first.guard, rest: rest }
+    }
+    let yes = add(&p, mk("bool", "true", t.line, t.col, none()))
+    return Guarded { guard: yes, rest: k }
 }
 
 // The measure that the condition k of a loop without `decreases` suggests, or

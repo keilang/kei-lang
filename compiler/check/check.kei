@@ -3069,7 +3069,7 @@ fn expr_apply(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
         return ""
     }
     if !ok {
-        errh(&c, "K0217", k, q(bn.text + ".apply(...)") + " can only stand where a statement always computes it: not in a function value or in the condition of a loop",
+        errh(&c, "K0217", k, q(bn.text + ".apply(...)") + " can only stand where a statement always computes it, not in a function value",
             "write `let r = " + bn.text + ".apply(...)` on its own line, where it is known that the call is needed")
     }
     if len(n.kids) < 2 || g == 0 {
@@ -4468,7 +4468,7 @@ fn expr_try(inout c: Ck, k: Int, n: parse.Node, want0: Str, md: Int, g: Int) -> 
     let t = expr(&c, kid(n, 0), md, g)
     c.args_first = false
     if !allowed || md != 0 {
-        errh(&c, "K0225", k, "`?` can only stand where a statement always computes it: not in a function value or in the condition of a loop",
+        errh(&c, "K0225", k, "`?` can only stand where a statement always computes it, not in a function value",
             "write `let v = f()?` as a statement of its own, where it is known that the value is needed")
         return ""
     }
@@ -7285,7 +7285,7 @@ fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_step: Bool
         return
     }
     if !ok_step {
-        errh(&c, "K0217", a, "a call that passes " + q("&" + n) + " can only stand where a statement always computes it: not in a function value, in the condition of a loop or in a contract",
+        errh(&c, "K0217", a, "a call that passes " + q("&" + n) + " can only stand where a statement always computes it, not in a function value or in a contract",
             "write " + q("let r = " + name + "(&" + n + ", ...)") + " on its own line, where it is known that the call is needed")
     }
     let v = lookup(c, root)

@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用（ロードマップ L21）。[ADR 0139](0139-calls-that-change-a-variable.md) と [ADR 0161](0161-question-marks-inside-expressions.md) のうち、「`&x` を渡す呼び出しは文の値の全体としてだけ書ける」を置き換える。
+採用（ロードマップ L21）。[ADR 0139](0139-calls-that-change-a-variable.md) と [ADR 0161](0161-question-marks-inside-expressions.md) のうち、「`&x` を渡す呼び出しは文の値の全体としてだけ書ける」を置き換える。「`while` の条件には書けない」は [ADR 0222](0222-loop-conditions-that-act.md) で置き換えた。
 
 ## 背景
 

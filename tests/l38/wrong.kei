@@ -1,0 +1,39 @@
+// What loops with such conditions still refuse.
+struct Page { at: Int, end: Int } where 0 <= self.at && self.at <= self.end
+
+fn next(inout p: Page) -> Bool {
+    if p.at == p.end {
+        return false
+    }
+    p.at = p.at + 1
+    return true
+}
+
+fn no_measure(p0: Page) {
+    var p = p0
+    while next(&p) {
+    }
+}
+
+fn all(n: Int, f: fn(Int) -> Bool) -> Bool {
+    return 0 < n && f(n)
+}
+
+fn in_value(p0: Page) {
+    var p = p0
+    while all(2, fn(x: Int) -> Bool { return next(&p) }) decreases 1 {
+    }
+}
+
+fn ends(p0: Page) -> Int {
+    var p = p0
+    while next(&p) decreases p.end - p.at {
+        return 1
+    }
+}
+
+fn no_result(s: Option<Bool>) -> Int {
+    while s? decreases 1 {
+    }
+    return 1
+}

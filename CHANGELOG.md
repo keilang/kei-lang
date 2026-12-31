@@ -9,6 +9,7 @@
 - `println(io, x)` に、`Show` を持つどの値も渡せるようにした: `println(io, Some(3))`、`println(io, point)`。文字列はそのまま、ほかの値は `to_str(x)` と同じ形で出る。配列も、要素が `Show` を持てば `Show` を持つので、`to_str(["a"])` と、配列を持つ構造体の `: Show` も書ける（ロードマップ L35、ADR 0217）
 - 値を返す `match` と `if` の分岐に、`return` と同じように `break` と `continue` も書けるようにした: `let line = match os.read_line(io) { os.Line(l) => l, os.EndOfInput => break }`。`while let` と、条件の付いたパターン（`Some(n) if n > 0 =>`）のエラーは、直し方を言う（ロードマップ L36、ADR 0218）
 - チャネルが閉じて空になるまで受け取るループを、`for x in rx decreases * { .. }` と書けるようにした。`decreases *` を忘れると、`kei fix` が足せるエラーになる（ロードマップ L37、ADR 0220）
+- `while` の条件に、`?`、`&x` を渡す呼び出し、`state.apply(..)` を書けるようにした: `while next(&page) decreases page.end - page.at { .. }`。1 回ごとに計算し直し、不変条件は条件を計算する前に成り立つことを書く（ロードマップ L38、ADR 0222）
 
 ### 変更
 - `forall` や `exists` の中で 1 行の関数を呼ぶ定義について、`assert !is_name("a/b")` のような `assert` を証明できるようにした。前は「決められない」（K0302）になった（ロードマップ V41、ADR 0221）
