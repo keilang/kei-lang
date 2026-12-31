@@ -100,6 +100,13 @@ fn copy(io: Io, args: [Str]) {
         if args[1] == "flush" {
             os.flush(io)
         }
+        if args[1] != "rest" {
+            let end = time.monotonic_millis(io) + 60000
+            while time.monotonic_millis(io) < end
+                decreases *
+            {
+            }
+        }
         time.sleep_millis(io, 60000)
     } else if what == "serve" {
         serve(io)
@@ -375,13 +382,17 @@ fn main(io: Io) {
             }
         }
     }
-    // what is printed is kept back until it is flushed
+    // what is printed is kept back until it is flushed, or until the program
+    // waits
     let late = "\"$0\" wait $1 & sleep 0.3; kill -9 $!; wait"
     if os.run_io(io, ["sh", "-c", late, me, "flush"], "").out != "kept" {
         failed(io, 0, "flush")
     }
     if os.run_io(io, ["sh", "-c", late, me, "no"], "").out != "" {
         failed(io, 0, "print without flush")
+    }
+    if os.run_io(io, ["sh", "-c", late, me, "rest"], "").out != "kept" {
+        failed(io, 0, "print before a wait")
     }
     println(io, args[0] + " runs, as in the model")
 }
