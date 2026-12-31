@@ -1,0 +1,89 @@
+// Asserts about what a definition says of a text, where the definition calls
+// functions of the program inside `forall`.
+fn name_byte(c: Int) -> Bool {
+    return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '-' || c == '_' || c == '.'
+}
+
+fn digit(c: Int) -> Bool
+    ensures result ==> 48 <= c
+{
+    return '0' <= c && c <= '9'
+}
+
+// A function that calls another one, and one with an `if`.
+fn word_byte(c: Int) -> Bool {
+    return digit(c) || name_byte(c)
+}
+
+fn lower(c: Int) -> Int {
+    return if 'A' <= c && c <= 'Z' { c + 32 } else { c }
+}
+
+spec fn plain_name(s: Str) -> Bool {
+    return 0 < len(s) && len(s) <= 64 && s[0] != '.' && (forall i in 0..len(s): name_byte(s[i]))
+}
+
+spec fn some_digit(s: Str) -> Bool {
+    return exists i in 0..len(s): digit(s[i])
+}
+
+spec fn words(s: Str) -> Bool {
+    return forall i in 0..len(s): word_byte(s[i])
+}
+
+spec fn same_letters(a: Str, b: Str) -> Bool {
+    return len(a) == len(b) && (forall i in 0..len(a): lower(a[i]) == lower(b[i]))
+}
+
+fn is_name(s: Str) -> Bool
+    ensures result == plain_name(s)
+{
+    if len(s) == 0 || len(s) > 64 || s[0] == '.' {
+        return false
+    }
+    for i in 0..len(s)
+        invariant forall k in 0..i: name_byte(s[k])
+    {
+        if !name_byte(s[i]) {
+            return false
+        }
+    }
+    return true
+}
+
+example names {
+    assert is_name("a")
+    assert is_name("report-2.txt")
+    assert !is_name("")
+    assert !is_name(".hidden")
+    assert !is_name("a/b")
+    assert !is_name("a b")
+    assert !is_name("..")
+}
+
+fn definitions() {
+    assert some_digit("ab7")
+    assert !some_digit("abc")
+    assert words("a1_b2")
+    assert !words("a1 b2")
+    assert same_letters("Kei", "kEI")
+    assert !same_letters("Kei", "Kex")
+}
+
+// In code, about a value that is not known.
+fn first(s: Str) -> Int
+    ensures result != ' '
+{
+    if !is_name(s) {
+        return 0
+    }
+    assert plain_name(s)
+    assert words(s)
+    assert name_byte(s[0])
+    return s[0]
+}
+
+fn main(io: Io) {
+    definitions()
+    println(io, is_name("a") && !is_name("a/b") && first("ab") == 97)
+}

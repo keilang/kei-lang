@@ -1,0 +1,7 @@
+kei	effort	path	rep	model	pass	first	checks	late	output_tokens	thinking_tokens	api_seconds	seconds	kei_seconds	cost_usd	language
+v1.2.0	medium	apps/06-market	1	claude-opus-5-6	True	True	+	False	9917	4006	78.2	81.5	2.5	0.2922	go
+v1.2.0	medium	apps/06-market	1	claude-opus-5-6	True	True	+	False	16630	9024	137.9	161.8	22.4	0.9123	kei
+v1.2.0	medium	apps/07-market-change	1	claude-opus-5-6	True	True	+	False	12650	6537	103.4	105.1	0.9	0.4016	go
+v1.2.0	medium	apps/07-market-change	1	claude-opus-5-6	True	True	++	False	22858	7632	168.5	174.2	4.9	0.7987	kei
+v1.2.0	medium	apps/08-share	1	claude-opus-5-6	False	False	-+	False	50919	22044	381.8	383.7	1.0	1.4461	go
+v1.2.0	medium	apps/08-share	1	claude-opus-5-6	True	False	--+	False	45702	20884	347.5	353.0	4.7	1.7134	kei

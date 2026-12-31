@@ -6957,10 +6957,14 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
     }
     // definitions are unfolded inside specifications
     if inspec && !recursive && (definition || (unrun && !g.in_assert)) && body >= 0 {
-        // what the functions it applies return is not told
+        // what the functions it applies return is not told, so they are
+        // unfolded too, also where an `assert` speaks of this one
         var scratch = array(0, 0)
+        let asserting = g.in_assert
+        g.in_assert = false
         g.side = side
         let r = read_for(&g, f, body, cenv, fit, false, &scratch, fuel - 1)
+        g.in_assert = asserting
         // its own type is, except of each value that a quantifier or a
         // definition speaks of: the solver has only the definition there
         if g.qdepth == 0 && !g.in_def && promised(g, fi) {
