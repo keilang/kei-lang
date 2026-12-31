@@ -1,0 +1,18 @@
+fn show(rx: Recv<Int>, tx: Send<Int>, xs: [Int], con: Console) {
+    for x in rx {
+        println(con, x)
+    }
+    for x in xs decreases * {
+        println(con, x)
+    }
+    for x in tx decreases * {
+        println(con, x)
+    }
+}
+
+fn pure(xs: [Int]) -> Int {
+    for x in xs decreases * {
+        return x
+    }
+    return 0
+}

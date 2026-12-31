@@ -1,0 +1,87 @@
+import "std/math"
+import "std/os"
+
+// `for x in rx decreases *` runs its block for each value that a channel
+// gives, until the channel is closed and empty.
+type Small = Int where 0 <= self && self <= 100
+
+fn feed(n: Small, tx: Send<Small>) {
+    for i in 0..n {
+        let _ = tx.send(i)
+    }
+}
+
+// `continue` goes on with the next value, and `break` stops receiving.
+fn odd(rx: Recv<Small>, tx: Send<Small>) {
+    for x in rx decreases * {
+        if x % 2 == 0 {
+            continue
+        }
+        if x > 9 {
+            break
+        }
+        let _ = tx.send(x)
+    }
+}
+
+// The type of the values is known in the block, and the invariant after it.
+fn total(rx: Recv<Small>) -> Int
+    ensures 0 <= result && result <= 1000
+{
+    var sum = 0
+    for x in rx
+        invariant 0 <= sum && sum <= 1000
+        decreases *
+    {
+        sum = math.min(sum + x, 1000)
+    }
+    return sum
+}
+
+// Two loops, one in the other, and a match in the block.
+fn pairs(rx: Recv<Option<Small>>, con: Console) {
+    for o in rx decreases * {
+        match o {
+            Some(n) => {
+                for i in 0..n {
+                    if i == 2 {
+                        break
+                    }
+                    os.print(con, to_str(i) + " ")
+                }
+            }
+            None => os.print(con, "- "),
+        }
+    }
+    os.print(con, "\n")
+}
+
+fn options(tx: Send<Option<Small>>) {
+    let all: [Option<Small>] = [Some(1), None, Some(5)]
+    for o in all {
+        let _ = tx.send(o)
+    }
+}
+
+fn main(io: Io) {
+    scope s {
+        let all: Chan<Small> = s.channel(1)
+        let some: Chan<Small> = s.channel(4)
+        s.spawn(feed, 50, all)
+        s.spawn(odd, all, some)
+        for x in some decreases * {
+            println(io, x)
+        }
+    }
+    scope s {
+        let ch: Chan<Small> = s.channel(2)
+        s.spawn(feed, 60, ch)
+        let t = s.spawn(total, ch)
+        println(io, t.await)
+    }
+    scope s {
+        let ch: Chan<Option<Small>> = s.channel(1)
+        s.spawn(options, ch)
+        s.spawn(pairs, ch, io)
+    }
+}

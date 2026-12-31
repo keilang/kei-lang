@@ -1,0 +1,19 @@
+fn show(rx: Recv<Int>, con: Console) {
+    for x in rx decreases * {
+        println(con, x)
+    }
+}
+
+fn feed(tx: Send<Int>) {
+    for i in 0..3 {
+        let _ = tx.send(i)
+    }
+}
+
+fn main(io: Io) {
+    scope s {
+        let ch: Chan<Int> = s.channel(1)
+        s.spawn(show, ch, io)
+        s.spawn(feed, ch)
+    }
+}

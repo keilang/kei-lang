@@ -1,0 +1,23 @@
+// A package may have variants with the names that `for x in rx` itself uses.
+enum Mine {
+    Some(Int),
+    None,
+}
+
+fn send_mine(tx: Send<Mine>) {
+    let _ = tx.send(Some(4))
+    let _ = tx.send(None)
+}
+
+fn main(io: Io) {
+    scope s {
+        let ch: Chan<Mine> = s.channel(1)
+        s.spawn(send_mine, ch)
+        for m in ch decreases * {
+            match m {
+                Some(n) => println(io, n),
+                None => println(io, "none"),
+            }
+        }
+    }
+}
