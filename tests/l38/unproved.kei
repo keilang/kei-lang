@@ -1,0 +1,35 @@
+// The invariants hold before the condition is computed, and the measure gets
+// smaller only if the condition says so.
+struct Page { at: Int, end: Int } where 0 <= self.at && self.at <= self.end
+
+fn next(inout p: Page) -> Bool
+    ensures p.end == old(p).end
+{
+    if p.at == p.end {
+        return false
+    }
+    p.at = p.at + 1
+    return true
+}
+
+fn measure(p0: Page) -> Int {
+    var p = p0
+    while next(&p) decreases p.end - p.at {
+    }
+    return 1
+}
+
+fn invariant_before(p0: Page) -> Page
+    requires p0.at == 0 && p0.end == 3
+    ensures result.at == 0
+{
+    var p = p0
+    while next(&p)
+        invariant p.at == 0
+        decreases p.end - p.at
+    {
+        p.at = 0
+        break
+    }
+    return p
+}

@@ -306,7 +306,7 @@ fn lerp(a: Unit, b: Unit, t: Unit) -> F64
 
 ### Option, Result and `?`
 
-`e?` gives the value inside `Ok`/`Some`, and otherwise returns the `Err`/`None` from the current function, which must return a `Result` with the same error type or an `Option` (`K0225`). `?` can stand wherever a statement always computes it (`return Ok(f(a()?, b()? + 1))`), not in a function value or in the condition of a `while`. `core.map_err(r, f)?` turns an error `e` into `f(e)`.
+`e?` gives the value inside `Ok`/`Some`, and otherwise returns the `Err`/`None` from the current function, which must return a `Result` with the same error type or an `Option` (`K0225`). `?` can stand wherever a statement always computes it (`return Ok(f(a()?, b()? + 1))`), not in a function value. `core.map_err(r, f)?` turns an error `e` into `f(e)`.
 
 ```kei
 fn digit(c: Int) -> Result<Int, Str>
@@ -385,11 +385,11 @@ The check covers the Kei source: what the C compiler and the processor make of i
 
 ### Loops
 
-A `while` has zero or more `invariant` clauses and a `decreases` clause, optional if the condition compares `Int`s (`a < b` gives `b - a`), else `K0210`. Each invariant must hold on entry and after the body, and `decreases` must be non-negative and get smaller. After the loop the prover knows the negated condition, the invariants, how far a variable changed only by constants (`v = v + 1`) or a length changed only by `push` has moved, which fields it leaves alone, and where `i < n` stops `i`: invariants must say the rest about what it modifies.
+A `while` takes `invariant`s and a `decreases`, optional if the condition compares `Int`s (`a < b` gives `b - a`), else `K0210`. Each invariant must hold on entry and after the body, before the condition (`while next(&p)`) is computed, and `decreases` must be non-negative and get smaller. After the loop the prover knows the negated condition, the invariants, how far a variable changed only by constants (`v = v + 1`) or a length changed only by `push` has moved, which fields it leaves alone, and where `i < n` stops `i`: invariants must say the rest about what it modifies.
 
-`for i in lo..hi` runs its block for `i` from `lo` up to `hi - 1`, reading the bounds once. `lo <= i <= hi` (for a non-empty range) and its end are known. `for x in xs` visits the elements that an array has at the start (or the bytes of a `Str`), and `for i, x in xs` also names the index, for invariants (`x == xs[i]`). `i` and `x` cannot be assigned (`K0203`).
+`for i in lo..hi` runs its block for `i` from `lo` to `hi - 1`, reading the bounds once. `lo <= i <= hi` (for a non-empty range) and its end are known. `for x in xs` visits what an array has at the start (or the bytes of a `Str`), and `for i, x in xs` also names the index, for invariants (`x == xs[i]`). `i` and `x` cannot be assigned (`K0203`).
 
-`break` ends the innermost loop, `continue` its current iteration; both end their block. A `break` need not keep the invariants: after the loop, either the condition was false or the code up to a `break` ran from a state that satisfied them. A `continue` must keep them and shrink `decreases`; in a `for` it first steps `i`.
+`break` ends the innermost loop, `continue` its current iteration; both end their block. A `break` need not keep the invariants: after the loop, the condition was false or the code up to a `break` ran from a state with them. A `continue` must keep them and shrink `decreases`; in a `for` it first steps `i`.
 
 `decreases *` declares a loop that may run forever. It is allowed only in a function that takes a capability (`K0218`), and `kei cert` records it.
 
@@ -436,7 +436,7 @@ fn digit_sum(n: Int) -> Int
 
 ### inout parameters
 
-An `inout` parameter is updated in place in the caller's variable. The caller passes `&x` for a `var` or its own `inout` parameter, or a place in it, in a call that stands where a `?` may: `return Ok(Neg(expr(&p)?))`. What is left of the call reads the old `x`, what is right of it the new one. The other arguments are computed first and may read `x`. A second `&` must part from the first at a field, before any index (`K0217`): `f(&x.a, &x.b[i])`. In `ensures`, `p` is the final value and `old(p)` the entry value; after the call it knows only the types and the `ensures`, so state what stays unchanged too (`with` does both). Functions with `inout` parameters cannot be called in specifications.
+An `inout` parameter changes the caller's variable in place. The caller passes `&x` for a `var` or its own `inout` parameter, or a place in it, in a call that stands where a `?` may: `return Ok(Neg(expr(&p)?))`. Left of the call, `x` is the old value, right of it the new one. The other arguments are computed first and may read `x`. A second `&` must part from the first at a field, before any index (`K0217`): `f(&x.a, &x.b[i])`. In `ensures`, `p` is the final value and `old(p)` the entry value; after the call it knows only the types and the `ensures`, so state what stays unchanged too (`with` does both). Functions with `inout` parameters cannot be called in specifications.
 
 ```kei
 struct Counter { n: Int }
@@ -667,7 +667,7 @@ fn main(io: Io) {
 
 ### Shared values
 
-`let b: Shared<T> = s.shared(v)` makes a value that the tasks of `s` share, as a `Shared<T>` parameter. `b.apply(f, x)` calls the named function `f(inout v: T, x)` or `f(v: T, x)` on it while no other task uses it. `f` gets no channel or `Shared` (`K0229`), so this cannot deadlock. The prover knows only that the value satisfies `T`: put what always holds in a `where`, and look and change in one `f`, not in two `apply`s.
+`let b: Shared<T> = s.shared(v)` makes a value that the tasks of `s` share, as a `Shared<T>` parameter. `b.apply(f, x)` calls the named function `f(inout v: T, x)` or `f(v: T, x)` on it, and `b.apply(f)` one without `x`, while no other task uses it. `f` gets no channel or `Shared` (`K0229`), so this cannot deadlock. The prover knows only that the value satisfies `T`: put what always holds in a `where`, and look and change in one `f`, not in two `apply`s.
 
 ```kei
 struct Stock { left: Int } where 0 <= self.left
@@ -697,7 +697,7 @@ fn main(io: Io) {
 
 ### Select
 
-`select { ... }` waits until one of its arms can proceed and runs it; when several can, one is chosen at random. Each arm is a receive, `let v = rx.recv() => { ... }` (`v` is an `Option<T>`), or a send, `tx.send(x) => { ... }` or `let ok = tx.send(x) => { ... }`. One more arm, `after_millis(clock, ms) => { ... }`, runs if no other can proceed within `ms` milliseconds (`ms >= 0` is an obligation). Values to send are computed before waiting, so they cannot use channels or tasks (`K0229`).
+`select { ... }` waits until one of its arms can proceed and runs it; when several can, one is chosen at random. Each arm is a receive, `let v = rx.recv() => { ... }` (`v` is an `Option<T>`), or a send, `tx.send(x) => { ... }` or `let ok = tx.send(x) => { ... }`. One more arm, `after_millis(clock, ms) => { ... }`, runs if no other can proceed within `ms >= 0` milliseconds. Values to send are computed before waiting, so they cannot use channels or tasks (`K0229`).
 
 ```kei
 fn merge(a: Recv<Int>, b: Recv<Int>, out: Send<Int>) {

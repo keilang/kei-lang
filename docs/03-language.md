@@ -503,7 +503,7 @@ fn merge(a: Recv<Int>, b: Recv<Int>, out: Send<Int>) -> Int {
 
 #### 共有する値
 
-在庫や口座のように、全部のタスクで 1 つの状態を使うときは、`let b: Shared<T> = s.shared(v)` と書いて、スコープに値を置きます。タスクは `Shared<T>` 型の引数で受け取り、`b.apply(f, x)` で、中の値に関数 `f` を当てます。
+在庫や口座のように、全部のタスクで 1 つの状態を使うときは、`let b: Shared<T> = s.shared(v)` と書いて、スコープに値を置きます。タスクは `Shared<T>` 型の引数で受け取り、`b.apply(f, x)` で、中の値に関数 `f` を当てます。`f` のほかの引数は、いくつでも、なくても（`b.apply(f)`）かまいません。
 
 ```kei
 struct Stock { left: Int } where 0 <= self.left
@@ -572,7 +572,7 @@ fn two(s: Str) -> Result<Int, Str>
 ```
 
 - `e?` は `Ok(v)`/`Some(v)` なら `v` になり、`Err(x)`/`None` なら関数からそれを返します。関数の戻り値は対応する `Result<_, E>`（エラー型 `E` も同じ）または `Option<_>` でなければなりません（K0225）。
-- `?` は、文がいつも計算する所なら、式の途中にも書けます（`return Ok(digit(s[0])? * 10 + digit(s[1])?)`、[ADR 0161](adr/0161-question-marks-inside-expressions.md)）。`if`・`match` 式の分岐の中にも書けます（`return Ok(if s == "" { 0 } else { digit(s[0])? })`、[ADR 0203](adr/0203-question-marks-in-branches.md)）。`&&`・`||` の右側にも書けて、左側で決まったときは計算しません（`return Ok(s != "" && digit(s[0])? > 4)`、[ADR 0210](adr/0210-forms-that-models-write.md)）。書けないのは、関数の値の中と `while` の条件です。何度も計算されるからです。
+- `?` は、文がいつも計算する所なら、式の途中にも書けます（`return Ok(digit(s[0])? * 10 + digit(s[1])?)`、[ADR 0161](adr/0161-question-marks-inside-expressions.md)）。`if`・`match` 式の分岐の中にも書けます（`return Ok(if s == "" { 0 } else { digit(s[0])? })`、[ADR 0203](adr/0203-question-marks-in-branches.md)）。`&&`・`||` の右側にも書けて、左側で決まったときは計算しません（`return Ok(s != "" && digit(s[0])? > 4)`、[ADR 0210](adr/0210-forms-that-models-write.md)）。`while` の条件にも書けて、1 回ごとに計算し直します（[ADR 0222](adr/0222-loop-conditions-that-act.md)）。書けないのは、関数の値の中です。
 - `if`・`match` 式が、`let`・変数への代入・`return` の値の全体なら、分岐の中に `return`・`break`・`continue` も書けます。抜ける分岐には値が要らないので、値があるときだけ先へ進む形を、入れ子にせずに書けます（[ADR 0189](adr/0189-arms-that-leave.md)、[ADR 0218](adr/0218-leaving-a-loop-from-an-arm.md)）。
 
 ```kei
@@ -739,7 +739,7 @@ fn main() {
 
 - `ensures` の中では `c` は終了時の値、`old(c)` は呼び出し時の値です。`requires` の `c` は呼び出し時の値です。`old(c)` は、本体のループの `invariant`・`decreases`、`assert`、lemma の引数でも使えます（[ADR 0165](adr/0165-entry-values-inside-a-body.md)）。証明のための写しは要りません。計算には使えないので、要るときは `let before = c` と書きます。
 - 呼び出し側の検証では、呼び出し後の `x` について分かるのは引数の型と `ensures` だけです。変わらない部分も書く必要がありますが、`old(c) with { ... }` を使えば変わる部分と合わせて 1 本で書けます。
-- `&x` を含む呼び出しは、文がいつも計算する所なら、式の途中にも書けます（`return Ok(Neg(expr(&p)?))`、[ADR 0163](adr/0163-calls-that-change-a-variable-inside-expressions.md)）。`?` を書ける所と同じです。式は左から右に計算するので、`x * 10 + bump(&x)` の左の `x` は、変わる前の値です。`x = f(&x)` は、`f` が `x` に書いた値が消えるのでエラーです。ほかの引数は呼び出しの前に計算するので、`x` を読めます（`push_all(&xs, len(xs))`）。`x` を使う関数の値は渡せません（K0217）。
+- `&x` を含む呼び出しは、文がいつも計算する所なら、式の途中にも書けます（`return Ok(Neg(expr(&p)?))`、[ADR 0163](adr/0163-calls-that-change-a-variable-inside-expressions.md)）。`?` を書ける所と同じで、`while more(&p) decreases p.end - p.at { .. }` のように、ループの条件にも書けます（[ADR 0222](adr/0222-loop-conditions-that-act.md)）。不変条件は、条件を計算する前に成り立つことを書きます。式は左から右に計算するので、`x * 10 + bump(&x)` の左の `x` は、変わる前の値です。`x = f(&x)` は、`f` が `x` に書いた値が消えるのでエラーです。ほかの引数は呼び出しの前に計算するので、`x` を読めます（`push_all(&xs, len(xs))`）。`x` を使う関数の値は渡せません（K0217）。
 - 1 つの変数の 2 か所は、違うフィールドに分かれる所なら、同じ呼び出しに渡せます: `pay(&s.bank, &s.clients[i], 5)`（[ADR 0216](adr/0216-two-places-of-one-variable.md)）。`&x` を 2 回渡すこと、`&x.a` とその中の `&x.a.b` を渡すこと、添字の先で分かれる `&x.a[i]` と `&x.a[j]` を渡すことはできません（K0217）。
 - `inout` 引数を持つ関数は仕様の中では呼べません。`kei test` は、引数の写しを渡して動かします（[ADR 0154](adr/0154-functions-with-inout-parameters-are-tested.md)）。
 
