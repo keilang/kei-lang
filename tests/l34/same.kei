@@ -1,0 +1,38 @@
+struct P {
+    a: Int,
+    b: Int,
+}
+
+struct S {
+    ps: [P],
+    n: Int,
+    q: P,
+}
+
+fn set(inout a: Int, inout b: Int) {
+    a = 1
+    b = 2
+}
+
+fn part(inout p: P, inout b: Int) {
+    p.a = b
+}
+
+fn with(inout a: Int, f: fn(Int) -> Int) {
+    a = f(1)
+}
+
+fn all(inout s: S, inout n: Int) {
+    s.n = n
+}
+
+fn bad(inout s: S, i: Int, j: Int)
+    requires 0 <= i && i < len(s.ps) && 0 <= j && j < len(s.ps)
+{
+    set(&s.n, &s.n)
+    set(&s.ps[i].a, &s.ps[j].a)
+    set(&s.ps[i].a, &s.ps[j].b)
+    part(&s.q, &s.q.a)
+    all(&s, &s.n)
+    with(&s.n, fn(x: Int) -> Int { return s.q.a })
+}

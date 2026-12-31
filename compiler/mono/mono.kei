@@ -935,6 +935,7 @@ fn lend_args(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [In
     let last = if call.aux == "held" { len(call.kids) } else { last_moved(nodes, k) }
     var args = array(0, 0)
     var reads = array(0, 0)
+    var ways: [Way] = []
     for i, a in call.kids
         invariant n0 <= len(nodes) && 0 <= temps
     {
@@ -942,7 +943,7 @@ fn lend_args(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [In
             var n = nodes[a]
             let place = n.kids[0]
             let fuel = small(len(nodes))
-            let holder = lend(&nodes, place, &temps, &out, &reads, &after, fuel)
+            let holder = lend(&nodes, place, &temps, &out, &reads, &after, &ways, fuel)
             n.text = holder
             n.kids = array(0, 0)
             if n.aux == "read" {
@@ -1257,10 +1258,28 @@ fn lift_assign(inout nodes: [parse.Node], held: [Int], n: parse.Node, inout temp
     }
 }
 
+// The variable `to` holds the field `field` of what the variable `from` holds.
+struct Way {
+    from: Str,
+    field: Str,
+    to: Str,
+}
+
+fn way_of(ways: [Way], from: Str, field: Str) -> Str {
+    for w in ways {
+        if w.from == from && w.field == field {
+            return w.to
+        }
+    }
+    return ""
+}
+
 // The variable that holds the place at node k: the variable itself, or a new
 // one. Its indexes are computed in `out`, `reads` fills it, and `after`
-// writes it back.
-fn lend(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int], inout reads: [Int], inout after: [Int], fuel: Int) -> Str
+// writes it back. Two places of a call share the fields on their way
+// (`ways`), as `x.a` for `&x.a.b` and `&x.a.c`: written back each on its own,
+// one would undo the other.
+fn lend(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int], inout reads: [Int], inout after: [Int], inout ways: [Way], fuel: Int) -> Str
     requires temps >= 0
     ensures temps >= 0 && len(nodes) >= len(old(nodes))
     decreases fuel
@@ -1284,7 +1303,13 @@ fn lend(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int], i
         after = cat([b], after)
         return v
     }
-    let holder = lend(&nodes, n.kids[0], &temps, &out, &reads, &after, fuel - 1)
+    let holder = lend(&nodes, n.kids[0], &temps, &out, &reads, &after, &ways, fuel - 1)
+    if n.kind == "field" {
+        let held = way_of(ways, holder, n.text)
+        if held != "" {
+            return held
+        }
+    }
     let base = add_node(&nodes, mk("var", holder, n.line, n.col, array(0, 0)))
     var idx = -1
     if n.kind == "index" && len(n.kids) == 2 {
@@ -1306,6 +1331,9 @@ fn lend(inout nodes: [parse.Node], k: Int, inout temps: Int, inout out: [Int], i
     let v = "$place" + to_str(id)
     let s = add_node(&nodes, mk("var", v, n.line, n.col, [-1, read]))
     reads = push(reads, s)
+    if n.kind == "field" {
+        ways = push(ways, Way { from: holder, field: n.text, to: v })
+    }
     let value = add_node(&nodes, mk("var", v, n.line, n.col, array(0, 0)))
     var back = mk("assign-field", holder, n.line, n.col, [value])
     back.aux = n.text

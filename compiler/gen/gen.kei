@@ -2964,6 +2964,26 @@ fn step_of(g: Cg, s: parse.Node) -> Step {
     return Step { field: "", idx: kid(init, 1) }
 }
 
+// The way from a variable to the place that statement i + h of block b holds:
+// the place it takes a step from may be held by a statement before it.
+fn way_to(g: Cg, b: parse.Node, i: Int, h: Int, fuel: Int) -> Place
+    requires 0 <= i && 0 <= h && i + h <= len(b.kids)
+    decreases fuel
+{
+    let r = nd(g, kid(b, i + h))
+    let from = nd(g, kid(nd(g, kid(r, 1)), 0)).text
+    if fuel > 0 && is_place_local(from) {
+        for e in 0..h {
+            if nd(g, kid(b, i + e)).text == from {
+                var p = way_to(g, b, i, e, fuel - 1)
+                p.steps = push(p.steps, step_of(g, r))
+                return p
+            }
+        }
+    }
+    return Place { root: from, steps: [step_of(g, r)] }
+}
+
 // The call at statement i + holders of block b is lent the places that the
 // statements before it read and those after it write back (mono
 // lend_places). Nothing between sees them, and no other argument names the
@@ -2981,11 +3001,11 @@ fn stmt_lend_places(inout g: Cg, fi: Int, b: parse.Node, i: Int, holders: Int, i
         let r = nd(g, b.kids[i + h])
         let from = nd(g, kid(nd(g, kid(r, 1)), 0)).text
         let n = len(ways)
-        if n > 0 && n == len(ends) && is_place_local(from) {
+        if n > 0 && n == len(ends) && is_place_local(from) && ends[n - 1] == from {
             ways[n - 1].steps = push(ways[n - 1].steps, step_of(g, r))
             ends[n - 1] = r.text
         } else {
-            ways = push(ways, Place { root: from, steps: [step_of(g, r)] })
+            ways = push(ways, way_to(g, b, i, h, holders))
             ends = push(ends, r.text)
         }
     }

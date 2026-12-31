@@ -5,7 +5,7 @@ fn two(inout a: Int, inout b: Int) {}
 fn a1(r: R) { set(&r.xs[0], 1) }
 fn a2() { var r = R { xs: [1], s: Span { lo: 1, hi: 2 } }
     set(&r.xs[0], r.xs[0])
-    two(&r.xs[0], &r.s.lo)
+    two(&r.xs[0], &r.xs[1])
     set(&r.zs, 1)
     set(&r.xs, 1)
     set(&q.xs[0], 1)

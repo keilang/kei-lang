@@ -7192,6 +7192,45 @@ fn place_text(c: Ck, k: Int, fuel: Int) -> Str
     return if n.kind == "field" { base + "." + n.text } else { base + "[..]" }
 }
 
+// What the `&` argument at node k passes, for messages.
+fn place_arg(c: Ck, k: Int, fuel: Int) -> Str
+    requires fuel >= 0
+{
+    let place = kid(nd(c, k), 0)
+    return if place >= 0 { place_text(c, place, fuel) } else { nd(c, k).text }
+}
+
+// The steps from a variable to the place at node k: the name of a field, or
+// "" for an index.
+fn steps_to(c: Ck, k: Int, fuel: Int) -> [Str]
+    decreases fuel
+{
+    if fuel <= 0 || k < 0 {
+        return []
+    }
+    let n = nd(c, k)
+    if n.kind != "field" && n.kind != "index" {
+        return []
+    }
+    return push(steps_to(c, kid(n, 0), fuel - 1), if n.kind == "field" { n.text } else { "" })
+}
+
+// Whether two places of one variable go to different fields of the same
+// struct, reached through fields only. Nothing in the one is then in the
+// other. (Behind an index, compiler/mono would write the whole element back
+// twice.)
+fn fields_apart(a: [Str], b: [Str]) -> Bool {
+    for i in 0..len(a) {
+        if i >= len(b) || a[i] == "" || b[i] == "" {
+            return false
+        }
+        if a[i] != b[i] {
+            return true
+        }
+    }
+    return false
+}
+
 // An `&n` argument for parameter p of f.
 fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_step: Bool, md: Int, g: Int)
     requires g >= 0
@@ -7229,7 +7268,7 @@ fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_step: Bool
     }
     // the other arguments are computed before the call (compiler/mono
     // lend_args), but a function value would see the variable in it, and what
-    // two `&` change could be the same place
+    // two `&` change could be the same place, unless they part at a field
     let up = cur_p(c)
     let fuel = small(len(up.nodes)) + 1
     var j = 0
@@ -7237,9 +7276,14 @@ fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_step: Bool
         invariant 0 <= j && j <= len(args)
         decreases len(args) - j
     {
-        let other = nd(c, args[j]).kind == "inout" || j < len(f.params) && is_fn_type(f.params[j].ty)
-        if j != i && other && mentions(up, args[j], root, fuel) {
-            err(&c, "K0217", args[j], q(root) + " is passed as " + q("&" + n) + "; another argument of the same call can read it, but not be a second `&` or a function that uses it")
+        let other = nd(c, args[j])
+        if other.kind == "inout" {
+            if j > i && other.text == root && !fields_apart(steps_to(c, place, fuel), steps_to(c, kid(other, 0), fuel)) {
+                errh(&c, "K0217", args[j], q("&" + n) + " and " + q("&" + place_arg(c, args[j], fuel)) + " in one call do not part at a field before an index",
+                    "one call can change `&x.a` and `&x.b[i]`, but not two places behind an index or one inside the other: pass what holds both")
+            }
+        } else if j != i && j < len(f.params) && is_fn_type(f.params[j].ty) && mentions(up, args[j], root, fuel) {
+            err(&c, "K0217", args[j], q(root) + " is passed as " + q("&" + n) + "; another argument of the same call can read it, but not be a function that uses it")
         }
         j = j + 1
     }
