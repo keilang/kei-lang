@@ -132,10 +132,11 @@ pub extern fn eprint(con: Console, s: Str)
 pub extern fn flush(con: Console)
 ```
 
-Writes out what standard output holds. Output is buffered and written
-when the buffer fills, before the program reads standard input, runs
-another program or ends; a program that answers on standard output while
-another of its tasks waits on standard input flushes after each answer.
+Writes out what standard output holds. Output is buffered and written when
+the buffer fills, before the program waits (for input, a connection, a
+channel, a task, another program or a time) and when it ends. So only a
+program that goes on computing after it printed has to call this, if
+somebody is to see the output at once.
 
 ### `self_path`
 

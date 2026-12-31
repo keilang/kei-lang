@@ -1,0 +1,82 @@
+// Each way of waiting, after two lines on standard output. What the program
+// waits for comes only once somebody has read both lines (the test makes the
+// file `go`, or connects), so a line that stays in the program is seen as
+// "nobody came".
+import "std/fs"
+import "std/net"
+import "std/os"
+import "std/time"
+
+fn say(con: Console) {
+    println(con, "one")
+    println(con, "ready")
+}
+
+// Whether the file `go` was made within 4 seconds.
+fn came(clk: Clock, disk: Fs) -> Bool {
+    for _ in 0..400 {
+        if fs.is_file(disk, "go") {
+            return true
+        }
+        time.sleep_millis(clk, 10)
+    }
+    return false
+}
+
+fn wait_and_tell(clk: Clock, disk: Fs, tx: Send<Bool>) {
+    let _ = tx.send(came(clk, disk))
+}
+
+fn say_and_wait(con: Console, clk: Clock, disk: Fs, tx: Send<Bool>) {
+    say(con)
+    let _ = tx.send(came(clk, disk))
+}
+
+fn answer(there: Bool) -> Str {
+    return if there { "somebody came" } else { "nobody came" }
+}
+
+fn main(io: Io) {
+    let args = os.args(io)
+    let how = if len(args) > 0 { args[0] } else { "" }
+    if how == "sleep" {
+        say(io)
+        println(io, answer(came(io, io)))
+    } else if how == "receive" {
+        scope s {
+            let ch: Chan<Bool> = s.channel(1)
+            s.spawn(wait_and_tell, io, io, ch)
+            say(io)
+            println(io, answer(ch.recv() == Some(true)))
+        }
+    } else if how == "task" {
+        scope s {
+            let ch: Chan<Bool> = s.channel(1)
+            s.spawn(say_and_wait, io, io, io, ch)
+            println(io, answer(ch.recv() == Some(true)))
+        }
+    } else if how == "accept" {
+        match net.listen(io, "127.0.0.1", 18240, 4, false) {
+            Err(e) => println(io, e),
+            Ok(l) => {
+                say(io)
+                println(io, answer(net.accept_ready(io, l, 4000) > 0))
+            }
+        }
+    } else if how == "connect" {
+        match net.dial(io, "127.0.0.1", 18240, 4000) {
+            Err(e) => println(io, e),
+            Ok(c) => net.close(io, c),
+        }
+    } else if how == "input" {
+        say(io)
+        println(io, answer(os.read_stdin(io) == "go\n"))
+    } else if how == "child" {
+        let c = os.start(io, ["sh", "-c", "read x; for i in 1 2 3 4 5 6 7 8; do [ -e go ] && echo yes && break; sleep 0.5; done; echo end"])
+        say(io)
+        println(io, match os.exchange(io, c, "x\n", "end") {
+            Answer(out) => answer(out == "yes\n"),
+            Ended(_) => "no answer",
+        })
+    }
+}

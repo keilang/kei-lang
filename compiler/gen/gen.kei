@@ -4570,7 +4570,7 @@ fn extern_impl(g: Cg, f: FDecl, cname: Str) -> Str {
         body = "{ kei_x_" + short + "(" + args + "); }"
     }
     if short == "read_stdin" {
-        body = "{ kei_arr *a = kei_read_all(stdin); return a ? a : kei_str_lit(\"\", 0); }"
+        body = "{ kei_out_settle(); kei_arr *a = kei_read_all(stdin); return a ? a : kei_str_lit(\"\", 0); }"
     } else if short == "print" {
         body = "{ fwrite(v_s->data, 1, (size_t)v_s->len, stdout); }"
     } else if short == "eprint" {

@@ -211,6 +211,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0216](0216-two-places-of-one-variable.md) | 1 つの変数の、違うフィールドに分かれる 2 か所を、同じ呼び出しに渡せる | 採用 |
 | [0217](0217-print-what-has-show.md) | `println` は `Show` を持つ値をそのまま表示し、配列も `Show` を持つ | 採用 |
 | [0218](0218-leaving-a-loop-from-an-arm.md) | 値を返す分岐に `break` と `continue` をそのまま書ける | 採用 |
+| [0219](0219-output-before-waiting.md) | 待つ前に、標準出力を書き出す | 採用 |
 
 ## 書き方
 
