@@ -10,7 +10,8 @@ for how in sleep receive task input child accept; do
   read -r a <&3
   read -r b <&3
   : > go
-  [ $how != accept ] || ./out connect
+  # the program can end, and reset the connection, before this has it
+  [ $how != accept ] || ./out connect > /dev/null
   read -r c <&3
   exec 3<&-
   wait
