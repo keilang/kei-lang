@@ -7,6 +7,7 @@
 ### 追加
 - 1 つの変数の 2 か所を、違うフィールドに分かれる所なら、同じ呼び出しに `&` で渡せるようにした: `pay(&s.bank, &s.clients[i], 5)`。どちらもコピーせずに書き換える（ロードマップ L34、ADR 0216）
 - `println(io, x)` に、`Show` を持つどの値も渡せるようにした: `println(io, Some(3))`、`println(io, point)`。文字列はそのまま、ほかの値は `to_str(x)` と同じ形で出る。配列も、要素が `Show` を持てば `Show` を持つので、`to_str(["a"])` と、配列を持つ構造体の `: Show` も書ける（ロードマップ L35、ADR 0217）
+- 値を返す `match` と `if` の分岐に、`return` と同じように `break` と `continue` も書けるようにした: `let line = match os.read_line(io) { os.Line(l) => l, os.EndOfInput => break }`。`while let` と、条件の付いたパターン（`Some(n) if n > 0 =>`）のエラーは、直し方を言う（ロードマップ L36、ADR 0218）
 
 ## [1.2.0] - 2026-12-31
 

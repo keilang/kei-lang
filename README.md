@@ -557,6 +557,7 @@ Kei 1.0 は、[互換性を約束する](docs/07-compatibility.md)最初の版�
 - [x] **D26** パッケージ・構造体・列挙型にない名前を書いたときのエラーに、ある名前を並べる。`spec fn` をコードから呼んだときは、それを計算する関数を示す
 - [x] **L34** 1 つの変数の 2 か所を、違うフィールドに分かれる所なら、同じ呼び出しに渡せる（`pay(&s.bank, &s.clients[i], 5)`）
 - [x] **L35** `println(io, x)` が、`Show` を持つ構造体・列挙型・配列・`Option` をそのまま表示する。配列も、要素が `Show` を持てば `to_str` で文字列にできる
+- [x] **L36** 値を返す `match` と `if` の分岐に、`return` と同じように `break` と `continue` も書ける: `let line = match os.read_line(io) { os.Line(l) => l, os.EndOfInput => break }`
 - [x] **L31** 式の途中の `if`・`match` の分岐でも `?` を使える（`return Ok(match a { Some(s) => Some(num(s)?), None => None })`）
 - [x] **P12** 初回のビルドを速くする: もう確かめたことをソルバーに聞き直さず、暗号のライブラリは使う関数だけをコンパイルする（AI ベンチのレイトレーサーで 50 秒から 6.8 秒）
 - [x] **R7** 証明の外にある部分を確かめる: `kei test --erased` は、実行時の検査を消したコードも同じ入力で動かして結果を比べる。CI は、gcc・clang・zig で作った 3 つの `kei` が同じ seed を書き出すことを確かめる

@@ -1,0 +1,55 @@
+// `break` and `continue` in the place of a value (ADR 0218).
+import "std/os"
+import "std/strconv"
+
+fn small(n: Int) -> Int
+    ensures -100 <= result && result <= 100
+{
+    return if -100 < n && n < 100 { n } else { 0 }
+}
+
+// The sum of the numbers before the first one over 100; words are skipped.
+// `continue` in a `for` still goes on to the next element.
+fn total(xs: [Str]) -> Int {
+    var sum = 0
+    for i, x in xs
+        invariant -100 * i <= sum && sum <= 100 * i
+    {
+        let n = match strconv.parse_int(x) {
+            Ok(n) => n,
+            Err(_) => continue,
+        }
+        let m = if n < 100 { n } else { break }
+        sum = sum + small(m)
+    }
+    return sum
+}
+
+// Only the arms that go on count for what follows.
+fn first(xs: [Option<Int>]) -> Int
+    ensures result >= 0
+{
+    var found = 0
+    for x in xs
+        invariant found >= 0
+    {
+        let v = match x { Some(v) => if v >= 0 { v } else { continue }, None => continue }
+        found = v
+        break
+    }
+    return found
+}
+
+fn main(io: Io) {
+    println(io, total(["1", "x", "2", "300", "4"]))
+    println(io, first([None, Some(-1), Some(7), Some(8)]))
+    var rows = 0
+    while true
+        decreases *
+    {
+        let line = match os.read_line(io) { os.Line(l) => l, os.EndOfInput => break }
+        rows = if line != "" && rows < 1000 { rows + 1 } else { continue }
+        println(io, line)
+    }
+    println(io, rows)
+}

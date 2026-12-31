@@ -1861,7 +1861,7 @@ fn match_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
         if p.failed {
             return -1
         }
-        expect(toks, &p, "=>", "`=>`")
+        arrow(toks, &p)
         if p.failed {
             return -1
         }
@@ -1908,7 +1908,7 @@ fn arm_value(toks: [lex.Token], inout p: P) -> Int
     return k
 }
 
-// A value, or a `return` in the place of one.
+// A value, or a `return`, a `break` or a `continue` in the place of one.
 fn value_or_return(toks: [lex.Token], inout p: P) -> Int
     requires good(toks, p) && !p.failed
     ensures good(toks, p) && old(p).pos <= p.pos
@@ -1917,6 +1917,10 @@ fn value_or_return(toks: [lex.Token], inout p: P) -> Int
     ensures ref(p, result)
     decreases (len(toks) - p.pos) * 16 + 11
 {
+    if jumps(toks, p.pos) && (sym_ahead(toks, p.pos, 1, ",") || sym_ahead(toks, p.pos, 1, "}")) {
+        let k = lone_jump(toks, &p)
+        return k
+    }
     if !is_sym(toks, p.pos, "return") {
         let e = expr(toks, &p)
         return e
@@ -1933,6 +1937,39 @@ fn value_or_return(toks: [lex.Token], inout p: P) -> Int
     }
     let k = add(&p, mk("return", "", t.line, t.col, [e]))
     return k
+}
+
+// `break` or `continue` where a value is expected, as the block `{ break }`
+// that has the word in `aux`: `jump_word` tells it from a block as written.
+fn lone_jump(toks: [lex.Token], inout p: P) -> Int
+    requires good(toks, p) && !p.failed && p.pos + 1 < len(toks)
+    ensures good(toks, p) && old(p).pos <= p.pos
+    ensures p.failed || old(p).pos < p.pos
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+{
+    let t = toks[p.pos]
+    let w = ident_at(toks, p.pos)
+    let s = jump_stmt(toks, &p)
+    if p.failed {
+        return -1
+    }
+    var b = mk("block", "", t.line, t.col, [s])
+    b.aux = w
+    let k = add(&p, b)
+    return k
+}
+
+// The word of a `break` or a `continue` that stands alone in the place of a
+// value, "" for another node. Where the program has a variable or a constant
+// of that name it means that one: compiler/load, which knows, says so.
+pub fn jump_word(n: Node) -> Str {
+    return if n.kind == "block" { n.aux } else { "" }
+}
+
+// Whether n gives a variable its name.
+pub fn names_var(n: Node) -> Bool {
+    return n.kind == "let" || n.kind == "param" || n.kind == "bind" || n.kind == "var" && len(n.kids) > 0
 }
 
 // After `fn` in an expression: a function literal
@@ -2591,6 +2628,10 @@ fn while_stmt(toks: [lex.Token], inout p: P) -> Int
     let n0 = len(p.nodes)
     let t = toks[p.pos]
     bump(toks, &p)
+    if is_sym(toks, p.pos, "let") {
+        fail(toks, &p, "`while` takes a condition: take the value apart in the loop, `while true` with `let x = match o { Some(x) => x, None => break }`")
+        return -1
+    }
     let cond = expr(toks, &p)
     if p.failed {
         return -1
@@ -2922,6 +2963,21 @@ fn assigner(p: P, k0: Int, v: Str) -> Int
     return -1
 }
 
+// The `=>` after the pattern of a `match`.
+fn arrow(toks: [lex.Token], inout p: P)
+    requires good(toks, p) && !p.failed
+    ensures good(toks, p)
+    ensures p.failed || p.pos == old(p).pos + 1
+    ensures p.failed ==> p.pos == old(p).pos
+    ensures len(p.nodes) == len(old(p).nodes) && (tree(old(p)) ==> tree(p))
+{
+    if is_sym(toks, p.pos, "if") {
+        fail(toks, &p, "a pattern takes no condition: decide in the arm, `Some(n) => if n > 0 { n } else { 0 },` or `Some(n) => { if n > 0 { .. } }`")
+        return
+    }
+    expect(toks, &p, "=>", "`=>`")
+}
+
 // The arm of a `match` statement without braces: one statement that does
 // something, as a block (`None => return,`, ADR 0213).
 fn act(toks: [lex.Token], inout p: P) -> Int
@@ -2987,7 +3043,7 @@ fn match_stmt(toks: [lex.Token], inout p: P) -> Int
         if p.failed {
             return -1
         }
-        expect(toks, &p, "=>", "`=>`")
+        arrow(toks, &p)
         if p.failed {
             return -1
         }

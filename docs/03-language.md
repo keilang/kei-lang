@@ -578,7 +578,7 @@ fn two(s: Str) -> Result<Int, Str>
 
 - `e?` は `Ok(v)`/`Some(v)` なら `v` になり、`Err(x)`/`None` なら関数からそれを返します。関数の戻り値は対応する `Result<_, E>`（エラー型 `E` も同じ）または `Option<_>` でなければなりません（K0225）。
 - `?` は、文がいつも計算する所なら、式の途中にも書けます（`return Ok(digit(s[0])? * 10 + digit(s[1])?)`、[ADR 0161](adr/0161-question-marks-inside-expressions.md)）。`if`・`match` 式の分岐の中にも書けます（`return Ok(if s == "" { 0 } else { digit(s[0])? })`、[ADR 0203](adr/0203-question-marks-in-branches.md)）。`&&`・`||` の右側にも書けて、左側で決まったときは計算しません（`return Ok(s != "" && digit(s[0])? > 4)`、[ADR 0210](adr/0210-forms-that-models-write.md)）。書けないのは、関数の値の中と `while` の条件です。何度も計算されるからです。
-- `if`・`match` 式が、`let`・変数への代入・`return` の値の全体なら、分岐の中に `return` も書けます。`return` で終わる分岐には値が要らないので、値があるときだけ先へ進む形を、入れ子にせずに書けます（[ADR 0189](adr/0189-arms-that-leave.md)）。
+- `if`・`match` 式が、`let`・変数への代入・`return` の値の全体なら、分岐の中に `return`・`break`・`continue` も書けます。抜ける分岐には値が要らないので、値があるときだけ先へ進む形を、入れ子にせずに書けます（[ADR 0189](adr/0189-arms-that-leave.md)、[ADR 0218](adr/0218-leaving-a-loop-from-an-arm.md)）。
 
 ```kei
 import "std/strconv"
@@ -594,7 +594,7 @@ fn port(s: Str) -> Result<Int, Str>
 }
 ```
 
-- `match` の分岐には、`{ .. }` のブロックも書けます。ブロックは値を返さないので、`return`・`break`・`continue` か、戻らない関数の呼び出しで終わらなければなりません（K0206）。ブロックのあとの `,` は省けます。`if` 式の `{ }` の中に書けるのは、値か `return` だけです。
+- `match` の分岐には、`{ .. }` のブロックも書けます。ブロックは値を返さないので、`return`・`break`・`continue` か、戻らない関数の呼び出しで終わらなければなりません（K0206）。ブロックのあとの `,` は省けます。`if` 式の `{ }` の中に書けるのは、値か、`return`・`break`・`continue` のどれか 1 つだけです。
 - 文としての `match` では、分岐の文が 1 つなら波かっこを省けます: `match find(xs, 3) { Some(i) => println(io, i), None => return, }`。`let` は使う所がないので書けません。値だけの分岐（`Some(i) => i`）もエラーです。値が欲しいときは `let v = match ..` と書きます（[ADR 0213](adr/0213-short-arms-and-is.md)）。
 - `is` は比較より強く結びつきます。`result is None == (n < 0)` は `(result is None) == (n < 0)` です。
 - コンパイラは `?` を `match` に展開し、後続の文を `Ok`/`Some` の分岐に入れます（[ADR 0008](adr/0008-option-result-and-question-mark.md)）。

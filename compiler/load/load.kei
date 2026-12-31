@@ -736,6 +736,33 @@ fn qualify(l: L, info: PkgInfo, key: Str, is_main: Bool, inout p: parse.P) -> [S
     return used
 }
 
+// `break` and `continue` are names as well. In a file that has a variable w,
+// or a package that has a constant w, the word alone in the place of a value
+// is that one, as it was before an arm could leave the loop with it.
+fn names_of_jumps(info: PkgInfo, inout p: parse.P) {
+    for w in ["break", "continue"] {
+        var named = lookup(info.consts, w) > 0
+        var stands = false
+        for n in p.nodes {
+            named = named || n.text == w && parse.names_var(n)
+            stands = stands || parse.jump_word(n) == w
+        }
+        if named && stands {
+            var nodes = p.nodes
+            p.nodes = []
+            for k in 0..len(nodes) {
+                if parse.jump_word(nodes[k]) == w {
+                    nodes[k].kind = "var"
+                    nodes[k].text = w
+                    nodes[k].aux = ""
+                    nodes[k].kids = []
+                }
+            }
+            p.nodes = nodes
+        }
+    }
+}
+
 // Load a package from its sources. `fuel` bounds the import nesting.
 fn load_pkg(io: Io, inout l: L, key: Str, srcs: [Src], is_main: Bool, fuel: Int)
     requires fuel >= 0
@@ -866,6 +893,7 @@ fn load_pkg(io: Io, inout l: L, key: Str, srcs: [Src], is_main: Bool, fuel: Int)
         // taken out, so that `qualify` changes the nodes where they are
         var p = parsed[g]
         parsed[g].nodes = []
+        names_of_jumps(info, &p)
         let used = qualify(l, info, key, is_main, &p)
         let imps = imports(p)
         var j = 0
