@@ -885,6 +885,35 @@ static KEI_NOINLINE int64_t kei_str_at_spec(kei_arr *s, int64_t i, int line) {
 #define KEI_OUT_LOCK() ((void)0)
 #define KEI_OUT_UNLOCK() ((void)0)
 #endif
+/* What a program has written must not stay in the buffer while the program
+   waits: whoever reads it may be what the program waits for. Terminals get
+   each line at once; for a pipe or a file, stdio keeps kilobytes. Each place
+   that waits calls kei_out_settle first (ADR 0219). It does nothing while
+   another thread is writing: that thread comes to wait as well. */
+#if defined(__linux__) || defined(__APPLE__)
+#ifdef __linux__
+#include <stdio_ext.h>
+#define KEI_OUT_PENDING() (__fpending(stdout) > 0)
+#else
+#define KEI_OUT_PENDING() (stdout->_bf._base && stdout->_p > stdout->_bf._base)
+#endif
+/* set once standard output cannot be written: what it holds stays there, and
+   nobody tries again for it */
+KEI_STATE(int kei_out_lost, 0);
+static bool kei_out_held(void) {
+    if (__atomic_load_n(&kei_out_lost, __ATOMIC_RELAXED) || ftrylockfile(stdout) != 0) return false;
+    bool held = KEI_OUT_PENDING();
+    funlockfile(stdout);
+    return held;
+}
+static void kei_out_write(void) {
+    if (fflush(stdout) != 0) __atomic_store_n(&kei_out_lost, 1, __ATOMIC_RELAXED);
+}
+#else
+static bool kei_out_held(void) { return false; }
+static void kei_out_write(void) {}
+#endif
+static void kei_out_settle(void) { if (kei_out_held()) kei_out_write(); }
 static void kei_println_s(kei_arr *s) { KEI_OUT_LOCK(); fwrite(s->data, 1, (size_t)s->len, stdout); putchar('\n'); KEI_OUT_UNLOCK(); }
 
 static void kei_println_int(int64_t v) { KEI_OUT_LOCK(); kei_write_i64(stdout, v); putchar('\n'); KEI_OUT_UNLOCK(); }

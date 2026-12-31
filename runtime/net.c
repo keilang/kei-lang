@@ -379,6 +379,7 @@ static kei_arr *kei_x_sys_wait(int64_t timeout_ms) {
     enum { N = 1024 };
     int64_t out[N];
     int k = 0;
+    if (timeout_ms != 0) kei_out_settle();
     KEI_NET_LOCK();
     bool q = kei_net_queue();
     if (!q) KEI_NET_UNLOCK();
@@ -496,6 +497,7 @@ static int64_t kei_x_sys_connect(kei_arr *host, int64_t port, int64_t timeout_ms
             if (pr == -1) pr = -2;
 #endif
             if (pr == -2) {
+                kei_out_settle();
                 do { pr = poll(&p, 1, left < 0 ? 0 : left > 2147483647 ? 2147483647 : (int)left); } while (pr < 0 && errno == EINTR);
             }
             if (pr == 0) { kei_net_close_fd(fd); fd = -1; err = ETIMEDOUT; break; }
@@ -547,6 +549,7 @@ static int64_t kei_x_sys_poll_one(int64_t h, bool wr, int64_t timeout_ms) {
     p.fd = fd; p.events = wr ? POLLOUT : POLLIN; p.revents = 0;
     int t = timeout_ms < 0 ? -1 : timeout_ms > 2147483647 ? 2147483647 : (int)timeout_ms;
     int64_t res;
+    if (t != 0) kei_out_settle();
     for (;;) {
         int r = poll(&p, 1, t);
         if (r < 0 && errno == EINTR) continue;

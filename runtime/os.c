@@ -523,6 +523,7 @@ static kei_arr *kei_x_sys_child_exchange(int64_t id, kei_arr *input, kei_arr *un
         int k = 0;
         fds[k].fd = c->out; fds[k].events = POLLIN; fds[k].revents = 0; k++;
         if (writing) { fds[k].fd = c->in; fds[k].events = POLLOUT; fds[k].revents = 0; k++; }
+        kei_out_settle();
         if (poll(fds, (nfds_t)k, -1) < 0) { if (errno == EINTR) continue; c->over = 1; break; }
         if (writing && fds[1].revents) {
             ssize_t w = write(c->in, input->data + sent, (size_t)(input->len - sent));
@@ -570,6 +571,7 @@ static int64_t kei_x_sys_child_stop(int64_t id) {
     free(c->buf); c->buf = NULL; c->len = c->cap = 0; c->over = 1;
     int st = 0;
     pid_t w;
+    kei_out_settle();
     while ((w = waitpid((pid_t)c->pid, &st, 0)) < 0 && errno == EINTR) {}
     c->pid = 0;
     return w > 0 && WIFEXITED(st) ? WEXITSTATUS(st) : -1;
@@ -924,6 +926,7 @@ static void kei_x_time_sleep_ms(int64_t ms) {
     /* a light task sleeps without holding its thread (roadmap C3c) */
     if (kei_fiber_sleep(ms)) return;
 #endif
+    kei_out_settle();
 #ifdef _WIN32
     Sleep((DWORD)ms);
 #else

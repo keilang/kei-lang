@@ -73,6 +73,17 @@ typedef struct kei_fiber kei_fiber;
    cv, fibers are listed in fw. Every waker holds the mutex the waiter
    passed, so a fiber cannot be woken before it has parked. */
 typedef struct kei_cond { pthread_cond_t cv; kei_fiber *fw; } kei_cond;
+/* For a thread that is about to wait on a condition with m held: writes out
+   what standard output holds, with m released, for the reader may be slow.
+   True if it did: what the thread waits for may have come meanwhile, so it has
+   to look again, as after any wakeup without a cause. */
+static bool kei_out_apart(pthread_mutex_t *m) {
+    if (!kei_out_held()) return false;
+    pthread_mutex_unlock(m);
+    kei_out_write();
+    pthread_mutex_lock(m);
+    return true;
+}
 #ifdef KEI_FIBERS
 #include <unistd.h>
 #include <fcntl.h>
@@ -372,7 +383,7 @@ static void kei_cond_add(kei_cond *c, kei_fiber *f) {
 }
 static void kei_cond_wait(kei_cond *c, pthread_mutex_t *m) {
     kei_fiber *f = kei_cur_fiber;
-    if (!f) { pthread_cond_wait(&c->cv, m); return; }
+    if (!f) { if (!kei_out_apart(m)) pthread_cond_wait(&c->cv, m); return; }
     kei_cond_add(c, f);
     kei_fiber_park(m);
     pthread_mutex_lock(m);
@@ -397,7 +408,7 @@ static void kei_cond_signal(kei_cond *c) {
    / `at_ms` (monotonic ms, for fibers): ETIMEDOUT or 0. */
 static int kei_cond_timedwait(kei_cond *c, pthread_mutex_t *m, const struct timespec *until, int64_t at_ms) {
     kei_fiber *f = kei_cur_fiber;
-    if (!f) return pthread_cond_timedwait(&c->cv, m, until);
+    if (!f) return kei_out_apart(m) ? 0 : pthread_cond_timedwait(&c->cv, m, until);
     kei_cond_add(c, f);
     f->wait_mu = m;
     f->timed_out = 0;
@@ -666,6 +677,12 @@ static void *kei_sched_main(void *arg) {
             }
             continue;
         }
+        /* nothing to do: what the tasks have written goes out first */
+        if (kei_out_held()) {
+            pthread_mutex_unlock(&s->mu);
+            kei_out_write();
+            continue;
+        }
         int timeout = -1;
         if (s->nheap > 0) {
             int64_t d = s->heap[0]->wake_at - kei_mono_ms();
@@ -798,12 +815,12 @@ static void kei_fiber_tick(void) {}
 static void kei_fiber_fd_closed(int fd) { (void)fd; }
 static void kei_cond_init(kei_cond *c, pthread_condattr_t *at) { pthread_cond_init(&c->cv, at); c->fw = 0; }
 static void kei_cond_destroy(kei_cond *c) { pthread_cond_destroy(&c->cv); }
-static void kei_cond_wait(kei_cond *c, pthread_mutex_t *m) { pthread_cond_wait(&c->cv, m); }
+static void kei_cond_wait(kei_cond *c, pthread_mutex_t *m) { if (!kei_out_apart(m)) pthread_cond_wait(&c->cv, m); }
 static void kei_cond_broadcast(kei_cond *c) { pthread_cond_broadcast(&c->cv); }
 static void kei_cond_signal(kei_cond *c) { pthread_cond_signal(&c->cv); }
 static int kei_cond_timedwait(kei_cond *c, pthread_mutex_t *m, const struct timespec *until, int64_t at_ms) {
     (void)at_ms;
-    return pthread_cond_timedwait(&c->cv, m, until);
+    return kei_out_apart(m) ? 0 : pthread_cond_timedwait(&c->cv, m, until);
 }
 #endif
 #define KEI_COND_INIT { PTHREAD_COND_INITIALIZER, 0 }
@@ -1362,7 +1379,7 @@ static void *kei_own_main(void *arg) {
             break;
         }
         kei_own_idle++;
-        while (!kei_own_head) pthread_cond_wait(&kei_own_work, &kei_ch_mu);
+        while (!kei_own_head) if (!kei_out_apart(&kei_ch_mu)) pthread_cond_wait(&kei_own_work, &kei_ch_mu);
         kei_own_idle--;
         t = kei_own_head;
         kei_own_head = t->next;

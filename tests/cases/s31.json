@@ -1,0 +1,3 @@
+[
+  {"name": "what a program printed can be read while it waits", "sh": ". tests/s31/out.sh\n", "exit": 0, "stdout": "sleep: one, ready, somebody came\nreceive: one, ready, somebody came\ntask: one, ready, somebody came\ninput: one, ready, somebody came\nchild: one, ready, somebody came\naccept: one, ready, somebody came\n"}
+]
