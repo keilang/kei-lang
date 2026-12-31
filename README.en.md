@@ -604,7 +604,7 @@ We track the share of merged PRs eligible for `trust` each week. For reviews wit
 ```bash
 kei build compiler/testrun -o target/testrun && target/testrun   # every case in tests/cases/*.json (proofs, PBT, builds, error codes, self-hosting)
 kei --smt examples/verified.kei                    # show the generated SMT scripts
-KEI_TRACE=1 kei verify compiler/gen               # show proof time per function and verification cache hits
+KEI_TRACE=1 kei build examples/hello.kei           # show the time of each step of a build
 KEI_NO_CACHE=1 kei verify compiler/...            # prove everything from scratch without the verification cache
 kei verify std/strmap --stability 5 --timeout 3000 # prove 5 times with different seeds and fact orders; report unstable functions (of any number of packages; --shard 1/2 and 2/2 split the functions between two runs)
 kei verify examples/bugs.kei --save-regressions    # run each counterexample and save confirmed failing inputs as regression tests

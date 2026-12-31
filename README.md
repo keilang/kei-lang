@@ -606,7 +606,7 @@ Kei は主に AI（Claude）が開発しています。コード・証明・テ�
 ```bash
 kei build compiler/testrun -o target/testrun && target/testrun   # tests/cases/*.json の全ケース（例題の証明・PBT・ビルド・エラーコード・セルフホスト）
 kei --smt examples/verified.kei                    # 生成された SMT スクリプトを見る
-KEI_TRACE=1 kei verify compiler/gen               # 関数ごとの証明時間と検証キャッシュのヒット数を見る
+KEI_TRACE=1 kei build examples/hello.kei           # ビルドの段階ごとの時間を見る
 KEI_NO_CACHE=1 kei verify compiler/...            # 検証キャッシュを使わずにすべて証明し直す
 kei verify std/strmap --stability 5 --timeout 3000 # シードと事実の並び順を変えて 5 回証明し、結果が揺れる関数を報告する（パッケージはいくつでも渡せる。--shard 1/2 と 2/2 で、関数を 2 つの実行に分けられる）
 kei verify examples/bugs.kei --save-regressions    # 反例を実行して確かめ、再現した入力を回帰テストとして保存する
