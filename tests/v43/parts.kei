@@ -1,0 +1,71 @@
+// Which part of a clause does not hold, in the function that is called, in
+// what the clause calls, in an `assert` and in an invariant.
+import "std/arrays"
+
+struct Limits { head: Int, body: Int }
+
+pub struct Config { port: Int, limits: Limits }
+
+fn limits_ok(l: Limits) -> Bool {
+    return 64 <= l.head && l.head <= 65536
+        && 0 <= l.body && l.body <= 1000000
+}
+
+fn config_ok(c: Config) -> Bool {
+    return 0 <= c.port && c.port <= 65535 && limits_ok(c.limits)
+}
+
+fn listen(c: Config)
+    requires config_ok(c)
+{
+}
+
+fn nested(port: Int)
+    requires 0 <= port && port <= 65535
+{
+    listen(Config { port: port, limits: Limits { head: 1024, body: 99999999 } })
+}
+
+fn two(a: Int, b: Int)
+    requires a < b
+    requires b <= 1000
+{
+}
+
+fn second_clause(x: Int)
+    requires 0 < x
+{
+    two(0, x)
+}
+
+fn library(n: Int) -> Int {
+    return len(arrays.fill(n, 0))
+}
+
+fn asserted(l: Limits)
+    requires l.head == 64 && 0 <= l.body
+{
+    assert limits_ok(l)
+}
+
+fn total(n: Int) -> Int
+    requires 0 <= n && n <= 1000
+{
+    var i = 0
+    var s = 0
+    while i < n
+        invariant 0 <= i && i <= n && 0 <= s && s <= 3 * i
+        decreases n - i
+    {
+        s = s + i
+        i = i + 1
+    }
+    return s
+}
+
+fn forms(xs: [Int], name: Str, b: Bool, n: Int)
+    requires b && (len(xs) == 2 && xs == [1, n])
+{
+    assert len(xs) == 2 && !(b && name == "a\"b")
+    assert b && (forall i in 0..len(xs): xs[i] - (1 - n) > 0 || !b)
+}

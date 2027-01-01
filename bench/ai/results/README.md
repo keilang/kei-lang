@@ -35,12 +35,36 @@ its messages shows here.
 | v1.1.0 | [2026-12-30](2026-12-30-v1.1.0.tsv) | claude-opus-5-6 | medium | `upkeep/` | 13/13 (100%) | 10/13 (77%) | 2,165 |
 | v1.2.0 | [2026-12-31](2026-12-31-v1.2.0-apps.tsv) | claude-opus-5-6 | medium | `apps/` | 3/3 (100%) | 2/3 (67%) | 28,397 |
 | v1.2.0 | [2026-12-31](2026-12-31-v1.2.0-apps.tsv) | claude-opus-5-6 | medium | `apps/` in Go | 2/3 (67%) | 2/3 (67%) | 24,495 |
+| v1.3.0 | [2027-01-01](2027-01-01-v1.3.0-apps.tsv) | claude-opus-5-6 | medium | `apps/` | 3/3 (100%) | 1/3 (33%) | 36,249 |
 <!-- /history -->
 
 A task counts once, however often it was run: three passes in four runs count
 as 0.75. The set of tasks may grow between two lines, and one run of a task is
 one throw of a die. Look at the runs, not at the table alone, before you call
 a small change a change.
+
+## Kei 1.3.0, the harder programs
+
+1 January 2027, with the released kei, on the machine and with the settings of
+the measurement below: Claude Opus 5.6 at effort `medium` wrote `06-market`,
+`07-market-change` and `08-share` once each, in Kei only
+([`2027-01-01-v1.3.0-apps.tsv`](2027-01-01-v1.3.0-apps.tsv)). One run of each:
+rough numbers.
+
+- **All 3 programs passed**, with 65 of 65 hidden tests, as with Kei 1.2.0.
+- **They took 1.3 times the output tokens of Kei 1.2.0**, 108,746 against
+  85,190, and 1.2 times the price. `08-share` alone took 74,838 against 45,702,
+  and `07-market-change` took fewer, 14,041 against 22,858.
+- **One of the seven failed checks was of an answer.** The other six were of
+  small programs that the model wrote to try out a feature, so the column
+  "first check" says little here.
+- **That answer gave `http.listen` a limit of 999999999999999999 bytes** for the
+  body of a request, above the largest that it takes. Kei only said that it
+  could not decide the precondition of `std/http.listen` (`K0302`), which has
+  22 conditions in two functions. Since then the message names the condition
+  that is not met ([ADR 0226](../../../docs/adr/0226-which-part-does-not-hold.md)).
+- The answer at the third check of `08-share` already passed every hidden test.
+  The model went on for five more checks.
 
 ## Kei 1.2.0, the harder programs
 

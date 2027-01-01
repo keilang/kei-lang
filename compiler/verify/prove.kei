@@ -205,7 +205,7 @@ struct Job { name: Str, kind: Str, g: G, p: Pruning, st: [Str], context: Str, fp
 
 // An exact-pass query: obligation i of job j, the query without its
 // header, and what asking for the values adds.
-struct Query { j: Int, i: Int, q: Str, values: Str }
+struct Query { j: Int, i: Int, q: Str, values: Str, parts: [Piece] }
 
 // What is asked for the query q of the job jb in the way `way`, or "" if that
 // way says nothing about it.
@@ -501,7 +501,7 @@ fn verdict(proc: Proc, inout solver: Solver, inout views: [View], prog: Prog, fi
         }
     }
     // the exact pass
-    var qs = array(0, Query { j: 0, i: 0, q: "", values: "" })
+    var qs = array(0, Query { j: 0, i: 0, q: "", values: "", parts: [] })
     var j = 0
     while j < len(jobs)
         invariant 0 <= j && j <= len(jobs)
@@ -541,7 +541,8 @@ fn verdict(proc: Proc, inout solver: Solver, inout views: [View], prog: Prog, fi
                 if terms != "" {
                     values = "(echo \"@@VAL\")\n(get-value (" + terms + "))\n"
                 }
-                qs = push(qs, Query { j: j, i: i, q: q, values: values })
+                let parts = pieces_of(g, vc.from, vc.goal)
+                qs = push(qs, Query { j: j, i: i, q: q, values: values + parts_values(parts), parts: parts })
             }
             i = i + 1
         }
@@ -571,6 +572,7 @@ fn verdict(proc: Proc, inout solver: Solver, inout views: [View], prog: Prog, fi
         let ex_out = ask_solver(proc, &solver, ex)
         contra = segments(ex_out, "@@Q", len(qs))
     }
+    let at = failing_parts(proc, &solver, jobs, qs, answers, timeout, quick)
     // the verdicts, each with its counterexamples
     var cexs = array(len(jobs), "")
     k2 = 0
@@ -589,6 +591,9 @@ fn verdict(proc: Proc, inout solver: Solver, inout views: [View], prog: Prog, fi
                 }
                 let jb = jobs[qk.j]
                 cexs[qk.j] = cexs[qk.j] + diagnostic(jb.g, jb.g.vcs[qk.i], jb.name, jb.kind, answers[k2], contradicts)
+                if k2 < len(at) {
+                    cexs[qk.j] = cexs[qk.j] + part_line(jb.g, jb.g.vcs[qk.i], qk.parts, at[k2])
+                }
             }
         }
         k2 = k2 + 1
@@ -610,6 +615,33 @@ fn verdict(proc: Proc, inout solver: Solver, inout views: [View], prog: Prog, fi
         j = j + 1
     }
     return res
+}
+
+// For each query, which of its parts its diagnostic names, -1 for none: the one
+// that is false in the counterexample, or the one that the solver does not
+// prove when it is asked for each on its own.
+fn failing_parts(proc: Proc, inout solver: Solver, jobs: [Job], qs: [Query], answers: [Answer], timeout: Int, quick: Bool) -> [Int] {
+    var at = array(len(qs), -1)
+    if quick {
+        return at
+    }
+    for k in 0..len(qs) {
+        let q = qs[k]
+        if k >= len(answers) || k >= len(at) || len(q.parts) < 2 || q.j < 0 || q.j >= len(jobs) || q.i < 0 || q.i >= len(jobs[q.j].g.vcs) {
+            continue
+        }
+        let a = first_answer(answers[k].out)
+        if a == "sat" {
+            at[k] = false_part(answers[k].out, len(q.parts))
+        } else if a == "unknown" || a == "" {
+            let script = parts_question(jobs[q.j], jobs[q.j].g.vcs[q.i], q.parts, timeout)
+            if script != "" {
+                let out = ask_solver(proc, &solver, script)
+                at[k] = open_part(out, len(q.parts))
+            }
+        }
+    }
+    return at
 }
 
 // The diagnostic of a function that the verifier could not translate whole
@@ -749,12 +781,15 @@ fn values_text(out: Str) -> Str {
         decreases len(ls) - k
     {
         let l = ls[k]
-        if seen {
+        if seen && trim(l) != "@@PARTS" {
             if !starts(l, "(error") {
                 o = o + l + "\n"
             }
         } else if trim(l) == "@@VAL" {
             seen = true
+        }
+        if trim(l) == "@@PARTS" {
+            seen = false
         }
         k = k + 1
     }
@@ -1216,7 +1251,7 @@ fn hint_for(kind: Str, in_loop: Bool) -> Str {
     } else if contains(kind, "satisfies") {
         return "the value may violate the refinement type; add a check or strengthen the precondition"
     }
-    return "inspect the counterexample"
+    return "what the proof knows here allows it to be false: correct it, or state the fact that is missing before it (an `assert`, a loop invariant, a `requires`, or an `ensures` of what is called)"
 }
 
 // The verdict on every function, in the format of `kei __vcs --verdicts`,

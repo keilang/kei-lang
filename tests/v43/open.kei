@@ -1,0 +1,14 @@
+// The solver does not decide that no cube is the sum of two: the other parts
+// of the clause hold.
+fn cubes(a: Int, b: Int, c: Int)
+    requires a > 0 && b > 0 && c > 0
+        && a * a * a + b * b * b != c * c * c
+        && c <= 1000000
+{
+}
+
+fn give(a: Int, b: Int, c: Int)
+    requires 1 <= a && a <= 1000000 && 1 <= b && b <= 1000000 && 1 <= c && c <= 1000000
+{
+    cubes(a, b, c)
+}

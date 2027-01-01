@@ -1,0 +1,16 @@
+[
+  {"name": "a failed condition names its part that is false in the counterexample, also inside the functions that it calls", "args": ["verify", "tests/v43/parts.kei", "--no-suggest"], "exit": 1, "stderr_has": [
+    "parts.kei:26:5: error[K0301]: in `nested`: cannot prove precondition of `listen`: `l.body <= 1000000` at tests/v43/parts.kei:11",
+    "confirmed by running it: `nested(port = 0)` breaks the precondition of `listen`",
+    "in `second_clause`: cannot prove precondition of `two`: `b <= 1000` at tests/v43/parts.kei:31",
+    "in `library`: cannot prove precondition of `std/arrays.fill<Int>`: `",
+    "` at <std/arrays>/arrays.kei:",
+    "in `asserted`: cannot prove assertion: `l.body <= 1000000` at tests/v43/parts.kei:11",
+    "in `total`: cannot prove loop invariant preserved: `s <= 3 * i`\n",
+    "in `forms`: cannot prove assertion: `!(b && name == \"a\\\"b\")`\n",
+    "in `forms`: cannot prove assertion: `forall i in 0..len(xs): xs[i] - (1 - n) > 0 || !b`\n"
+  ]},
+  {"name": "the part that the solver does not decide is the one it cannot prove on its own", "args": ["verify", "tests/v43/open.kei"], "exit": 1, "stderr_has": ["open.kei:13:5: error[K0302]: in `give`: could not decide precondition of `cubes`: `a * a * a + b * b * b != c * c * c` at tests/v43/open.kei:5 (solver: unknown)", "`kei export-lean` writes it as `give_precondition_of_cubes_"]},
+  {"name": "a run that stops in the function that is called reproduces the failed call", "args": ["verify", "tests/v43/parts.kei", "--no-suggest", "--json"], "exit": 1, "json": {"diagnostics": {"$some": {"line": 26, "replay": {"status": "reproduced", "line": 18, "message": "precondition of `listen`"}}}}},
+  {"name": "a condition of one part is not said twice", "args": ["verify", "tests/v43/quiet.kei"], "exit": 1, "stderr_has": ["in `whole`: cannot prove assertion\n", "in `bounds`: cannot prove array index in bounds\n"]}
+]
