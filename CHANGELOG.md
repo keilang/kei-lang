@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [1.4.0] - 2027-01-02
+
+AI が最初に書いた 1 回目で気づいて直せることに力を入れた版です。v1.0 の約束どおり、今までのプログラムは直さずに使えます。
+
+- **エラーの読みやすさ**: `elif` や `range(3)` のように、ほかの言語の書き方をしたときのエラーが、Kei での書き方を答える。証明できない条件は、どの部分が成り立たないかと、それを書いた場所を言う。
+- **見落としの警告**: 見ていない `Result` と、どこも読まない変数に警告を出す。終了コードは変わらない。
+- **書き方**: 配列を、コードの中でも `==` で比べられる。`arrays.max`・`arrays.binary_search`・`strmap.values` などを足した。
+
 ### 追加
 - コードの中でも、配列を `==` と `!=` で比べられるようにした: `if words == ["a", "b"] { .. }`。要素が `Eq` を持てば、配列も、配列を部品に持つ構造体・列挙型・`Option` も `Eq` を持つ。結果が契約の `==` と同じことは、型ごとに証明する（ロードマップ L39、ADR 0225）
 - パッケージの名前を付けずに `max(a, b)` や `max(xs)` と書いたとき、引数の数から、どのパッケージの関数かを選ぶようにした。`kei fix` が `math.max(a, b)`・`arrays.max(xs)` に直す。前は、同じ名前の関数が 2 つのパッケージにあると、候補を並べるだけだった
@@ -610,6 +618,7 @@ v0.4.0 の例・ベンチ・AI ベンチのプログラムのうち、もとも�
 - 標準ライブラリ `std/math`、`std/arrays`
 - `zig cc` による静的単一バイナリとクロスコンパイル
 
+[1.4.0]: https://github.com/keilang/kei-lang/releases/tag/v1.4.0
 [1.3.0]: https://github.com/keilang/kei-lang/releases/tag/v1.3.0
 [1.2.0]: https://github.com/keilang/kei-lang/releases/tag/v1.2.0
 [1.1.1]: https://github.com/keilang/kei-lang/releases/tag/v1.1.1
