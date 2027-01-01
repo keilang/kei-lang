@@ -1611,7 +1611,7 @@ struct Var { user: Str, smt: Str, ty: Str }
 // variables the loop changes only what its invariants say
 // (`sizes`: "", or a condition from which the goal follows and that the solver
 // decides without the circuit of an operation; see `without_exact`)
-struct Vc { kind: Str, unit: Int, line: Int, col: Int, assume: [Int], goal: Str, sizes: Str, vars: [Var], in_loop: Bool, ret_line: Int }
+struct Vc { kind: Str, unit: Int, line: Int, col: Int, assume: [Int], goal: Str, sizes: Str, vars: [Var], in_loop: Bool, ret_line: Int, from: Clause }
 struct Decl { name: Str, sort: Str, ty: Str }
 struct Bind { name: Str, t: Str, ty: Str }
 // A term and its type.
@@ -1713,6 +1713,9 @@ struct G {
     coded: [Str],
     alike: [Str],
     fa_vals: [Str],
+    // the applications of them whose definition is told, each (`name`) with
+    // the term of the body
+    bodies: [Bind],
     // while writing the definition of `wf_T`: the facts of a T value are
     // unfolded one level (`unfold`), and elements carry none (`wf_body`)
     unfold: Bool,
@@ -1765,8 +1768,8 @@ struct SlitF { cid: Int, lenf: Int, full: Int }
 
 fn new_gen(prog: Prog) -> G {
     return G { prog: prog, qdepth: 0, ranges: no_ranges(), orders: [], of_ints: [], decls: array(1, Decl { name: "", sort: "", ty: "" }), facts: array(0, Fact { text: "", th: 0, lhs: -1, tf: false, br: false, sb: false, sels: array(0, ""), syms: array(0, 0), tsels: array(0, ""), imp: false, dat: array(0, 0), gated: false }),
-        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", sizes: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, paths: 1, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, goal: false, side: Holds, mgrp: -1, mterm: "", defining: false, below: [], ghost: false, math: false, whole: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
-        pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), coded: [], alike: [], fa_vals: array(0, ""), unfold: false, wf_body: false, in_def: false, def_lits: [], rec_defs: "", rec_defs_proof: "", rec_decls: "", openings: [], fits_sels: [], asks_all: [],
+        cache: ix_new(), cache_tf: ix_new(), cache_tt: ix_new(), cache_ft: ix_new(), fcache: ix_new(), fcache_f: ix_new(), slits: ix_new(), slit_names: array(0, ""), slit_facts: array(0, SlitF { cid: 0, lenf: 0, full: 0 }), vcs: array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", sizes: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0, from: no_clause() }), cur_vars: array(0, Var { user: "", smt: "", ty: "" }), forget_args: false, in_loop: false, paths: 1, ret_line: 0, params: array(0, Var { user: "", smt: "", ty: "" }), in_assert: false, goal: false, side: Holds, mgrp: -1, mterm: "", defining: false, below: [], ghost: false, math: false, whole: false, wide: array(0, ""), loose: array(0, 0), stated: array(0, 0), valid: array(0, T2 { t: "", ty: "" }), ran: false, told: array(0, ""),
+        pending: array(0, Bind { name: "", t: "", ty: "" }), fa_keys: array(0, ""), coded: [], alike: [], fa_vals: array(0, ""), bodies: [], unfold: false, wf_body: false, in_def: false, def_lits: [], rec_defs: "", rec_defs_proof: "", rec_decls: "", openings: [], fits_sels: [], asks_all: [],
         told_all: array(0, ""), revealed: array(0, ""), oapps: array(0, OApp { decl: "", app: "", name: "", env: array(0, Bind { name: "", t: "", ty: "" }), open: false }), part_facts: array(0, 0), reveal_facts: array(0, 0),
         spawn_facts: array(0, 0), tasks: array(0, TaskF { t: "", facts: array(0, 0) }), skip: "", vunit: 0 }
 }
@@ -2638,7 +2641,12 @@ fn push_part(inout g: G, inout assume: [Int], lhs: Int, sels: [Str], text: Str) 
 }
 
 fn vc(inout g: G, kind: Str, line: Int, col: Int, assume: [Int], goal: Str) {
-    g.vcs = push(g.vcs, Vc { kind: kind, unit: g.vunit, line: line, col: col, assume: append(assume, g.reveal_facts), goal: goal, sizes: "", vars: g.cur_vars, in_loop: g.in_loop, ret_line: g.ret_line })
+    vc_of(&g, kind, line, col, assume, goal, no_clause())
+}
+
+// An obligation that a clause of the program asks for.
+fn vc_of(inout g: G, kind: Str, line: Int, col: Int, assume: [Int], goal: Str, from: Clause) {
+    g.vcs = push(g.vcs, Vc { kind: kind, unit: g.vunit, line: line, col: col, assume: append(assume, g.reveal_facts), goal: goal, sizes: "", vars: g.cur_vars, in_loop: g.in_loop, ret_line: g.ret_line, from: from })
 }
 
 // The name an opaque spec fn is revealed by: its instances share it.
@@ -7021,7 +7029,7 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             // what the functions it applies return is not told
             var scratch = array(0, 0)
             let r = read_for(&g, f, f.pres[j], cenv, fit, false, &scratch, fuel - 1)
-            vc(&g, "precondition of `" + name + "`", n.line, n.col, assume, r.t)
+            vc_of(&g, "precondition of `" + name + "`", n.line, n.col, assume, r.t, Clause { unit: f.unit, node: f.pres[j] })
             j = j + 1
         }
         smaller(&g, f, cenv, fit, n.line, n.col, assume, fuel - 1)
@@ -7215,6 +7223,7 @@ fn call(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], inspec: Bo
             push_def(&g, &assume, rid, "(= " + r + " " + x.t + ")")
         } else {
             push_fact(&g, &assume, "(= " + r + " " + x.t + ")")
+            g.bodies = push(g.bodies, Bind { name: r, t: x.t, ty: f.ret })
         }
     }
     return t2(r, f.ret)
@@ -7528,7 +7537,7 @@ fn lemma_call(inout g: G, f: FDecl, u: Int, k: Int, env: [Bind], inout assume: [
         // what the functions it applies return is not told
         var scratch = array(0, 0)
         let r = read_for(&g, f, f.pres[j], cenv, fit, false, &scratch, fuel - 1)
-        vc(&g, "precondition of `" + f.name + "`", n.line, n.col, assume, r.t)
+        vc_of(&g, "precondition of `" + f.name + "`", n.line, n.col, assume, r.t, Clause { unit: f.unit, node: f.pres[j] })
     }
     smaller(&g, f, cenv, fit, n.line, n.col, assume, fuel - 1)
     for j in 0..len(f.posts) {
@@ -8070,7 +8079,7 @@ fn check_ensures(inout g: G, f: FDecl, st: State, at: Int, res: T2, has_result: 
         {
             let x = goal_of(&g, f.unit, cs[j], env, &a, fuel - 1)
             let en = parse.node(unit_p(g.prog, f.unit), cs[j])
-            vc(&g, "postcondition", en.line, en.col, a, x.t)
+            vc_of(&g, "postcondition", en.line, en.col, a, x.t, Clause { unit: f.unit, node: cs[j] })
             push_fact(&g, &a, x.t)
             j = j + 1
         }
@@ -9189,7 +9198,7 @@ fn stmt(inout g: G, f: FDecl, k: Int, st0: State, fuel: Int) -> [State]
         var a = st.assume
         let x = stated(&g, u, e, st.env, &a, fuel - 1)
         let en = parse.node(p, e)
-        vc(&g, "assertion", en.line, en.col, a, x.t)
+        vc_of(&g, "assertion", en.line, en.col, a, x.t, Clause { unit: u, node: e })
         push_fact(&g, &a, x.t)
         st.assume = a
         return one(st)
@@ -9315,7 +9324,7 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
         var a = st.assume
         let x = goal_of(&g, u, invs[i], st.env, &a, fuel - 1)
         let n = parse.node(p, invs[i])
-        vc(&g, "loop invariant on entry", n.line, n.col, a, x.t)
+        vc_of(&g, "loop invariant on entry", n.line, n.col, a, x.t, Clause { unit: u, node: invs[i] })
         i = i + 1
     }
     var modified = array(0, "")
@@ -9414,7 +9423,7 @@ fn while_stmt(inout g: G, f: FDecl, s: parse.Node, st: State, fuel: Int) -> [Sta
                 var a = end.assume
                 let x = goal_of(&g, u, invs[i], end.env, &a, fuel - 1)
                 let n = parse.node(p, invs[i])
-                vc(&g, "loop invariant preserved", n.line, n.col, a, x.t)
+                vc_of(&g, "loop invariant preserved", n.line, n.col, a, x.t, Clause { unit: u, node: invs[i] })
                 i = i + 1
             }
             for m in 0..len(modified) {
@@ -10465,7 +10474,7 @@ fn obligations(inout g: G, fi: Int, probe: Str, k: Int, fuel: Int)
     let ends = exec(&g, f, f.body, one(st), fuel)
     if g.forget_args {
         // only the assertions: they hold whatever the example passes
-        var keep = array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", sizes: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0 })
+        var keep = array(0, Vc { kind: "", unit: 0, line: 0, col: 0, assume: array(0, 0), goal: "", sizes: "", vars: array(0, Var { user: "", smt: "", ty: "" }), in_loop: false, ret_line: 0, from: no_clause() })
         var i = 0
         while i < len(g.vcs)
             invariant 0 <= i && i <= len(g.vcs)

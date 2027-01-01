@@ -1,0 +1,8 @@
+// What the message says already is not said again.
+fn whole(a: Int) {
+    assert a > 0
+}
+
+fn bounds(xs: [Int], i: Int) -> Int {
+    return xs[i]
+}

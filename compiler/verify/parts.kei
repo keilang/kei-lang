@@ -1,0 +1,323 @@
+// ---- which part of a condition does not hold (ADR 0226)
+//
+// An obligation speaks of a whole clause: a `requires` of the function that is
+// called, an invariant, an `assert`. Where it fails, the diagnostic names the
+// part of the clause that fails. The parts are found in the program and in the
+// goal side by side: `a && b` became `(and A B)`, and a call of a function with
+// a single expression as its body became that expression, or an application
+// that a fact says equals it. None of this has a say in what is proved.
+
+import "github.com/keilang/kei-lang/compiler/parse"
+
+// The expression `node` of the unit `unit` (-1 for none): where a program says
+// what an obligation asks.
+struct Clause { unit: Int, node: Int }
+
+// A part of a clause, with its term.
+struct Piece { unit: Int, node: Int, t: Str }
+
+fn no_clause() -> Clause {
+    return Clause { unit: -1, node: -1 }
+}
+
+// Where the term that begins at s[i] ends: after its closing parenthesis, or
+// after its name. Names between bars may have any other byte in them.
+fn term_end(s: Str, i: Int) -> Int
+    requires 0 <= i && i <= len(s)
+    ensures i <= result && result <= len(s)
+{
+    var depth = 0
+    var quoted = false
+    for k in i..len(s) {
+        let c = s[k]
+        if c == '|' {
+            quoted = !quoted
+        } else if quoted {
+            continue
+        } else if c == '(' {
+            depth = depth + 1
+        } else if c == ')' {
+            if depth <= 1 {
+                return if depth == 1 { k + 1 } else { k }
+            }
+            depth = depth - 1
+        } else if c == ' ' && depth == 0 {
+            return k
+        }
+    }
+    return len(s)
+}
+
+// The two sides of `(and A B)`, none for another term.
+fn both(t: Str) -> [Str] {
+    let start = "(and "
+    if !starts(t, start) {
+        return []
+    }
+    let m = term_end(t, len(start))
+    if m >= len(t) || t[m] != ' ' {
+        return []
+    }
+    let e = term_end(t, m + 1)
+    if e != len(t) - 1 {
+        return []
+    }
+    return [substr(t, len(start), m), substr(t, m + 1, e)]
+}
+
+// The parts of the clause `c`, whose term is `t`.
+fn pieces_of(g: G, c: Clause, t: Str) -> [Piece] {
+    var out: [Piece] = []
+    add_pieces(g, c, t, &out, 200)
+    return out
+}
+
+fn add_pieces(g: G, c: Clause, t: Str, inout out: [Piece], fuel: Int)
+    requires fuel >= 0
+    decreases fuel
+{
+    let p = unit_p(g.prog, c.unit)
+    if c.node < 0 || c.node >= len(p.nodes) || len(out) >= 32 {
+        return
+    }
+    let n = p.nodes[c.node]
+    if fuel > 0 && n.kind == "bin" && n.text == "&&" && len(n.kids) == 2 {
+        let sides = both(t)
+        if len(sides) == 2 {
+            add_pieces(g, Clause { unit: c.unit, node: n.kids[0] }, sides[0], &out, fuel - 1)
+            add_pieces(g, Clause { unit: c.unit, node: n.kids[1] }, sides[1], &out, fuel - 1)
+            return
+        }
+    }
+    // (`==` is a function of the compiler, for a type of the program)
+    if fuel > 0 && n.kind == "call" && !starts(n.text, "__") {
+        let fi = find_fn(g.prog, n.text)
+        if 0 <= fi && fi < len(g.prog.fns) {
+            let f = g.prog.fns[fi]
+            let said = meaning(g, f, t)
+            let body = expr_body(g.prog, f)
+            if body >= 0 && said != "" {
+                add_pieces(g, Clause { unit: f.unit, node: body }, said, &out, fuel - 1)
+                return
+            }
+        }
+    }
+    out = push(out, Piece { unit: c.unit, node: c.node, t: t })
+}
+
+// The term of the body of f where `t` is what a specification says of a call
+// of it: `t` itself where the call was replaced by it, or "" where nothing
+// tells it.
+fn meaning(g: G, f: FDecl, t: Str) -> Str {
+    for i in 0..len(g.bodies) {
+        if g.bodies[i].name == t {
+            return g.bodies[i].t
+        }
+    }
+    if f.kind == "opaque" || group_of(g.prog, f.name) >= 0 || starts(t, "(|fa_" + f.name + "| ") {
+        return ""
+    }
+    return t
+}
+
+// What the solver is asked to find out which part of an obligation it does not
+// prove: each part, with the ones before it known. Floating-point terms are
+// not asked for, as Z3's strategy for them does not work in a scope.
+fn parts_question(jb: Job, vc: Vc, parts: [Piece], timeout: Int) -> Str {
+    if jb.fp || len(parts) < 2 {
+        return ""
+    }
+    var out = exact_start(jb.g, false, 0, 2, 0, timeout, false) + jb.context + exact_assumptions(jb.g, vc)
+    for k in 0..len(parts) {
+        out = out + marker("@@P", k) + "(push 1)\n(assert (not " + parts[k].t + "))\n(check-sat)\n(pop 1)\n(assert " + parts[k].t + ")\n"
+    }
+    return out
+}
+
+// The part that the answers to `parts_question` show not to be proved, -1 if
+// they tell nothing: some other part has to be proved.
+fn open_part(out: Str, n: Int) -> Int
+    requires 0 <= n
+{
+    let segs = segments(out, "@@P", n)
+    var open = -1
+    var proved = false
+    for k in 0..len(segs) {
+        let a = first_answer(segs[k])
+        if a == "unsat" {
+            proved = true
+        } else if open < 0 {
+            open = k
+        }
+    }
+    return if proved { open } else { -1 }
+}
+
+// The terms whose values tell which part is false in a counterexample.
+fn parts_values(parts: [Piece]) -> Str {
+    if len(parts) < 2 {
+        return ""
+    }
+    var ts = ""
+    for k in 0..len(parts) {
+        ts = ts + (if k > 0 { " " } else { "" }) + parts[k].t
+    }
+    return "(echo \"@@PARTS\")\n(get-value (" + ts + "))\n"
+}
+
+// The first part that is false in the counterexample that the solver wrote, or
+// else the only one that it cannot evaluate; -1 if there is no such part.
+fn false_part(out: Str, n: Int) -> Int {
+    let vs = parse_values(from_symbols(after_line(out, "@@PARTS")))
+    if len(vs.at) != n {
+        return -1
+    }
+    var unknown = -1
+    var several = false
+    for k in 0..len(vs.at) {
+        let v = sx_node(vs.ns, vs.at[k])
+        if v.atom && v.text == "false" {
+            return k
+        }
+        if !v.atom || v.text != "true" {
+            several = unknown >= 0
+            unknown = k
+        }
+    }
+    return if several { -1 } else { unknown }
+}
+
+// What follows the line `l` in `s`, without error lines.
+fn after_line(s: Str, l: Str) -> Str {
+    var out = ""
+    var seen = false
+    for line in lines_of(s) {
+        if seen && !starts(line, "(error") {
+            out = out + line + "\n"
+        }
+        seen = seen || trim(line) == l
+    }
+    return out
+}
+
+// `(part TEXT)` for the part that does not hold, as the program writes it, and
+// where, unless that is the place the diagnostic is about; "" if the
+// diagnostic says it already.
+fn part_line(g: G, vc: Vc, parts: [Piece], at: Int) -> Str {
+    let k = if len(parts) == 1 && starts(vc.kind, "precondition") { 0 } else { at }
+    if k < 0 || k >= len(parts) || (len(parts) == 1 && !starts(vc.kind, "precondition")) {
+        return ""
+    }
+    let c = parts[k]
+    let p = unit_p(g.prog, c.unit)
+    let n = parse.node(p, c.node)
+    var file = ""
+    if 0 <= c.unit && c.unit < len(g.prog.units) {
+        file = g.prog.units[c.unit].file
+    }
+    let text = as_written(p, c.node, 0, 60)
+    let long = text == "" || len(text) > 200
+    if long && c.unit == vc.unit && n.line == vc.line {
+        return ""
+    }
+    let shown = if long { "the condition" } else { "`" + text + "`" }
+    let place = if c.unit == vc.unit && n.line == vc.line { "" } else { " at " + file + ":" + to_str(n.line) }
+    return "(part " + shown + place + ")\n"
+}
+
+// How tightly an operator binds its operands.
+fn binds(op: Str) -> Int
+    ensures 1 <= result && result <= 6
+{
+    if op == "==>" {
+        return 1
+    } else if op == "||" {
+        return 2
+    } else if op == "&&" {
+        return 3
+    } else if op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=" {
+        return 4
+    } else if op == "+" || op == "-" {
+        return 5
+    }
+    return 6
+}
+
+fn in_parens(s: Str, needed: Bool) -> Str {
+    return if s == "" || !needed { s } else { "(" + s + ")" }
+}
+
+// Expression k as a program writes it, between operators that bind as tightly
+// as `around`; "" if it has a form that a condition seldom has.
+fn as_written(p: parse.P, k: Int, around: Int, fuel: Int) -> Str
+    requires fuel >= 0
+    decreases fuel
+{
+    if k < 0 || k >= len(p.nodes) || fuel == 0 {
+        return ""
+    }
+    let n = p.nodes[k]
+    if n.kind == "int" {
+        return to_str(n.num)
+    }
+    if n.kind == "bool" || n.kind == "var" || n.kind == "float" {
+        return if has_byte(n.text, '$') { "" } else { n.text }
+    }
+    if n.kind == "str" {
+        return to_str(n.text)
+    }
+    var inside = 0
+    if n.kind == "bin" {
+        inside = binds(n.text)
+    } else if n.kind == "neg" || n.kind == "not" {
+        inside = 7
+    } else if n.kind == "field" || n.kind == "index" || n.kind == "is" {
+        inside = 8
+    }
+    let a = as_written(p, kid(n, 0), inside, fuel - 1)
+    if n.kind == "bin" {
+        let here = binds(n.text)
+        let b = as_written(p, kid(n, 1), here + 1, fuel - 1)
+        return if a == "" || b == "" { "" } else { in_parens(a + " " + n.text + " " + b, here < around) }
+    }
+    if n.kind == "neg" || n.kind == "not" {
+        return if a == "" { "" } else { in_parens((if n.kind == "neg" { "-" } else { "!" }) + a, around > 7) }
+    }
+    if n.kind == "field" {
+        return if a == "" { "" } else { a + "." + n.text }
+    }
+    if n.kind == "is" {
+        return if a == "" { "" } else { in_parens(a + " is " + written_name(n.text), around > 4) }
+    }
+    let b = as_written(p, kid(n, 1), 0, fuel - 1)
+    if n.kind == "index" {
+        return if a == "" || b == "" { "" } else { a + "[" + b + "]" }
+    }
+    if (n.kind == "forall" || n.kind == "exists") && len(n.kids) == 3 {
+        let c = as_written(p, n.kids[2], 0, fuel - 1)
+        let whole = n.kind + " " + n.text + " in " + a + ".." + b + ": " + c
+        return if a == "" || b == "" || c == "" { "" } else { in_parens(whole, around > 0) }
+    }
+    if n.kind != "call" && n.kind != "array" {
+        return ""
+    }
+    let t = compared_type(n.text)
+    if n.kind == "call" && t != "" {
+        let same = as_written(p, kid(n, 0), 4, fuel - 1)
+        let to = as_written(p, kid(n, 1), 5, fuel - 1)
+        let op = if starts(n.text, "__eq") { " == " } else { " != " }
+        return if same == "" || to == "" { "" } else { in_parens(same + op + to, around > 4) }
+    }
+    var args = ""
+    for i in 0..len(n.kids) {
+        let x = as_written(p, n.kids[i], 0, fuel - 1)
+        if x == "" {
+            return ""
+        }
+        args = args + (if i > 0 { ", " } else { "" }) + x
+    }
+    if n.kind == "array" {
+        return "[" + args + "]"
+    }
+    return if starts(n.text, "__") || has_byte(n.text, '$') { "" } else { written_name(n.text) + "(" + args + ")" }
+}

@@ -155,7 +155,7 @@ fn read_verdicts(goals: [Goal], texts: [Str], files: [Str]) -> Verdicts {
                     }
                 } else if tag == "diag" && has && is_diag(rest) {
                     ns = push(ns, diag_note(rest, files))
-                } else if (tag == "hint" || tag == "show" || tag == "input" || tag == "replay" || tag == "lean") && has && first < len(ns) {
+                } else if (tag == "hint" || tag == "show" || tag == "input" || tag == "replay" || tag == "lean" || tag == "part") && has && first < len(ns) {
                     let k = len(ns) - 1
                     ns[k] = with_detail(ns[k], tag, rest, goals[i].name)
                 }
@@ -221,6 +221,10 @@ fn with_detail(n0: Note, tag: Str, rest: Str, func: Str) -> Note {
     var n = n0
     if tag == "hint" {
         n.d.hint = rest
+    } else if tag == "part" {
+        // before what the solver answered
+        let sc = cut_last(n.d.msg, " (solver: ")
+        n.d.msg = sc.before + ": " + rest + (if sc.found { " (solver: " + sc.after } else { "" })
     } else if tag == "replay" {
         let uv = cut(rest, " ")
         n.proof.test_inputs = push(n.proof.test_inputs, Shown { name: uv.before, value: uv.after })
@@ -949,7 +953,7 @@ fn replay_verdict(nt: Note, name: Str, run: Ran, res: [json.Json], seed: Int, ob
     let pbt_fail = pbt >= 0 && pbt < len(res) && member_text(res[pbt], "status") == "fail"
     // a run that stopped at another check says nothing yet about
     // this one
-    let at_end = checked_at_end(nt.d.msg)
+    let at_end = checked_elsewhere(nt.d.msg)
     let own_here = own_fail && same_check(res[own], dline, at_end)
     let pbt_here = pbt_fail && same_check(res[pbt], dline, at_end)
     if own_here && own >= 0 && own < len(res) {
@@ -961,7 +965,9 @@ fn replay_verdict(nt: Note, name: Str, run: Ran, res: [json.Json], seed: Int, ob
         ms = push(ms, member("line", value_of(r, "line")))
         ms = push(ms, member("message", value_of(r, "message")))
         var note = "confirmed by running it: `" + name + "(" + shown + ")` fails at line " + field_shown(r, "line") + ": " + member_text(r, "message")
-        if field_shown(r, "line") != dline {
+        if precondition_in(nt.d.msg) != "" {
+            note = "confirmed by running it: `" + name + "(" + shown + ")` breaks the " + member_text(r, "message")
+        } else if field_shown(r, "line") != dline {
             // the run checks the `ensures` in order and stops at
             // the first one broken
             note = "confirmed by running it: `" + name + "(" + shown + ")` breaks the contract, first at line " + field_shown(r, "line") + ": "
@@ -1086,7 +1092,7 @@ fn undecided(nt: Note, name: Str, run: Ran, res: [json.Json], seed: Int, obj: St
     for i in 0..2 {
         let k = if i == 0 { own } else { tested }
         if 0 <= k && k < len(res) && member_text(res[k], "status") == "fail" {
-            let same = same_check(res[k], dline, "")
+            let same = same_check(res[k], dline, precondition_in(nt.d.msg))
                 || (contains(nt.d.msg, "could not decide postcondition") && same_clause(infos, name, res[k], nt.d.line))
             if at < 0 || (same && !here) {
                 at = k
@@ -1148,19 +1154,36 @@ fn when_run(r: json.Json) -> Str {
     return "took longer than " + field_shown(r, "seconds") + " s when run"
 }
 
-// What a run says of a check that it makes when the function has returned, for
-// the diagnostic msg, or "" for the check of a line. The proof names the
-// `return` or the part of the `ensures`; the run names the function.
-fn checked_at_end(msg: Str) -> Str {
+// What a run says of a check that it makes at another line than the one the
+// diagnostic msg points at, or "" for a check of that line. The proof names the
+// `return`, the part of the `ensures` or the call; the run names the function.
+fn checked_elsewhere(msg: Str) -> Str {
     if contains(msg, "cannot prove postcondition") {
         return "postcondition"
+    }
+    let called = precondition_in(msg)
+    if called != "" {
+        return called
     }
     let typed = "return value satisfies its type"
     return if contains(msg, "cannot prove " + typed) { typed } else { "" }
 }
 
+// "precondition of `F`" where the diagnostic msg is about a call of F, "" for
+// any other: a run stops in F, at its `requires`.
+fn precondition_in(msg: Str) -> Str {
+    let what = "precondition of `"
+    for how in [": cannot prove ", ": could not decide "] {
+        let called = cut(msg, how + what)
+        if called.found {
+            return what + cut(called.after, "`").before + "`"
+        }
+    }
+    return ""
+}
+
 // Whether a failed run r stopped at the diagnostic's check: at its line, or at
-// what is checked at the end (`checked_at_end`).
+// what is checked at the end (`checked_elsewhere`).
 fn same_check(r: json.Json, dline: Str, at_end: Str) -> Bool {
     return field_shown(r, "line") == dline || (at_end != "" && starts(member_text(r, "message"), at_end))
 }
