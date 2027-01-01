@@ -369,7 +369,7 @@ fn main(io: Io) {
 - **事故の起きにくい API**: 静的ファイルは正規化済みのパスを表す篩型 `SafePath` を通じてしか配信できず、`/../` や `%2e%2e` によるディレクトリトラバーサルは書けません。`query_get` は `Found`・`Missing`・`Malformed` を、`route_match`（`/users/:id` など）は `Option` を返すため、`match` の網羅性により、欠落や不正な入力、不一致の見落としを防げます。ルーター（`route`・`match_route`）は一致したルートのタグ（アプリケーションの列挙型）・404・405（Allow ヘッダ用のメソッド一覧）を返すので、ルートの処理の書き忘れも網羅性の検査で見つかります（[ADR 0056](docs/adr/0056-http-router.md)）。
 - **HTTP クライアント**: `http.get(io, url)` と `http.fetch(io, method, url, headers, body, opts)`。レスポンスはサーバーと同じ証明済みパーサで解析し、サイズ上限と全体のタイムアウトを守ります。`Result` を返し、失敗時は `Err(理由)` になります。`https://` にも対応し、既定ではサーバーの証明書を OS のルートストアで検証します（呼び出し元のプロセスをブロックします）。
 - **プロセスモデル**: 1 プロセス 1 イベントループ、`workers` 個のプロセスが listen ソケットを共有します。監督プロセスがクラッシュしたワーカーを再起動し、SIGTERM で処理中のリクエストを終えてから停止します。
-- **1 接続 1 タスク**: `http.serve` の代わりに `http.listen` を使うと、`http.accept` で受け付けた接続ごとに `s.spawn(session, io, conn)` でタスクを始め、タスクの中で `http.receive` と `http.send` をブロッキング風に呼べます。上限・タイムアウト・HTTPS は同じ証明済みの状態遷移で処理し、`receive` は接続が終わると `None` を返して接続を閉じます（[ADR 0047](docs/adr/0047-http-task-per-connection.md)）。I/O をするタスクは、CPU の数だけの OS スレッドの上で軽量タスクとして動き、ソケットを待つ間は epoll / kqueue に登録して止まります。同じ並列度ならイベントループと同等の性能です（[ADR 0048](docs/adr/0048-light-tasks.md)）。`examples/webserver` はこの形で書いています。
+- **1 接続 1 タスク**: `http.serve` の代わりに `http.listen` を使うと、`http.accept` で受け付けた接続ごとに `s.spawn(session, io, conn)` でタスクを始め、タスクの中で `http.receive` と `http.send` をブロッキング風に呼べます。上限・タイムアウト・HTTPS は同じ証明済みの状態遷移で処理し、`receive` は接続が終わると `None` を返して接続を閉じます（[ADR 0047](docs/adr/0047-http-task-per-connection.md)）。I/O をするタスクは、CPU の数ほどの OS スレッドの上で軽量タスクとして動き、ソケットを待つ間は epoll / kqueue に登録して止まります。同じ並列度ならイベントループと同等の性能です（[ADR 0048](docs/adr/0048-light-tasks.md)）。長く計算するタスクがあっても、ほかのタスクは手の空いたスレッドに移って進みます（[ADR 0224](docs/adr/0224-light-tasks-move-between-threads.md)）。`examples/webserver` はこの形で書いています。
 - **性能**: 手元の計測（hey、64 並列）で 1 ワーカー約 96k req/s（同条件の Go net/http は約 77k、どちらもクライアント律速）。
 
 例は 2 つあります。
@@ -560,6 +560,7 @@ Kei 1.0 は、[互換性を約束する](docs/07-compatibility.md)最初の版�
 - [x] **L36** 値を返す `match` と `if` の分岐に、`return` と同じように `break` と `continue` も書ける: `let line = match os.read_line(io) { os.Line(l) => l, os.EndOfInput => break }`
 - [x] **L31** 式の途中の `if`・`match` の分岐でも `?` を使える（`return Ok(match a { Some(s) => Some(num(s)?), None => None })`）
 - [x] **P12** 初回のビルドを速くする: もう確かめたことをソルバーに聞き直さず、暗号のライブラリは使う関数だけをコンパイルする（AI ベンチのレイトレーサーで 50 秒から 6.8 秒）
+- [x] **P13** チャネルの受け渡しを速くする: 起こされたタスクは起こしたスレッドで続き、手の空いたスレッドは仕事を引き取る（値を 1 つずつ 30 万個渡す時間が、4 コアで 11.4 秒から 0.18 秒。[ADR 0224](docs/adr/0224-light-tasks-move-between-threads.md)）
 - [x] **R7** 証明の外にある部分を確かめる: `kei test --erased` は、実行時の検査を消したコードも同じ入力で動かして結果を比べる。CI は、gcc・clang・zig で作った 3 つの `kei` が同じ seed を書き出すことを確かめる
 - [x] **D13** 試用で残った 3 点: `kei fix` が `main` の結果型と `con.println(x)` も直す、後ろの `ensures` の反例を実行して前の `ensures` で止まったら、そう示す、`install.sh` が最新版を調べられないときに `KEI_VERSION` の指定を案内する
 - [x] **D18** `import` を忘れると、足りないパッケージの名前を言い、`kei fix` が足す。`xs.len()` のような呼び出しも `len(xs)` に直す

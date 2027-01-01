@@ -265,7 +265,8 @@ static int kei_pipe(int fd[2]) {
    exit status (-1 if it could not be run or was killed) is kept for the
    next sys_run_status call. Input is written while output is read, so a
    program that answers before it has read everything does not deadlock. */
-KEI_STATE(KEI_TLS int64_t kei_run_status, 0);
+KEI_EACH(int64_t kei_my_run_status, kei_my_run_status, 0);
+#define kei_run_status KEI_MY(kei_my_run_status)
 static int64_t kei_x_sys_run_status(void) { return kei_run_status; }
 static kei_arr *kei_x_sys_run_io(kei_arr *argv, kei_arr *input) {
     kei_run_status = -1;
@@ -360,7 +361,8 @@ static kei_arr *kei_x_sys_run_io(kei_arr *argv, kei_arr *input) {
 /* std/os read_line: one line of standard input without its line break,
    after flushing standard output; at the end of input kei_stdin_ended is 1
    (a last line without a line break is still a line). */
-KEI_STATE(KEI_TLS int64_t kei_stdin_ended, 0);
+KEI_EACH(int64_t kei_my_stdin_ended, kei_my_stdin_ended, 0);
+#define kei_stdin_ended KEI_MY(kei_my_stdin_ended)
 static int64_t kei_x_sys_stdin_ended(void) { return kei_stdin_ended; }
 static kei_arr *kei_x_sys_read_line(void) {
     fflush(stdout);
@@ -432,16 +434,44 @@ static kei_arr *kei_x_self_path(void) {
 }
 /* std/os start/exchange/stop: a program that runs alongside this one,
    talked to through its standard input and output (its standard error is
-   inherited). A child belongs to the thread that started it: the table is
-   thread-local. exchange writes the input while it reads the output, so a
+   inherited). exchange writes the input while it reads the output, so a
    child that answers before it has read everything does not deadlock; it
    returns the output up to the first line equal to `until`, keeping what
    follows for the next call. If the child closes its output first, it
    returns all that is left and the child is over (kei_child_answered = 0). */
 typedef struct { int pid; int in; int out; unsigned char *buf; size_t len, cap; int over; } kei_child;
-KEI_STATE(KEI_TLS kei_child *kei_children, 0);
-KEI_STATE(KEI_TLS int64_t kei_nchildren, 0);
-KEI_STATE(KEI_TLS int64_t kei_child_answered, 0);
+KEI_STATE(kei_child **kei_children, 0);
+KEI_STATE(int64_t kei_nchildren, 0);
+#ifdef KEI_THREADS
+#include <pthread.h>
+KEI_STATE(pthread_mutex_t kei_children_mu, PTHREAD_MUTEX_INITIALIZER);
+#define KEI_CHILDREN_LOCK() pthread_mutex_lock(&kei_children_mu)
+#define KEI_CHILDREN_UNLOCK() pthread_mutex_unlock(&kei_children_mu)
+#else
+#define KEI_CHILDREN_LOCK() ((void)0)
+#define KEI_CHILDREN_UNLOCK() ((void)0)
+#endif
+#ifndef _WIN32
+static int64_t kei_child_add(kei_child *c) {
+    KEI_CHILDREN_LOCK();
+    kei_child **t = (kei_child **)realloc(kei_children, (size_t)(kei_nchildren + 1) * sizeof(kei_child *));
+    if (!t) kei_no_memory();
+    kei_children = t;
+    t[kei_nchildren] = c;
+    int64_t id = kei_nchildren++;
+    KEI_CHILDREN_UNLOCK();
+    return id;
+}
+/* The child with this number, or null. */
+static kei_child *kei_child_get(int64_t id) {
+    KEI_CHILDREN_LOCK();
+    kei_child *c = id >= 0 && id < kei_nchildren ? kei_children[id] : 0;
+    KEI_CHILDREN_UNLOCK();
+    return c;
+}
+#endif
+KEI_EACH(int64_t kei_my_child_answered, kei_my_child_answered, 0);
+#define kei_child_answered KEI_MY(kei_my_child_answered)
 static int64_t kei_x_sys_child_answered(void) { return kei_child_answered; }
 static int64_t kei_x_sys_child_start(kei_arr *argv) {
 #ifdef _WIN32
@@ -450,9 +480,6 @@ static int64_t kei_x_sys_child_start(kei_arr *argv) {
 #else
     char **a = kei_argv_c(argv);
     if (!a) return -1;
-    kei_child *t = (kei_child *)realloc(kei_children, (size_t)(kei_nchildren + 1) * sizeof(kei_child));
-    if (!t) kei_no_memory();
-    kei_children = t;
     int in[2], out[2];
     if (kei_pipe(in) != 0) { kei_argv_free(a); return -1; }
     if (kei_pipe(out) != 0) { close(in[0]); close(in[1]); kei_argv_free(a); return -1; }
@@ -474,9 +501,10 @@ static int64_t kei_x_sys_child_start(kei_arr *argv) {
     fcntl(in[1], F_SETFD, FD_CLOEXEC);
     fcntl(out[0], F_SETFD, FD_CLOEXEC);
     fcntl(in[1], F_SETFL, fcntl(in[1], F_GETFL) | O_NONBLOCK);
-    kei_child *c = &kei_children[kei_nchildren];
+    kei_child *c = (kei_child *)malloc(sizeof(kei_child));
+    if (!c) kei_no_memory();
     c->pid = (int)pid; c->in = in[1]; c->out = out[0]; c->buf = NULL; c->len = 0; c->cap = 0; c->over = 0;
-    return kei_nchildren++;
+    return kei_child_add(c);
 #endif
 }
 #ifndef _WIN32
@@ -505,8 +533,8 @@ static kei_arr *kei_x_sys_child_exchange(int64_t id, kei_arr *input, kei_arr *un
     (void)id; (void)input; (void)until;
     return kei_str_lit("", 0);
 #else
-    if (id < 0 || id >= kei_nchildren) return kei_str_lit("", 0);
-    kei_child *c = &kei_children[id];
+    kei_child *c = kei_child_get(id);
+    if (!c) return kei_str_lit("", 0);
     struct sigaction ign, prev;
     memset(&ign, 0, sizeof ign);
     ign.sa_handler = SIG_IGN;
@@ -563,9 +591,8 @@ static int64_t kei_x_sys_child_stop(int64_t id) {
     (void)id;
     return -1;
 #else
-    if (id < 0 || id >= kei_nchildren) return -1;
-    kei_child *c = &kei_children[id];
-    if (c->pid <= 0) return -1;
+    kei_child *c = kei_child_get(id);
+    if (!c || c->pid <= 0) return -1;
     if (c->in >= 0) { close(c->in); c->in = -1; }
     if (c->out >= 0) { close(c->out); c->out = -1; }
     free(c->buf); c->buf = NULL; c->len = c->cap = 0; c->over = 1;
@@ -594,7 +621,8 @@ errno_t rand_s(unsigned int *r);
 #include <sys/random.h>
 #endif
 #endif
-KEI_STATE(KEI_TLS int kei_fs_err, 0);
+KEI_EACH(int kei_my_fs_err, kei_my_fs_err, 0);
+#define kei_fs_err KEI_MY(kei_my_fs_err)
 static int64_t kei_x_fs_error(void) { return kei_fs_err; }
 /* The kind of an errno value, as the index of std/fs's `ErrorKind`. */
 static int64_t kei_x_fs_kind(int64_t e) {

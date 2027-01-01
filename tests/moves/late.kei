@@ -1,0 +1,115 @@
+// While one task computes, the timers and the connections of the others go
+// on, also of those that were on its thread (ADR 0224).
+import "std/net"
+import "std/time"
+
+// Computes for `ms` milliseconds without a wait.
+fn compute(io: Io, ms: Int, done: Send<Int>) {
+    let end = time.monotonic_millis(io) + ms
+    var x = 1
+    while time.monotonic_millis(io) < end decreases * {
+        for i in 0..100000 {
+            x = (x * 31 + i % 7) % 1000003
+        }
+    }
+    let _ = done.send(if x < 0 { 1 } else { 0 })
+}
+
+// The longest that a sleep of 5 milliseconds took.
+fn sleeper(io: Io, n: Int, done: Send<Int>) {
+    var worst = 0
+    for i in 0..n {
+        let t = time.monotonic_millis(io)
+        time.sleep_millis(io, 5)
+        let took = time.monotonic_millis(io) - t
+        if took > worst {
+            worst = took
+        }
+    }
+    let _ = done.send(worst)
+}
+
+fn echo(io: Io, c: net.Conn) {
+    var on = true
+    while on decreases * {
+        match net.recv_wait(io, c, 100, 3000) {
+            net.Data(s) => { on = net.send(io, c, s, 0) >= 0 }
+            net.Pending => { on = false }
+            net.Closed => { on = false }
+            net.RecvFailed => { on = false }
+        }
+    }
+    net.close(io, c)
+}
+
+fn server(io: Io, l: net.Listener, n: Int) {
+    scope s {
+        for i in 0..n {
+            let _ = net.accept_ready(io, l, 3000)
+            match net.accept(io, l) {
+                net.Accepted(c) => { s.spawn(echo, io, c) }
+                net.NoConn => {}
+                net.AcceptFailed(e) => {}
+            }
+        }
+    }
+}
+
+// The longest that a message took there and back.
+fn client(io: Io, n: Int, done: Send<Int>) {
+    var worst = 0
+    match net.dial(io, "127.0.0.1", 18225, 3000) {
+        Err(m) => { worst = 9999 }
+        Ok(c) => {
+            for i in 0..n {
+                time.sleep_millis(io, 5)
+                let t = time.monotonic_millis(io)
+                let _ = net.send(io, c, "x", 0)
+                match net.recv_wait(io, c, 1, 3000) {
+                    net.Data(s) => {}
+                    net.Pending => { worst = 9999 }
+                    net.Closed => { worst = 9999 }
+                    net.RecvFailed => { worst = 9999 }
+                }
+                let took = time.monotonic_millis(io) - t
+                if took > worst {
+                    worst = took
+                }
+            }
+            net.close(io, c)
+        }
+    }
+    let _ = done.send(worst)
+}
+
+fn main(io: Io) {
+    scope s {
+        let computed: Chan<Int> = s.channel(1)
+        let slept: Chan<Int> = s.channel(1)
+        for i in 0..40 {
+            s.spawn(sleeper, io, 60, slept)
+        }
+        match net.listen(io, "127.0.0.1", 18225, 64, false) {
+            Err(m) => { println(io, m) }
+            Ok(l) => { s.spawn(server, io, l, 10) }
+        }
+        for i in 0..10 {
+            s.spawn(client, io, 60, slept)
+        }
+        time.sleep_millis(io, 50)
+        s.spawn(compute, io, 1000, computed)
+        var worst = 0
+        for i in 0..50 {
+            match slept.recv() {
+                Some(x) => {
+                    if x > worst {
+                        worst = x
+                    }
+                }
+                None => {}
+            }
+        }
+        println(io, if worst < 700 { "on time" } else { "late: " + to_str(worst) + " ms" })
+        println(io, computed.recv() == Some(0))
+    }
+}

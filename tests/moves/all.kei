@@ -1,0 +1,297 @@
+// Light tasks that go on in another thread after a wait (ADR 0224), all at
+// once: tasks that hand each other values, tasks that compute for a while,
+// timers, `select`, a shared value and connections. What each kind works out
+// has to be the same whatever thread it was on.
+import "std/net"
+import "std/time"
+
+type Port = Int where 1 <= self && self <= 65535
+
+enum Tree {
+    Leaf,
+    Node(Tree, Int, Tree),
+}
+
+fn insert(t: Tree, x: Int) -> Tree
+    decreases t
+{
+    match t {
+        Leaf => { return Node(Leaf, x, Leaf) }
+        Node(l, v, r) => {
+            if x < v {
+                return Node(insert(l, x), v, r)
+            }
+            return Node(l, v, insert(r, x))
+        }
+    }
+}
+
+fn size(t: Tree) -> Int
+    decreases t
+{
+    return match t {
+        Leaf => 0,
+        Node(l, v, r) => size(l) + 1 + size(r),
+    }
+}
+
+// Computes for a time that depends on n.
+fn spin(n: Int) -> Int {
+    var x = n % 1000
+    for i in 0..n {
+        x = (x * 31 + i % 7) % 1000003
+    }
+    return x
+}
+
+fn texts(n: Int, tx: Send<Str>) {
+    for i in 0..n {
+        let _ = tx.send("value " + to_str(i))
+    }
+}
+
+fn pass(rx: Recv<Str>, tx: Send<Str>) {
+    for x in rx decreases * {
+        let _ = tx.send(x + ".")
+    }
+}
+
+fn lengths(rx: Recv<Str>, out: Send<Int>) {
+    var n = 0
+    for x in rx decreases * {
+        n = n + len(x)
+    }
+    let _ = out.send(n)
+}
+
+fn line(cap: Int, out: Send<Int>)
+    requires 1 <= cap && cap <= 100
+{
+    scope s {
+        let a: Chan<Str> = s.channel(1)
+        let b: Chan<Str> = s.channel(cap)
+        s.spawn(texts, 2000, a)
+        s.spawn(pass, a, b)
+        s.spawn(lengths, b, out)
+    }
+}
+
+fn numbers(n: Int, tx: Send<Int>) {
+    for i in 0..n {
+        let _ = tx.send(i)
+    }
+}
+
+// Builds a tree for each number and computes, more for some than for others.
+fn worker(rx: Recv<Int>, out: Send<Int>) {
+    var n = 0
+    for x in rx decreases * {
+        var t: Tree = Leaf
+        for i in 0..20 {
+            t = insert(t, (x * 7 + i * 13) % 50)
+        }
+        let burnt = spin(if x % 10 == 0 { 100000 } else { 100 })
+        if burnt >= 0 {
+            n = n + size(t)
+        }
+    }
+    let _ = out.send(n)
+}
+
+fn sleeper(clk: Clock, n: Int, out: Send<Int>) {
+    var late = 0
+    for i in 0..n {
+        let t = time.monotonic_millis(clk)
+        time.sleep_millis(clk, i % 3)
+        if time.monotonic_millis(clk) - t < i % 3 - 1 {
+            late = late + 1
+        }
+    }
+    let _ = out.send(n - late)
+}
+
+fn chooser(io: Io, a: Recv<Int>, b: Recv<Int>, out: Send<Int>) {
+    var n = 0
+    var none = 0
+    while none < 2 decreases * {
+        select {
+            let x = a.recv() => {
+                match x {
+                    Some(v) => { n = n + 1 }
+                    None => { none = 2 }
+                }
+            }
+            let y = b.recv() => {
+                match y {
+                    Some(v) => { n = n + 1 }
+                    None => { none = 2 }
+                }
+            }
+            after_millis(io, 1) => {}
+        }
+    }
+    for x in a decreases * {
+        n = n + 1
+    }
+    for y in b decreases * {
+        n = n + 1
+    }
+    let _ = out.send(n)
+}
+
+fn choices(io: Io, out: Send<Int>) {
+    scope s {
+        let a: Chan<Int> = s.channel(1)
+        let b: Chan<Int> = s.channel(3)
+        s.spawn(numbers, 1000, a)
+        s.spawn(numbers, 1500, b)
+        s.spawn(chooser, io, a, b, out)
+    }
+}
+
+fn add(inout sums: [Int], k: Int) {
+    if 0 <= k && k < len(sums) && sums[k] < 1000000 {
+        sums[k] = sums[k] + 1
+    }
+}
+
+fn read(inout sums: [Int]) -> [Int] {
+    return sums
+}
+
+fn adder(io: Io, sums: Shared<[Int]>, n: Int, out: Send<Int>) {
+    for i in 0..n {
+        sums.apply(add, i % 5)
+    }
+    let _ = out.send(n)
+}
+
+fn echo(io: Io, c: net.Conn, done: Send<Int>) {
+    var on = true
+    while on decreases * {
+        match net.recv_wait(io, c, 1000, 5000) {
+            net.Data(s) => {
+                let burnt = spin(len(s) * 100)
+                let _ = net.send(io, c, s, 0)
+            }
+            net.Pending => { on = false }
+            net.Closed => { on = false }
+            net.RecvFailed => { on = false }
+        }
+    }
+    net.close(io, c)
+    let _ = done.send(0)
+}
+
+fn server(io: Io, l: net.Listener, n: Int, done: Send<Int>) {
+    scope s {
+        for i in 0..n {
+            var c = net.no_conn()
+            var found = false
+            while !found decreases * {
+                match net.accept(io, l) {
+                    net.Accepted(x) => {
+                        c = x
+                        found = true
+                    }
+                    net.NoConn => { let _ = net.accept_ready(io, l, 1000) }
+                    net.AcceptFailed(e) => { time.sleep_millis(io, 1) }
+                }
+            }
+            s.spawn(echo, io, c, done)
+        }
+    }
+    let _ = done.send(0)
+}
+
+fn client(io: Io, port: Port, n: Int, done: Send<Int>) {
+    var good = 0
+    match net.dial(io, "127.0.0.1", port, 5000) {
+        Err(m) => { println(io, "dial: " + m) }
+        Ok(c) => {
+            for i in 0..n {
+                let sent = net.send(io, c, "message", 0)
+                var got = 0
+                var on = true
+                while got < 7 && on decreases * {
+                    match net.recv_wait(io, c, 100, 5000) {
+                        net.Data(s) => { got = got + len(s) }
+                        net.Pending => { on = false }
+                        net.Closed => { on = false }
+                        net.RecvFailed => { on = false }
+                    }
+                }
+                if got == 7 {
+                    good = good + 1
+                }
+            }
+            net.close(io, c)
+        }
+    }
+    let _ = done.send(good)
+}
+
+fn total(rx: Recv<Int>, n: Int) -> Int {
+    var t = 0
+    for i in 0..n {
+        match rx.recv() {
+            Some(x) => { t = t + x }
+            None => {}
+        }
+    }
+    return t
+}
+
+fn main(io: Io) {
+    scope s {
+        let lens: Chan<Int> = s.channel(1)
+        for k in 0..4 {
+            s.spawn(line, 1 + k, lens)
+        }
+        let jobs: Chan<Int> = s.channel(2)
+        let sizes: Chan<Int> = s.channel(1)
+        s.spawn(numbers, 1000, jobs)
+        for k in 0..6 {
+            s.spawn(worker, jobs, sizes)
+        }
+        let slept: Chan<Int> = s.channel(1)
+        for k in 0..20 {
+            s.spawn(sleeper, io, 30, slept)
+        }
+        let chosen: Chan<Int> = s.channel(1)
+        for k in 0..3 {
+            s.spawn(choices, io, chosen)
+        }
+        let sums: Shared<[Int]> = s.shared(array(5, 0))
+        let added: Chan<Int> = s.channel(1)
+        for k in 0..5 {
+            s.spawn(adder, io, sums, 5000, added)
+        }
+        let answers: Chan<Int> = s.channel(1)
+        match net.listen(io, "127.0.0.1", 18224, 64, false) {
+            Err(m) => { println(io, "listen: " + m) }
+            Ok(l) => {
+                s.spawn(server, io, l, 20, answers)
+                for k in 0..20 {
+                    s.spawn(client, io, 18224, 50, answers)
+                }
+                let answers_sum = s.spawn(total, answers, 41)
+                println(io, "answers " + to_str(answers_sum.await))
+                net.close_listener(io, l)
+            }
+        }
+        let lengths_sum = s.spawn(total, lens, 4)
+        println(io, "lengths " + to_str(lengths_sum.await))
+        let sizes_sum = s.spawn(total, sizes, 6)
+        println(io, "sizes " + to_str(sizes_sum.await))
+        let slept_sum = s.spawn(total, slept, 20)
+        println(io, "slept " + to_str(slept_sum.await))
+        let chosen_sum = s.spawn(total, chosen, 3)
+        println(io, "chosen " + to_str(chosen_sum.await))
+        let added_sum = s.spawn(total, added, 5)
+        println(io, "added " + to_str(added_sum.await))
+        for x in sums.apply(read) {
+            println(io, x)
+        }
+    }
+}
