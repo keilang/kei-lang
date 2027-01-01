@@ -563,6 +563,7 @@ The detailed plan (tracks, dependencies and completion criteria, in Japanese) is
 - [x] **S32** The largest and smallest element, the reverse and a binary search of an array, and the values of a map
 - [x] **V43** A condition that is not proved names the part that does not hold
 - [x] **D27** Warnings for results that nothing uses (a bare `push(xs, 3)`, a `Result` nobody looks at) and for locals that nothing reads
+- [x] **D28** An error about a form of another language (`Color.Red`, `range(3)`, `0..=n`, tuples, methods) says how Kei writes it
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D18** a forgotten `import` is named in the error and `kei fix` adds it; a call written as a method, `xs.len()`, becomes `len(xs)`

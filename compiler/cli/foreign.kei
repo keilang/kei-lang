@@ -1,0 +1,642 @@
+// What someone who knows other languages writes, and how Kei says it (ADR
+// 0228). The parser and the checker say what is wrong at a place; here the text
+// around the place tells which form was meant.
+import "github.com/keilang/kei-lang/compiler/load"
+
+// A place in a line: the code before it and from it on, trimmed.
+struct Spot {
+    line: Str,
+    before: Str,
+    rest: Str,
+}
+
+fn spot_at(line: Str, col: Int) -> Spot {
+    let cs = chars(line)
+    let at = if col < 1 { 0 } else if col - 1 > len(cs) { len(cs) } else { col - 1 }
+    return Spot { line: trim(line), before: trim(join(cs, 0, at)), rest: trim(join(cs, at, len(cs))) }
+}
+
+// Does the word w begin s?
+fn leads(s: Str, w: Str) -> Bool {
+    return starts(s, w) && (len(s) == len(w) || (len(w) < len(s) && !is_word(from_byte(s[len(w)]))))
+}
+
+// Does the word w end s?
+fn trails(s: Str, w: Str) -> Bool {
+    let at = len(s) - len(w)
+    return at >= 0 && substr(s, at, len(s)) == w && (at == 0 || !is_word(from_byte(s[at - 1])))
+}
+
+fn leads_any(s: Str, ws: [Str]) -> Bool {
+    for w in ws {
+        if leads(s, w) {
+            return true
+        }
+    }
+    return false
+}
+
+// Is s a name that a type or a variant can have?
+fn titled(s: Str) -> Bool {
+    return len(s) > 0 && 'A' <= s[0] && s[0] <= 'Z'
+}
+
+// The name that starts s, or "".
+fn name_of(s: Str) -> Str
+    ensures len(result) <= len(s)
+{
+    var n = 0
+    while n < len(s) && is_word(from_byte(s[n]))
+        invariant 0 <= n && n <= len(s)
+        decreases len(s) - n
+    {
+        n = n + 1
+    }
+    return substr(s, 0, n)
+}
+
+// ---- repairs
+
+// `Color` in `Color.Red`, which is written `Red`: the variant, or "".
+fn variant_after(line: Str, col: Int, w: Str) -> Str
+    requires 1 <= col && col <= len(line)
+{
+    if !titled(w) {
+        return ""
+    }
+    let cs = chars(line)
+    let at = col - 1 + width(w)
+    if width(w) < 0 || at >= len(cs) || !is_byte(cs[at], '.') || (col >= 2 && col - 2 < len(cs) && is_byte(cs[col - 2], '.')) {
+        return ""
+    }
+    let v = name_of(join(cs, at + 1, len(cs)))
+    return if titled(v) { v } else { "" }
+}
+
+// The repair of an error about the name before a `.` that is an enum's.
+fn enum_prefix(d: load.Diag, line: Str, n: Int) -> Option<Fix> {
+    if d.code != "K0201" || !(starts(d.msg, "unknown variable") || starts(d.msg, "no import is named") || contains(d.msg, "is not a variant of")) {
+        return None
+    }
+    let named = match quoted(d.msg) { Some(x) => x, None => "" }
+    let w = name_of(named)
+    if w != named && !contains(d.msg, "is not a variant of") {
+        return None
+    }
+    var shown = ""
+    var es: [Edit] = []
+    for c in word_cols(line, w) {
+        let v = variant_after(line, c, w)
+        if v != "" {
+            if shown == "" {
+                shown = v
+            }
+            es = push(es, edit(n, c, c + width(w) + 1, ""))
+        }
+    }
+    return some_edits("write `" + shown + "`: a variant is named without its enum", es)
+}
+
+// `range(3)`, `range(1, 3)` after `in`.
+fn range_call(d: load.Diag, line: Str, n: Int) -> Option<Fix> {
+    if d.code != "K0201" || !starts(d.msg, "unknown function `range`") {
+        return None
+    }
+    let cs = chars(line)
+    for c in word_cols(line, "range") {
+        let open = c + 4
+        if open < len(cs) && is_byte(cs[open], '(') && trails(trim(join(cs, 0, c - 1)), "in") {
+            let call = call_args(cs, open)
+            let k = len(call.args)
+            if call.close > open && (k == 1 || k == 2) {
+                let to = (if k == 1 { "0" } else { call.args[0] }) + ".." + call.args[k - 1]
+                return fixed("write `" + to + "`", one(edit(n, c, call.close + 2, to)))
+            }
+        }
+    }
+    return None
+}
+
+// `xs = append(xs, x)`
+fn append_call(d: load.Diag, line: Str, n: Int) -> Option<Fix> {
+    if d.code != "K0201" || !starts(d.msg, "unknown function `append`") {
+        return None
+    }
+    let cs = chars(line)
+    for c in word_cols(line, "append") {
+        let open = c + 5
+        if open < len(cs) && is_byte(cs[open], '(') {
+            let call = call_args(cs, open)
+            if len(call.args) == 2 && !contains(call.args[1], "..") && !contains(call.args[0], "io") {
+                return fixed("write `push(" + call.args[0] + ", ..)`", one(edit(n, c, c + 6, "push")))
+            }
+        }
+    }
+    return None
+}
+
+// The repair of a form of another language at the place of `d`, where the text
+// says all that Kei needs.
+fn foreign_fix(d: load.Diag, line: Str) -> Option<Fix>
+    requires len(line) <= big()
+{
+    if !small(d.line) || !small(d.col) || d.col < 1 {
+        return None
+    }
+    let p = spot_at(line, d.col)
+    let n = d.line
+    let c = d.col
+    for f in [enum_prefix(d, line, n), range_call(d, line, n), append_call(d, line, n)] {
+        if f is Some {
+            return f
+        }
+    }
+    if d.code == "K0202" && starts(d.msg, "cannot access field `length`") {
+        return length_field(line, n)
+    }
+    if d.code != "K0110" {
+        return None
+    }
+    if starts(p.rest, "->") && starts(d.msg, "expected `=>`") {
+        return fixed("write `=>`", one(edit(n, c, c + 2, "=>")))
+    }
+    if starts(p.rest, "=") && c >= 3 && (ends(p.before, "==") || ends(p.before, "!=")) {
+        return fixed("write `" + (if ends(p.before, "==") { "==" } else { "!=" }) + "`", one(edit(n, c, c + 1, "")))
+    }
+    if starts(p.rest, "{") || starts(p.before, "} elif") {
+        let at = word_cols(line, "elif")
+        if len(at) > 0 {
+            return fixed("write `elif` as `else if`", one(edit(n, at[0], at[0] + 4, "else if")))
+        }
+    }
+    if starts(p.rest, "=") && ends(p.before, "..") && starts(p.line, "for ") && ends(p.rest, " {") {
+        // `for i in 0..=n {`
+        let hi = trim(substr(p.rest, 1, len(p.rest) - 2))
+        if hi != "" && !has_any(hi, "=<>&|?{") {
+            return fixed("write `.." + hi + " + 1`: a range leaves its end out", one(edit(n, c, c + 1 + width(substr(p.rest, 1, len(p.rest) - 2)), hi + " + 1")))
+        }
+    }
+    if starts(d.msg, "expected `{`") {
+        if leads(p.rest, "and") {
+            return fixed("write `and` as `&&`", one(edit(n, c, c + 3, "&&")))
+        }
+        if leads(p.rest, "or") {
+            return fixed("write `or` as `||`", one(edit(n, c, c + 2, "||")))
+        }
+        if leads(p.line, "fn") || leads(p.line, "pub") {
+            if starts(p.rest, ":") && len(p.rest) > 1 {
+                return fixed("write the result's type after `->`", one(edit(n, c, c + 1, " ->")))
+            }
+            if ends(p.before, ")") && is_word(from_byte(first_byte(p.rest))) && !leads(p.rest, "where") {
+                return fixed("write the result's type after `->`", one(edit(n, c, c, "-> ")))
+            }
+        }
+    }
+    return None
+}
+
+// The first byte of s, or 0.
+fn first_byte(s: Str) -> Byte {
+    return if len(s) == 0 { 0 } else { s[0] }
+}
+
+// `xs.length`
+fn length_field(line: Str, n: Int) -> Option<Fix> {
+    let cs = chars(line)
+    for c in word_cols(line, "length") {
+        let dot = c - 2
+        if dot >= 1 && dot < len(cs) && is_byte(cs[dot], '.') {
+            let s = receiver_start(cs, dot)
+            if s >= 0 {
+                let recv = join(cs, s, dot)
+                return fixed("write `" + recv + ".length` as `len(" + recv + ")`", one(edit(n, s + 1, c + 6, "len(" + recv + ")")))
+            }
+        }
+    }
+    return None
+}
+
+// ---- hints, where the writer has to decide something
+
+// The hint for a form of another language at the place of `d`, or "".
+fn foreign_hint(d: load.Diag, line: Str) -> Str {
+    let p = spot_at(line, d.col)
+    if d.code == "K0110" {
+        if starts(d.msg, "expected `fn`, `const`, ") {
+            return declaration_hint(p)
+        }
+        if starts(d.msg, "expected an import path string") || (starts(p.line, "import ") && starts(d.msg, "expected")) {
+            return import_form()
+        }
+        let by = if starts(d.msg, "expected type") || leads(p.line, "fn") || starts(p.line, "pub fn ") { signature_hint(d.msg, p) } else { "" }
+        return if by != "" { by } else { expression_hint(d.msg, p) }
+    }
+    if d.code == "K0101" {
+        return character_hint(p)
+    }
+    if d.code == "K0201" {
+        return name_hint(d.msg, p)
+    }
+    if d.code == "K0202" {
+        return statement_hint(d.msg, p)
+    }
+    if d.code == "K0204" && starts(d.msg, "println expects") && contains(p.rest, ",") {
+        return "`println` prints one value: join the parts with `+`, as in `println(io, \"n = \" + to_str(n))`"
+    }
+    return ""
+}
+
+// The hint that says more than the one that the checker gives with `d`, or "".
+fn closer_hint(d: load.Diag, line: Str) -> Str {
+    let p = spot_at(line, d.col)
+    if d.code == "K0202" && (starts(d.msg, "cannot compare Int with Str") || starts(d.msg, "cannot compare Str with Int")) {
+        return "`s[i]` is a byte: compare it with `'a'`, or the `Str` `substr(s, i, i + 1)` with `\"a\"`"
+    }
+    if d.code == "K0225" && contains(line, "??") {
+        return "`core.unwrap_or(x, 0)` of `std/core` is the value of an `Option`, or `0` for `None`"
+    }
+    if d.code == "K0201" && starts(d.msg, "no import is named") {
+        let w = match quoted(d.msg) { Some(x) => x, None => "" }
+        return if w == "Int" { instead(w) } else if w == "Str" { joined_form() } else { "" }
+    }
+    if d.code == "K0229" && starts(d.msg, "the first argument of `") && contains(d.msg, ".spawn`") && is_call(p.before) && contains(p.rest, "(") && name_of(p.rest) != "fn" {
+        let f = name_of(p.rest)
+        if f != "" && starts(substr(p.rest, len(f), len(p.rest)), "(") {
+            return "give the function and its arguments one after the other: `s.spawn(" + f + ", ..)`"
+        }
+    }
+    return ""
+}
+
+fn import_form() -> Str {
+    return "write `import \"std/fs\"`, one package a line; its names are then used as `fs.read`. `import files \"std/fs\"` gives it another name"
+}
+
+fn method_form() -> Str {
+    return "a method is a function that takes the value: declare `fn norm(p: Point) -> Int` beside the `struct`, and call `norm(p)`"
+}
+
+// The hint for a line at the top level that starts no declaration.
+fn declaration_hint(p: Spot) -> Str {
+    let t = p.rest
+    if leads_any(t, ["impl", "class"]) {
+        return "a type's data is a `struct` and its functions stand beside it: " + method_form()
+    }
+    if leads_any(t, ["trait", "interface"]) {
+        return "there are no interfaces: pass a function (`fn(A) -> B`), or give a type parameter a bound (`fn f<T: Ord>(..)`; `Eq`, `Ord`, `Show`, `Hash`)"
+    }
+    if leads_any(t, ["let", "var", "static", "final"]) {
+        return "a name for the whole file is a constant: `const MAX: Int = 10`. State is passed as an argument, or `inout`"
+    }
+    if leads_any(t, ["use", "from", "using", "include", "require"]) || (leads(t, "as") && starts(p.line, "import ")) {
+        return import_form()
+    }
+    if leads(t, "async") {
+        return "a function that waits is an ordinary `fn`; `scope s { let t = s.spawn(f, x) .. t.await }` runs it beside others"
+    }
+    if leads_any(t, ["package", "module", "mod", "namespace"]) {
+        return "a package is a directory of `.kei` files, and no file names it"
+    }
+    if leads_any(t, ["test", "describe", "it"]) {
+        return "write `example name { assert f(1) == 2 }` for one case, and `property name(x: Int) { .. }` for all of them"
+    }
+    if starts(t, "/*") {
+        return "a comment starts with `//` and ends with its line"
+    }
+    if starts(t, "|") {
+        return "write `enum Color { Red, Green(Int) }`"
+    }
+    return ""
+}
+
+// The hint for an error in a type or in a function's head.
+fn signature_hint(msg: Str, p: Spot) -> Str {
+    if starts(p.rest, "()") && starts(msg, "expected type") {
+        return "there is no empty type: a function that gives nothing has no `->`, and a `Result` carries something its caller can use, as `Result<Int, Str>` does"
+    }
+    if starts(p.rest, "(") && starts(msg, "expected type") || (starts(p.rest, ",") && starts(msg, "expected `{`")) {
+        return tuple_form()
+    }
+    if starts(p.rest, "&") {
+        return "values are passed as they are, and copied only when one is changed: `xs: [Int]`, `s: Str`. `inout xs: [Int]` lets the function change the caller's variable (`f(&xs)`)"
+    }
+    if starts(p.rest, "]") && ends(p.before, "[") {
+        return "write the element's type inside: `[Int]`"
+    }
+    if starts(p.rest, "{") && starts(msg, "expected type") {
+        return "declare it by name: `struct P { x: Int }`"
+    }
+    if starts(p.rest, "?") {
+        return "write `Option<Int>`, with the values `Some(x)` and `None`"
+    }
+    if starts(p.rest, "=") && starts(msg, "expected `)`") {
+        return "a parameter has no default: every call gives each argument; options go into a `struct`"
+    }
+    if starts(msg, "expected `:`, found `)`") || (starts(msg, "expected `:`") && trails(p.before, "self")) {
+        return method_form()
+    }
+    if starts(msg, "expected `(`, found `.`") || starts(msg, "expected function name, found `(`") {
+        return method_form()
+    }
+    if starts(msg, "expected `(`, found `[`") {
+        return "type parameters stand in `<` and `>`: `fn f<T>(x: T) -> T`"
+    }
+    if leads(p.rest, "where") || leads(p.rest, "extends") {
+        return "write the bound at the type parameter: `fn f<T: Ord>(x: T) -> T`"
+    }
+    if trails(p.before, "mut") || leads_any(p.rest, ["mut", "var"]) {
+        return "a parameter keeps its value: copy it with `var y = x`, or write `inout x: Int` to change the caller's variable"
+    }
+    return ""
+}
+
+fn tuple_form() -> Str {
+    return "there are no tuples: declare a `struct` whose fields name the parts"
+}
+
+// The hint for an error in a statement or an expression.
+fn expression_hint(msg: Str, p: Spot) -> Str {
+    let by = word_hint(p)
+    if by != "" {
+        return by
+    }
+    if (starts(msg, "expected `)`, found `,`") && !is_call(p.before)) || (starts(msg, "expected variable name") && starts(p.rest, "(")) {
+        return tuple_form()
+    }
+    if starts(msg, "expected `]`") && (starts(p.rest, "..") || starts(p.rest, ":")) {
+        return "`substr(s, lo, hi)` is the part of a `Str`, `arrays.slice(xs, lo, hi)` that of an array"
+    }
+    if starts(p.rest, "|>") {
+        return "write the calls inside each other: `g(f(x))`"
+    }
+    if starts(p.rest, "|") || starts(p.rest, "=>") || (starts(msg, "expected `:` and the parameter's type") || trails(p.before, "lambda")) {
+        return "write `fn(x: Int) -> Int { return x + 1 }`"
+    }
+    if starts(msg, "expected `}`, found identifier") && starts(trim(drop(p.rest, width(name_of(p.rest)))), ":") {
+        return "a `,` stands after each field: `x: Int,`"
+    }
+    if starts(msg, "expected `}`, found `{`") {
+        return "what a variant holds has no names: `Rect(Int, Int)`, or `Rect(Size)` with a `struct Size { w: Int, h: Int }`"
+    }
+    if starts(msg, "expected `}`, found `=`") {
+        return "a variant has no number: a function with a `match` gives one"
+    }
+    if starts(msg, "expected field name, found `pub`") {
+        return "who sees a struct sees its fields; `opaque struct` hides them from other packages"
+    }
+    if starts(msg, "expected field name, found integer") {
+        return tuple_form()
+    }
+    if starts(msg, "expected `(` after `fn`") && name_of(trim(p.rest)) != "" {
+        return "a function with a name is declared outside others; a literal can read the variables around it"
+    }
+    if starts(p.rest, "{") && ends(p.before, "=") {
+        return "a struct's value starts with its name, `P { x: 1 }`; a map is made with `strmap.new()` and `strmap.put(&m, k, v)`"
+    }
+    if p.before == "+" && starts(p.rest, "+") {
+        return "write `x = x + 1`"
+    }
+    if ends(p.before, "!") {
+        return "`core.unwrap_or(x, 0)` of `std/core` gives a value for `None`, `x?` returns it, and `match` handles it"
+    }
+    if starts(p.rest, "..") && starts(msg, "expected field name") {
+        return "write `p with { x = 3 }` for `p` with another `x`"
+    }
+    if starts(p.rest, "..") && starts(msg, "expected an expression") {
+        return "`arrays.concat(xs, ys)` joins two arrays, and `push(xs, x)` adds one element"
+    }
+    if starts(p.rest, "::") || (starts(p.rest, ":") && ends(p.before, ":")) {
+        return "write `.` after a package's name (`fs.read`), and a variant without its enum (`Red`)"
+    }
+    if starts(p.rest, ":=") || starts(p.rest, ": =") {
+        return "write `let x = 3`, or `var x = 3` for a variable that changes"
+    }
+    if starts(p.rest, ":") && contains(p.before, "?") {
+        return "write `if c { a } else { b }`, which is an expression"
+    }
+    if starts(p.rest, ":") && starts(msg, "expected `)`") {
+        return "arguments have no names in a call: give them in order; `P { x: 3 }` names a struct's fields"
+    }
+    if starts(msg, "expected `{`, found `:`") {
+        return "a block stands in braces: `if x > 0 { .. }`, `for x in xs { .. }`"
+    }
+    if starts(msg, "expected `{`, found ") && leads_any(p.line, ["if", "while", "for"]) {
+        return "a block stands in braces, on one line too: `if x > 0 { return 1 }`"
+    }
+    if starts(p.rest, "*") && ends(p.before, "*") {
+        return "there is no power operator: multiply, or call `bigint.pow`; `shl(x, n)` is a power of two"
+    }
+    if (starts(p.rest, "<") && ends(p.before, "<")) || (starts(p.rest, ">") && ends(p.before, ">")) || starts(p.rest, "& ") {
+        return bits_form()
+    }
+    if starts(p.rest, "\"") && starts(msg, "expected `)`") {
+        return if ends(p.before, "\"") { "a text of several lines is joined with `+`, and `\\n` ends each" } else { joined_form() }
+    }
+    if starts(msg, "expected `=`, found identifier") && leads_any(p.line, ["let", "var"]) && !starts(p.line, "let mut ") {
+        return "write `let x: Int = 3`"
+    }
+    if starts(msg, "expected `=`, found `struct`") || starts(msg, "expected `=`, found `enum`") {
+        return "write `struct P { x: Int }` or `enum E { A, B(Int) }`, without `type`"
+    }
+    if starts(msg, "expected `=`") && !leads_any(p.line, ["type", "capability", "const"]) {
+        return "a variable gets its value where it is declared: `var x: Int = 0`"
+    }
+    return ""
+}
+
+// Is the last open parenthesis of s that of a call?
+fn is_call(s: Str) -> Bool {
+    var depth = 0
+    var i = len(s)
+    while i > 0
+        invariant 0 <= i && i <= len(s) && 0 <= depth && depth <= len(s) - i
+        decreases i
+    {
+        i = i - 1
+        if s[i] == ')' {
+            depth = depth + 1
+        } else if s[i] == '(' {
+            if depth == 0 {
+                return i > 0 && is_word(from_byte(s[i - 1]))
+            }
+            depth = depth - 1
+        }
+    }
+    return false
+}
+
+fn joined_form() -> Str {
+    return "join the parts with `+`: `\"n = \" + to_str(n)`"
+}
+
+fn bits_form() -> Str {
+    return "bits are functions of `Byte`, `U16`, `U32` and `U64`: `bit_and(a, b)`, `bit_or`, `bit_xor`, `shl(x, n)`, `shr(x, n)`"
+}
+
+// The hint for a statement that starts with, or an error that follows, a word
+// that is a keyword elsewhere.
+fn word_hint(p: Spot) -> Str {
+    if leads(p.line, "loop") || leads(p.line, "do") {
+        return "write `while true decreases * { .. }`, and leave it with `break`"
+    }
+    if leads_any(p.line, ["try", "} catch", "} except"]) {
+        return "there are no exceptions: a function that can fail returns a `Result`; `f(x)?` passes its error on, and `match` handles it"
+    }
+    if leads(p.line, "switch") || leads(p.line, "case") {
+        return "write `match x { 1 => .., _ => .. }`"
+    }
+    if leads(p.rest, "in") && leads_any(p.line, ["if", "while"]) {
+        return "`arrays.contains(xs, x)` asks whether an array has an element, `strings.contains(s, t)` a `Str`, and `strmap.contains(m, k)` a map"
+    }
+    if leads(p.line, "for") {
+        if starts(p.line, "for (") || contains(p.line, ":=") {
+            return "write `for i in 0..n { .. }`, `for x in xs { .. }` or `for i, x in xs { .. }`, without parentheses"
+        }
+        if leads_any(p.rest, ["step", "by"]) {
+            return "a range goes up by 1: write `while i < n { .. i = i + 2 }`"
+        }
+    }
+    if leads(p.rest, "then") {
+        return "write `if c { a } else { b }`, which is an expression"
+    }
+    if leads(p.rest, "for") && starts(p.line, "let") && contains(p.before, "[") {
+        return "`arrays.map(xs, f)` and `arrays.filter(xs, f)` make an array from another"
+    }
+    if starts(p.rest, "{ ") && contains(p.line, "{ ") && contains(p.rest, " }") && titled(last_word(p.before)) && !contains(p.rest, ":") {
+        return "a struct's fields are named: `P { x: x, y: y }`"
+    }
+    return ""
+}
+
+// The word that ends s, or "".
+fn last_word(s: Str) -> Str {
+    var n = len(s)
+    while n > 0 && is_word(from_byte(s[n - 1]))
+        invariant 0 <= n && n <= len(s)
+        decreases n
+    {
+        n = n - 1
+    }
+    return substr(s, n, len(s))
+}
+
+// The hint for a character that Kei does not use.
+fn character_hint(p: Spot) -> Str {
+    if starts(p.rest, ";") {
+        if leads(p.line, "for") {
+            return "write `for i in 0..n { .. }`"
+        }
+        if contains(p.before, "[") && !contains(p.before, "]") {
+            return "`array(n, v)` has `n` copies of `v`, and an array's type is `[Int]`, whatever its length"
+        }
+        if len(p.rest) > 1 && contains(p.before, "{") {
+            return "the parts are separated by `,`"
+        }
+    }
+    if starts(p.rest, "#") {
+        return "a comment starts with `//`; `example` and `property` declare tests"
+    }
+    if starts(p.rest, "^") {
+        return bits_form()
+    }
+    if starts(p.rest, "`") {
+        return "a text stands in `\"`, and its parts are joined with `+`: `\"n = \" + to_str(n)`"
+    }
+    if starts(p.rest, "'") {
+        return "a text stands in `\"`: `\"abc\"`; `'a'` is the byte 97"
+    }
+    return ""
+}
+
+// The hint for a name of another language's own.
+fn name_hint(msg: Str, p: Spot) -> Str {
+    let w = match quoted(msg) { Some(x) => x, None => "" }
+    if starts(msg, "unknown type") {
+        if has(["Vec", "Array", "List", "Slice", "vector"], w) {
+            return "an array's type is `[Int]`"
+        }
+        if has(["Map", "HashMap", "BTreeMap", "Dict", "dict", "map"], w) {
+            return "`strmap.Map<V>` of `std/strmap` has `Str` keys, `intmap.Map<V>` `Int` keys, and `hashmap.Map<K, V>` others"
+        }
+        if has(["Set", "HashSet", "set"], w) {
+            return "`strmap.Set` of `std/strmap` holds `Str`, `intmap.Set` `Int`, and `hashmap.Set<K>` others"
+        }
+        if has(["void", "Unit", "Void", "None"], w) {
+            return "a function that gives nothing has no `->`; a `Result` carries something its caller can use, as `Result<Int, Str>` does"
+        }
+        if has(["Error", "error", "Exception"], w) {
+            return "any type can be the error of a `Result`: `Str`, or an `enum` with a variant for each reason; a package's own is `fs.Error`"
+        }
+        if has(["char", "Char", "rune"], w) {
+            return "a `Byte` is one byte of a `Str`, as `s[i]` gives"
+        }
+        if has(["any", "Any", "object", "Object", "interface"], w) {
+            return "every value has one type: use a type parameter (`fn f<T>(x: T)`), or an `enum` with a variant for each kind"
+        }
+    }
+    if starts(msg, "unknown variable") {
+        if has(["nil", "null", "undefined", "NULL"], w) {
+            return "a value that can be missing has the type `Option<T>`: `None`, or `Some(x)`"
+        }
+        if w == "self" || w == "this" {
+            return method_form()
+        }
+        if w == "await" {
+            return "`scope s { let t = s.spawn(f, x) .. t.await }` waits for a task; an ordinary call waits by itself"
+        }
+        if w == "new" {
+            return "write `P { x: 1 }`"
+        }
+        if w == "vec" {
+            return "write `[1, 2]`"
+        }
+        if w == "raise" || w == "throw" {
+            return instead(w)
+        }
+    }
+    if starts(msg, "unknown function") {
+        if w == "append" {
+            return "`xs = push(xs, x)` adds one element, and `arrays.concat(xs, ys)` joins two arrays"
+        }
+        if w == "enumerate" {
+            return "write `for i, x in xs { .. }`"
+        }
+        if starts(w, "assert") {
+            return "`assert a == b` is a statement: it is proved, or checked in an `example`"
+        }
+        if titled(w) && contains(p.rest, "(") {
+            return "a struct's value is written with its fields: `" + w + " { x: 1 }`"
+        }
+    }
+    return ""
+}
+
+// The hint for a statement or a comparison that has no meaning.
+fn statement_hint(msg: Str, p: Spot) -> Str {
+    if starts(msg, "only calls can be used as statements") {
+        if leads(p.rest, "as") || contains(p.rest, " as ") {
+            return "a wider type needs no conversion, and `let y: U32 = x` a proof that `x` fits; `wrap_u32(x)` cuts it, `f64_from(n)` and `f64_to_int(x)` convert an `F64`"
+        }
+        if leads_any(p.rest, ["throw", "raise"]) {
+            return instead("throw")
+        }
+        if leads(p.rest, "defer") {
+            return "nothing runs by itself at the end: release it before each `return`, or take the work into a function of its own"
+        }
+        if leads(p.rest, "go") {
+            return "`scope s { let t = s.spawn(f, x) .. }` runs `f(x)` beside the rest, and waits for it at the end"
+        }
+        if starts(p.rest, "println") {
+            return "write `println(io, x)`, without `!`"
+        }
+        if len(p.before) > 0 && '0' <= p.before[len(p.before) - 1] && p.before[len(p.before) - 1] <= '9' {
+            if starts(p.rest, "x") || starts(p.rest, "b") || starts(p.rest, "o") {
+                return "an integer is written in decimal: `255`"
+            }
+            if starts(p.rest, "e") {
+                return "a float has digits on both sides of its point: `1.0e5`"
+            }
+        }
+    }
+    return ""
+}

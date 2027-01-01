@@ -959,6 +959,31 @@ fn alias_of(imps: [Imp], path: Str) -> Str {
 // The hint of `d`, or for an unknown function that several standard packages
 // have, the names it can be called by: which is meant, only the writer knows.
 fn std_hint(d: load.Diag, src: Str) -> Str {
+    let line = text_line(src, d.line)
+    if d.code != "K0202" && d.code != "K0214" && foreign_fix(d, line) is Some {
+        // (the repair says it)
+        return ""
+    }
+    let closer = closer_hint(d, line)
+    if closer != "" {
+        return closer
+    }
+    let by = hint_here(d, src)
+    return if by == "" { foreign_hint(d, line) } else { by }
+}
+
+// The line n of src, or "" where there is none or it is too long to look at.
+fn text_line(src: Str, n: Int) -> Str
+    ensures len(result) <= big()
+{
+    let ls = lines(src)
+    if 1 <= n && n <= len(ls) && len(ls[n - 1]) <= big() {
+        return ls[n - 1]
+    }
+    return ""
+}
+
+fn hint_here(d: load.Diag, src: Str) -> Str {
     if starts(d.msg, "no import is named") {
         let path = std_named(match quoted(d.msg) { Some(x) => x, None => "" })
         return if path == "" { d.hint } else { "add `import \"" + path + "\"` at the top of the file" }
@@ -1009,6 +1034,7 @@ struct CallArgs {
 
 fn call_args(cs: [Str], open: Int) -> CallArgs
     requires 0 <= open && open < len(cs)
+    ensures -1 <= result.close && result.close < len(cs)
 {
     var depth = 0
     var from = open + 1
@@ -1108,7 +1134,11 @@ pub fn suggest(d: load.Diag, src: Str) -> Option<Fix> {
     if 1 <= col && col <= len(cs) {
         at = cs[col - 1]
     }
-    if d.code == "K0101" && at == ";" {
+    let other = foreign_fix(d, line)
+    if other is Some {
+        return other
+    }
+    if d.code == "K0101" && at == ";" && foreign_hint(d, line) == "" {
         return fixed("remove the `;` (Kei statements end at the line break)", one(edit(l + 1, col, col + 1, "")))
     }
     if d.code == "K0101" && at == "\\" {
@@ -1148,7 +1178,7 @@ pub fn suggest(d: load.Diag, src: Str) -> Option<Fix> {
     if d.code == "K0203" {
         return assigned_let(d, ls, l)
     }
-    if d.code == "K0204" && col >= 1 && chars_start(cs, min(col - 1, len(cs)), "println(") {
+    if d.code == "K0204" && col >= 1 && foreign_hint(d, line) == "" && chars_start(cs, min(col - 1, len(cs)), "println(") {
         return println_io(ls, l, col)
     }
     if d.code == "K0215" && contains(d.msg, " needs a `decreases` clause") {
@@ -1557,6 +1587,9 @@ fn unknown_name(d: load.Diag, src: Str, ls: [Str], l: Int, col: Int) -> Option<F
                         if known != "" {
                             return some_edits("write `" + known + "`", replace_all(line, n, col, w, known))
                         }
+                        if name_hint(d.msg, spot_at(line, col)) != "" {
+                            return None
+                        }
                         return did_you_mean(line, n, col, w, append(builtin_fns(), declared_after(src, "fn")))
                     }
                 }
@@ -1617,7 +1650,7 @@ fn types(d: load.Diag, ls: [Str], l: Int, col: Int) -> Option<Fix>
     if starts(d.msg, "only calls can be used as statements") {
         let t = trim_start(line)
         let first = width(line) - width(t) + 1
-        if starts(t, "return") {
+        if leads_any(t, ["return", "throw", "raise"]) {
             return None
         }
         var next = l + 1

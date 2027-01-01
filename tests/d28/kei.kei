@@ -1,0 +1,93 @@
+// What the hints for forms of other languages (answers.txt) tell to write.
+import "std/arrays"
+import "std/core"
+import "std/fs"
+import "std/hashmap"
+import "std/intmap"
+import numbers "std/math"
+import "std/strings"
+import "std/strmap"
+
+const MAX: Int = 10
+
+struct Point { x: Int, y: Int }
+
+pub struct Size { w: Int, h: Int }
+
+pub enum Shape { Rect(Int, Int), Box(Size), Empty }
+
+fn norm(p: Point) -> Int
+    requires 0 <= p.x && p.x < 1000 && 0 <= p.y && p.y < 1000
+{
+    return p.x + p.y
+}
+
+fn larger<T: Ord>(a: T, b: T) -> T {
+    return if a < b { b } else { a }
+}
+
+fn grow(inout xs: [Int]) {
+    xs = push(xs, MAX)
+}
+
+fn bits(a: U32, b: U32) -> U32 {
+    return bit_xor(bit_and(a, b), shl(a, 3))
+}
+
+pub fn held(m: strmap.Map<Int>, s: strmap.Set, n: intmap.Map<Int>, h: hashmap.Map<Int, Int>) -> Int
+    requires strmap.size(m) < 100
+{
+    return strmap.size(m)
+}
+
+fn part(s: Str, xs: [Int], i: Int) -> Result<Int, Str>
+    requires 0 <= i && i < len(s) && len(xs) > 1
+{
+    if s[i] == 'a' || substr(s, i, i + 1) == "b" {
+        return Err("a letter")
+    }
+    return Ok(len(arrays.slice(xs, 0, 1)))
+}
+
+example points {
+    assert norm(Point { x: 1, y: 2 }) == 3
+}
+
+property ordered(a: Int, b: Int) {
+    assert larger(a, b) >= a
+}
+
+fn main(io: Io) {
+    let p = Point { x: 1, y: 2 }
+    let moved = p with { x = 3 }
+    println(io, "n = " + to_str(norm(moved)))
+    var xs = arrays.concat([1, 2], array(2, 0))
+    grow(&xs)
+    for i, x in xs {
+        println(io, to_str(i) + " " + to_str(x))
+    }
+    let more = arrays.map([1, 2], fn(x: Int) -> Int requires x < 10 { return x + 1 })
+    println(io, arrays.contains(more, 3) && strings.contains("abc", "b"))
+    var m: strmap.Map<Int> = strmap.new()
+    strmap.put(&m, "a", numbers.max(1, 2))
+    println(io, strmap.contains(m, "a"))
+    println(io, core.unwrap_or(strmap.get(m, "b"), 0))
+    println(io, bits(6, 3))
+    scope s {
+        let t = s.spawn(norm, p)
+        println(io, t.await)
+    }
+    var i = 0
+    while true decreases * {
+        if i >= 3 {
+            break
+        }
+        i = i + 2
+    }
+    let r = match part("xa", [1, 2], 1) {
+        Ok(n) => to_str(n),
+        Err(e) => e,
+    }
+    println(io, r)
+    let _ = fs.read(io, "none")
+}

@@ -1,0 +1,637 @@
+=== variant-match
+enum Color { Red, Green(Int) }
+fn f(c: Color) -> Int {
+    return match c { Color.Red => 1, Color.Green(n) => n }
+}
+=== variant-call
+enum Color { Red, Green(Int) }
+fn f() -> Color {
+    return Color.Green(3)
+}
+=== variant-var
+enum Color { Red, Green(Int) }
+fn f() -> Color {
+    return Color.Red
+}
+=== variant-is
+enum Color { Red, Green(Int) }
+fn f(c: Color) -> Bool {
+    return c is Color.Red
+}
+=== option-some
+fn f() -> Option<Int> {
+    return Option.Some(3)
+}
+=== unit
+fn f() -> Result<(), Str> {
+    return Ok(())
+}
+=== unit-ret
+fn f() -> () {
+}
+=== spawn-call
+fn work(n: Int) -> Int {
+    return 1
+}
+fn main(io: Io) {
+    scope s {
+        let a = s.spawn(work(3))
+        println(io, a.await)
+    }
+}
+=== tuple
+fn main(io: Io) {
+    let t = (1, "a")
+}
+=== tuple-type
+fn f() -> (Int, Str) {
+    return (1, "a")
+}
+=== range
+fn main(io: Io) {
+    for i in range(3) {
+        println(io, i)
+    }
+}
+=== range2
+fn main(io: Io) {
+    for i in range(1, 3) {
+        println(io, i)
+    }
+}
+=== range-eq
+fn main(io: Io) {
+    for i in 0..=3 {
+        println(io, i)
+    }
+}
+=== fmt
+fn main(io: Io) {
+    println(io, "x = {}", 3)
+}
+=== fstr
+fn main(io: Io) {
+    println(io, f"x = {3}")
+}
+=== method-decl
+struct P { x: Int }
+fn P.norm(self) -> Int {
+    return self.x
+}
+=== method-go
+struct P { x: Int }
+fn (p: P) norm() -> Int {
+    return p.x
+}
+=== impl
+struct P { x: Int }
+impl P {
+    fn norm(self) -> Int {
+        return self.x
+    }
+}
+=== length
+fn main(io: Io) {
+    let xs = [1, 2]
+    println(io, xs.length)
+}
+=== append
+fn main(io: Io) {
+    var xs = [1, 2]
+    xs = append(xs, 3)
+}
+=== as
+fn main(io: Io) {
+    let y = 3 as U32
+    println(io, y)
+}
+=== slice
+fn main(io: Io) {
+    let xs = [1, 2, 3]
+    println(io, xs[0..2])
+}
+=== slice-str
+fn main(io: Io) {
+    let s = "abc"
+    println(io, s[0:2])
+}
+=== lambda
+import "std/arrays"
+fn main(io: Io) {
+    println(io, arrays.map([1, 2], |x| x + 1))
+}
+=== arrow
+import "std/arrays"
+fn main(io: Io) {
+    println(io, arrays.map([1, 2], (x) => x + 1))
+}
+=== nil
+fn f(x: Option<Int>) -> Bool {
+    return x == nil
+}
+=== elif
+fn f(x: Int) -> Int {
+    if x > 0 {
+        return 1
+    } elif x < 0 {
+        return 2
+    }
+    return 0
+}
+=== ternary
+fn f(x: Int) -> Int {
+    return x > 0 ? 1 : 2
+}
+=== top-let
+let MAX = 10
+fn f() -> Int {
+    return MAX
+}
+=== default
+fn f(x: Int = 3) -> Int {
+    return x
+}
+=== named
+fn f(x: Int) -> Int {
+    return x
+}
+fn g() -> Int {
+    return f(x: 3)
+}
+=== update
+struct P { x: Int, y: Int }
+fn g(p: P) -> P {
+    return P { x: 3, ..p }
+}
+=== shorthand
+struct P { x: Int, y: Int }
+fn g(x: Int, y: Int) -> P {
+    return P { x, y }
+}
+=== go-array
+fn g(x: []Int) -> Int {
+    return 0
+}
+=== vec
+fn g(x: Vec<Int>) -> Int {
+    return 0
+}
+=== map
+fn g(x: Map<Str, Int>) -> Int {
+    return 0
+}
+=== ret-colon
+fn f(x: Int): Int {
+    return 1
+}
+=== go-ret
+fn f(x: Int) Int {
+    return 1
+}
+=== loop
+fn f() -> Int {
+    loop {
+        return 1
+    }
+}
+=== try
+fn f() -> Int {
+    try {
+        return 1
+    }
+}
+=== throw
+fn f() -> Int {
+    throw 3
+}
+=== use
+use std::fs
+fn f() -> Int {
+    return 3
+}
+=== import-bare
+import std/fs
+fn f() -> Int {
+    return 3
+}
+=== colons
+import "std/arrays"
+fn f() -> Option<Int> {
+    return arrays::max([1])
+}
+=== for-parens
+fn main(io: Io) {
+    for (i in 0..3) {
+        println(io, i)
+    }
+}
+=== if-nobrace
+fn f(x: Int) -> Int {
+    if x > 0 return 1
+    return 0
+}
+=== assign-expr
+fn main(io: Io) {
+    x := 3
+    println(io, x)
+}
+=== let-type-go
+fn main(io: Io) {
+    let x Int = 3
+    println(io, x)
+}
+=== string-type
+fn f(x: &str) -> Int {
+    return 1
+}
+=== optional-type
+fn f(x: Int?) -> Int {
+    return 1
+}
+=== eq3
+fn f(x: Int) -> Bool {
+    return x === 1
+}
+=== pow
+fn f(x: Int) -> Int {
+    return x ** 2
+}
+=== switch
+fn f(x: Int) -> Int {
+    switch x {
+    }
+    return 0
+}
+=== match-str-arrow
+fn f(x: Int) -> Int {
+    match x {
+        1 -> { return 1 }
+        _ -> { return 2 }
+    }
+}
+=== raw-char
+fn f(x: Str) -> Bool {
+    return x[0] == "a"
+}
+=== enum-struct
+enum E { A { x: Int }, B }
+fn f() -> Int {
+    return 1
+}
+=== c-for
+fn main(io: Io) {
+    for (let i = 0; i < 3; i++) {
+        println(io, i)
+    }
+}
+=== go-for
+fn main(io: Io) {
+    for i := 0; i < 3; i++ {
+        println(io, i)
+    }
+}
+=== go-range
+fn main(io: Io) {
+    for i, x := range [1, 2] {
+        println(io, i)
+    }
+}
+=== async-fn
+async fn f() -> Int {
+    return 1
+}
+=== await-pre
+fn main(io: Io) {
+    let x = await f()
+}
+=== let-tuple
+fn main(io: Io) {
+    let (a, b) = f()
+}
+=== struct-semi
+struct P { x: Int; y: Int }
+=== struct-nocomma
+struct P {
+    x: Int
+    y: Int
+}
+=== match-semi
+fn f(x: Option<Int>, n: Int, xs: [Int], s: Str) -> Int {
+    match x { Some(k) => return k; None => return 0 }
+    return 0
+}
+=== new
+struct P { x: Int }
+fn f() -> P {
+    return new P(1)
+}
+=== ctor
+struct P { x: Int }
+fn f() -> P {
+    return P(1)
+}
+=== self
+struct P { x: Int }
+fn norm(self) -> Int {
+    return self.x
+}
+=== template
+fn main(io: Io) {
+    println(io, `a ${1}`)
+}
+=== println!
+fn main(io: Io) {
+    println!("a")
+}
+=== vec!
+fn main(io: Io) {
+    let xs = vec![1, 2]
+}
+=== assert_eq
+fn main(io: Io) {
+    assert_eq(1, 1)
+}
+=== attr
+#[test]
+fn f() -> Int {
+    return 1
+}
+=== block-comment
+/* a comment */
+fn f() -> Int {
+    return 1
+}
+=== test-block
+test "a" {
+    assert 1 == 1
+}
+=== defer
+fn main(io: Io) {
+    defer f()
+}
+=== go
+fn main(io: Io) {
+    go f()
+}
+=== where
+fn f<T>(x: T) -> T where T: Ord {
+    return x
+}
+=== uninit
+fn main(io: Io) {
+    let x: Int
+}
+=== uninit-var
+fn main(io: Io) {
+    var x: Int
+    x = 3
+}
+=== import-from
+import { read } from "std/fs"
+fn f() -> Int {
+    return 1
+}
+=== import-as
+import "std/fs" as files
+fn f() -> Int {
+    return 1
+}
+=== import-block
+import (
+    "std/fs"
+)
+fn f() -> Int {
+    return 1
+}
+=== do-while
+fn main(io: Io) {
+    do {
+        f()
+    } while true
+}
+=== fn-untyped
+fn main(io: Io) {
+    let g = fn(x) { return x }
+}
+=== hex
+fn main(io: Io) {
+    let x = 0xFF
+}
+=== exp
+fn main(io: Io) {
+    let x = 1e5
+}
+=== enumerate
+fn f(x: Option<Int>, n: Int, xs: [Int], s: Str) -> Int {
+    for i, v in enumerate(xs) {
+        let _ = v
+    }
+    return 0
+}
+=== in-op
+fn f(x: Option<Int>, n: Int, xs: [Int], s: Str) -> Int {
+    if n in xs {
+        return 1
+    }
+    return 0
+}
+=== step
+fn main(io: Io) {
+    for i in 0..10 step 2 {
+        println(io, i)
+    }
+}
+=== py-for
+fn main(io: Io) {
+    for i in 0..3:
+        println(io, i)
+}
+=== int-parse
+fn f(x: Option<Int>, n: Int, xs: [Int], s: Str) -> Int {
+    let k = Int(s)
+    return 0
+}
+=== int-dot
+fn f(x: Option<Int>, n: Int, xs: [Int], s: Str) -> Int {
+    let k = Int.parse(s)
+    return 0
+}
+=== type-struct
+type P struct {
+    x: Int
+}
+=== type-alias-struct
+type P = { x: Int }
+=== class
+class P {
+    x: Int
+}
+=== trait
+trait Shape {
+    fn area(self) -> Int
+}
+=== enum-pipe
+type Color = Red | Green
+=== enum-eq
+enum Color { Red = 0, Green = 1 }
+=== multi-ret
+fn f() -> Int, Str {
+    return 1, "a"
+}
+=== extends
+fn f<T extends Ord>(x: T) -> T {
+    return x
+}
+=== let-mut-type
+fn main(io: Io) {
+    let mut x: Int = 3
+}
+=== var-go
+fn main(io: Io) {
+    var x Int = 3
+}
+=== xor
+fn f(x: Option<Int>, n: Int, xs: [Int], s: Str) -> Int {
+    let k = n ^ 2
+    return 0
+}
+=== shl
+fn f(x: Option<Int>, n: Int, xs: [Int], s: Str) -> Int {
+    let k = n << 2
+    return 0
+}
+=== amp
+fn f(x: Option<Int>, n: Int, xs: [Int], s: Str) -> Int {
+    let k = n & 2
+    return 0
+}
+=== single-str
+fn main(io: Io) {
+    println(io, 'abc')
+}
+=== raw-str
+fn main(io: Io) {
+    println(io, r"abc")
+}
+=== multi-str
+fn main(io: Io) {
+    println(io, """abc""")
+}
+=== inc-pre
+fn main(io: Io) {
+    var z = 1
+    ++z
+}
+=== char-cmp
+fn f(x: Option<Int>, n: Int, xs: [Int], s: Str) -> Int {
+    if s[0] == "a" {
+        return 1
+    }
+    return 0
+}
+=== case
+fn f(x: Option<Int>, n: Int, xs: [Int], s: Str) -> Int {
+    switch n {
+        case 1:
+            return 2
+    }
+    return 0
+}
+=== ret-unit
+fn f(x: Int) -> Result<Unit, Str> {
+    return Ok(Unit)
+}
+=== generic-sq
+fn f[T](x: T) -> T {
+    return x
+}
+=== pub-field
+struct P { pub x: Int }
+=== static
+static X: Int = 3
+=== return-if
+fn f(x: Option<Int>, n: Int, xs: [Int], s: Str) -> Int {
+    return if n > 0 then 1 else 2
+    return 0
+}
+=== pipe
+fn f(x: Option<Int>, n: Int, xs: [Int], s: Str) -> Int {
+    let k = xs |> f
+    return 0
+}
+=== nullco
+fn f(x: Option<Int>, n: Int, xs: [Int], s: Str) -> Int {
+    let k = x ?? 0
+    return 0
+}
+=== type-of
+fn f(x: Option<Int>, n: Int, xs: [Int], s: Str) -> Int {
+    let k = (n: Int)
+    return 0
+}
+=== lambda-noty
+import "std/arrays"
+fn f(xs: [Int]) -> [Int] {
+    return arrays.map(xs, fn(x) { x + 1 })
+}
+=== lambda-py
+import "std/arrays"
+fn f(xs: [Int]) -> [Int] {
+    return arrays.map(xs, lambda x: x + 1)
+}
+=== tuple-idx
+fn f(x: Option<Int>, n: Int, xs: [Int], s: Str) -> Int {
+    let k = x.0
+    return 0
+}
+=== error-ty
+fn f() -> Result<Int, Error> {
+    return Ok(1)
+}
+=== spread
+fn f(x: Option<Int>, n: Int, xs: [Int], s: Str) -> Int {
+    let k = [0, ...xs]
+    return 0
+}
+=== array-n
+fn f(x: [Int; 3]) -> Int {
+    return 1
+}
+=== repeat
+fn main(io: Io) {
+    let xs = [0; 3]
+}
+=== list-comp
+fn f(x: Option<Int>, n: Int, xs: [Int], s: Str) -> Int {
+    let k = [v for v in xs]
+    return 0
+}
+=== nested-fn
+fn main(io: Io) {
+    fn g() -> Int {
+        return 1
+    }
+}
+=== mut-param
+fn f(mut x: Int) -> Int {
+    return x
+}
+=== amp-mut
+fn f(x: &mut [Int]) -> Int {
+    return 1
+}
+=== var-param
+fn f(var x: Int) -> Int {
+    return x
+}
+=== kw-and
+fn f(x: Option<Int>, n: Int, xs: [Int], s: Str) -> Int {
+    if n > 0 and n < 3 {
+        return 1
+    }
+    return 0
+}
+=== hashmap-lit
+fn main(io: Io) {
+    let x = {"a": 1}
+}

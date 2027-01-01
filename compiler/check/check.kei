@@ -1223,7 +1223,7 @@ fn not_imported(inout c: Ck, k: Int, name: Str) -> Bool {
         return true
     }
     let file = unit_file(c)
-    let msg = "no import is named " + q(head)
+    let msg = no_import() + q(head)
     for d in c.diags {
         if d.file == file && d.msg == msg {
             return true
@@ -4071,6 +4071,12 @@ fn fields_pattern(inout c: Ck, en: Str, name: Str, pk: Int, k: Int, fuel: Int) -
     return out
 }
 
+// The reason of an error about missing arms where an arm names no variant:
+// without_echoes leaves it out.
+fn unknown_arm() -> Str {
+    return "unknown_arm"
+}
+
 fn check_exhaustive(inout c: Ck, en: Str, arms: [Int], k: Int) {
     if looks_inside(c, en, arms) {
         check_cover(&c, en, arms, k)
@@ -4078,6 +4084,8 @@ fn check_exhaustive(inout c: Ck, en: Str, arms: [Int], k: Int) {
     }
     var covered = array(0, "")
     var wildcard = false
+    // does an arm name a variant that there is not?
+    var unknown = false
     var i = 0
     while i < len(arms)
         invariant 0 <= i && i <= len(arms)
@@ -4087,6 +4095,7 @@ fn check_exhaustive(inout c: Ck, en: Str, arms: [Int], k: Int) {
             let pn = nd(c, pk)
             let v = if pn.kind == "pat" { variant_here(c, pn.text, en) } else { "" }
             let shown = if pn.kind == "int" { to_str(pn.num) } else if v != "" { v } else { pn.text }
+            unknown = unknown || pn.kind == "pat" && v == ""
             if pn.kind == "wild" {
                 wildcard = true
             } else if contains(covered, shown) {
@@ -4131,7 +4140,7 @@ fn check_exhaustive(inout c: Ck, en: Str, arms: [Int], k: Int) {
         j = j + 1
     }
     if missing != "" {
-        errh(&c, "K0214", k, "non-exhaustive match: missing " + missing, "add an arm for each missing variant, or `_ => ...`")
+        errr(&c, "K0214", if unknown { unknown_arm() } else { "" }, k, "non-exhaustive match: missing " + missing, "add an arm for each missing variant, or `_ => ...`")
     }
 }
 
@@ -7673,6 +7682,79 @@ fn uses_inside(c: Ck, f: FDecl) -> Bool {
     return false
 }
 
+// What the message about a package that is not imported starts with.
+fn no_import() -> Str {
+    return "no import is named "
+}
+
+// The errors without those that only follow from another: about a type of a
+// package that a file should have imported, as no such type fits anywhere, and
+// about the variants that a `match` misses, where one of its arms names one
+// that there is not. Only what another error explains is left out, so a program
+// with errors keeps some.
+fn without_echoes(ds: [load.Diag]) -> [load.Diag] {
+    var heads: [Str] = []
+    var files: [Str] = []
+    for d in ds {
+        if d.code == "K0201" && starts_with(d.msg, no_import()) {
+            heads = push(heads, drop_front(d.msg, len(no_import())))
+        }
+        if d.code == "K0201" && find_text(d.msg, "` is not a variant of `") {
+            files = push(files, d.file)
+        }
+    }
+    if len(heads) == 0 && len(files) == 0 {
+        return ds
+    }
+    var out: [load.Diag] = []
+    for d in ds {
+        let echo = d.code == "K0202" && names_any(d.msg, heads) || d.reason == unknown_arm() && contains(files, d.file)
+        if !echo {
+            out = push(out, d)
+        }
+    }
+    return out
+}
+
+// Does t stand in s?
+fn find_text(s: Str, t: Str) -> Bool {
+    for i in 0..len(s) {
+        if len(t) <= len(s) - i && substr(s, i, i + len(t)) == t {
+            return true
+        }
+    }
+    return false
+}
+
+// `h` of "`h`" at the end of msg, after n bytes.
+fn drop_front(msg: Str, n: Int) -> Str
+    requires 0 <= n
+{
+    return if n <= len(msg) - 2 { substr(msg, n + 1, len(msg) - 1) } else { "" }
+}
+
+fn word_byte(b: Byte) -> Bool {
+    return b == '_' || 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z' || '0' <= b && b <= '9'
+}
+
+// Does msg name something as `head.name`, for one of heads?
+fn names_any(msg: Str, heads: [Str]) -> Bool {
+    for h in heads {
+        var at = find_from(msg, '.', 0)
+        while at >= 0
+            invariant -1 <= at && at < len(msg)
+            decreases if at >= 0 { len(msg) - at } else { 0 }
+        {
+            let from = at - len(h)
+            if from >= 0 && substr(msg, from, at) == h && (from == 0 || msg[from - 1] != '/' && !word_byte(msg[from - 1])) {
+                return true
+            }
+            at = find_from(msg, '.', at + 1)
+        }
+    }
+    return false
+}
+
 pub fn check_all(units: [load.Unit]) -> Checked {
     let g = program_of(units)
     var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }), vars: array(0, frame()),
@@ -7732,5 +7814,5 @@ pub fn check_all(units: [load.Unit]) -> Checked {
     }
     check_pure_uses(&c, adj)
     check_reveals(&c)
-    return Checked { diags: c.diags, ann_u: c.ann_u, ann_k: c.ann_k, ann_t: c.ann_t }
+    return Checked { diags: without_echoes(c.diags), ann_u: c.ann_u, ann_k: c.ann_k, ann_t: c.ann_t }
 }
