@@ -50,7 +50,7 @@ pub fn front(io: Io, path: Str) -> Front {
                 notes = push(notes, "generic function `" + m.unused[j] + "` is not verified: nothing instantiates it")
                 j = j + 1
             }
-            return Front { ok: true, notes: notes, diags: none, units: m.units, warns: unused_decls(path, units), generics: m.unused }
+            return Front { ok: true, notes: notes, diags: none, units: m.units, warns: append_diags(unused_decls(path, units), discarded_results(units)), generics: m.unused }
         }
         load.LoadFailed(ds) => {
             return Front { ok: false, notes: notes, diags: ds, units: [], warns: none, generics: [] }

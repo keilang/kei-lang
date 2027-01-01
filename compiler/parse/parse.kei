@@ -1663,7 +1663,6 @@ fn primary(toks: [lex.Token], inout p: P) -> Int
     ensures ref(p, result)
     decreases (len(toks) - p.pos) * 16 + 1
 {
-    let n0 = len(p.nodes)
     let t = toks[p.pos]
     match t.tok {
         lex.IntLit(v) => {
@@ -2137,7 +2136,6 @@ fn name_expr(toks: [lex.Token], inout p: P) -> Int
     ensures ref(p, result)
     decreases (len(toks) - p.pos) * 16 + 0
 {
-    let n0 = len(p.nodes)
     let t = toks[p.pos]
     let name = qident(toks, &p, "name")
     if p.failed {

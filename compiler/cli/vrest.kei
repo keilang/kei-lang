@@ -1461,7 +1461,6 @@ fn inputs_json(ps: [Shown]) -> json.Json {
 }
 
 fn int_or_text(s: Str) -> json.Json {
-    var digits = 0
     var i = 0
     if len(s) > 0 && s[0] == '-' {
         i = 1

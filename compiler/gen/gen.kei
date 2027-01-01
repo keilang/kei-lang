@@ -3224,9 +3224,7 @@ fn stmt_if(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     requires f >= 0
     decreases f * 5 + 4
 {
-    let ln = s.line
     let x = kid(s, 0)
-    let name = s.text
     let c = borrow(&g, x, false, f)
     let kc = fresh(&g, "kl_c")
     line(&g, ind, "{")
@@ -3250,9 +3248,7 @@ fn stmt_smatch(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     requires f >= 0
     decreases f * 5 + 4
 {
-    let ln = s.line
     let x = kid(s, 0)
-    let name = s.text
     var sc = expr(&g, x, false, f)
     let ei = find_enum(g.prog, base(g.prog, sc.t))
     // what the scrutinee is read from; a part of a temporary, which ends
@@ -3497,7 +3493,6 @@ fn stmt_while(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     requires f >= 0
     decreases f * 5 + 4
 {
-    let ln = s.line
     let x = kid(s, 0)
     let name = s.text
     let ufuel = small(len(cur_p(g).nodes)) + 1
@@ -3690,9 +3685,7 @@ fn stmt_jump(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
 fn stmt_return(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     requires f >= 0
 {
-    let ln = s.line
     let x = kid(s, 0)
-    let name = s.text
     var all = owned_from(g, 0)
     if x < 0 {
         drop_list(&g, ind, all)
@@ -3813,9 +3806,7 @@ fn without_name(fr: Frame, cname: Str) -> Frame {
 fn stmt_assert(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     requires f >= 0
 {
-    let ln = s.line
     let x = kid(s, 0)
-    let name = s.text
     if g.checked {
         let c = expr(&g, x, true, f)
         let a1605_3 = nd(g, x).line
@@ -3827,9 +3818,7 @@ fn stmt_assert(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
 fn stmt_expr(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     requires f >= 0
 {
-    let ln = s.line
     let x = kid(s, 0)
-    let name = s.text
     let v = borrow(&g, x, false, f)
     emit(&g, ind, "(void)(" + v.c + ");")
 }
@@ -4557,7 +4546,6 @@ fn extern_name(name: Str) -> Str {
 fn extern_impl(g: Cg, f: FDecl, cname: Str) -> Str {
     let short = extern_name(f.name)
     let head = cty(g.prog, f.ret) + " " + cname + f.name + "(" + params_c(g.prog, f) + ")"
-    let rt = cty(g.prog, f.ret)
     // any other extern calls the runtime function `kei_x_<name>` with the
     // non-capability arguments (std/net is implemented this way)
     var args = ""

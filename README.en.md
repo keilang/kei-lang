@@ -559,6 +559,10 @@ The detailed plan (tracks, dependencies and completion criteria, in Japanese) is
 - [x] **L31** `?` in the branches of an `if` or a `match` in the middle of an expression (`return Ok(match a { Some(s) => Some(num(s)?), None => None })`)
 - [x] **P12** Faster first builds: the solver is not asked again what was already shown, and only the functions of the cryptographic libraries that are used are compiled (50 s to 6.8 s for the ray tracer of the AI benchmark)
 - [x] **P13** Faster channels: a task that is woken goes on in the thread that woke it, and threads that are free take over work (300,000 values, one at a time, took 11.4 s on 4 cores and now take 0.18 s; [ADR 0224](docs/adr/0224-light-tasks-move-between-threads.md), Japanese)
+- [x] **L39** Arrays are compared with `==` in code too
+- [x] **S32** The largest and smallest element, the reverse and a binary search of an array, and the values of a map
+- [x] **V43** A condition that is not proved names the part that does not hold
+- [x] **D27** Warnings for results that nothing uses (a bare `push(xs, 3)`, a `Result` nobody looks at) and for locals that nothing reads
 - [x] **R7** checks of what no proof covers: `kei test --erased` also runs each input in the code without run-time checks and compares the results, and CI has `kei` built with gcc, clang and zig write the same seed
 - [x] **D13** three points left from a trial: `kei fix` also drops `main`'s result type and rewrites `con.println(x)`, a counterexample to a later `ensures` that breaks an earlier one when run says so, and `install.sh` points to `KEI_VERSION` when it cannot find the newest release
 - [x] **D18** a forgotten `import` is named in the error and `kei fix` adds it; a call written as a method, `xs.len()`, becomes `len(xs)`

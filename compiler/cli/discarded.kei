@@ -1,0 +1,299 @@
+// Values that a program computes and then drops (ADR 0227). `push(xs, 3)` gives
+// a new array and leaves `xs` as it is, so as a statement it does nothing; a
+// statement `fs.write(io, path, text)` lets an error go unnoticed; and a local
+// that nothing reads is mostly a slip in the line that should read it.
+// `kei check` and `kei verify` warn about all three.
+
+import "github.com/keilang/kei-lang/compiler/index"
+import "github.com/keilang/kei-lang/compiler/load"
+import "github.com/keilang/kei-lang/compiler/parse"
+
+// What a function gives back, and whether that is all that a call of it does.
+// `first` is the type of its first parameter.
+struct Gives { ret: Str, pure: Bool, first: Str }
+
+// The warnings for the functions of the main package: its names have no path.
+fn discarded_results(units: [load.Unit]) -> [load.Diag] {
+    var out: [load.Diag] = []
+    var fns = index.new()
+    var known: [Gives] = []
+    for u in 0..len(units) {
+        let p = units[u].p
+        for d in p.decls {
+            let n = parse.node(p, d)
+            if n.kind == "fn" {
+                index.add(&fns, n.text, len(known))
+                known = push(known, Gives { ret: type_at(p, child(n, 1)), pure: n.aux != "extern" && only_values(p, child(n, 0)),
+                    first: type_at(p, child(parse.node(p, child(parse.node(p, child(n, 0)), 0)), 0)) })
+            }
+        }
+    }
+    for u in 0..len(units) {
+        let p = units[u].p
+        for d in p.decls {
+            let n = parse.node(p, d)
+            // a lemma calls functions for what they ensure
+            if n.kind == "fn" && n.aux != "lemma" && !has_char(n.text, '.') && !has_char(n.text, '@') && !has_char(n.text, '$') {
+                let body = child(n, 5)
+                for k in unread_locals(p, d, body) {
+                    let l = parse.node(p, k)
+                    let init = child(l, 1)
+                    let called = index.get(fns, parse.node(p, init).text)
+                    let result = parse.node(p, init).kind == "call" && 0 <= called && called < len(known) && gives_result(known[called])
+                    // `let sent = tx.send(x)` names what it does not need
+                    if !result && !idle(p, init, fns, known, len(p.nodes)) {
+                        continue
+                    }
+                    place(&out, load.Diag { code: "K0247", file: units[u].file, line: l.line, col: l.col, msg: "`" + l.text + "` is never read" + (if result { ": an error goes unnoticed" } else { "" }),
+                        hint: if result {
+                            "pass the error on with `?`, or handle it with `match`; write `let _ = ..` if it does not matter"
+                        } else {
+                            "use it, or remove it; write `let _ = ..` for a value that is not needed"
+                        }, reason: "" })
+                }
+                for k in dropped_calls(p, body) {
+                    match warning_for(p, k, fns, known) {
+                        Some(w) => {
+                            place(&out, load.Diag { code: "K0246", file: units[u].file, line: w.line, col: w.col, msg: w.msg, hint: w.hint, reason: "" })
+                        }
+                        None => {}
+                    }
+                }
+            }
+        }
+    }
+    return out
+}
+
+// Adds a warning after those of the same file that are on earlier lines.
+fn place(inout out: [load.Diag], d: load.Diag) {
+    out = push(out, d)
+    var i = len(out) - 1
+    while i > 0 && out[i - 1].file == d.file && out[i - 1].line > d.line
+        invariant 0 <= i && i < len(out)
+        decreases i
+    {
+        out[i] = out[i - 1]
+        out[i - 1] = d
+        i = i - 1
+    }
+}
+
+fn gives_result(g: Gives) -> Bool {
+    return starts(g.ret, "std/core.Result<")
+}
+
+// Whether expression k does nothing but give a value.
+fn idle(p: parse.P, k: Int, fns: index.Index, known: [Gives], fuel: Int) -> Bool
+    requires 0 <= fuel
+    decreases fuel
+{
+    if k < 0 {
+        return true
+    }
+    let n = parse.node(p, k)
+    // a loop sets its variable to an element of a hidden array
+    if fuel == 0 || has_char(n.text, '$') {
+        return false
+    }
+    if n.kind == "call" {
+        let i = index.get(fns, n.text)
+        if i < 0 && (n.text == "println" || !has(builtin_fns(), n.text)) || i >= len(known) || (i >= 0 && !known[i].pure) {
+            return false
+        }
+    } else if !has(["int", "float", "bool", "str", "var", "bin", "neg", "not", "index", "field", "array", "lit", "is"], n.kind) {
+        return false
+    }
+    if n.kind == "lit" {
+        return parts_idle(p, n, fns, known, fuel - 1)
+    }
+    for x in n.kids {
+        if !idle(p, x, fns, known, fuel - 1) {
+            return false
+        }
+    }
+    return true
+}
+
+// The same for the values of the fields in the struct literal n.
+fn parts_idle(p: parse.P, n: parse.Node, fns: index.Index, known: [Gives], fuel: Int) -> Bool
+    requires 0 <= fuel
+    decreases fuel
+{
+    if fuel == 0 {
+        return false
+    }
+    for x in n.kids {
+        if !idle(p, child(parse.node(p, x), 0), fns, known, fuel - 1) {
+            return false
+        }
+    }
+    return true
+}
+
+fn child(n: parse.Node, i: Int) -> Int {
+    return if 0 <= i && i < len(n.kids) { n.kids[i] } else { -1 }
+}
+
+fn type_at(p: parse.P, k: Int) -> Str {
+    return parse.type_text(p.nodes, k, len(p.nodes))
+}
+
+// Whether the parameters k hold values only: no capability, no channel, no
+// shared value and no `inout`, so that a call changes nothing.
+fn only_values(p: parse.P, k: Int) -> Bool {
+    let ps = parse.node(p, k).kids
+    for x in ps {
+        if parse.node(p, x).num == 1 || acts(p, x, len(p.nodes)) {
+            return false
+        }
+    }
+    return true
+}
+
+// Whether the type at k, or one in it, is that of something that acts.
+fn acts(p: parse.P, k: Int, fuel: Int) -> Bool
+    requires 0 <= fuel
+    decreases fuel
+{
+    if k < 0 || fuel == 0 {
+        return false
+    }
+    let n = parse.node(p, k)
+    if n.kind == "ty" && (n.text == "Io" || load.is_narrow_cap(n.text) || has(["Chan", "Send", "Recv", "Shared"], n.text)) {
+        return true
+    }
+    for x in n.kids {
+        if acts(p, x, fuel - 1) {
+            return true
+        }
+    }
+    return false
+}
+
+// The calls in the body k that are statements, in the order of the program.
+fn dropped_calls(p: parse.P, k: Int) -> [Int] {
+    var out: [Int] = []
+    add_dropped(p, k, &out, len(p.nodes))
+    return out
+}
+
+fn add_dropped(p: parse.P, k: Int, inout out: [Int], fuel: Int)
+    requires 0 <= fuel
+    decreases fuel
+{
+    if k < 0 || fuel == 0 {
+        return
+    }
+    let n = parse.node(p, k)
+    if n.kind == "expr" && parse.node(p, child(n, 0)).kind == "call" {
+        out = push(out, child(n, 0))
+    }
+    for x in n.kids {
+        add_dropped(p, x, &out, fuel - 1)
+    }
+}
+
+struct Warned { line: Int, col: Int, msg: Str, hint: Str }
+
+// The warning for the call k, a statement.
+fn warning_for(p: parse.P, k: Int, fns: index.Index, known: [Gives]) -> Option<Warned> {
+    let n = parse.node(p, k)
+    let name = as_called(n.text)
+    let first = parse.node(p, child(n, 0))
+    let i = index.get(fns, n.text)
+    let builtin = i < 0 && n.text != "println" && has(builtin_fns(), n.text)
+    if builtin || (0 <= i && i < len(known) && known[i].pure && known[i].ret != "" && known[i].ret != "()") {
+        // what is given back takes the place of the first argument
+        let same = first.kind == "var" && (n.text == "push" || (0 <= i && i < len(known) && known[i].first == known[i].ret))
+        return Some(Warned { line: n.line, col: n.col, msg: "the result of `" + name + "` is not used, and the call does nothing else",
+            hint: if same {
+                "`" + name + "` leaves `" + first.text + "` as it is and gives a new value: write `" + first.text + " = " + name + "(" + first.text + (if len(n.kids) > 1 { ", ..)`" } else { ")`" })
+            } else {
+                "use the result, or remove the call; write `let _ = " + name + "(..)` if it is there for what its `ensures` says"
+            } })
+    }
+    if 0 <= i && i < len(known) && gives_result(known[i]) {
+        return Some(Warned { line: n.line, col: n.col, msg: "the `Result` of `" + name + "` is not used: an error goes unnoticed",
+            hint: "pass the error on with `?`, or handle it with `match`; write `let _ = " + name + "(..)` if it does not matter" })
+    }
+    return None
+}
+
+// A qualified name as a program writes it: `fs.write` for `std/fs.write`.
+fn as_called(name: Str) -> Str {
+    var from = 0
+    for i in 0..len(name)
+        invariant 0 <= from && from <= i
+    {
+        if name[i] == '/' {
+            from = i + 1
+        }
+    }
+    return substr(name, from, len(name))
+}
+
+fn append_diags(a: [load.Diag], b: [load.Diag]) -> [load.Diag] {
+    var out = a
+    for d in b {
+        out = push(out, d)
+    }
+    return out
+}
+
+// The `let`s and `var`s in the body k of the function d that nothing in the
+// function reads, not even a contract or an `assert`. A function declares each
+// name once.
+fn unread_locals(p: parse.P, d: Int, k: Int) -> [Int] {
+    var found: [Int] = []
+    add_locals(p, k, &found, len(p.nodes))
+    var names = index.new()
+    for l in found {
+        index.add(&names, parse.node(p, l).text, 0)
+    }
+    if len(found) > 0 {
+        mark_read(p, d, &names, len(p.nodes))
+    }
+    var out: [Int] = []
+    for l in found {
+        if index.get(names, parse.node(p, l).text) == 0 {
+            out = push(out, l)
+        }
+    }
+    return out
+}
+
+fn add_locals(p: parse.P, k: Int, inout out: [Int], fuel: Int)
+    requires 0 <= fuel
+    decreases fuel
+{
+    if k < 0 || fuel == 0 {
+        return
+    }
+    let n = parse.node(p, k)
+    if (n.kind == "let" || n.kind == "var") && len(n.kids) > 1 && n.text != "_" && !has_char(n.text, '$') {
+        out = push(out, k)
+    }
+    for x in n.kids {
+        add_locals(p, x, &out, fuel - 1)
+    }
+}
+
+// Marks the names that a node at or under k reads. Setting a variable is not
+// reading it.
+fn mark_read(p: parse.P, k: Int, inout names: index.Index, fuel: Int)
+    requires 0 <= fuel
+    decreases fuel
+{
+    if k < 0 || fuel == 0 {
+        return
+    }
+    let n = parse.node(p, k)
+    let sets = n.kind == "assign" || ((n.kind == "let" || n.kind == "var") && len(n.kids) > 1)
+    if !sets && index.get(names, n.text) == 0 {
+        index.set(&names, n.text, 1)
+    }
+    for x in n.kids {
+        mark_read(p, x, &names, fuel - 1)
+    }
+}
