@@ -139,6 +139,8 @@ struct Ck {
     // variable or of a `return`, -1 for none: if it is a `match` or an `if`,
     // its arms may leave with a `return`
     whole: Int,
+    // the string of the last `s[i]` that was checked
+    text: Int,
     // of the last `match` with a value that was checked: the type of its last
     // arm, and whether another arm has a different one (`Int` and a type
     // that refines it)
@@ -3977,7 +3979,8 @@ fn field_pattern(inout c: Ck, ty: Str, pk: Int, k: Int, fuel: Int) -> Frame
     let pn = nd(c, pk)
     let t = base(c.prog, ty)
     if pn.kind == "bind" {
-        let v = variant_here(c, pn.text, t)
+        // (what a loop over a channel names is a variable, as in any loop)
+        let v = if pn.aux == "loop" { "" } else { variant_here(c, pn.text, t) }
         if v != "" {
             // `None` in `Some(None)`: from here on a pattern
             record(&c, pk, if mono.has_args(t) { v + "<" + mono.join(mono.targs(t), ",") + ">" } else { v })
@@ -5812,6 +5815,7 @@ fn expr_index(inout c: Ck, n: parse.Node, md: Int, g: Int) -> Str
     }
     if b == "Str" {
         // the byte at i
+        c.text = a
         return "Int"
     }
     err(&c, "K0202", a, "cannot index into " + b)
@@ -7298,7 +7302,13 @@ fn inout_arg(inout c: Ck, f: FDecl, p: Param, i: Int, args: [Int], ok_step: Bool
         // `&x.a[i]`: the place itself has a type, and its indexes are checked
         var t = v.ty
         if place >= 0 {
+            c.text = -1
             t = expr(&c, place, md, g)
+            let pn = nd(c, place)
+            if pn.kind == "index" && c.text == kid(pn, 0) {
+                errh(&c, "K0203", a, "cannot pass " + q("&" + n) + ": the bytes of a `Str` do not change", "make a new string, and assign it")
+                return
+            }
         }
         if t != "" && t != p.ty {
             err(&c, "K0202", a, "argument " + q(p.name) + ": expected " + show_type(p.ty) + ", found " + show_type(t))
@@ -7671,7 +7681,7 @@ pub fn check_all(units: [load.Unit]) -> Checked {
     var c = Ck { prog: g, diags: array(0, load.Diag { code: "", file: "", line: 0, col: 0, msg: "", hint: "", reason: "" }), vars: array(0, frame()),
         result_ty: "", arm_ty: "", arms_differ: false, self_ty: "", inouts: array(0, ""), inout_ok: false, ghost: false, ex_assert: false, ex_call: false, never_ok: false, old_ok: false, cur: 0, io_fn: false, loops: 0,
         tvars: array(0, ""), tbounds: array(0, ""), needs: array(0, Need { name: "", param: 0, con: "" }), want: "", args_first: false, no_json: array(0, ""), ann_u: array(0, 0), ann_k: array(0, 0), ann_t: array(0, ""), fname: "", pkg: "", part: -1, in_contract: false, shown: "", reveal_u: array(0, 0), reveal_k: array(0, 0), reveal_f: array(0, 0),
-        fn_ret: "", tries: array(0, 0), whole: -1, fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
+        fn_ret: "", tries: array(0, 0), whole: -1, text: -1, fn_ok: false, lam_base: array(0, 0), lam_caps: array(0, ""),
         scopes: array(0, ""), scope_cancel: array(0, 0), spawn_ok: false, spawn_stmt: false,
         chan_args: array(0, 0), held: -1, ch_names: array(0, ""), ch_scopes: array(0, ""), ch_depths: array(0, 0), scope_depths: array(0, 0),
         timed: array(0, ""), pure_uses: array(0, PureUse { unit: 0, node: 0, name: "", in_spec: false }) }

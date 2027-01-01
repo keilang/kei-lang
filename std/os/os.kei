@@ -115,8 +115,8 @@ extern fn sys_read_bytes(con: Console, n: Int) -> Str
     requires 0 <= n
     ensures len(result) <= n
 
-// A program started by `start`, running alongside this one. Only the
-// thread that started it can talk to it.
+// A program started by `start`, running alongside this one. Any task can
+// talk to it; calls on one program from several tasks take turns.
 pub opaque struct Child {
     id: Int,
 }

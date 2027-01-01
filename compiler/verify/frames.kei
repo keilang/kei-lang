@@ -102,8 +102,13 @@ fn changing(p: parse.P, k: Int, round: Bool, inner: Bool, inout out: [Int], fuel
     return true
 }
 
-// Whether every declaration of the variable h starts as `v.f`.
-fn copies(p: parse.P, ks: [Int], h: Str, v: Str, f: Str) -> Bool {
+// Whether h is a variable, and every declaration of it starts as `v.f`. A
+// variable can have the name of a variant, and where it is not in scope the
+// name is that one.
+fn copies(g: Prog, p: parse.P, ks: [Int], h: Str, v: Str, f: Str) -> Bool {
+    if ix_get(g.variants, h) >= 0 {
+        return false
+    }
     var found = false
     for k in ks {
         let n = parse.node(p, k)
@@ -150,7 +155,7 @@ fn note_writes(g: Prog, u: Int, ks: [Int], v: Str, at: Str, inout out: Writes, f
             add_place(&out.places, place_in(at, "*"))
         } else if n.text == v && n.kind == "assign-field" {
             let from = parse.node(p, kid(n, 0))
-            if from.kind == "var" && len(from.kids) == 0 && copies(p, ks, from.text, v, n.aux) {
+            if from.kind == "var" && len(from.kids) == 0 && copies(g, p, ks, from.text, v, n.aux) {
                 note_writes(g, u, ks, from.text, place_in(at, n.aux), &out, fuel - 1)
             } else {
                 add_place(&out.places, place_in(at, n.aux))
@@ -195,9 +200,15 @@ fn through(all: [Leaves], w: Writes) -> [Str] {
     return out
 }
 
-// Whether the set `now`, which contains `was`, has more places.
+// Whether `now` has a place that `was` does not have. (As many places can be
+// more: `p` in the place of `p/a`.)
 fn grown(was: [Str], now: [Str]) -> Bool {
-    return len(was) != len(now) || has(was, "") != has(now, "")
+    for q in now {
+        if !has(was, q) {
+            return true
+        }
+    }
+    return false
 }
 
 // What a function does to each of its parameters.

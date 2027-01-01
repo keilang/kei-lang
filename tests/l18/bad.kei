@@ -15,3 +15,12 @@ fn a2() { var r = R { xs: [1], s: Span { lo: 1, hi: 2 } }
     set(&r.xs[0], 1)
 }
 fn bump(inout n: Int) -> Int { return n }
+struct T { n: Int, name: Str }
+fn a3() {
+    var t = T { n: 1, name: "ab" }
+    var s = "ab"
+    var ss = ["ab"]
+    set(&t.name[0], 65)
+    set(&s[0], 65)
+    set(&ss[0][1], 65)
+}

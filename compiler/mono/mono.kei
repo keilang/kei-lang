@@ -1491,7 +1491,19 @@ fn flatten(inout p: parse.P, ks: [Int], texts: [Str]) -> Has {
                 // the checker found that `None` in `Some(None)` is a variant
                 m.kind = "pat"
             }
-            nodes[k] = cmp_call(m)
+            let swapped = turned(m)
+            if swapped && keeps_order(nodes, m, len(nodes)) {
+                // `a > b` is `!(a <= b)`, which computes a first
+                m = cmp_call(in_order(m))
+                let same = len(nodes)
+                nodes = push(nodes, m)
+                m.kind = "not"
+                m.text = ""
+                m.kids = [same]
+                nodes[k] = m
+            } else {
+                nodes[k] = cmp_call(m)
+            }
         }
         i = i + 1
     }

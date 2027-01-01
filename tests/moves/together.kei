@@ -1,0 +1,93 @@
+// Two tasks wait for the same connection: what wakes one of them is not lost
+// for the other (ADR 0224).
+import "std/net"
+
+fn is_over(v: Bool) -> Bool {
+    return v
+}
+
+fn end(inout v: Bool) {
+    v = true
+}
+
+// Waits until something can be read, again and again, and reads nothing.
+fn looker(io: Io, c: net.Conn, over: Shared<Bool>) {
+    while !over.apply(is_over) decreases * {
+        let _ = net.ready(io, c, false, 50)
+    }
+}
+
+// Reads `n` messages of one byte; how many did not come in time.
+fn reader(io: Io, c: net.Conn, n: Int, over: Shared<Bool>, done: Send<Int>) {
+    var late = 0
+    for i in 0..n {
+        match net.recv_wait(io, c, 1, 1000) {
+            net.Data(s) => { let _ = net.send(io, c, s, 0) }
+            net.Pending => { late = late + 1 }
+            net.Closed => { late = late + 1 }
+            net.RecvFailed => { late = late + 1 }
+        }
+        if late > 0 {
+            break
+        }
+    }
+    over.apply(end)
+    let _ = done.send(late)
+}
+
+fn pair(io: Io, c: net.Conn, n: Int, done: Send<Int>) {
+    scope s {
+        let over: Shared<Bool> = s.shared(false)
+        s.spawn(looker, io, c, over)
+        s.spawn(reader, io, c, n, over, done)
+    }
+}
+
+// Sends one byte and waits until it comes back, `n` times.
+fn writer(io: Io, n: Int) {
+    match net.dial(io, "127.0.0.1", 18319, 3000) {
+        Err(m) => { println(io, m) }
+        Ok(c) => {
+            for i in 0..n {
+                let _ = net.send(io, c, "x", 0)
+                match net.recv_wait(io, c, 1, 2000) {
+                    net.Data(s) => {}
+                    net.Pending => { break }
+                    net.Closed => { break }
+                    net.RecvFailed => { break }
+                }
+            }
+            net.close(io, c)
+        }
+    }
+}
+
+fn main(io: Io) {
+    match net.listen(io, "127.0.0.1", 18319, 64, false) {
+        Err(m) => { println(io, m) }
+        Ok(l) => {
+            scope s {
+                let done: Chan<Int> = s.channel(8)
+                for i in 0..8 {
+                    s.spawn(writer, io, 500)
+                    let _ = net.accept_ready(io, l, 3000)
+                    match net.accept(io, l) {
+                        net.Accepted(c) => {
+                            s.spawn(pair, io, c, 500, done)
+                        }
+                        net.NoConn => {}
+                        net.AcceptFailed(e) => {}
+                    }
+                }
+                var late = 0
+                for i in 0..8 {
+                    match done.recv() {
+                        Some(x) => { late = late + x }
+                        None => {}
+                    }
+                }
+                println(io, "late " + to_str(late))
+            }
+        }
+    }
+}

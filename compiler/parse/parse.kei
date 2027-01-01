@@ -1969,7 +1969,7 @@ pub fn jump_word(n: Node) -> Str {
 
 // Whether n gives a variable its name.
 pub fn names_var(n: Node) -> Bool {
-    return n.kind == "let" || n.kind == "param" || n.kind == "bind" || n.kind == "var" && len(n.kids) > 0
+    return n.kind == "let" || n.kind == "param" || n.kind == "bind" || n.kind == "var" && len(n.kids) > 0 || n.kind == "forall" || n.kind == "exists"
 }
 
 // After `fn` in an expression: a function literal
@@ -3016,7 +3016,10 @@ fn until_closed(toks: [lex.Token], inout p: P, t: lex.Token, from: Int, item: St
     }
     let at = node(p, from)
     let next = stmt_node(&p, "recv", "", "for", at.line, at.col, [from])
-    let x = add(&p, mk("bind", item, l, c, none()))
+    var named = mk("bind", item, l, c, none())
+    // a variable as in any loop, also if a variant has its name
+    named.aux = "loop"
+    let x = add(&p, named)
     let some = add(&p, mk("pat", "Some", l, c, [x]))
     let got = add(&p, mk("arm", "", l, c, [some, body]))
     let nothing = add(&p, mk("pat", "None", l, c, none()))

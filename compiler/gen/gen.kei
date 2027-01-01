@@ -677,6 +677,15 @@ fn field_type(g: Prog, t: Str, f: Str) -> Str {
     return "Int"
 }
 
+fn has_zero(s: Str) -> Bool {
+    for i in 0..len(s) {
+        if s[i] == 0 {
+            return true
+        }
+    }
+    return false
+}
+
 fn c_str(s: Str) -> Str {
     var o = "\""
     var i = 0
@@ -2118,7 +2127,8 @@ fn call(inout g: Cg, k: Int, name: Str, args: [Int], inspec: Bool, fuel: Int) ->
     }
     if name == "println" {
         let an = nd(g, a1)
-        if an.kind == "str" {
+        // (`puts` stops at a zero byte)
+        if an.kind == "str" && !has_zero(an.text) {
             return ce("puts(" + c_str(an.text) + ")", "()")
         }
         let v = borrow(&g, a1, inspec, f)

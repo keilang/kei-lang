@@ -22,7 +22,6 @@
 import "github.com/keilang/kei-lang/compiler/parse"
 import "std/crypto"
 import "std/encoding"
-import "std/strings"
 
 // A function to prove: its name, its kind, about how much work it is, and the
 // key of its proof ("" when there is none: it is too deep to read).
@@ -433,7 +432,11 @@ fn key_of(g: Prog, inout ps: Parts, fi: Int, salt: Str, inout q: Reached, inout 
             let near = package_at(g, f.unit) == package_at(g, g.fns[fi].unit) || 0 <= act && act < len(g.fns) && package_at(g, f.unit) == package_at(g, g.fns[act].unit)
             if near && d < len(g.leaves) {
                 for changed in g.leaves[d].places {
-                    put_text(&r, strings.join(changed, " "))
+                    // no place, and the one that is all of it, "", differ
+                    put_int(&r, len(changed))
+                    for at in changed {
+                        put_text(&r, at)
+                    }
                 }
             }
             put_int(&r, if whole { 1 } else { 0 })

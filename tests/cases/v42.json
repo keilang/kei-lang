@@ -1,5 +1,7 @@
 [
   {"name": "what a function leaves alone is known to its callers", "args": ["run", "--strict", "tests/v42/left.kei"], "exit": 0, "stdout": "1\nt\n6\n5\n6\nt\n"},
   {"name": "what it can change is not", "args": ["verify", "--no-replay", "tests/v42/wrong.kei"], "exit": 1, "stderr_has": ["wrong.kei:45:30: error", "wrong.kei:51:20: error", "wrong.kei:57:30: error", "wrong.kei:63:22: error", "wrong.kei:72:25: error", "wrong.kei:78:34: error", "wrong.kei:87:26: error", "wrong.kei:104:30: error"], "stderr_lacks": ["wrong.kei:102", "wrong.kei:103"]},
+  {"name": "in whatever order the functions stand", "args": ["verify", "--no-replay", "tests/v42/order.kei"], "exit": 1, "stderr_has": ["order.kei:23:18: error", "order.kei:42:19: error"]},
+  {"name": "proofs are kept apart where what a function changes differs", "sh": "mkdir -p $T/p && printf 'fn touch(inout n: Int) {\\n    let _ = n\\n}\\n\\nfn main() {\\n    var n = 0\\n    touch(&n)\\n    assert n == 0\\n}\\n' > $T/p/main.kei && $KEI verify --no-replay $T/p/main.kei > $T/log 2>&1; echo $?; sed 's/let _ = n/n = 1/' $T/p/main.kei > $T/p/main2.kei && mv $T/p/main2.kei $T/p/main.kei && $KEI verify --no-replay $T/p/main.kei > $T/log 2>&1; echo $?", "exit": 0, "stdout": "0\n1\n"},
   {"name": "a function of another package is known by its contract", "sh": "cd tests/v42/parts && $KEI verify --no-replay .", "exit": 1, "stderr_has": ["main.kei:14:20: error", "in `untold`"], "stderr_lacks": ["in `told`"]}
 ]

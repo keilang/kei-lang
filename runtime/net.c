@@ -251,7 +251,9 @@ static kei_arr *kei_x_sys_recv_wait(int64_t h, int64_t max, int64_t timeout_ms) 
         uint32_t gen = (uint32_t)(h >> 32);
         for (;;) {
             kei_arr *r;
-            if (kei_fiber_fd_empty(fd, gen)) {
+            bool empty;
+            uint32_t seen = kei_fiber_fd_edges(fd, gen, false, &empty);
+            if (empty) {
                 /* nothing has arrived since the last read: wait first */
                 kei_net_status = 1;
                 r = kei_str_lit("", 0);
@@ -269,7 +271,7 @@ static kei_arr *kei_x_sys_recv_wait(int64_t h, int64_t max, int64_t timeout_ms) 
                 }
             }
             int64_t left = until - kei_mono_ms();
-            int w = left <= 0 ? 0 : kei_fiber_wait_fd(fd, gen, false, left);
+            int w = left <= 0 ? 0 : kei_fiber_wait_fd(fd, gen, false, seen, left);
             /* other tasks of this thread ran meanwhile: set the status again */
             if (w == 0) { kei_net_release(fd); kei_net_status = 1; return r; }
             if (w < 0) break;
@@ -290,6 +292,7 @@ static kei_arr *kei_x_sys_recv_wait(int64_t h, int64_t max, int64_t timeout_ms) 
         kei_net_rcvto[fd] = ok ? t : 0;
     }
     KEI_NET_UNLOCK();
+    kei_out_settle();
     kei_arr *r = ok ? kei_net_recv_fd(fd, max, 0) : kei_net_recv_fd(fd, max, MSG_DONTWAIT);
     kei_net_release(fd);
     return r;
@@ -487,10 +490,13 @@ static int64_t kei_x_sys_connect(kei_arr *host, int64_t port, int64_t timeout_ms
             p.fd = fd; p.events = POLLOUT; p.revents = 0;
             int pr = -2;
 #ifdef KEI_FIBERS
+            uint32_t seen = 0;
+            bool empty;
             /* woken by an edge that was not this connection's: wait on */
             for (;;) {
-                pr = kei_fiber_wait_fd(fd, 0, true, left < 0 ? 0 : left);
+                pr = kei_fiber_wait_fd(fd, 0, true, seen, left < 0 ? 0 : left);
                 if (pr != 1) break;
+                seen = kei_fiber_fd_edges(fd, 0, true, &empty);
                 if (poll(&p, 1, 0) > 0) break;
                 clock_gettime(CLOCK_MONOTONIC, &now);
                 left = timeout_ms - ((int64_t)(now.tv_sec - t0.tv_sec) * 1000 + (now.tv_nsec - t0.tv_nsec) / 1000000);
@@ -536,11 +542,13 @@ static int64_t kei_x_sys_poll_one(int64_t h, bool wr, int64_t timeout_ms) {
            and park only when it is not ready */
         int64_t until = timeout_ms < 0 ? -1 : kei_mono_ms() + (timeout_ms > KEI_WAIT_MAX ? KEI_WAIT_MAX : timeout_ms);
         for (;;) {
+            bool empty;
+            uint32_t seen = kei_fiber_fd_edges(fd, (uint32_t)(h >> 32), wr, &empty);
             struct pollfd p0;
             p0.fd = fd; p0.events = wr ? POLLOUT : POLLIN; p0.revents = 0;
             if (poll(&p0, 1, 0) > 0) { kei_net_release(fd); kei_fiber_tick(); return (p0.revents & POLLNVAL) ? -1 : 1; }
             int64_t left = until < 0 ? -1 : until - kei_mono_ms();
-            int w = left == 0 || (until >= 0 && left < 0) ? 0 : kei_fiber_wait_fd(fd, (uint32_t)(h >> 32), wr, left);
+            int w = left == 0 || (until >= 0 && left < 0) ? 0 : kei_fiber_wait_fd(fd, (uint32_t)(h >> 32), wr, seen, left);
             if (w == 0) { kei_net_release(fd); return 0; }
             if (w < 0) break;
             /* woken: look at the descriptor again (the edge may be stale) */

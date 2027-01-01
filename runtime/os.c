@@ -259,6 +259,46 @@ static int kei_pipe(int fd[2]) {
     return 0;
 #endif
 }
+/* Writing to a child that no longer reads is an error of that write, and
+   must not stop this program. What SIGPIPE does belongs to the whole process,
+   where another thread may be writing to its standard output, so only this
+   write is kept from raising it: by its descriptor where the system can do
+   that (macOS sends the signal to the process), and by this thread otherwise,
+   which takes back the signal that its own write raised. */
+static void kei_pipe_quiet(int fd) {
+#ifdef F_SETNOSIGPIPE
+    fcntl(fd, F_SETNOSIGPIPE, 1);
+#else
+    (void)fd;
+#endif
+}
+#ifdef KEI_THREADS
+#define KEI_SIGMASK pthread_sigmask
+#else
+#define KEI_SIGMASK sigprocmask
+#endif
+static ssize_t kei_pipe_write(int fd, const void *data, size_t n) {
+#ifdef F_SETNOSIGPIPE
+    return write(fd, data, n);
+#else
+    sigset_t one, before, now;
+    sigemptyset(&one);
+    sigaddset(&one, SIGPIPE);
+    KEI_SIGMASK(SIG_BLOCK, &one, &before);
+    sigpending(&now);
+    int had = sigismember(&now, SIGPIPE);
+    ssize_t w = write(fd, data, n);
+    int e = errno;
+    if (w < 0 && e == EPIPE && !had) {
+        int got;
+        sigpending(&now);
+        if (sigismember(&now, SIGPIPE)) sigwait(&one, &got);
+    }
+    KEI_SIGMASK(SIG_SETMASK, &before, NULL);
+    errno = e;
+    return w;
+#endif
+}
 #endif
 /* std/os run_io: runs argv with `input` on its standard input and returns
    what it wrote to standard output; its standard error is inherited. The
@@ -285,12 +325,6 @@ static kei_arr *kei_x_sys_run_io(kei_arr *argv, kei_arr *input) {
     }
     fflush(stdout);
     fflush(stderr);
-    /* a child that exits without reading its input must not stop this program */
-    struct sigaction ign, prev;
-    memset(&ign, 0, sizeof ign);
-    ign.sa_handler = SIG_IGN;
-    sigemptyset(&ign.sa_mask);
-    sigaction(SIGPIPE, &ign, &prev);
     pid_t pid = fork();
     if (pid == 0) {
         signal(SIGPIPE, SIG_DFL);
@@ -309,6 +343,7 @@ static kei_arr *kei_x_sys_run_io(kei_arr *argv, kei_arr *input) {
     if (pid > 0) {
         int wfd = in[1];
         int64_t sent = 0;
+        kei_pipe_quiet(wfd);
         fcntl(wfd, F_SETFL, fcntl(wfd, F_GETFL) | O_NONBLOCK);
         if (input->len == 0) { close(wfd); wfd = -1; }
         for (;;) {
@@ -318,7 +353,7 @@ static kei_arr *kei_x_sys_run_io(kei_arr *argv, kei_arr *input) {
             if (wfd >= 0) { fds[k].fd = wfd; fds[k].events = POLLOUT; fds[k].revents = 0; k++; }
             if (poll(fds, (nfds_t)k, -1) < 0) { if (errno == EINTR) continue; break; }
             if (wfd >= 0 && fds[1].revents) {
-                ssize_t w = write(wfd, input->data + sent, (size_t)(input->len - sent));
+                ssize_t w = kei_pipe_write(wfd, input->data + sent, (size_t)(input->len - sent));
                 if (w > 0) sent += w;
                 if ((w < 0 && errno != EAGAIN && errno != EINTR) || sent == input->len) { close(wfd); wfd = -1; }
             }
@@ -343,7 +378,6 @@ static kei_arr *kei_x_sys_run_io(kei_arr *argv, kei_arr *input) {
         close(in[1]);
     }
     close(out[0]);
-    sigaction(SIGPIPE, &prev, NULL);
     kei_arr *r = kei_str_lit((const char *)buf, (int64_t)got);
     free(buf);
     return r;
@@ -438,12 +472,31 @@ static kei_arr *kei_x_self_path(void) {
    child that answers before it has read everything does not deadlock; it
    returns the output up to the first line equal to `until`, keeping what
    follows for the next call. If the child closes its output first, it
-   returns all that is left and the child is over (kei_child_answered = 0). */
-typedef struct { int pid; int in; int out; unsigned char *buf; size_t len, cap; int over; } kei_child;
+   returns all that is left and the child is over (kei_child_answered = 0).
+   Calls on one child from several tasks take turns (its `mu`); none of them
+   gives up the thread while it holds the lock. */
+#ifdef KEI_THREADS
+#include <pthread.h>
+#define KEI_CHILD_LOCK(c) pthread_mutex_lock(&(c)->mu)
+#define KEI_CHILD_UNLOCK(c) pthread_mutex_unlock(&(c)->mu)
+#else
+#define KEI_CHILD_LOCK(c) ((void)0)
+#define KEI_CHILD_UNLOCK(c) ((void)0)
+#endif
+typedef struct {
+    int pid;
+    int in;
+    int out;
+    unsigned char *buf;
+    size_t len, cap;
+    int over;
+#ifdef KEI_THREADS
+    pthread_mutex_t mu;
+#endif
+} kei_child;
 KEI_STATE(kei_child **kei_children, 0);
 KEI_STATE(int64_t kei_nchildren, 0);
 #ifdef KEI_THREADS
-#include <pthread.h>
 KEI_STATE(pthread_mutex_t kei_children_mu, PTHREAD_MUTEX_INITIALIZER);
 #define KEI_CHILDREN_LOCK() pthread_mutex_lock(&kei_children_mu)
 #define KEI_CHILDREN_UNLOCK() pthread_mutex_unlock(&kei_children_mu)
@@ -500,10 +553,14 @@ static int64_t kei_x_sys_child_start(kei_arr *argv) {
     if (pid < 0) { close(in[1]); close(out[0]); return -1; }
     fcntl(in[1], F_SETFD, FD_CLOEXEC);
     fcntl(out[0], F_SETFD, FD_CLOEXEC);
+    kei_pipe_quiet(in[1]);
     fcntl(in[1], F_SETFL, fcntl(in[1], F_GETFL) | O_NONBLOCK);
     kei_child *c = (kei_child *)malloc(sizeof(kei_child));
     if (!c) kei_no_memory();
     c->pid = (int)pid; c->in = in[1]; c->out = out[0]; c->buf = NULL; c->len = 0; c->cap = 0; c->over = 0;
+#ifdef KEI_THREADS
+    pthread_mutex_init(&c->mu, NULL);
+#endif
     return kei_child_add(c);
 #endif
 }
@@ -535,11 +592,8 @@ static kei_arr *kei_x_sys_child_exchange(int64_t id, kei_arr *input, kei_arr *un
 #else
     kei_child *c = kei_child_get(id);
     if (!c) return kei_str_lit("", 0);
-    struct sigaction ign, prev;
-    memset(&ign, 0, sizeof ign);
-    ign.sa_handler = SIG_IGN;
-    sigemptyset(&ign.sa_mask);
-    sigaction(SIGPIPE, &ign, &prev);
+    kei_out_settle();
+    KEI_CHILD_LOCK(c);
     int64_t sent = 0, before = -1, after = -1;
     size_t line = 0, seen = 0;
     int writing = !c->over && c->in >= 0 && input->len > 0;
@@ -554,7 +608,7 @@ static kei_arr *kei_x_sys_child_exchange(int64_t id, kei_arr *input, kei_arr *un
         kei_out_settle();
         if (poll(fds, (nfds_t)k, -1) < 0) { if (errno == EINTR) continue; c->over = 1; break; }
         if (writing && fds[1].revents) {
-            ssize_t w = write(c->in, input->data + sent, (size_t)(input->len - sent));
+            ssize_t w = kei_pipe_write(c->in, input->data + sent, (size_t)(input->len - sent));
             if (w > 0) sent += w;
             if (w < 0 && errno != EAGAIN && errno != EINTR) writing = 0;
             if (sent == input->len) writing = 0;
@@ -571,7 +625,6 @@ static kei_arr *kei_x_sys_child_exchange(int64_t id, kei_arr *input, kei_arr *un
             else if (r == 0 || (errno != EINTR && errno != EAGAIN)) c->over = 1;
         }
     }
-    sigaction(SIGPIPE, &prev, NULL);
     kei_arr *r;
     if (before >= 0) {
         r = kei_str_lit((const char *)c->buf, before);
@@ -582,6 +635,7 @@ static kei_arr *kei_x_sys_child_exchange(int64_t id, kei_arr *input, kei_arr *un
         r = kei_str_lit((const char *)c->buf, (int64_t)c->len);
         c->len = 0;
     }
+    KEI_CHILD_UNLOCK(c);
     return r;
 #endif
 }
@@ -592,15 +646,18 @@ static int64_t kei_x_sys_child_stop(int64_t id) {
     return -1;
 #else
     kei_child *c = kei_child_get(id);
-    if (!c || c->pid <= 0) return -1;
+    if (!c) return -1;
+    kei_out_settle();
+    KEI_CHILD_LOCK(c);
+    if (c->pid <= 0) { KEI_CHILD_UNLOCK(c); return -1; }
     if (c->in >= 0) { close(c->in); c->in = -1; }
     if (c->out >= 0) { close(c->out); c->out = -1; }
     free(c->buf); c->buf = NULL; c->len = c->cap = 0; c->over = 1;
     int st = 0;
     pid_t w;
-    kei_out_settle();
     while ((w = waitpid((pid_t)c->pid, &st, 0)) < 0 && errno == EINTR) {}
     c->pid = 0;
+    KEI_CHILD_UNLOCK(c);
     return w > 0 && WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 #endif
 }

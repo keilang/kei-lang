@@ -1,0 +1,4 @@
+[
+  {"name": "the operands of a comparison are computed from left to right", "args": ["run", "--no-verify", "tests/evalorder/compare.kei"], "exit": 0, "stdout": "true\ntrue\ntrue\ntrue\nabfalse\nabtrue\nabtrue\nabtrue\nabfalse\nabfalse\nabtrue\nabfalse\n"},
+  {"name": "names of variants that look like something else", "args": ["run", "--no-verify", "tests/lookalike/names.kei"], "exit": 0, "stdout": "true\nnot\nfalse\ncontinue\nfalse\nnot\n5\na\u0000b\n"}
+]

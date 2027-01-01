@@ -86,8 +86,8 @@ ended first, the bytes that were left.
 pub opaque struct Child { .. }
 ```
 
-A program started by `start`, running alongside this one. Only the
-thread that started it can talk to it.
+A program started by `start`, running alongside this one. Any task can
+talk to it; calls on one program from several tasks take turns.
 
 ### `Reply`
 

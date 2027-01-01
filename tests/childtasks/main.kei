@@ -1,0 +1,63 @@
+// Several tasks talk to one program: each gets the answer to what it wrote.
+import "std/os"
+
+fn ask(io: Io, c: os.Child, from: Int, n: Int, done: Send<Int>) {
+    var right = 0
+    for i in from..from + n {
+        let line = to_str(i) + "\n"
+        match os.exchange(io, c, line + "END\n", "END") {
+            os.Answer(s) => {
+                if s == line {
+                    right = right + 1
+                }
+            }
+            os.Ended(s) => {}
+        }
+    }
+    let _ = done.send(right)
+}
+
+// A program that reads nothing: writing to it must not stop this one, also
+// while others do the same.
+fn unread(io: Io, done: Send<Int>) {
+    var ended = 0
+    for i in 0..20 {
+        let c = os.start(io, ["sh", "-c", "exec <&-; exec sleep 0.01"])
+        match os.exchange(io, c, "more than nothing\n", "END") {
+            os.Answer(s) => {}
+            os.Ended(s) => { ended = ended + 1 }
+        }
+        let _ = os.stop(io, c)
+    }
+    let _ = done.send(ended)
+}
+
+fn main(io: Io) {
+    scope s {
+        let done: Chan<Int> = s.channel(8)
+        let c = os.start(io, ["cat"])
+        for i in 0..8 {
+            s.spawn(ask, io, c, i * 1000, 500, done)
+        }
+        var right = 0
+        for i in 0..8 {
+            match done.recv() {
+                Some(n) => { right = right + n }
+                None => {}
+            }
+        }
+        println(io, "answered " + to_str(right))
+        println(io, "stop " + to_str(os.stop(io, c)))
+        for i in 0..4 {
+            s.spawn(unread, io, done)
+        }
+        var ended = 0
+        for i in 0..4 {
+            match done.recv() {
+                Some(n) => { ended = ended + n }
+                None => {}
+            }
+        }
+        println(io, "ended " + to_str(ended))
+    }
+}
