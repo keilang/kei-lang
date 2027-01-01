@@ -15,6 +15,10 @@ std/arrays: verified helpers for arrays.
 - [`sorted_by`](#sorted_by)
 - [`contains`](#contains)
 - [`index_of`](#index_of)
+- [`max`](#max)
+- [`min`](#min)
+- [`binary_search`](#binary_search)
+- [`reverse`](#reverse)
 - [`fill`](#fill)
 - [`map`](#map)
 - [`any`](#any)
@@ -163,6 +167,54 @@ pub fn index_of<T: Eq>(xs: [T], x: T) -> Option<Int>
 ```
 
 The first place of x in xs.
+
+### `max`
+
+```kei
+pub fn max<T: Ord>(xs: [T]) -> Option<T>
+    ensures match result {
+        Some(m) => contains_spec(xs, m) && (forall i in 0..len(xs): xs[i] <= m),
+        None => len(xs) == 0,
+    }
+```
+
+The largest element, or None when there is none.
+
+### `min`
+
+```kei
+pub fn min<T: Ord>(xs: [T]) -> Option<T>
+    ensures match result {
+        Some(m) => contains_spec(xs, m) && (forall i in 0..len(xs): m <= xs[i]),
+        None => len(xs) == 0,
+    }
+```
+
+The smallest element, or None when there is none.
+
+### `binary_search`
+
+```kei
+pub fn binary_search<T: Ord>(xs: [T], x: T) -> Option<Int>
+    requires sorted(xs)
+    ensures match result {
+        Some(i) => 0 <= i && i < len(xs) && xs[i] == x,
+        None => !contains_spec(xs, x),
+    }
+```
+
+A place of x in xs, whose elements are in order, in a number of steps that
+grows with the logarithm of the length.
+
+### `reverse`
+
+```kei
+pub fn reverse<T>(xs: [T]) -> [T]
+    ensures len(result) == len(xs)
+    ensures forall i in 0..len(xs): result[i] == xs[len(xs) - 1 - i]
+```
+
+The elements from the last to the first.
 
 ### `fill`
 

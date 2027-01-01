@@ -125,6 +125,20 @@ pub fn keys<K: Hash, V>(m: Map<K, V>) -> [K]
     return out
 }
 
+// The values in insertion order, for `for v in values(m)` or to be sorted.
+pub fn values<K: Hash, V>(m: Map<K, V>) -> [V]
+    ensures len(result) == size(m)
+    ensures forall i in 0..size(m): result[i] == value_at(m, i)
+{
+    var out: [V] = []
+    for i in 0..m.n
+        invariant len(out) == i && forall j in 0..i: out[j] == m.vals[j]
+    {
+        out = push(out, m.vals[i])
+    }
+    return out
+}
+
 // A key of a map and its value.
 pub struct Entry<K, V> {
     key: K,

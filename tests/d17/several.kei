@@ -1,4 +1,4 @@
-// `split` is in more than one standard package.
+// `join` is in more than one standard package, with two arguments in each.
 fn main(io: Io) {
-    println(io, len(split("a b", " ")))
+    println(io, len(join("a b", " ")))
 }

@@ -1,0 +1,4 @@
+[
+  {"name": "max, min, reverse, binary_search and the values of a map", "args": ["run", "tests/s32/lists.kei", "--strict"], "exit": 0, "stdout": "[Some(9), Some(2), None]\n[Some(\"b\"), Some(\"\")]\n[Some(1.5), Some(-2.0)]\nVersion { major: 1, name: \"c\" }\n[Some(High(2.0)), Some(Low)]\n[3, 2, 1]\n1\n[Some(0), Some(4), None, None]\nSome(1)\n[1, 2, 3]\nSome(3)\n6\n[\"four\"]\n[\"v\"]\n"},
+  {"name": "a search needs an array in order, and promises neither the first place nor a largest element of nothing", "args": ["verify", "tests/s32/wrong.kei"], "exit": 1, "stderr_has": ["wrong.kei:6:12: error[K0301]: in `found`: cannot prove precondition of `std/arrays.binary_search<Int>`", "in `first_found`: cannot prove postcondition", "in `has_largest`: cannot prove postcondition"]}
+]

@@ -26,6 +26,7 @@ change them only through this package.
 - [`key_at`](#key_at)
 - [`value_at`](#value_at)
 - [`keys`](#keys)
+- [`values`](#values)
 - [`entries`](#entries)
 - [`contains`](#contains)
 - [`get`](#get)
@@ -135,6 +136,16 @@ pub fn keys<K: Hash, V>(m: Map<K, V>) -> [K]
 ```
 
 The keys in insertion order, for `for k in keys(m)` or to be sorted.
+
+### `values`
+
+```kei
+pub fn values<K: Hash, V>(m: Map<K, V>) -> [V]
+    ensures len(result) == size(m)
+    ensures forall i in 0..size(m): result[i] == value_at(m, i)
+```
+
+The values in insertion order, for `for v in values(m)` or to be sorted.
 
 ### `entries`
 
