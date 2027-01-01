@@ -3561,57 +3561,7 @@ fn spec_wf(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guards:
             let hi = eval(&g, u, n.kids[2], env, &assume, true, fuel - 1)
             parts = push(parts, "(and (<= 0 " + lo.t + ") (<= " + lo.t + " " + hi.t + ") (<= " + hi.t + " (ln_Str " + st.t + ")))")
         } else if fi >= 0 {
-            let f = g.prog.fns[fi]
-            var targs = array(0, T2 { t: "", ty: "" })
-            i = 0
-            while i < len(n.kids)
-                invariant 0 <= i && i <= len(n.kids)
-                decreases len(n.kids) - i
-            {
-                let x = eval(&g, u, n.kids[i], env, &assume, true, fuel - 1)
-                targs = push(targs, x)
-                i = i + 1
-            }
-            let cenv = callee_env(f, targs)
-            if f.kind == "spec" || f.kind == "opaque" {
-                if group_of(g.prog, n.text) < 0 {
-                    let body = expr_body(g.prog, f)
-                    if body >= 0 {
-                        let w = spec_wf(&g, f.unit, body, cenv, &assume, guards, fuel - 1)
-                        parts = push(parts, w)
-                    }
-                }
-            } else {
-                var j = 0
-                while j < len(f.params) && j < len(targs)
-                    invariant 0 <= j
-                    decreases len(f.params) - j
-                {
-                    let pt = f.params[j].ty
-                    // a variable of the code satisfies its type already
-                    if !is_cap(pt) && has_where(g.prog, pt) && known_type(g, targs[j].t) != pt {
-                        let fs = type_facts_strings(&g, pt, targs[j].t, fuel - 1)
-                        var m = 0
-                        while m < len(fs)
-                            invariant 0 <= m && m <= len(fs)
-                            decreases len(fs) - m
-                        {
-                            parts = push(parts, fs[m])
-                            m = m + 1
-                        }
-                    }
-                    j = j + 1
-                }
-                j = 0
-                while j < len(f.pres)
-                    invariant 0 <= j && j <= len(f.pres)
-                    decreases len(f.pres) - j
-                {
-                    let r = eval(&g, f.unit, f.pres[j], cenv, &assume, true, fuel - 1)
-                    parts = push(parts, r.t)
-                    j = j + 1
-                }
-            }
+            callee_wf(&g, u, n, fi, env, &assume, guards, &parts, fuel - 1)
         }
     } else if n.kind == "index" {
         let wa = spec_wf(&g, u, kid(n, 0), env, &assume, guards, fuel - 1)
@@ -3747,6 +3697,75 @@ fn spec_wf(inout g: G, u: Int, k: Int, env: [Bind], inout assume: [Int], guards:
             parts = push(parts, "(forall ((" + qv + " Int)) (=> " + range + " " + w + "))")
         }
     }
+    return all_hold(parts)
+}
+
+// Adds to parts what a call of the function fi in a specification asks for:
+// that what its definition reads is within bounds, or that its contract allows
+// the call.
+fn callee_wf(inout g: G, u: Int, n: parse.Node, fi: Int, env: [Bind], inout assume: [Int], guards: [Str], inout parts: [Str], fuel: Int)
+    requires fuel >= 0 && 0 <= fi && fi < len(g.prog.fns)
+    decreases fuel
+{
+    if fuel == 0 {
+        unported(&g, "nesting too deep")
+        return
+    }
+    let f = g.prog.fns[fi]
+    var targs = array(0, T2 { t: "", ty: "" })
+    var i = 0
+    while i < len(n.kids)
+        invariant 0 <= i && i <= len(n.kids)
+        decreases len(n.kids) - i
+    {
+        let x = eval(&g, u, n.kids[i], env, &assume, true, fuel - 1)
+        targs = push(targs, x)
+        i = i + 1
+    }
+    let cenv = callee_env(f, targs)
+    if f.kind == "spec" || f.kind == "opaque" {
+        if group_of(g.prog, n.text) < 0 {
+            let body = expr_body(g.prog, f)
+            if body >= 0 {
+                let w = spec_wf(&g, f.unit, body, cenv, &assume, guards, fuel - 1)
+                parts = push(parts, w)
+            }
+        }
+    } else {
+        var j = 0
+        while j < len(f.params) && j < len(targs)
+            invariant 0 <= j
+            decreases len(f.params) - j
+        {
+            let pt = f.params[j].ty
+            // a variable of the code satisfies its type already
+            if !is_cap(pt) && has_where(g.prog, pt) && known_type(g, targs[j].t) != pt {
+                let fs = type_facts_strings(&g, pt, targs[j].t, fuel - 1)
+                var m = 0
+                while m < len(fs)
+                    invariant 0 <= m && m <= len(fs)
+                    decreases len(fs) - m
+                {
+                    parts = push(parts, fs[m])
+                    m = m + 1
+                }
+            }
+            j = j + 1
+        }
+        j = 0
+        while j < len(f.pres)
+            invariant 0 <= j && j <= len(f.pres)
+            decreases len(f.pres) - j
+        {
+            let r = eval(&g, f.unit, f.pres[j], cenv, &assume, true, fuel - 1)
+            parts = push(parts, r.t)
+            j = j + 1
+        }
+    }
+}
+
+// The conjunction of parts, "true" for none.
+fn all_hold(parts: [Str]) -> Str {
     var kept = array(0, "")
     var i = 0
     while i < len(parts)
