@@ -85,7 +85,7 @@ fn enum_prefix(d: load.Diag, line: Str, n: Int) -> Option<Fix> {
     }
     var shown = ""
     var es: [Edit] = []
-    for c in word_cols(line, w) {
+    for c in code_cols(line, w) {
         let v = variant_after(line, c, w)
         if v != "" {
             if shown == "" {
@@ -103,7 +103,7 @@ fn range_call(d: load.Diag, line: Str, n: Int) -> Option<Fix> {
         return None
     }
     let cs = chars(line)
-    for c in word_cols(line, "range") {
+    for c in code_cols(line, "range") {
         let open = c + 4
         if open < len(cs) && is_byte(cs[open], '(') && trails(trim(join(cs, 0, c - 1)), "in") {
             let call = call_args(cs, open)
@@ -123,7 +123,7 @@ fn append_call(d: load.Diag, line: Str, n: Int) -> Option<Fix> {
         return None
     }
     let cs = chars(line)
-    for c in word_cols(line, "append") {
+    for c in code_cols(line, "append") {
         let open = c + 5
         if open < len(cs) && is_byte(cs[open], '(') {
             let call = call_args(cs, open)
@@ -164,7 +164,7 @@ fn foreign_fix(d: load.Diag, line: Str) -> Option<Fix>
         return fixed("write `" + (if ends(p.before, "==") { "==" } else { "!=" }) + "`", one(edit(n, c, c + 1, "")))
     }
     if starts(p.rest, "{") || starts(p.before, "} elif") {
-        let at = word_cols(line, "elif")
+        let at = code_cols(line, "elif")
         if len(at) > 0 {
             return fixed("write `elif` as `else if`", one(edit(n, at[0], at[0] + 4, "else if")))
         }
@@ -203,7 +203,7 @@ fn first_byte(s: Str) -> Byte {
 // `xs.length`
 fn length_field(line: Str, n: Int) -> Option<Fix> {
     let cs = chars(line)
-    for c in word_cols(line, "length") {
+    for c in code_cols(line, "length") {
         let dot = c - 2
         if dot >= 1 && dot < len(cs) && is_byte(cs[dot], '.') {
             let s = receiver_start(cs, dot)
@@ -424,7 +424,7 @@ fn expression_hint(msg: Str, p: Spot) -> Str {
         return "a block stands in braces, on one line too: `if x > 0 { return 1 }`"
     }
     if starts(p.rest, "*") && ends(p.before, "*") {
-        return "there is no power operator: multiply, or call `bigint.pow`; `shl(x, n)` is a power of two"
+        return "there is no power operator: multiply (`x * x`), or call `bigint.pow`"
     }
     if (starts(p.rest, "<") && ends(p.before, "<")) || (starts(p.rest, ">") && ends(p.before, ">")) || starts(p.rest, "& ") {
         return bits_form()
@@ -493,7 +493,7 @@ fn word_hint(p: Spot) -> Str {
             return "write `for i in 0..n { .. }`, `for x in xs { .. }` or `for i, x in xs { .. }`, without parentheses"
         }
         if leads_any(p.rest, ["step", "by"]) {
-            return "a range goes up by 1: write `while i < n { .. i = i + 2 }`"
+            return step_form()
         }
     }
     if leads(p.rest, "then") {
@@ -520,6 +520,15 @@ fn last_word(s: Str) -> Str {
     return substr(s, n, len(s))
 }
 
+fn step_form() -> Str {
+    return "a range goes up by 1: write `while i < n { .. i = i + 2 }`"
+}
+
+// Is it the `range(..)` of `for i in range(..)`, and not that of `std/rand`?
+fn loops_over_range(msg: Str, p: Spot) -> Bool {
+    return starts(msg, "unknown function `range`") && trails(trim(p.before), "in")
+}
+
 // The hint for a character that Kei does not use.
 fn character_hint(p: Spot) -> Str {
     if starts(p.rest, ";") {
@@ -531,6 +540,9 @@ fn character_hint(p: Spot) -> Str {
         }
         if len(p.rest) > 1 && contains(p.before, "{") {
             return "the parts are separated by `,`"
+        }
+        if trim(substr(p.rest, 1, len(p.rest))) != "" && !starts(trim(substr(p.rest, 1, len(p.rest))), "//") {
+            return "each statement stands on a line of its own"
         }
     }
     if starts(p.rest, "#") {
@@ -551,6 +563,9 @@ fn character_hint(p: Spot) -> Str {
 // The hint for a name of another language's own.
 fn name_hint(msg: Str, p: Spot) -> Str {
     let w = match quoted(msg) { Some(x) => x, None => "" }
+    if loops_over_range(msg, p) {
+        return step_form()
+    }
     if starts(msg, "unknown type") {
         if has(["Vec", "Array", "List", "Slice", "vector"], w) {
             return "an array's type is `[Int]`"

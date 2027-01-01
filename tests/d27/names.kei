@@ -1,0 +1,29 @@
+// A text, a field or a parameter that is a function may have the name of a
+// local or of a function.
+
+import "std/fs"
+
+struct Box { size: Int }
+
+fn apply(io: Io, len: fn(Io), go: fn(Io) -> Result<Int, Str>) {
+    len(io)
+    go(io)
+    let done = go(io)
+}
+
+fn show(io: Io) {
+    println(io, 1)
+}
+
+fn save(io: Io) -> Result<Int, Str> {
+    println(io, 2)
+    return Ok(1)
+}
+
+fn main(io: Io) {
+    let config = fs.read(io, "config")
+    let size = 3
+    let b = Box { size: 4 }
+    println(io, b.size)
+    apply(io, show, save)
+}

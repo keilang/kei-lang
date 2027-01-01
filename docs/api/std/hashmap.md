@@ -116,7 +116,7 @@ pub fn key_at<K: Hash, V>(m: Map<K, V>, i: Int) -> K
     requires 0 <= i && i < size(m)
 ```
 
-The key of entry i (0 <= i < size(m)), in insertion order.
+The key of entry i (0 <= i < size(m)), in insertion order until a `remove`.
 
 ### `value_at`
 
@@ -135,7 +135,8 @@ pub fn keys<K: Hash, V>(m: Map<K, V>) -> [K]
     ensures forall i in 0..size(m): result[i] == key_at(m, i)
 ```
 
-The keys in insertion order, for `for k in keys(m)` or to be sorted.
+The keys in insertion order until a `remove`, for `for k in keys(m)`
+or to be sorted.
 
 ### `values`
 
@@ -145,7 +146,8 @@ pub fn values<K: Hash, V>(m: Map<K, V>) -> [V]
     ensures forall i in 0..size(m): result[i] == value_at(m, i)
 ```
 
-The values in insertion order, for `for v in values(m)` or to be sorted.
+The values in insertion order until a `remove`, for `for v in values(m)`
+or to be sorted.
 
 ### `entries`
 
@@ -155,8 +157,8 @@ pub fn entries<K: Hash, V>(m: Map<K, V>) -> [Entry<K, V>]
     ensures forall i in 0..size(m): result[i].key == key_at(m, i) && result[i].value == value_at(m, i)
 ```
 
-The entries in insertion order, for `for e in entries(m)` or to be sorted
-by key or value.
+The entries in insertion order until a `remove`, for `for e in entries(m)`
+or to be sorted by key or value.
 
 ### `contains`
 
@@ -270,7 +272,7 @@ pub fn set_at<K: Hash>(s: Set<K>, i: Int) -> K
     requires 0 <= i && i < set_size(s)
 ```
 
-Element i (0 <= i < set_size(s)), in insertion order.
+Element i (0 <= i < set_size(s)), in insertion order until a `remove`.
 
 ### `set_items`
 
@@ -280,8 +282,8 @@ pub fn set_items<K: Hash>(s: Set<K>) -> [K]
     ensures forall i in 0..set_size(s): result[i] == set_at(s, i)
 ```
 
-The elements in insertion order, for `for x in set_items(s)` or to be
-sorted.
+The elements in insertion order until a `remove`, for `for x in set_items(s)`
+or to be sorted.
 
 ## Lemmas
 

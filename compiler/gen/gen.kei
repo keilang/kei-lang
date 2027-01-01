@@ -3494,7 +3494,6 @@ fn stmt_while(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     decreases f * 5 + 4
 {
     let x = kid(s, 0)
-    let name = s.text
     let ufuel = small(len(cur_p(g).nodes)) + 1
     var cands = Hoist { names: array(0, ""), lines: array(0, 0) }
     collect_assign_idx(g, kid(s, 3), &cands, ufuel)
@@ -3523,7 +3522,9 @@ fn stmt_while(inout g: Cg, fi: Int, s: parse.Node, ind: Int, f: Int)
     if has_str(g.trace, kei_ident(fname)) {
         trace_loop(&g, deeper(ind, 1), fname, s)
     }
-    if g.checked {
+    // the loop that compares two arrays is the compiler's own: looking at the
+    // whole prefix in each step would make `==` quadratic in checked code
+    if g.checked && !has_prefix(kei_ident(fname), "__eqc<") {
         let invs = nd(g, kid(s, 1))
         var i = 0
         while i < len(invs.kids)
