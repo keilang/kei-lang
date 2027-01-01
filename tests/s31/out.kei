@@ -32,6 +32,23 @@ fn say_and_wait(con: Console, clk: Clock, disk: Fs, tx: Send<Bool>) {
     let _ = tx.send(came(clk, disk))
 }
 
+// Connects to the program that waits for a byte, and sends it one when the
+// file `go` is there.
+fn send_later(nw: Net, clk: Clock, disk: Fs) {
+    for _ in 0..400 {
+        match net.dial(nw, "127.0.0.1", 18241, 4000) {
+            Err(_) => time.sleep_millis(clk, 10),
+            Ok(c) => {
+                if came(clk, disk) {
+                    let _ = net.send(nw, c, "x", 0)
+                }
+                net.close(nw, c)
+                return
+            }
+        }
+    }
+}
+
 fn answer(there: Bool) -> Str {
     return if there { "somebody came" } else { "nobody came" }
 }
@@ -63,6 +80,23 @@ fn main(io: Io) {
                 println(io, answer(net.accept_ready(io, l, 4000) > 0))
             }
         }
+    } else if how == "read" {
+        match net.listen(io, "127.0.0.1", 18241, 4, false) {
+            Err(e) => println(io, e),
+            Ok(l) => {
+                let _ = net.accept_ready(io, l, 4000)
+                match net.accept(io, l) {
+                    net.Accepted(c) => {
+                        say(io)
+                        println(io, answer(net.recv_wait(io, c, 1, 4000) == net.Data("x")))
+                    }
+                    net.NoConn => println(io, "no connection"),
+                    net.AcceptFailed(e) => println(io, e),
+                }
+            }
+        }
+    } else if how == "send" {
+        send_later(io, io, io)
     } else if how == "connect" {
         match net.dial(io, "127.0.0.1", 18240, 4000) {
             Err(e) => println(io, e),

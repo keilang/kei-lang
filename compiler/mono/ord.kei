@@ -8,7 +8,9 @@
 //   a <= b  ->  __le<T>(a, b)      a >= b  ->  __le<T>(b, a)
 //   a < b   ->  __lt<T>(a, b)      a > b   ->  __lt<T>(b, a)
 //
-// with `__eqc`, `__nec`, `__lec` and `__ltc` in code. After instantiation,
+// with `__eqc`, `__nec`, `__lec` and `__ltc` in code. Where it can be seen
+// whether a or b is computed first, `a > b` is `!(a <= b)` and `a >= b` is
+// `!(a < b)`, as `__lt` itself is defined. After instantiation,
 // `lower_prims` turns the helpers of base types back into operators
 // (`__le<Int>` is `<=`, `__lt<Str>` is the builtin `__str_lt`), and
 // `gen_cmps` adds a declaration for each helper that remains: a spec fn
@@ -96,6 +98,51 @@ fn cmp_call(n: parse.Node) -> parse.Node {
         m.kids = [n.kids[1], n.kids[0]]
     }
     return m
+}
+
+// Whether `cmp_call` would make b the first argument of a comparison of a
+// with b in code.
+fn turned(n: parse.Node) -> Bool {
+    return n.kind == "bin" && len(n.text) >= 4 && n.text[0] == 'c' && n.text[1] == '>' && n.text[len(n.text) - 1] == '>' && len(n.kids) == 2
+}
+
+// The comparison n that `turned` is true of as the one that holds when n does
+// not: `>` as `<=`, `>=` as `<`.
+fn in_order(n: parse.Node) -> parse.Node
+    requires turned(n)
+{
+    var m = n
+    m.text = if n.text[2] == '=' { "c<" + substr(n.text, 3, len(n.text)) } else { "c<=" + substr(n.text, 2, len(n.text)) }
+    return m
+}
+
+// What computing an expression can do: nothing that another one sees, call a
+// function, or change a variable.
+struct Acts { calls: Bool, changes: Bool }
+
+fn acts_of(nodes: [parse.Node], k: Int, fuel: Int) -> Acts
+    decreases fuel
+{
+    if fuel <= 0 || k < 0 || k >= len(nodes) {
+        return Acts { calls: fuel <= 0, changes: fuel <= 0 }
+    }
+    let n = nodes[k]
+    let quiet = n.kind == "var" || n.kind == "int" || n.kind == "str" || n.kind == "bool" || n.kind == "field" || n.kind == "index" || n.kind == "bin" || n.kind == "not"
+    var a = Acts { calls: !quiet, changes: n.kind == "inout" }
+    for c in n.kids {
+        let b = acts_of(nodes, c, fuel - 1)
+        a = Acts { calls: a.calls || b.calls, changes: a.changes || b.changes }
+    }
+    return a
+}
+
+// Whether it can be seen which operand of n is computed first.
+fn keeps_order(nodes: [parse.Node], n: parse.Node, fuel: Int) -> Bool
+    requires len(n.kids) == 2
+{
+    let a = acts_of(nodes, n.kids[0], fuel)
+    let b = acts_of(nodes, n.kids[1], fuel)
+    return a.calls && b.calls || a.changes || b.changes
 }
 
 // The kind without the `c` of code (`lec` -> `le`).

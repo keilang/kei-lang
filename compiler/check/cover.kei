@@ -23,7 +23,7 @@ fn head_of(c: Ck, ty: Str, k: Int) -> Head {
     if n.kind == "alt" {
         h.alts = n.kids
     } else if n.kind == "bind" {
-        h.name = variant_here(c, n.text, ty)
+        h.name = if n.aux == "loop" { "" } else { variant_here(c, n.text, ty) }
         h.any = h.name == ""
     } else if n.kind == "pat" && ty != "Bool" {
         h.name = variant_here(c, n.text, ty)

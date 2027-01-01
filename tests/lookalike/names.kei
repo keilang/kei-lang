@@ -1,0 +1,37 @@
+// Variants with the names of `break` and `continue`, a loop variable with the
+// name of a variant, and a string with a zero byte in it.
+enum Token { break, continue, Other }
+
+enum Color { Red, Blue }
+
+fn reds(rx: Recv<Color>) -> Int {
+    var out = 0
+    for Red in rx decreases * {
+        out = out * 2 + (if Red is Blue { 1 } else { 0 })
+    }
+    return out
+}
+
+fn send_all(tx: Send<Color>) {
+    let _ = tx.send(Blue)
+    let _ = tx.send(Red)
+    let _ = tx.send(Blue)
+}
+
+fn main(io: Io) {
+    for i in 0..3 {
+        let t = if i == 0 { break } else if i == 1 { continue } else { Other }
+        println(io, t is break)
+        match t {
+            continue => println(io, "continue"),
+            _ => println(io, "not"),
+        }
+    }
+    scope s {
+        let ch: Chan<Color> = s.channel(3)
+        s.spawn(send_all, ch)
+        let t = s.spawn(reds, ch)
+        println(io, t.await)
+    }
+    println(io, "a\0b")
+}

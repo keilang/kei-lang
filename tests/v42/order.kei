@@ -1,0 +1,45 @@
+// What a function changes is found also where it changes more the longer its
+// calls are followed, in whatever order the functions stand. None of the
+// asserts holds.
+struct P { a: Int, b: Int }
+struct Box { p: P }
+
+fn wrap(inout x: Box) {
+    edit(&x.p)
+}
+
+fn edit(inout p: P) {
+    p.a = 1
+    reset(&p)
+}
+
+fn reset(inout p: P) {
+    p = P { a: 0, b: 2 }
+}
+
+fn in_between() {
+    var x = Box { p: P { a: 0, b: 0 } }
+    wrap(&x)
+    assert x.p.b == 0
+}
+
+enum Mode { On, Off }
+struct Lamp { mode: Mode }
+
+// `Off` is a variable in one branch and the variant in the other.
+fn set(inout b: Lamp, c: Bool) {
+    if c {
+        let Off = b.mode
+        b.mode = Off
+    } else {
+        b.mode = Off
+    }
+}
+
+fn named_alike() {
+    var b = Lamp { mode: On }
+    set(&b, false)
+    assert b.mode is On
+}
+
+fn main() {}

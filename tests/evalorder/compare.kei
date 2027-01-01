@@ -1,0 +1,44 @@
+// The operands of a comparison are computed from left to right, whatever the
+// comparison and the type are.
+import "std/os"
+
+fn clear(inout x: Bool) -> Bool {
+    x = false
+    return false
+}
+
+fn add(inout xs: [Int], x: Int) -> [Int] {
+    xs = push(xs, x)
+    return xs
+}
+
+fn rename(inout s: Str) -> Str {
+    s = "a"
+    return s
+}
+
+fn say<T>(con: Console, s: Str, x: T) -> T {
+    os.print(con, s)
+    return x
+}
+
+struct Two: Ord { a: Int, b: Str }
+
+fn main(io: Io) {
+    var x = true
+    println(io, x > clear(&x))
+    var y = true
+    println(io, y >= clear(&y))
+    var s = "b"
+    println(io, s > rename(&s))
+    var t = "b"
+    println(io, rename(&t) >= t)
+    println(io, say(io, "a", "1") > say(io, "b", "2"))
+    println(io, say(io, "a", "2") >= say(io, "b", "1"))
+    println(io, say(io, "a", "1") < say(io, "b", "2"))
+    println(io, say(io, "a", "1") <= say(io, "b", "2"))
+    println(io, say(io, "a", 1) > say(io, "b", 2))
+    println(io, say(io, "a", 1.0) >= say(io, "b", 2.0))
+    println(io, say(io, "a", Two { a: 1, b: "x" }) > say(io, "b", Two { a: 1, b: "w" }))
+    println(io, say(io, "a", Two { a: 1, b: "x" }) >= say(io, "b", Two { a: 1, b: "y" }))
+}

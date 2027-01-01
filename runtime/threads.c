@@ -505,11 +505,13 @@ static int kei_cond_timedwait(kei_cond *c, pthread_mutex_t *m, const struct time
    the scheduler whose fiber waited on it first. The table below says, per
    descriptor, which poller watches it (for which generation of the handle)
    and which fibers wait to read or write (from any scheduler: an edge wakes
-   them all); an edge with no waiter is kept as a flag, so a fiber that
-   parks after it does not miss it. `empty`: the last read found nothing,
+   them all). The edges are counted, each direction by itself: a fiber takes
+   the count before it looks at the descriptor, and parks only while the
+   count is still that, so an edge that came after its look is not missed,
+   whatever other fibers did about it. `empty`: the last read found nothing,
    so until the next edge another read would find nothing either. The entry
    is cleared when the runtime closes the descriptor. */
-typedef struct { kei_sched *s; uint32_t gen; uint8_t rd, wr, empty; kei_fiber *rf, *wf; } kei_fdw;
+typedef struct { kei_sched *s; uint32_t gen, rn, wn; bool empty; kei_fiber *rf, *wf; } kei_fdw;
 KEI_STATE(pthread_mutex_t kei_fdw_mu, PTHREAD_MUTEX_INITIALIZER);
 KEI_STATE(kei_fdw *kei_fdws, 0);
 KEI_STATE(int kei_nfdws, 0);
@@ -559,24 +561,42 @@ static bool kei_fdw_unlink(kei_fiber **list, kei_fiber *f) {
 /* The longest wait that is counted (about 24 days): longer ones are
    clamped, so a deadline never overflows. */
 #define KEI_WAIT_MAX ((int64_t)2147483647)
+/* The number of edges that fd (of handle generation gen) has had so far, for
+   the call of kei_fiber_wait_fd after a look that finds nothing; 0 while it
+   is not watched. *empty: a read would find nothing. */
+static uint32_t kei_fiber_fd_edges(int fd, uint32_t gen, bool wr, bool *empty) {
+    uint32_t n = 0;
+    *empty = false;
+    if (!kei_cur_fiber) return 0;
+    pthread_mutex_lock(&kei_fdw_mu);
+    if (fd < kei_nfdws && kei_fdws[fd].s && kei_fdws[fd].gen == gen) {
+        n = wr ? kei_fdws[fd].wn : kei_fdws[fd].rn;
+        *empty = kei_fdws[fd].empty;
+    }
+    pthread_mutex_unlock(&kei_fdw_mu);
+    return n;
+}
 /* Waits, in a fiber, until fd (of handle generation gen) is readable (or
    writable) or timeout_ms (< 0: no limit) has passed: 1 ready (or worth
-   trying again), 0 timed out, -1 not handled here (the caller polls). */
-static int kei_fiber_wait_fd(int fd, uint32_t gen, bool wr, int64_t timeout_ms) {
+   trying again), 0 timed out, -1 not handled here (the caller polls). The
+   caller has looked at fd when it had had `seen` edges, and found nothing. */
+static int kei_fiber_wait_fd(int fd, uint32_t gen, bool wr, uint32_t seen, int64_t timeout_ms) {
     kei_fiber *f = kei_cur_fiber;
     if (!f) return -1;
     pthread_mutex_lock(&kei_fdw_mu);
     kei_fdw *w = kei_fdw_at(fd);
     if (!w->s || w->gen != gen) {
-        /* a descriptor this table has not seen with this handle: watch it */
+        /* a descriptor this table has not seen with this handle: watch it
+           (what it is ready for now comes as its first edge) */
         if (!kei_sched_watch(kei_cur_sched, fd, gen)) { pthread_mutex_unlock(&kei_fdw_mu); return -1; }
         kei_fdw_wake(&w->rf);
         kei_fdw_wake(&w->wf);
-        w->s = kei_cur_sched; w->gen = gen; w->rd = w->wr = w->empty = 0;
+        w->s = kei_cur_sched; w->gen = gen; w->rn = w->wn = 1; w->empty = false;
+    } else if ((wr ? w->wn : w->rn) != seen) {
+        pthread_mutex_unlock(&kei_fdw_mu);
+        return 1;
     }
-    uint8_t *flag = wr ? &w->wr : &w->rd;
-    if (*flag) { *flag = 0; pthread_mutex_unlock(&kei_fdw_mu); return 1; }
-    if (!wr) w->empty = 1; /* the caller's read found nothing, and no edge came since */
+    if (!wr) w->empty = true; /* the caller's read found nothing, and no edge came since */
     if (timeout_ms == 0) { pthread_mutex_unlock(&kei_fdw_mu); return 0; }
     kei_fiber **list = wr ? &w->wf : &w->rf;
     f->fdnext = *list;
@@ -602,20 +622,10 @@ static void kei_fiber_fd_closed(int fd) {
     }
     pthread_mutex_unlock(&kei_fdw_mu);
 }
-/* Whether a read on fd would find
-   nothing: the last one did, and no edge has arrived since. */
-static bool kei_fiber_fd_empty(int fd, uint32_t gen) {
-    kei_fiber *f = kei_cur_fiber;
-    if (!f) return false;
-    pthread_mutex_lock(&kei_fdw_mu);
-    bool e = fd < kei_nfdws && kei_fdws[fd].s && kei_fdws[fd].gen == gen && kei_fdws[fd].empty && !kei_fdws[fd].rd;
-    pthread_mutex_unlock(&kei_fdw_mu);
-    return e;
-}
 /* A read on fd found data. */
 static void kei_fiber_fd_filled(int fd) {
     pthread_mutex_lock(&kei_fdw_mu);
-    if (fd < kei_nfdws) kei_fdws[fd].empty = 0;
+    if (fd < kei_nfdws) kei_fdws[fd].empty = false;
     pthread_mutex_unlock(&kei_fdw_mu);
 }
 /* An edge on fd reported to scheduler s. */
@@ -624,11 +634,16 @@ static void kei_fdw_event(kei_sched *s, int fd, uint32_t gen, bool rd, bool wr) 
     if (fd < kei_nfdws) {
         kei_fdw *w = &kei_fdws[fd];
         if (w->s == s && w->gen == gen) {
+            /* (a count is never 0) */
             if (rd) {
-                w->empty = 0;
-                if (w->rf) kei_fdw_wake(&w->rf); else w->rd = 1;
+                w->empty = false;
+                if (++w->rn == 0) w->rn = 1;
+                kei_fdw_wake(&w->rf);
             }
-            if (wr) { if (w->wf) kei_fdw_wake(&w->wf); else w->wr = 1; }
+            if (wr) {
+                if (++w->wn == 0) w->wn = 1;
+                kei_fdw_wake(&w->wf);
+            }
         }
     }
     pthread_mutex_unlock(&kei_fdw_mu);

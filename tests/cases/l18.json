@@ -50,7 +50,10 @@
       "bad.kei:10:9: error[K0202]: argument `n`: expected Int, found [Int]",
       "bad.kei:11:9: error[K0201]: unknown variable `q`",
       "bad.kei:12:15: error[K0202]: expected Int, found Bool",
-      "bad.kei:14:17: error[K0217]: `&r.xs` can only be passed to an `inout` parameter"
+      "bad.kei:14:17: error[K0217]: `&r.xs` can only be passed to an `inout` parameter",
+      "bad.kei:23:9: error[K0203]: cannot pass `&t.name[..]`: the bytes of a `Str` do not change",
+      "bad.kei:24:9: error[K0203]: cannot pass `&s[..]`: the bytes of a `Str` do not change",
+      "bad.kei:25:9: error[K0203]: cannot pass `&ss[..][..]`: the bytes of a `Str` do not change"
     ]
   }
 ]
