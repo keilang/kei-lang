@@ -838,6 +838,52 @@ fn std_with(name: Str, imps: [Imp]) -> [Str] {
     return out
 }
 
+// Of the packages `has`, which all export a function `w`, those whose `w` takes
+// as many arguments as the call at column `col` of `line` gives; all of them
+// when that cannot be told, or when none does.
+fn taking(has: [Str], w: Str, line: Str, col: Int) -> [Str] {
+    if len(has) < 2 || len(line) > big() || len(w) > big() || !small(col) {
+        return has
+    }
+    let given = arguments(line, col - 1 + width(w))
+    var out: [Str] = []
+    for path in has {
+        for l in lines(stdlib.source(path)) {
+            let named = starts(l, "pub fn " + w + "(") || starts(l, "pub fn " + w + "<")
+            if given >= 0 && named && len(l) <= big() && arguments(l, first_open(l)) == given {
+                out = push(out, path)
+            }
+        }
+    }
+    return if len(out) == 0 { has } else { out }
+}
+
+// How many arguments (or parameters) stand between the `(` at index `open` of
+// `line` and its `)`, or -1 when they do not.
+fn arguments(line: Str, open: Int) -> Int
+    requires len(line) <= big()
+    ensures -1 <= result
+{
+    let cs = chars(line)
+    if open < 0 || open >= len(cs) || !is_byte(cs[open], '(') {
+        return -1
+    }
+    let found = call_args(cs, open)
+    return if found.close < 0 { -1 } else { len(found.args) }
+}
+
+// The index of the first `(` of `line`, or -1.
+fn first_open(line: Str) -> Int
+    requires len(line) <= big()
+{
+    for i, c in chars(line) {
+        if is_byte(c, '(') {
+            return i
+        }
+    }
+    return -1
+}
+
 // The standard package that a file means by the name `alias`, or "".
 fn std_named(alias: Str) -> Str {
     for path in stdlib.packages() {
@@ -877,7 +923,7 @@ fn std_function(ls: [Str], l: Int, col: Int, w: Str) -> Option<Fix>
     requires 0 <= l && l < len(ls) && small(l) && len(ls[l]) <= big()
 {
     let imps = import_lines(ls)
-    let has = std_with(w, imps)
+    let has = taking(std_with(w, imps), w, ls[l], col)
     if len(has) != 1 {
         return None
     }
@@ -934,8 +980,10 @@ fn std_hint(d: load.Diag, src: Str) -> Str {
     if instead(w) != "" {
         return instead(w)
     }
-    let imps = import_lines(lines(src))
-    let has = std_with(w, imps)
+    let ls = lines(src)
+    let imps = import_lines(ls)
+    let all = std_with(w, imps)
+    let has = if 1 <= d.line && d.line <= len(ls) { taking(all, w, ls[d.line - 1], d.col) } else { all }
     if len(has) < 2 {
         return ""
     }

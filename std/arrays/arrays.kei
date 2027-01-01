@@ -32,6 +32,109 @@ pub fn index_of<T: Eq>(xs: [T], x: T) -> Option<Int>
     return None
 }
 
+// The largest element, or None when there is none.
+pub fn max<T: Ord>(xs: [T]) -> Option<T>
+    ensures match result {
+        Some(m) => contains_spec(xs, m) && (forall i in 0..len(xs): xs[i] <= m),
+        None => len(xs) == 0,
+    }
+{
+    if len(xs) == 0 {
+        return None
+    }
+    return Some(xs[largest_at(xs)])
+}
+
+// A place of the largest element.
+fn largest_at<T: Ord>(xs: [T]) -> Int
+    requires len(xs) > 0
+    ensures 0 <= result && result < len(xs) && (forall j in 0..len(xs): xs[j] <= xs[result])
+{
+    var at = 0
+    for i in 1..len(xs)
+        invariant 0 <= at && at < len(xs) && (forall j in 0..i: xs[j] <= xs[at])
+    {
+        if xs[at] < xs[i] {
+            assert forall j in 0..i: xs[j] <= xs[i]
+            at = i
+        }
+    }
+    return at
+}
+
+// The smallest element, or None when there is none.
+pub fn min<T: Ord>(xs: [T]) -> Option<T>
+    ensures match result {
+        Some(m) => contains_spec(xs, m) && (forall i in 0..len(xs): m <= xs[i]),
+        None => len(xs) == 0,
+    }
+{
+    if len(xs) == 0 {
+        return None
+    }
+    return Some(xs[smallest_at(xs)])
+}
+
+// A place of the smallest element.
+fn smallest_at<T: Ord>(xs: [T]) -> Int
+    requires len(xs) > 0
+    ensures 0 <= result && result < len(xs) && (forall j in 0..len(xs): xs[result] <= xs[j])
+{
+    var at = 0
+    for i in 1..len(xs)
+        invariant 0 <= at && at < len(xs) && (forall j in 0..i: xs[at] <= xs[j])
+    {
+        if xs[i] < xs[at] {
+            assert forall j in 0..i: xs[i] <= xs[j]
+            at = i
+        }
+    }
+    return at
+}
+
+// A place of x in xs, whose elements are in order, in a number of steps that
+// grows with the logarithm of the length.
+pub fn binary_search<T: Ord>(xs: [T], x: T) -> Option<Int>
+    requires sorted(xs)
+    ensures match result {
+        Some(i) => 0 <= i && i < len(xs) && xs[i] == x,
+        None => !contains_spec(xs, x),
+    }
+{
+    var lo = 0
+    var hi = len(xs)
+    while lo < hi
+        invariant 0 <= lo && lo <= hi && hi <= len(xs)
+        invariant forall j in 0..lo: xs[j] < x
+        invariant forall j in hi..len(xs): x < xs[j]
+    {
+        let mid = lo + (hi - lo) / 2
+        if xs[mid] == x {
+            return Some(mid)
+        }
+        if xs[mid] < x {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return None
+}
+
+// The elements from the last to the first.
+pub fn reverse<T>(xs: [T]) -> [T]
+    ensures len(result) == len(xs)
+    ensures forall i in 0..len(xs): result[i] == xs[len(xs) - 1 - i]
+{
+    var out: [T] = []
+    for i in 0..len(xs)
+        invariant len(out) == i && forall j in 0..i: out[j] == xs[len(xs) - 1 - j]
+    {
+        out = push(out, xs[len(xs) - 1 - i])
+    }
+    return out
+}
+
 // n times v.
 pub fn fill<T>(n: Int, v: T) -> [T]
     requires 0 <= n && n <= 100000000

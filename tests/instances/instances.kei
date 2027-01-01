@@ -66,7 +66,8 @@ pub fn lists(ps: [Place], names: [Str]) -> Bool {
         return len(arrays.fill(3, "x")) == 3
     }
     if arrays.any(ps, near) && !arrays.all(ps, near) {
-        return len(arrays.sort(names)) == len(ordered)
+        let found = arrays.binary_search(arrays.sort(names), "x") is Some
+        return found && arrays.max(names) != arrays.min(names) && len(arrays.reverse(ps)) == len(ordered)
     }
     return len(arrays.map(ps, line_of)) == len(lines) && last > 0
 }
@@ -110,6 +111,7 @@ pub fn by_place(p: Place, text: Str) -> Bool {
     hashmap.put(&m, p, text)
     if hashmap.contains(m, p) && hashmap.get(m, p) == Some(text) && hashmap.size(m) > 0 {
         return hashmap.key_at(m, 0) == p || hashmap.value_at(m, 0) == text || len(hashmap.keys(m)) == len(hashmap.entries(m))
+            || len(hashmap.values(m)) > 0
             || hashmap.get_or(m, p, "") == text
     }
     return hashmap.remove(&m, p)
@@ -129,7 +131,7 @@ pub fn by_number(k: Int, p: Place) -> Bool {
     intmap.put(&m, k, p)
     if intmap.contains(m, k) && intmap.size(m) > 0 {
         return near(intmap.value_at(m, 0)) && intmap.key_at(m, 0) == k && intmap.get(m, k) == Some(p)
-            && len(intmap.entries(m)) == len(intmap.keys(m)) && near(intmap.get_or(m, k, p))
+            && len(intmap.entries(m)) == len(intmap.keys(m)) && near(intmap.get_or(m, k, p)) && len(intmap.values(m)) > 0
     }
     return intmap.remove(&m, k)
 }
@@ -139,7 +141,7 @@ pub fn by_name(k: Str, p: Place) -> Bool {
     strmap.put(&m, k, p)
     if strmap.contains(m, k) && strmap.size(m) > 0 {
         return near(strmap.value_at(m, 0)) && strmap.key_at(m, 0) == k && strmap.get(m, k) == Some(p)
-            && len(strmap.entries(m)) == len(strmap.keys(m)) && near(strmap.get_or(m, k, p))
+            && len(strmap.entries(m)) == len(strmap.keys(m)) && near(strmap.get_or(m, k, p)) && len(strmap.values(m)) > 0
     }
     return strmap.remove(&m, k)
 }

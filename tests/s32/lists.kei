@@ -1,0 +1,74 @@
+// What Go programs take from `slices` and `maps`: `max`, `min`, `reverse`,
+// `binary_search`, and the values of a map (roadmap S32).
+import "std/arrays"
+import "std/hashmap"
+import "std/intmap"
+import "std/strmap"
+
+struct Version: Ord + Show { major: Int, name: Str }
+
+enum Level: Ord + Show { Low, High(F64) }
+
+struct Row { id: Int, tags: [Str] }
+
+fn newest(vs: [Version]) -> Version
+    requires len(vs) > 0
+    ensures forall i in 0..len(vs): vs[i] <= result
+{
+    return match arrays.max(vs) {
+        Some(v) => v,
+        None => vs[0],
+    }
+}
+
+fn backwards(rows: [Row]) -> [Row]
+    ensures len(result) == len(rows) && (len(rows) > 0 ==> result[0] == rows[len(rows) - 1])
+{
+    return arrays.reverse(rows)
+}
+
+fn digit(n: Int) -> Bool {
+    return 0 <= n && n <= 9
+}
+
+fn total(m: strmap.Map<Int>) -> Int
+    requires forall i in 0..strmap.size(m): 0 <= strmap.value_at(m, i) && strmap.value_at(m, i) <= 9
+    requires strmap.size(m) <= 1000
+    ensures 0 <= result
+{
+    var sum = 0
+    for i, v in strmap.values(m)
+        invariant 0 <= sum && sum <= 9 * i
+    {
+        sum = sum + v
+    }
+    return sum
+}
+
+fn main(io: Io) {
+    println(io, [arrays.max([3, 9, 2]), arrays.min([3, 9, 2]), arrays.max([])])
+    println(io, [arrays.max(["b", "ab"]), arrays.min(["b", "ab", ""])])
+    println(io, [arrays.max([1.5, -2.0]), arrays.min([1.5, -2.0])])
+    println(io, newest([Version { major: 1, name: "b" }, Version { major: 1, name: "c" }, Version { major: 0, name: "z" }]))
+    println(io, [arrays.max([High(1.0), Low, High(2.0)]), arrays.min([High(1.0), Low])])
+    println(io, arrays.reverse([1, 2, 3]))
+    println(io, len(backwards([Row { id: 1, tags: ["a"] }])))
+    let xs = arrays.sort([5, 1, 3, 9, 7])
+    println(io, [arrays.binary_search(xs, 1), arrays.binary_search(xs, 9), arrays.binary_search(xs, 4), arrays.binary_search(xs, 10)])
+    println(io, arrays.binary_search(arrays.sort(["pear", "apple", "fig"]), "fig"))
+    var m: strmap.Map<Int> = strmap.new()
+    for i, w in ["a", "b", "c"] {
+        strmap.put(&m, w, i + 1)
+    }
+    println(io, strmap.values(m))
+    println(io, arrays.max(strmap.values(m)))
+    if strmap.size(m) <= 1000 && arrays.all(strmap.values(m), digit) {
+        println(io, total(m))
+    }
+    var n: intmap.Map<Str> = intmap.new()
+    intmap.put(&n, 4, "four")
+    println(io, intmap.values(n))
+    var h: hashmap.Map<Str, Str> = hashmap.new()
+    hashmap.put(&h, "k", "v")
+    println(io, hashmap.values(h))
+}
