@@ -137,7 +137,7 @@ fn remember(io: Io, dir: Str, key: Str, kind: Str, obligations: Int, salt: Str) 
         match fs.rename(io, tmp, file) {
             Ok(u) => {}
             Err(e) => {
-                let gone = fs.remove(io, tmp)
+                let _ = fs.remove(io, tmp)
             }
         }
     }

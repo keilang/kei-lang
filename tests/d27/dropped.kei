@@ -1,0 +1,45 @@
+// Results and values that the program computes and then drops.
+import "std/arrays"
+import "std/fs"
+
+struct Pair { a: Int, b: Int }
+
+fn twice(x: Int) -> Int
+    requires 0 <= x && x < 100
+{
+    return x + x
+}
+
+fn save(io: Io, path: Str) -> Result<Int, fs.Error> {
+    fs.write(io, path, "x")
+    let wrote = fs.write(io, path, "y")
+    fs.write(io, path, "z")?
+    return fs.write(io, path, "w")
+}
+
+fn lists() -> [Int] {
+    var xs = [3, 1]
+    push(xs, 2)
+    arrays.sort(xs)
+    twice(4)
+    for x in xs {
+        if x == 3 {
+            to_str(x)
+        }
+    }
+    return xs
+}
+
+fn locals(xs: [Int]) -> Int {
+    let n = len(xs)
+    let p = Pair { a: n, b: 0 }
+    var total = 0
+    total = 3
+    return 1
+}
+
+fn main(io: Io) {
+    println(io, lists())
+    println(io, locals([1]))
+    let _ = save(io, "/dev/null")
+}

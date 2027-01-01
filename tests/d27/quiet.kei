@@ -1,0 +1,68 @@
+// None of these drops a value by mistake.
+import "std/fs"
+import "std/strmap"
+
+fn checked(x: Int)
+    requires x > 0
+{
+}
+
+fn next(inout n: Int) -> Int
+    requires n < 100
+    ensures n == old(n) + 1
+{
+    n = n + 1
+    return n
+}
+
+fn log(io: Io, text: Str) -> Int {
+    println(io, text)
+    return len(text)
+}
+
+fn work(n: Int) -> Int {
+    return n
+}
+
+fn give(tx: Send<Int>) -> Int {
+    let sent = tx.send(1)
+    return 0
+}
+
+lemma fn known(x: Int)
+    requires 0 < x && x < 10
+    ensures x < 10
+{
+    work(x)
+}
+
+fn main(io: Io) {
+    checked(3)
+    var n = 0
+    next(&n)
+    let after = next(&n)
+    log(io, "a")
+    let wrote = log(io, "b")
+    let _ = fs.write(io, "/dev/null", "x")
+    let _ = work(2)
+    let ghost = n + 1
+    assert ghost == 3
+    var i = 0
+    while i < 3
+        invariant i <= 3
+        decreases 3 - i
+    {
+        i = i + 1
+    }
+    for x in [1, 2] {
+        n = 0
+    }
+    var m: strmap.Map<Int> = strmap.new()
+    strmap.put(&m, "k", 1)
+    scope s {
+        let task = s.spawn(work, 1)
+        let ch: Chan<Int> = s.channel(1)
+        let first = s.spawn(give, ch)
+        let got = ch.recv()
+    }
+}

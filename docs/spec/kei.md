@@ -934,8 +934,8 @@ Everything is proved except calls of the OS and the bundled verified C cryptogra
 | `K0232` | a protocol reaches a state that breaks an invariant or makes an action fail (with the shortest trace) |
 | `K0233` | a protocol action never taken within the explored depth, or an actor action never run |
 | `K0234` | a guard that no protocol invariant needs (warning) |
-| `K0235` | an actor that does not match its protocol (no such protocol, an unknown action, other parameters, no action) |
-| `K0236` | an actor whose view parts from its protocol's state, or whose action fails, on a random action sequence |
+| `K0235` | an actor that does not match its protocol |
+| `K0236` | an actor that parts from its protocol, or fails, on a random action sequence |
 | `K0237` | a comparison, `hash_of` or `to_str` on a type parameter without the constraint it needs (`T: Ord`) |
 | `K0238` | a comparison, `hash_of`, `to_str` or a type argument whose type lacks the constraint |
 | `K0239` | a malformed constraint (unknown name, `Eq` or `Hash` declared, a part that lacks it, a recursive type) |
@@ -945,6 +945,7 @@ Everything is proved except calls of the OS and the bundled verified C cryptogra
 | `K0243` | `break` or `continue` outside of a loop |
 | `K0244` | a struct's `where` about values that hold the struct |
 | `K0245` | the fields of an `opaque struct` used where they are not seen |
+| `K0246`, `K0247` | a result not used; a local never read (warnings) |
 | `K0301` | counterexample found |
 | `K0302` | solver limit reached, or unknown |
 | `K0303` | solver not found or failed |

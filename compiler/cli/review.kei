@@ -2964,7 +2964,6 @@ fn summary_plain(sm: RvSummary) -> Str {
 }
 
 fn summary_json(sm: RvSummary) -> json.Json {
-    var ms: [json.Json] = []
     var miss: [json.Json] = []
     var i = 0
     while i < len(sm.missing)
