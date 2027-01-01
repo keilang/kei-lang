@@ -4071,6 +4071,12 @@ fn fields_pattern(inout c: Ck, en: Str, name: Str, pk: Int, k: Int, fuel: Int) -
     return out
 }
 
+// The reason of an error about missing arms where an arm names no variant:
+// without_echoes leaves it out.
+fn unknown_arm() -> Str {
+    return "unknown_arm"
+}
+
 fn check_exhaustive(inout c: Ck, en: Str, arms: [Int], k: Int) {
     if looks_inside(c, en, arms) {
         check_cover(&c, en, arms, k)
@@ -4078,6 +4084,8 @@ fn check_exhaustive(inout c: Ck, en: Str, arms: [Int], k: Int) {
     }
     var covered = array(0, "")
     var wildcard = false
+    // does an arm name a variant that there is not?
+    var unknown = false
     var i = 0
     while i < len(arms)
         invariant 0 <= i && i <= len(arms)
@@ -4087,6 +4095,7 @@ fn check_exhaustive(inout c: Ck, en: Str, arms: [Int], k: Int) {
             let pn = nd(c, pk)
             let v = if pn.kind == "pat" { variant_here(c, pn.text, en) } else { "" }
             let shown = if pn.kind == "int" { to_str(pn.num) } else if v != "" { v } else { pn.text }
+            unknown = unknown || pn.kind == "pat" && v == ""
             if pn.kind == "wild" {
                 wildcard = true
             } else if contains(covered, shown) {
@@ -4131,7 +4140,7 @@ fn check_exhaustive(inout c: Ck, en: Str, arms: [Int], k: Int) {
         j = j + 1
     }
     if missing != "" {
-        errh(&c, "K0214", k, "non-exhaustive match: missing " + missing, "add an arm for each missing variant, or `_ => ...`")
+        errr(&c, "K0214", if unknown { unknown_arm() } else { "" }, k, "non-exhaustive match: missing " + missing, "add an arm for each missing variant, or `_ => ...`")
     }
 }
 
@@ -7680,8 +7689,8 @@ fn no_import() -> Str {
 
 // The errors without those that only follow from another: about a type of a
 // package that a file should have imported, as no such type fits anywhere, and
-// about the variants that a `match` misses, where the file names one that
-// there is not. Only what another error explains is left out, so a program
+// about the variants that a `match` misses, where one of its arms names one
+// that there is not. Only what another error explains is left out, so a program
 // with errors keeps some.
 fn without_echoes(ds: [load.Diag]) -> [load.Diag] {
     var heads: [Str] = []
@@ -7699,7 +7708,7 @@ fn without_echoes(ds: [load.Diag]) -> [load.Diag] {
     }
     var out: [load.Diag] = []
     for d in ds {
-        let echo = d.code == "K0202" && names_any(d.msg, heads) || d.code == "K0214" && starts_with(d.msg, "non-exhaustive match: missing ") && contains(files, d.file)
+        let echo = d.code == "K0202" && names_any(d.msg, heads) || d.reason == unknown_arm() && contains(files, d.file)
         if !echo {
             out = push(out, d)
         }
