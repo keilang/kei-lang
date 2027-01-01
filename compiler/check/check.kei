@@ -4946,7 +4946,7 @@ fn expr_bin(inout c: Ck, k: Int, n: parse.Node, md: Int, g: Int) -> Str
         } else if !compatible(c, ta, tb) || !simple {
             let missing = option_hint(c, tb, ta)
             errh(&c, "K0202", k, "cannot compare " + ta + " with " + tb,
-                if missing != "" { missing } else { "in code `==` works on Int, F64, Bool, Str and U64 (in contracts on every type); compare arrays element-wise with `forall`, enums with `is`" })
+                if missing != "" { missing } else { "`==` compares two values of the same type; ask for the variant of an enum with `is`" })
         }
     }
     return out
@@ -5105,7 +5105,7 @@ fn has_con(c: Ck, t: Str, cons: Str, seen: [Str], fuel: Int) -> Bool
     if b == "Int" || b == "Bool" || b == "Str" || b == "std/core.U64" {
         return true
     }
-    if cons == "Show" && is_array(b) {
+    if (cons == "Show" || cons == "Eq") && is_array(b) {
         return has_con(c, elem(b), cons, seen, fuel - 1)
     }
     if !is_named(b) || is_array(b) || is_fn_type(b) || is_cap(b) || is_chan(b) || contains(seen, b) {
@@ -5255,8 +5255,8 @@ fn innermost(c: Ck, t: Str, fuel: Int) -> Str
 
 // What `what` needs is constraint `cons`, which type t0 does not have.
 fn lacks(inout c: Ck, k: Int, what: Str, t0: Str, cons: Str) {
-    // an array is shown where its elements are
-    let t = if cons == "Show" { innermost(c, t0, con_fuel(c)) } else { t0 }
+    // an array is shown and compared where its elements are
+    let t = if cons == "Show" || cons == "Eq" { innermost(c, t0, con_fuel(c)) } else { t0 }
     if cons == "Json" && json_part(t) != "" && json_part(t) != t {
         // the reason is in the parts of an array, an option or a map
         lacks_in(&c, k, what, json_part(t), 50)
@@ -5271,11 +5271,8 @@ fn lacks(inout c: Ck, k: Int, what: Str, t0: Str, cons: Str) {
     if is_array(t) {
         if cons == "Ord" {
             errh(&c, "K0238", k, what + " needs `Ord`, and arrays have no order", "compare the elements you mean, or sort by a key")
-        } else if cons == "Hash" {
-            errh(&c, "K0238", k, what + " needs `Hash`, and arrays have no hash", "key by a struct of the parts you mean, or by a `Str` built from them")
         } else {
-            errh(&c, "K0238", k, what + " needs `Eq`, and arrays have no `==` in code",
-                "compare arrays element-wise in a loop, or with `==` in a contract")
+            errh(&c, "K0238", k, what + " needs `Hash`, and arrays have no hash", "key by a struct of the parts you mean, or by a `Str` built from them")
         }
         return
     }
@@ -5314,7 +5311,7 @@ fn lacks(inout c: Ck, k: Int, what: Str, t0: Str, cons: Str) {
             "equal floats can differ in their bits (`0.0 == -0.0`); key by an `Int` or `Str` you derive from the value")
         return
     }
-    var hint = "a type has `Eq` when every field and payload has it; arrays, function values, recursive types and an `opaque struct` that does not declare it do not (contracts compare every type with `==`)"
+    var hint = "a type has `Eq` when every field, payload and element has it; function values, recursive types and an `opaque struct` that does not declare it do not (contracts compare every type with `==`)"
     if cons == "Hash" {
         hint = "a type has `Hash` when every field and payload has it; `F64`, arrays, function values and recursive types do not"
     } else if cons == "Ord" || cons == "Show" {
@@ -5574,8 +5571,8 @@ fn check_declared(inout c: Ck, name: Str, unit: Int, node: Int, tps: [Str], tys:
                 decreases len(tys) - j
             {
                 if !has_con(c, tys[j], x, [name], con_fuel(c)) {
-                    // an array has `Show` when what it holds has it
-                    let tj = if x == "Show" { innermost(c, tys[j], con_fuel(c)) } else { tys[j] }
+                    // an array has `Show` and `Eq` when what it holds has it
+                    let tj = if x == "Show" || x == "Eq" { innermost(c, tys[j], con_fuel(c)) } else { tys[j] }
                     let bt = base(c.prog, tj)
                     let pt = q(show_type(tj))
                     var why = "its part of type " + pt + " has no order"

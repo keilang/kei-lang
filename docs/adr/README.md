@@ -217,6 +217,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0222](0222-loop-conditions-that-act.md) | 変数を変える呼び出しを、ループの条件に書く | 採用 |
 | [0223](0223-what-a-function-leaves-alone.md) | 関数が変えない部分を、契約に書かなくても使う | 採用 |
 | [0224](0224-light-tasks-move-between-threads.md) | 軽量タスクを、起こしたスレッドの上で続け、手の空いたスレッドにも移す | 採用 |
+| [0225](0225-arrays-compared-in-code.md) | コードの中でも、配列を `==` で比べる | 採用 |
 
 ## 書き方
 

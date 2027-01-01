@@ -1035,6 +1035,9 @@ fn gen_one(inout g: Gen2, units: [load.Unit], name: Str, inout need: [Str], inou
         body = show_body(&g, units, h.ty, &need)
         ret = "Str"
         two = false
+    } else if k == "eq" && is_array(h.ty) {
+        // a loop (`eq_array`), put in below
+        body = bool_n(&g, true)
     } else if k == "eq" {
         var tneed = array(0, "")
         body = eq_body_c(&g, units, h.ty, &tneed)
@@ -1075,6 +1078,13 @@ fn gen_one(inout g: Gen2, units: [load.Unit], name: Str, inout need: [Str], inou
             g.nodes[d].kids[5] = block
         }
     }
+    if h.kind == "eqc" && is_array(h.ty) && len(h.ty) >= 2 && 0 <= d && d < len(g.nodes) && len(g.nodes[d].kids) == 6 {
+        let stmts = eq_array(&g, units, h.ty, &need)
+        let block = nd(&g, "block", "", stmts)
+        if d < len(g.nodes) && len(g.nodes[d].kids) == 6 {
+            g.nodes[d].kids[5] = block
+        }
+    }
     if h.kind == "hashc" && is_opaque(units, h.ty) {
         promise_hash(&g, d)
     }
@@ -1102,6 +1112,60 @@ fn promise_hash(inout g: Gen2, d: Int) {
             g.nodes[same].kids = push(g.nodes[same].kids, e)
         }
     }
+}
+
+// The statements of `__eqc<t>(a, b)` for an array type t:
+//
+//   if len(a) != len(b) { return false }
+//   var __i = 0
+//   while __i < len(a)
+//       invariant 0 <= __i && __i <= len(a)
+//       invariant forall __j in 0..__i: a[__j] == b[__j]
+//       decreases len(a) - __i
+//   {
+//       if !(a[__i] == b[__i]) { return false }
+//       __i = __i + 1
+//   }
+//   return true
+fn eq_array(inout g: Gen2, units: [load.Unit], t: Str, inout need: [Str]) -> [Int]
+    requires is_array(t) && len(t) >= 2
+{
+    let none = array(0, 0)
+    let e = substr(t, 1, len(t) - 1)
+    let same = nd(&g, "bin", "==", [length_n(&g, "a"), length_n(&g, "b")])
+    let sizes = nd(&g, "if", "", [not_n(&g, same), return_n(&g, false), nd(&g, "block", "", none)])
+    let start = nd(&g, "var", "__i", [-1, int_n(&g, 0)])
+    let low = nd(&g, "bin", "<=", [int_n(&g, 0), var_n(&g, "__i")])
+    let high = nd(&g, "bin", "<=", [var_n(&g, "__i"), length_n(&g, "a")])
+    // in a contract the elements are compared by `__eq<..>`, which
+    // `gen_eqs` adds wherever it is called
+    var types = array(0, "")
+    let so_far = cmp_n(&g, units, e, at_n(&g, "a", "__j"), at_n(&g, "b", "__j"), &types, "")
+    let all = nd(&g, "forall", "__j", [int_n(&g, 0), var_n(&g, "__i"), so_far])
+    let inv = nd(&g, "inv", "", [and_n(&g, low, high), all])
+    let dec = nd(&g, "bin", "-", [length_n(&g, "a"), var_n(&g, "__i")])
+    var run = array(0, "")
+    let now = cmp_n(&g, units, e, at_n(&g, "a", "__i"), at_n(&g, "b", "__i"), &run, "c")
+    add_eqcs(run, &need)
+    let differ = nd(&g, "if", "", [not_n(&g, now), return_n(&g, false), nd(&g, "block", "", none)])
+    let next = nd(&g, "assign", "__i", [nd(&g, "bin", "+", [var_n(&g, "__i"), int_n(&g, 1)])])
+    let cond = nd(&g, "bin", "<", [var_n(&g, "__i"), length_n(&g, "a")])
+    let loop = nd(&g, "while", "", [cond, inv, dec, nd(&g, "block", "", [differ, next])])
+    let end = nd(&g, "return", "", [bool_n(&g, true)])
+    return [sizes, start, loop, end]
+}
+
+fn length_n(inout g: Gen2, x: Str) -> Int {
+    return nd(&g, "call", "len", [var_n(&g, x)])
+}
+
+fn at_n(inout g: Gen2, x: Str, i: Str) -> Int {
+    return nd(&g, "index", "", [var_n(&g, x), var_n(&g, i)])
+}
+
+// `{ return v }`
+fn return_n(inout g: Gen2, v: Bool) -> Int {
+    return nd(&g, "block", "", [nd(&g, "return", "", [bool_n(&g, v)])])
 }
 
 // The function that shows or compares the values of h.ty in code, when the type

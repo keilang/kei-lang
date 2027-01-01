@@ -4,7 +4,7 @@ pub opaque struct A: Ord { n: Int }
 pub opaque struct B: Show(nothing) { n: Int }
 pub opaque struct C: Show(text, text) { n: Int }
 pub opaque struct D: Show(bad) { n: Int }
-pub opaque struct E: Eq { xs: [Int] }
+pub opaque struct E: Eq { xs: [Rose] }
 pub opaque struct F: Hash(h) { n: Int }
 pub opaque struct G<T>: Show(g) { n: T }
 pub opaque struct H: Json(h_write, h_read) { n: Int }
@@ -29,3 +29,5 @@ pub opaque struct N: Json(n_write, n_read) { n: Option<Int> }
 fn n_write(h: N) -> Option<Int> { return h.n }
 
 fn n_read(h: Option<Int>) -> Option<N> { return None }
+
+enum Rose { Bud, Stem([Rose]) }

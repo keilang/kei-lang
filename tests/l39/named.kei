@@ -1,0 +1,16 @@
+// A type that names its own comparison, in an array.
+enum L: Eq(same) { Nil, Cons(Int, L) }
+fn same(a: L, b: L) -> Bool
+    ensures result == (a == b)
+    decreases a
+{
+    return match a {
+        Nil => match b { Nil => true, _ => false },
+        Cons(x, r) => match b { Cons(y, s) => x == y && same(r, s), _ => false },
+    }
+}
+struct W { l: L, k: [L] }
+fn main(io: Io) {
+    println(io, Cons(1, Nil) == Cons(1, Nil))
+    println(io, W { l: Nil, k: [Nil] } == W { l: Nil, k: [Cons(1, Nil)] })
+}

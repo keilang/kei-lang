@@ -1,4 +1,5 @@
-struct Bag { items: [Int] }
+struct Bag { items: [Rose] }
+enum Rose { Bud, Stem([Rose]) }
 fn main() {
-    let same = Bag { items: [1] } == Bag { items: [1] }
+    let same = Bag { items: [Bud] } == Bag { items: [Bud] }
 }

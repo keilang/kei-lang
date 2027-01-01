@@ -166,7 +166,7 @@ fn eq_body(inout g: Gen2, units: [load.Unit], t: Str, inout need: [Str]) -> Int 
     return r
 }
 
-// The body of `__eqc<t>(a, b)`, which runs (t has no arrays: compiler/check).
+// The body of `__eqc<t>(a, b)`, which runs (an array has `eq_array` instead).
 fn eq_body_c(inout g: Gen2, units: [load.Unit], t: Str, inout need: [Str]) -> Int {
     let r = eq_body_s(&g, units, t, &need, "c")
     return r
