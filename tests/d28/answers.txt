@@ -1,0 +1,135 @@
+variant-match: fix: write `Red`: a variant is named without its enum
+variant-call: fix: write `Green`: a variant is named without its enum
+variant-var: fix: write `Red`: a variant is named without its enum
+variant-is: fix: write `Red`: a variant is named without its enum
+option-some: fix: write `Some`: a variant is named without its enum
+unit: hint: there is no empty type: a function that gives nothing has no `->`, and a `Result` carries something its caller can use, as `Result<Int, Str>` does
+unit-ret: hint: there is no empty type: a function that gives nothing has no `->`, and a `Result` carries something its caller can use, as `Result<Int, Str>` does
+spawn-call: hint: give the function and its arguments one after the other: `s.spawn(work, ..)`
+tuple: hint: there are no tuples: declare a `struct` whose fields name the parts
+tuple-type: hint: there are no tuples: declare a `struct` whose fields name the parts
+range: fix: write `0..3`
+range2: fix: write `1..3`
+range-eq: fix: write `..3 + 1`: a range leaves its end out
+fmt: hint: `println` prints one value: join the parts with `+`, as in `println(io, "n = " + to_str(n))`
+fstr: hint: join the parts with `+`: `"n = " + to_str(n)`
+method-decl: hint: a method is a function that takes the value: declare `fn norm(p: Point) -> Int` beside the `struct`, and call `norm(p)`
+method-go: hint: a method is a function that takes the value: declare `fn norm(p: Point) -> Int` beside the `struct`, and call `norm(p)`
+impl: hint: a type's data is a `struct` and its functions stand beside it: a method is a function that takes the value: declare `fn norm(p: Point) -> Int` beside the `struct`, and call `norm(p)`
+length: fix: write `xs.length` as `len(xs)`
+append: fix: write `push(xs, ..)`
+as: hint: a wider type needs no conversion, and `let y: U32 = x` a proof that `x` fits; `wrap_u32(x)` cuts it, `f64_from(n)` and `f64_to_int(x)` convert an `F64`
+slice: hint: `substr(s, lo, hi)` is the part of a `Str`, `arrays.slice(xs, lo, hi)` that of an array
+slice-str: hint: `substr(s, lo, hi)` is the part of a `Str`, `arrays.slice(xs, lo, hi)` that of an array
+lambda: hint: write `fn(x: Int) -> Int { return x + 1 }`
+arrow: hint: write `fn(x: Int) -> Int { return x + 1 }`
+nil: hint: a value that can be missing has the type `Option<T>`: `None`, or `Some(x)`
+elif: fix: write `elif` as `else if`
+ternary: hint: write `if c { a } else { b }`, which is an expression
+top-let: hint: a name for the whole file is a constant: `const MAX: Int = 10`. State is passed as an argument, or `inout`
+default: hint: a parameter has no default: every call gives each argument; options go into a `struct`
+named: hint: arguments have no names in a call: give them in order; `P { x: 3 }` names a struct's fields
+update: hint: write `p with { x = 3 }` for `p` with another `x`
+shorthand: hint: a struct's fields are named: `P { x: x, y: y }`
+go-array: hint: write the element's type inside: `[Int]`
+vec: hint: an array's type is `[Int]`
+map: hint: `strmap.Map<V>` of `std/strmap` has `Str` keys, `intmap.Map<V>` `Int` keys, and `hashmap.Map<K, V>` others
+ret-colon: fix: write the result's type after `->`
+go-ret: fix: write the result's type after `->`
+loop: hint: write `while true decreases * { .. }`, and leave it with `break`
+try: hint: there are no exceptions: a function that can fail returns a `Result`; `f(x)?` passes its error on, and `match` handles it
+throw: hint: a function that can fail returns a `Result`; one that must not be called so says it in `requires`; `os.exit(io, 1)` ends the program
+use: hint: write `import "std/fs"`, one package a line; its names are then used as `fs.read`. `import files "std/fs"` gives it another name
+import-bare: hint: write `import "std/fs"`, one package a line; its names are then used as `fs.read`. `import files "std/fs"` gives it another name
+colons: hint: write `.` after a package's name (`fs.read`), and a variant without its enum (`Red`)
+for-parens: hint: write `for i in 0..n { .. }`, `for x in xs { .. }` or `for i, x in xs { .. }`, without parentheses
+if-nobrace: hint: a block stands in braces, on one line too: `if x > 0 { return 1 }`
+assign-expr: hint: write `let x = 3`, or `var x = 3` for a variable that changes
+let-type-go: hint: write `let x: Int = 3`
+string-type: hint: values are passed as they are, and copied only when one is changed: `xs: [Int]`, `s: Str`. `inout xs: [Int]` lets the function change the caller's variable (`f(&xs)`)
+optional-type: hint: write `Option<Int>`, with the values `Some(x)` and `None`
+eq3: fix: write `==`
+pow: hint: there is no power operator: multiply, or call `bigint.pow`; `shl(x, n)` is a power of two
+switch: hint: write `match x { 1 => .., _ => .. }`
+match-str-arrow: fix: write `=>`
+raw-char: hint: `s[i]` is a byte: compare it with `'a'`, or the `Str` `substr(s, i, i + 1)` with `"a"`
+enum-struct: hint: what a variant holds has no names: `Rect(Int, Int)`, or `Rect(Size)` with a `struct Size { w: Int, h: Int }`
+c-for: hint: write `for i in 0..n { .. }`
+go-for: hint: write `for i in 0..n { .. }`
+go-range: hint: write `for i in 0..n { .. }`, `for x in xs { .. }` or `for i, x in xs { .. }`, without parentheses
+async-fn: hint: a function that waits is an ordinary `fn`; `scope s { let t = s.spawn(f, x) .. t.await }` runs it beside others
+await-pre: hint: `scope s { let t = s.spawn(f, x) .. t.await }` waits for a task; an ordinary call waits by itself
+let-tuple: hint: there are no tuples: declare a `struct` whose fields name the parts
+struct-semi: hint: the parts are separated by `,`
+struct-nocomma: hint: a `,` stands after each field: `x: Int,`
+match-semi: hint: the parts are separated by `,`
+new: hint: write `P { x: 1 }`
+ctor: hint: a struct's value is written with its fields: `P { x: 1 }`
+self: hint: a method is a function that takes the value: declare `fn norm(p: Point) -> Int` beside the `struct`, and call `norm(p)`
+template: hint: a text stands in `"`, and its parts are joined with `+`: `"n = " + to_str(n)`
+println!: hint: write `println(io, x)`, without `!`
+vec!: hint: write `[1, 2]`
+assert_eq: hint: `assert a == b` is a statement: it is proved, or checked in an `example`
+attr: hint: a comment starts with `//`; `example` and `property` declare tests
+block-comment: hint: a comment starts with `//` and ends with its line
+test-block: hint: write `example name { assert f(1) == 2 }` for one case, and `property name(x: Int) { .. }` for all of them
+defer: hint: nothing runs by itself at the end: release it before each `return`, or take the work into a function of its own
+go: hint: `scope s { let t = s.spawn(f, x) .. }` runs `f(x)` beside the rest, and waits for it at the end
+where: hint: write the bound at the type parameter: `fn f<T: Ord>(x: T) -> T`
+uninit: hint: a variable gets its value where it is declared: `var x: Int = 0`
+uninit-var: hint: a variable gets its value where it is declared: `var x: Int = 0`
+import-from: hint: write `import "std/fs"`, one package a line; its names are then used as `fs.read`. `import files "std/fs"` gives it another name
+import-as: hint: write `import "std/fs"`, one package a line; its names are then used as `fs.read`. `import files "std/fs"` gives it another name
+import-block: hint: write `import "std/fs"`, one package a line; its names are then used as `fs.read`. `import files "std/fs"` gives it another name
+do-while: hint: write `while true decreases * { .. }`, and leave it with `break`
+fn-untyped: hint: write `fn(x: Int) -> Int { return x + 1 }`
+hex: hint: an integer is written in decimal: `255`
+exp: hint: a float has digits on both sides of its point: `1.0e5`
+enumerate: hint: write `for i, x in xs { .. }`
+in-op: hint: `arrays.contains(xs, x)` asks whether an array has an element, `strings.contains(s, t)` a `Str`, and `strmap.contains(m, k)` a map
+step: hint: a range goes up by 1: write `while i < n { .. i = i + 2 }`
+py-for: hint: a block stands in braces: `if x > 0 { .. }`, `for x in xs { .. }`
+int-parse: hint: `strconv.parse_int(s)` reads an `Int` from a `Str`, `f64_to_int(x)` cuts an `F64`, and a narrower integer already is an `Int`
+int-dot: hint: `strconv.parse_int(s)` reads an `Int` from a `Str`, `f64_to_int(x)` cuts an `F64`, and a narrower integer already is an `Int`
+type-struct: hint: write `struct P { x: Int }` or `enum E { A, B(Int) }`, without `type`
+type-alias-struct: hint: declare it by name: `struct P { x: Int }`
+class: hint: a type's data is a `struct` and its functions stand beside it: a method is a function that takes the value: declare `fn norm(p: Point) -> Int` beside the `struct`, and call `norm(p)`
+trait: hint: there are no interfaces: pass a function (`fn(A) -> B`), or give a type parameter a bound (`fn f<T: Ord>(..)`; `Eq`, `Ord`, `Show`, `Hash`)
+enum-pipe: hint: write `enum Color { Red, Green(Int) }`
+enum-eq: hint: a variant has no number: a function with a `match` gives one
+multi-ret: hint: there are no tuples: declare a `struct` whose fields name the parts
+extends: hint: write the bound at the type parameter: `fn f<T: Ord>(x: T) -> T`
+let-mut-type: hint: a variable gets its value where it is declared: `var x: Int = 0`
+var-go: hint: write `let x: Int = 3`
+xor: hint: bits are functions of `Byte`, `U16`, `U32` and `U64`: `bit_and(a, b)`, `bit_or`, `bit_xor`, `shl(x, n)`, `shr(x, n)`
+shl: hint: bits are functions of `Byte`, `U16`, `U32` and `U64`: `bit_and(a, b)`, `bit_or`, `bit_xor`, `shl(x, n)`, `shr(x, n)`
+amp: hint: bits are functions of `Byte`, `U16`, `U32` and `U64`: `bit_and(a, b)`, `bit_or`, `bit_xor`, `shl(x, n)`, `shr(x, n)`
+single-str: hint: a text stands in `"`: `"abc"`; `'a'` is the byte 97
+raw-str: hint: join the parts with `+`: `"n = " + to_str(n)`
+multi-str: hint: a text of several lines is joined with `+`, and `
+` ends each
+inc-pre: hint: write `x = x + 1`
+char-cmp: hint: `s[i]` is a byte: compare it with `'a'`, or the `Str` `substr(s, i, i + 1)` with `"a"`
+case: hint: write `match x { 1 => .., _ => .. }`
+ret-unit: hint: a function that gives nothing has no `->`; a `Result` carries something its caller can use, as `Result<Int, Str>` does
+generic-sq: hint: type parameters stand in `<` and `>`: `fn f<T>(x: T) -> T`
+pub-field: hint: who sees a struct sees its fields; `opaque struct` hides them from other packages
+static: hint: a name for the whole file is a constant: `const MAX: Int = 10`. State is passed as an argument, or `inout`
+return-if: hint: write `if c { a } else { b }`, which is an expression
+pipe: hint: write the calls inside each other: `g(f(x))`
+nullco: hint: `core.unwrap_or(x, 0)` of `std/core` is the value of an `Option`, or `0` for `None`
+type-of: hint: arguments have no names in a call: give them in order; `P { x: 3 }` names a struct's fields
+lambda-noty: hint: write `fn(x: Int) -> Int { return x + 1 }`
+lambda-py: hint: write `fn(x: Int) -> Int { return x + 1 }`
+tuple-idx: hint: there are no tuples: declare a `struct` whose fields name the parts
+error-ty: hint: any type can be the error of a `Result`: `Str`, or an `enum` with a variant for each reason; a package's own is `fs.Error`
+spread: hint: `arrays.concat(xs, ys)` joins two arrays, and `push(xs, x)` adds one element
+array-n: hint: `array(n, v)` has `n` copies of `v`, and an array's type is `[Int]`, whatever its length
+repeat: hint: `array(n, v)` has `n` copies of `v`, and an array's type is `[Int]`, whatever its length
+list-comp: hint: `arrays.map(xs, f)` and `arrays.filter(xs, f)` make an array from another
+nested-fn: hint: a function with a name is declared outside others; a literal can read the variables around it
+mut-param: hint: a parameter keeps its value: copy it with `var y = x`, or write `inout x: Int` to change the caller's variable
+amp-mut: hint: values are passed as they are, and copied only when one is changed: `xs: [Int]`, `s: Str`. `inout xs: [Int]` lets the function change the caller's variable (`f(&xs)`)
+var-param: hint: a parameter keeps its value: copy it with `var y = x`, or write `inout x: Int` to change the caller's variable
+kw-and: fix: write `and` as `&&`
+hashmap-lit: hint: a struct's value starts with its name, `P { x: 1 }`; a map is made with `strmap.new()` and `strmap.put(&m, k, v)`
