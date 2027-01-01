@@ -1,0 +1,34 @@
+// Arrays that code cannot compare, and why.
+enum Rose { Bud, Stem([Rose]) }
+
+enum Chain { End, Link(Int, Chain) }
+
+pub opaque struct Sealed { parts: [Int] }
+
+fn roses(x: Rose, y: Rose) -> Bool {
+    return x == y
+}
+
+fn chains(x: [[Chain]], y: [[Chain]]) -> Bool {
+    return x == y
+}
+
+fn of_any<T>(x: [T], y: [T]) -> Bool {
+    return x == y
+}
+
+fn order(x: [Int], y: [Int]) -> Bool {
+    return x < y
+}
+
+fn hashed(x: [Int]) -> Int {
+    return hash_of(x)
+}
+
+fn mixed(x: [Int], y: [Str]) -> Bool {
+    return x == y
+}
+
+fn secrets(x: [Secret<Byte>], y: [Secret<Byte>]) -> Bool {
+    return x == y
+}

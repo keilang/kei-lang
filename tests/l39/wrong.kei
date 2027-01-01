@@ -1,0 +1,42 @@
+// Contracts about `==` on arrays that do not hold: none may be proved.
+struct P { name: Str, xs: [Int] }
+
+fn wrong_len(a: [Int], b: [Int]) -> Bool
+    ensures result == (len(a) == len(b))
+{
+    return a == b
+}
+
+fn wrong_first(a: [Int], b: [Int]) -> Bool
+    requires len(a) > 0 && len(b) > 0
+    ensures a[0] == b[0] ==> result
+{
+    return a == b
+}
+
+fn wrong_ne(a: [Int], b: [Int]) -> Bool
+    ensures result == (a == b)
+{
+    return a != b
+}
+
+fn wrong_name(a: P, b: P) -> Bool
+    ensures a.xs == b.xs ==> result
+{
+    return a == b
+}
+
+fn wrong_false(a: [[Int]], b: [[Int]]) -> Bool
+    ensures 1 == 2
+{
+    return a == b
+}
+
+fn wrong_empty(a: [Int]) -> Int
+    ensures result == 0
+{
+    if a == [] {
+        return 0
+    }
+    return len(a)
+}

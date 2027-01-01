@@ -233,7 +233,7 @@ fn main(io: Io) {
 `Eq` (`==` and `!=` in code), `Ord` (`<`, `<=`, `>`, `>=`, and `Eq`), `Hash` (`hash_of(x)`, and `Eq`), `Show` (`to_str(x)`) and `Json` are the only constraints, and types have them by their structure. A type parameter states what it needs: `fn larger<T: Ord>(a: T, b: T) -> T`. Without one, comparing values of a type parameter is `K0237`; a type argument without what its parameter asks for is `K0238`.
 
 - `Int`, `F64`, `Bool`, `Str` (bytewise), `U64` (unsigned) and their refinements have `Eq` and `Ord`. All but `F64` have `Hash`.
-- A struct or enum has `Eq` (and `Hash`) when every field and payload has it; neither is declared. It has `Ord` only when it declares it: values are ordered by the fields, or the variants and then their payloads, in declaration order. Every part must be ordered (`K0239`). A generic type has it for the instances whose type arguments do (`Option`: `None` comes first).
+- A struct or enum has `Eq` (and `Hash`) when every field and payload has it; neither is declared. An array has `Eq` when its elements do. It has `Ord` only when it declares it: values are ordered by the fields, or the variants and then their payloads, in declaration order. Every part must be ordered (`K0239`). A generic type has it for the instances whose type arguments do (`Option`: `None` comes first).
 - `Show` is declared too (`struct Point: Show { .. }`); base types, `Option`, `Result` and arrays of types with `Show` have it.
 - A declaration can name functions of its package: `Eq(same)` (it must compute `==`), `Show(text)` and `Json(write, read)`: `write(x: T) -> R` and `read(r: R) -> Option<T>` for an `R` with `Json`, no `Option`. An `opaque struct` has only what it declares, never `Ord`.
 - `to_str(x)` writes the value as a Kei literal: `Point { x: 1, y: 2 }`, `Some("a")`; strings are quoted and escaped. In a specification it takes only an `Int`; proofs know only that the result is a string.
@@ -966,7 +966,7 @@ Everything is proved except calls of the OS and the bundled verified C cryptogra
 
 Null, exceptions, implicit conversions, overloading, macros, global mutable state, shadowing, semicolons, function pointers at run time, and format strings. There is one way to write each thing.
 
-Not supported yet: `==` on arrays in code, quantifier trigger annotations.
+Not supported yet: quantifier trigger annotations.
 
 ## Compatibility
 

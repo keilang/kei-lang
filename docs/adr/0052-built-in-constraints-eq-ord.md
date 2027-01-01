@@ -2,7 +2,7 @@
 
 ## 状態
 
-採用（`Str` の順序の公理は [0104](0104-axioms-hold-of-every-value.md) で訂正）
+採用（`Str` の順序の公理は [0104](0104-axioms-hold-of-every-value.md) で訂正。配列の `Eq` は [0225](0225-arrays-compared-in-code.md) で変更）
 
 ## 背景
 

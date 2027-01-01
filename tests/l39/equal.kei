@@ -1,0 +1,81 @@
+// `==` on arrays in code is the `==` of contracts.
+import "std/arrays"
+
+struct P { name: Str, xs: [Int] }
+struct Box<T> { item: T, more: [T] }
+enum E { A([Str], Int), B, C([[Int]]) }
+type Pos = Int where self > 0
+
+fn same(a: [Str], b: [Str]) -> Bool
+    ensures result == (a == b)
+{
+    return a == b
+}
+
+fn deep(a: [[F64]], b: [[F64]]) -> Bool
+    ensures result == (a == b)
+{
+    return a == b
+}
+
+fn parts(a: P, b: P) -> Bool
+    ensures result ==> a.name == b.name && len(a.xs) == len(b.xs)
+    ensures result ==> forall i in 0..len(a.xs): a.xs[i] == b.xs[i]
+{
+    return a == b
+}
+
+fn variants(a: E, b: E) -> Bool
+    ensures result == (a == b)
+{
+    return a == b
+}
+
+fn any<T: Eq>(a: [T], b: [T]) -> Bool
+    ensures result == (a == b)
+{
+    return a == b
+}
+
+fn boxes<T: Eq>(a: Box<T>, b: Box<T>) -> Bool
+    ensures result == (a == b)
+{
+    return !(a != b)
+}
+
+fn small(a: [Int], b: [Pos]) -> Bool
+    ensures result ==> forall i in 0..len(a): a[i] > 0
+{
+    return a == b
+}
+
+fn maybe(a: Option<[Int]>) -> Bool
+    ensures result == (a == Some([1, 2]))
+{
+    return a == Some([1, 2])
+}
+
+fn differs(a: [Int], b: [Int]) -> Int
+    ensures result == 0 ==> a == b
+{
+    if a != b {
+        return 1
+    }
+    assert a == b
+    return 0
+}
+
+fn main(io: Io) {
+    println(io, [same(["a", "b"], ["a", "b"]), same(["a"], ["b"]), same([], [""]), same([], [])])
+    println(io, [deep([[0.0], []], [[-0.0], []]), deep([[1.0]], [[1.0, 2.0]])])
+    println(io, [parts(P { name: "x", xs: [1] }, P { name: "x", xs: [1] }), parts(P { name: "x", xs: [1] }, P { name: "x", xs: [2] })])
+    println(io, [variants(A(["p"], 1), A(["p"], 1)), variants(A(["p"], 1), A(["q"], 1)), variants(C([[1], [2]]), C([[1], [2]])), variants(B, C([]))])
+    println(io, [any([true], [true]), any([[1]], [[1, 2]])])
+    println(io, [boxes(Box { item: [1], more: [[2]] }, Box { item: [1], more: [[2]] }), boxes(Box { item: 1, more: [] }, Box { item: 1, more: [1] })])
+    println(io, [small([1, 2], [1, 2]), maybe(Some([1, 2])), maybe(None), differs([1], [1]) == 0, differs([1], []) == 0])
+    println(io, [arrays.contains([[1], [2, 3]], [2, 3]), arrays.index_of([["a"], ["b"]], ["b"]) == Some(1)])
+    let xs = [1, 2, 3]
+    if xs == [1, 2, 3] && xs != [] {
+        println(io, "slices")
+    }
+}
