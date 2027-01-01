@@ -754,7 +754,7 @@ fn replay_run(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n:
             if i < len(w.obj_of) {
                 obj = w.obj_of[i]
             }
-            let v = replay_verdict(nt, name, run, res, w.seed_of[i], obj, infos, confirmed)
+            let v = told_apart(nt, earlier_call(out, nt), replay_verdict(nt, name, run, res, w.seed_of[i], obj, infos, confirmed))
             confirmed = v.confirmed
             nt.proof.has_replay = true
             nt.proof.replay = v.rp
@@ -780,6 +780,43 @@ fn replay_run(io: Io, units: [load.Unit], infos: [verify.FnInfo], ns: [Note], n:
         i = i + 1
     }
     return Replayed { notes: out, confirmed: confirmed }
+}
+
+// The line of the first call that note nt's function makes of the same function
+// before nt's own, and that may break its `requires` too, or 0. A run that stops
+// in the function called does not say which of the calls it came from.
+fn earlier_call(ns: [Note], nt: Note) -> Int {
+    let called = precondition_in(nt.d.msg)
+    var line = 0
+    if called != "" {
+        for o in ns {
+            if o.d.file == nt.d.file && (o.d.line < nt.d.line || o.d.line == nt.d.line && o.d.col < nt.d.col) && (line == 0 || o.d.line < line) && precondition_in(o.d.msg) == called
+                && fn_of(o.d.msg) == fn_of(nt.d.msg)
+            {
+                line = o.d.line
+            }
+        }
+    }
+    return line
+}
+
+// v, unless it says that a run broke the call of note nt, and the one at line
+// `first` may be what it broke.
+fn told_apart(nt: Note, first: Int, v: Verdict) -> Verdict {
+    if first <= 0 || member_text(v.rp, "status") != "reproduced" {
+        return v
+    }
+    let call = "`" + fn_of(nt.d.msg) + "(" + input_text(value_of(v.rp, "input")) + ")`"
+    let note = "running " + call + " breaks the " + member_text(v.rp, "message") + ", but maybe in " + (if first == nt.d.line { "another call on" } else { "the call at" }) + " line " + to_str(first)
+        + "; fix that first, then verify again to learn whether line " + to_str(nt.d.line) + " is wrong too"
+    return Verdict { rp: json.Obj([
+        member("status", text("fails_elsewhere")),
+        member("by", value_of(v.rp, "by")),
+        member("input", value_of(v.rp, "input")),
+        member("line", value_of(v.rp, "line")),
+        member("message", value_of(v.rp, "message")),
+        member("note", text(note)),
+    ]), confirmed: v.confirmed }
 }
 
 // Whether a function is run for this diagnostic: the solver found a

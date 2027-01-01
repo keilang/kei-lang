@@ -148,7 +148,7 @@ kei spec-lock lib                  # 公開の契約を lib/kei.spec に凍結�
 | `kei run` | ビルドして実行。`kei run app -- a.csv` のように、`--` の後ろに書いたものがプログラムの引数になる |
 | `kei cert` | 関数ごとの保証レベルを JSON で出力 |
 | `kei export-lean` | ソルバーが決められなかった義務を Lean 4 の定理として書き出す。Lean（`KEI_LEAN` か PATH の `lake`）があれば、`verify`・`build`・`cert` が証明を検査して `proved(lean)` として取り込む |
-| `kei fix` | 診断に付いた修正案（`let mut` → `var`、`x += 1`、綴りの誤り、`Io` の渡し忘れなど）を適用。誤りが減らない修正は元に戻す。`--dry-run` は修正案の一覧を表示するのみ |
+| `kei fix` | 診断に付いた修正案（`let mut` → `var`、`x += 1`、綴りの誤り、`Io` の渡し忘れなど）を適用。直すはずの誤りが残る修正は元に戻す。`--dry-run` は修正案の一覧を表示するのみ |
 | `kei fmt` | 空白とインデントだけを整形（コメントと改行位置は保持）。`--check` は整形が必要なファイルを列挙するのみ |
 | `kei doc` | パッケージの API ページを Markdown か HTML（`--html`）で生成。各宣言を契約も含めて書かれたとおりに示し、直前のコメントを説明として添える。`std` で標準ライブラリ、`--private` で `pub` でない宣言も含める。`-o DIR --check` は生成済みのページが最新かを確かめる |
 | `kei review` | main とのマージベースと比べ、人が読むべき変更（公開の契約・型・定義の変更、保証の低下、逃げ道）と、機械が保証済みの変更（契約が結果を決めている関数の、契約が変わっていない証明済みの実装変更）を分けて表示。何が変わったかはソースの宣言ごとに調べ、変わった宣言を漏らさず 1 項目ずつ示す（[ADR 0098](docs/adr/0098-review-reads-the-sources.md)）。契約が結果を決めていない関数と、ケイパビリティを受け取る関数の本体変更は、人が読む側に入る（[ADR 0053](docs/adr/0053-review-reads-what-contracts-leave-open.md)）。契約が結果を決めていない関数は、`example` の呼び出しと乱数の入力で新旧の本体を実行し、最初に結果が違った入力を添える（[ADR 0065](docs/adr/0065-review-runs-old-and-new-bodies.md)）。`--markdown` で PR に貼れる形式で出力 |

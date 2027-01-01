@@ -1,0 +1,42 @@
+// Two calls of one function, both with a `requires` that is not proved.
+fn need(x: Int) -> Int
+    requires x > 0
+{
+    return x
+}
+
+fn count(n: Int) -> Int {
+    var i = 0
+    while i < 5
+        decreases 5 - i
+    {
+        i = i + 1
+    }
+    return i
+}
+
+fn g(a: Int) -> Int {
+    let p = need(a)
+    let q = need(count(a))
+    return p + q - p
+}
+
+fn demand(a: Bool, b: Bool, c: Bool)
+    requires (a ==> b) ==> c
+    requires a ==> b ==> c
+{
+}
+
+fn implied(a: Bool, b: Bool, c: Bool) {
+    demand(a, b, c)
+}
+
+fn accept(x: Int) -> Int
+    requires 0 < x && x < 2
+{
+    return x
+}
+
+fn one_line() -> Int {
+    return accept(0) + accept(2)
+}

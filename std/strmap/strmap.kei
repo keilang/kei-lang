@@ -113,7 +113,7 @@ pub fn size<V>(m: Map<V>) -> Int
     return m.n
 }
 
-// The key of entry i (0 <= i < size(m)), in insertion order.
+// The key of entry i (0 <= i < size(m)), in insertion order until a `remove`.
 pub fn key_at<V>(m: Map<V>, i: Int) -> Str
     requires 0 <= i && i < size(m)
 {
@@ -133,7 +133,8 @@ pub lemma fn keys_differ<V>(m: Map<V>)
 {
 }
 
-// The keys in insertion order, for `for k in keys(m)` or to be sorted.
+// The keys in insertion order until a `remove`, for `for k in keys(m)`
+// or to be sorted.
 pub fn keys<V>(m: Map<V>) -> [Str]
     ensures len(result) == size(m)
     ensures forall i in 0..size(m): result[i] == key_at(m, i)
@@ -147,7 +148,8 @@ pub fn keys<V>(m: Map<V>) -> [Str]
     return out
 }
 
-// The values in insertion order, for `for v in values(m)` or to be sorted.
+// The values in insertion order until a `remove`, for `for v in values(m)`
+// or to be sorted.
 pub fn values<V>(m: Map<V>) -> [V]
     ensures len(result) == size(m)
     ensures forall i in 0..size(m): result[i] == value_at(m, i)
@@ -167,8 +169,8 @@ pub struct Entry<V> {
     value: V,
 }
 
-// The entries in insertion order, for `for e in entries(m)` or to be sorted
-// by key or value.
+// The entries in insertion order until a `remove`, for `for e in entries(m)`
+// or to be sorted by key or value.
 pub fn entries<V>(m: Map<V>) -> [Entry<V>]
     ensures len(result) == size(m)
     ensures forall i in 0..size(m): result[i].key == key_at(m, i) && result[i].value == value_at(m, i)
@@ -590,15 +592,15 @@ pub fn set_remove(inout s: Set, k: Str) -> Bool
     return r
 }
 
-// Element i (0 <= i < set_size(s)), in insertion order.
+// Element i (0 <= i < set_size(s)), in insertion order until a `remove`.
 pub fn set_at(s: Set, i: Int) -> Str
     requires 0 <= i && i < set_size(s)
 {
     return key_at(s.m, i)
 }
 
-// The elements in insertion order, for `for x in set_items(s)` or to be
-// sorted.
+// The elements in insertion order until a `remove`, for `for x in set_items(s)`
+// or to be sorted.
 pub fn set_items(s: Set) -> [Str]
     ensures len(result) == set_size(s)
     ensures forall i in 0..set_size(s): result[i] == set_at(s, i)

@@ -28,10 +28,22 @@ fn discarded_results(units: [load.Unit]) -> [load.Diag] {
             }
         }
     }
+    let all = fns
     for u in 0..len(units) {
         let p = units[u].p
         for d in p.decls {
             let n = parse.node(p, d)
+            // inside the function, a parameter that is a function takes the
+            // name from any other
+            fns = all
+            for x in parse.node(p, child(n, 0)).kids {
+                let ty = child(parse.node(p, x), 0)
+                let t = parse.node(p, ty)
+                if n.kind == "fn" && t.kind == "ty" && t.text == "fn" {
+                    index.set(&fns, parse.node(p, x).text, len(known))
+                    known = push(known, Gives { ret: type_at(p, child(t, len(t.kids) - 1)), pure: !acts(p, ty, len(p.nodes)), first: "" })
+                }
+            }
             // a lemma calls functions for what they ensure
             if n.kind == "fn" && n.aux != "lemma" && !has_char(n.text, '.') && !has_char(n.text, '@') && !has_char(n.text, '$') {
                 let body = child(n, 5)
@@ -290,7 +302,9 @@ fn mark_read(p: parse.P, k: Int, inout names: index.Index, fuel: Int)
     }
     let n = parse.node(p, k)
     let sets = n.kind == "assign" || ((n.kind == "let" || n.kind == "var") && len(n.kids) > 1)
-    if !sets && index.get(names, n.text) == 0 {
+    // what is written here is a text, or the name of a field or a variant
+    let other = n.kind == "str" || n.kind == "field" || n.kind == "finit" || n.kind == "is"
+    if !sets && !other && index.get(names, n.text) == 0 {
         index.set(&names, n.text, 1)
     }
     for x in n.kids {

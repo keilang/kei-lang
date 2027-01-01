@@ -274,10 +274,13 @@ fn as_written(p: parse.P, k: Int, around: Int, fuel: Int) -> Str
     } else if n.kind == "field" || n.kind == "index" || n.kind == "is" {
         inside = 8
     }
-    let a = as_written(p, kid(n, 0), inside, fuel - 1)
+    // `a ==> b ==> c` is `a ==> (b ==> c)`, and the other operators group from
+    // the left
+    let right = n.kind == "bin" && n.text == "==>"
+    let a = as_written(p, kid(n, 0), if right { inside + 1 } else { inside }, fuel - 1)
     if n.kind == "bin" {
         let here = binds(n.text)
-        let b = as_written(p, kid(n, 1), here + 1, fuel - 1)
+        let b = as_written(p, kid(n, 1), if right { here } else { here + 1 }, fuel - 1)
         return if a == "" || b == "" { "" } else { in_parens(a + " " + n.text + " " + b, here < around) }
     }
     if n.kind == "neg" || n.kind == "not" {

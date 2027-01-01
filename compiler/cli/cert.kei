@@ -388,7 +388,6 @@ struct Evidence {
 }
 
 fn evidence(io: Io, a: CertArgs, f: Front, g: Prog, tab: index.Index, pk: Pkg, texts: [Str]) -> Evidence {
-    let path = a.path
     var files = array(0, "")
     var u = 0
     while u < len(f.units)

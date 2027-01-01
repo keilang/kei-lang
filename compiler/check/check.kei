@@ -4084,8 +4084,8 @@ fn check_exhaustive(inout c: Ck, en: Str, arms: [Int], k: Int) {
     }
     var covered = array(0, "")
     var wildcard = false
-    // does an arm name a variant that there is not?
-    var unknown = false
+    // what the arms name as variants that there are not
+    var unknown: [Str] = []
     var i = 0
     while i < len(arms)
         invariant 0 <= i && i <= len(arms)
@@ -4095,7 +4095,9 @@ fn check_exhaustive(inout c: Ck, en: Str, arms: [Int], k: Int) {
             let pn = nd(c, pk)
             let v = if pn.kind == "pat" { variant_here(c, pn.text, en) } else { "" }
             let shown = if pn.kind == "int" { to_str(pn.num) } else if v != "" { v } else { pn.text }
-            unknown = unknown || pn.kind == "pat" && v == ""
+            if pn.kind == "pat" && v == "" {
+                unknown = push(unknown, pn.text)
+            }
             if pn.kind == "wild" {
                 wildcard = true
             } else if contains(covered, shown) {
@@ -4125,9 +4127,10 @@ fn check_exhaustive(inout c: Ck, en: Str, arms: [Int], k: Int) {
     }
     let e = enum_inst(c.prog, en)
     var missing = ""
+    var count = 0
     var j = 0
     while j < len(e.variants)
-        invariant 0 <= j && j <= len(e.variants)
+        invariant 0 <= j && j <= len(e.variants) && 0 <= count && count <= j
         decreases len(e.variants) - j
     {
         let v = e.variants[j].name
@@ -4136,11 +4139,12 @@ fn check_exhaustive(inout c: Ck, en: Str, arms: [Int], k: Int) {
                 missing = missing + ", "
             }
             missing = missing + v
+            count = count + 1
         }
         j = j + 1
     }
     if missing != "" {
-        errr(&c, "K0214", if unknown { unknown_arm() } else { "" }, k, "non-exhaustive match: missing " + missing, "add an arm for each missing variant, or `_ => ...`")
+        errr(&c, "K0214", if count <= len(unknown) { unknown_arm() } else { "" }, k, "non-exhaustive match: missing " + missing, "add an arm for each missing variant, or `_ => ...`")
     }
 }
 
@@ -7687,28 +7691,39 @@ fn no_import() -> Str {
     return "no import is named "
 }
 
-// The errors without those that only follow from another: about a type of a
-// package that a file should have imported, as no such type fits anywhere, and
-// about the variants that a `match` misses, where one of its arms names one
-// that there is not. Only what another error explains is left out, so a program
-// with errors keeps some.
+// What the message about a type that there is not starts with.
+fn no_type() -> Str {
+    return "unknown type "
+}
+
+// The errors without those that only follow from another: about a type that
+// there is not, or whose package a file should have imported, as it fits
+// nowhere, and about the variants that a `match` misses, where as many of its
+// arms name one that there is not. Only what another error explains is left out,
+// so a program with errors keeps some.
 fn without_echoes(ds: [load.Diag]) -> [load.Diag] {
-    var heads: [Str] = []
+    var names: [Str] = []
     var files: [Str] = []
     for d in ds {
         if d.code == "K0201" && starts_with(d.msg, no_import()) {
-            heads = push(heads, drop_front(d.msg, len(no_import())))
+            names = push(names, quoted_at(d.msg, len(no_import())) + ".")
+        }
+        if d.code == "K0201" && starts_with(d.msg, no_type()) {
+            names = push(names, quoted_at(d.msg, len(no_type())))
+        }
+        if d.code == "K0201" && find_text(d.msg, "` was removed in Kei ") {
+            names = push(names, quoted_at(d.msg, 0))
         }
         if d.code == "K0201" && find_text(d.msg, "` is not a variant of `") {
             files = push(files, d.file)
         }
     }
-    if len(heads) == 0 && len(files) == 0 {
+    if len(names) == 0 && len(files) == 0 {
         return ds
     }
     var out: [load.Diag] = []
     for d in ds {
-        let echo = d.code == "K0202" && names_any(d.msg, heads) || d.reason == unknown_arm() && contains(files, d.file)
+        let echo = d.code == "K0202" && names_any(d.msg, names) && !starts_with(d.msg, "expected a return value of type ") && !starts_with(d.msg, "the constant ") || d.reason == unknown_arm() && contains(files, d.file)
         if !echo {
             out = push(out, d)
         }
@@ -7726,30 +7741,31 @@ fn find_text(s: Str, t: Str) -> Bool {
     return false
 }
 
-// `h` of "`h`" at the end of msg, after n bytes.
-fn drop_front(msg: Str, n: Int) -> Str
+// `h` where "`h`" stands in msg after n bytes, or "".
+fn quoted_at(msg: Str, n: Int) -> Str
     requires 0 <= n
 {
-    return if n <= len(msg) - 2 { substr(msg, n + 1, len(msg) - 1) } else { "" }
+    if n >= len(msg) {
+        return ""
+    }
+    let end = find_from(msg, '`', n + 1)
+    return if end > n { substr(msg, n + 1, end) } else { "" }
 }
 
 fn word_byte(b: Byte) -> Bool {
     return b == '_' || 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z' || '0' <= b && b <= '9'
 }
 
-// Does msg name something as `head.name`, for one of heads?
-fn names_any(msg: Str, heads: [Str]) -> Bool {
-    for h in heads {
-        var at = find_from(msg, '.', 0)
-        while at >= 0
-            invariant -1 <= at && at < len(msg)
-            decreases if at >= 0 { len(msg) - at } else { 0 }
-        {
-            let from = at - len(h)
-            if from >= 0 && substr(msg, from, at) == h && (from == 0 || msg[from - 1] != '/' && !word_byte(msg[from - 1])) {
-                return true
+// Does msg name one of names: `Foo`, or a name that starts with `json.`?
+fn names_any(msg: Str, names: [Str]) -> Bool {
+    for n in names {
+        if len(n) > 0 {
+            for i in 0..len(msg) {
+                let end = i + len(n)
+                if end <= len(msg) && substr(msg, i, end) == n && (i == 0 || msg[i - 1] != '/' && msg[i - 1] != '.' && !word_byte(msg[i - 1])) && (n[len(n) - 1] == '.' || end == len(msg) || msg[end] != '<' && !word_byte(msg[end])) {
+                    return true
+                }
             }
-            at = find_from(msg, '.', at + 1)
         }
     }
     return false

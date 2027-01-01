@@ -49,7 +49,7 @@ let-type-go: hint: write `let x: Int = 3`
 string-type: hint: values are passed as they are, and copied only when one is changed: `xs: [Int]`, `s: Str`. `inout xs: [Int]` lets the function change the caller's variable (`f(&xs)`)
 optional-type: hint: write `Option<Int>`, with the values `Some(x)` and `None`
 eq3: fix: write `==`
-pow: hint: there is no power operator: multiply, or call `bigint.pow`; `shl(x, n)` is a power of two
+pow: hint: there is no power operator: multiply (`x * x`), or call `bigint.pow`
 switch: hint: write `match x { 1 => .., _ => .. }`
 match-str-arrow: fix: write `=>`
 raw-char: hint: `s[i]` is a byte: compare it with `'a'`, or the `Str` `substr(s, i, i + 1)` with `"a"`
@@ -133,3 +133,5 @@ amp-mut: hint: values are passed as they are, and copied only when one is change
 var-param: hint: a parameter keeps its value: copy it with `var y = x`, or write `inout x: Int` to change the caller's variable
 kw-and: fix: write `and` as `&&`
 hashmap-lit: hint: a struct's value starts with its name, `P { x: 1 }`; a map is made with `strmap.new()` and `strmap.put(&m, k, v)`
+range3: hint: a range goes up by 1: write `while i < n { .. i = i + 2 }`
+two-on-a-line: hint: each statement stands on a line of its own
