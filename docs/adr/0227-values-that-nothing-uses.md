@@ -33,4 +33,4 @@ Go は、使わない変数と、`append` だけの文をエラーにする。Ru
 ## 結果
 
 - `std` には 1 件もなかった。コンパイラには、読まれない変数が 16 個と、失敗を見ない `fs.remove` が 1 か所あった。どれも直した。使わない結果は 1 件もなかった。
-- `kei check`・`kei verify`・`kei lsp`・MCP のどれでも、`K0242` と同じ形で出る。
+- `kei check`・`kei verify`・`kei lsp`・MCP のどれでも、`K0242` と同じ形で出る。`kei build` と `kei run` は、はじめは何も言わなかった（[ADR 0229](0229-warnings-of-a-build.md) で出すようにした）。

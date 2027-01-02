@@ -540,7 +540,10 @@ Inputs are at most 2^62 bytes, so positions never overflow.
 ### `limits_ok`
 
 ```kei
-pub fn limits_ok(l: Limits) -> Bool
+pub fn limits_ok(l: Limits) -> Bool {
+    return 64 <= l.max_head && l.max_head <= 1073741824 && 1 <= l.max_headers && l.max_headers <= 100000 && 0 <= l.max_body
+        && l.max_body <= 1099511627776
+}
 ```
 
 ### `default_limits`

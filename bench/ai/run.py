@@ -144,7 +144,8 @@ def check(out_dir, n, source):
     with open(os.path.join(d, "output.txt"), "w") as f:
         f.write("\n".join(parts))
     if clean:
-        return "No errors: everything is proved and the tests pass.", True, seconds
+        warnings = verify.get("diagnostics")
+        return "No errors: everything is proved and the tests pass." + (" Warnings:\n" + json.dumps(warnings, ensure_ascii=False, indent=1) if warnings else ""), True, seconds
     body = "\n".join(parts)
     if len(body) > OUTPUT_CHARS:
         body = body[:OUTPUT_CHARS] + "\n(cut here)"

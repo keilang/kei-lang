@@ -36,12 +36,34 @@ its messages shows here.
 | v1.2.0 | [2026-12-31](2026-12-31-v1.2.0-apps.tsv) | claude-opus-5-6 | medium | `apps/` | 3/3 (100%) | 2/3 (67%) | 28,397 |
 | v1.2.0 | [2026-12-31](2026-12-31-v1.2.0-apps.tsv) | claude-opus-5-6 | medium | `apps/` in Go | 2/3 (67%) | 2/3 (67%) | 24,495 |
 | v1.3.0 | [2027-01-01](2027-01-01-v1.3.0-apps.tsv) | claude-opus-5-6 | medium | `apps/` | 3/3 (100%) | 1/3 (33%) | 36,249 |
+| v1.4.0 | [2027-01-02](2027-01-02-v1.4.0-apps.tsv) | claude-opus-5-6 | medium | `apps/` | 3/3 (100%) | 3/3 (100%) | 27,955 |
 <!-- /history -->
 
 A task counts once, however often it was run: three passes in four runs count
 as 0.75. The set of tasks may grow between two lines, and one run of a task is
 one throw of a die. Look at the runs, not at the table alone, before you call
 a small change a change.
+
+## Kei 1.4.0, the harder programs
+
+2 January 2027, with the released kei, on the machine and with the settings of
+the measurement below: Claude Opus 5.6 at effort `medium` wrote `06-market`,
+`07-market-change` and `08-share` once each, in Kei only
+([`2027-01-02-v1.4.0-apps.tsv`](2027-01-02-v1.4.0-apps.tsv)). One run of each:
+rough numbers.
+
+- **All 3 programs passed on the first check**, with 65 of 65 hidden tests. No
+  check failed at all, and the model tried out no small programs this time.
+- **They took 83,865 output tokens**, against 108,746 with Kei 1.3.0 and 85,190
+  with Kei 1.2.0. `06-market` took more than with 1.3.0, 27,083 against 19,867;
+  `08-share` took fewer, 40,491 against 74,838.
+- **This says nothing of the new messages and warnings of 1.4.0**: the model
+  never saw one. `kei build`, which the benchmark runs, kept its warnings to
+  itself. Since then it gives them, and the benchmark shows them
+  ([ADR 0229](../../../docs/adr/0229-warnings-of-a-build.md)).
+- **The answer to `08-share` tries three limits in turn** at run time and takes
+  the first that `http.limits_ok` accepts. The page of `std/http` that the model
+  reads did not show the limits. Since then it does.
 
 ## Kei 1.3.0, the harder programs
 

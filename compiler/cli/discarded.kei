@@ -2,7 +2,7 @@
 // a new array and leaves `xs` as it is, so as a statement it does nothing; a
 // statement `fs.write(io, path, text)` lets an error go unnoticed; and a local
 // that nothing reads is mostly a slip in the line that should read it.
-// `kei check` and `kei verify` warn about all three.
+// `kei check`, `kei verify` and `kei build` warn about all three.
 
 import "github.com/keilang/kei-lang/compiler/index"
 import "github.com/keilang/kei-lang/compiler/load"

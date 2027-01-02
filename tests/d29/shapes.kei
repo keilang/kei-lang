@@ -1,0 +1,32 @@
+// shapes: structs that share the names of fields, one of them opaque.
+
+pub struct Size { w: Int, h: Int }
+
+pub struct Frame { size: Size, name: Str }
+
+pub opaque struct Box { w: Int, size: Size }
+
+pub fn flat(s: Size) -> Bool {
+    return s.w == 0 || s.h == 0
+}
+
+pub fn flat_frame(f: Frame) -> Bool {
+    return f.size.w == 0
+}
+
+pub fn wide(b: Box) -> Bool {
+    return b.w > 100
+}
+
+pub fn flat_box(b: Box) -> Bool {
+    return b.size.h == 0
+}
+
+// `s` is not always the parameter.
+pub fn either(s: Size, b: Option<Box>) -> Bool {
+    return match b { Some(t) => t.w == s.w, None => true }
+}
+
+pub fn new_box(s: Size) -> Box {
+    return Box { w: s.w, size: s }
+}
