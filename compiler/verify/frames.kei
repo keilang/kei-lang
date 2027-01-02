@@ -6,13 +6,15 @@
 //
 // - a field that nothing in f assigns has the value that it had before;
 // - an array of which f only replaces elements, or changes something inside
-//   them, has the length that it had before.
+//   them, has the length that it had before;
+// - if it only changes something inside the elements, the rest of each element
+//   has the value that it had before (ADR 0232).
 //
 // The same holds at the head of a loop for what its body does not touch.
 //
 // What a function does to a variable is a set of places, written as paths:
 // "" is the variable itself, "a/b" its field a.b, "a/*" an element of its field
-// a (or something inside one). Every change that the function makes to the
+// a and "a/*/b" the field b of an element. Every change that the function makes to the
 // variable is at one of the places or inside it. A place in an array is held in
 // a variable of its own while it changes, and then written back:
 //
@@ -22,7 +24,9 @@
 //
 // `x.a = h` changes what `h[i] = e` does, an element of x.a, if every
 // declaration of h starts as x.a: what h was copied from has, by induction over
-// the steps of the run, at most changed at the places of the set.
+// the steps of the run, at most changed at the places of the set. `x[i] = h`
+// changes inside the element i if h started as that element, which is known of
+// the variables that the parser adds for `x[i].a = e` (see `taken`).
 //
 // A function of another package is known by its contract alone, so it can
 // change the whole of what it is given. So can an `extern`.
@@ -40,7 +44,7 @@ const DEEP: Int = 4
 // The place `inner` of what is at `at`. Beyond DEEP names it is the place
 // around it.
 fn place_in(at: Str, inner: Str) -> Str {
-    if inner == "" || at == "*" || ends(at, "/*") {
+    if inner == "" {
         return at
     }
     let all = if at == "" { inner } else { at + "/" + inner }
@@ -54,10 +58,6 @@ fn place_in(at: Str, inner: Str) -> Str {
         }
     }
     return all
-}
-
-fn ends(s: Str, t: Str) -> Bool {
-    return len(s) >= len(t) && substr(s, len(s) - len(t), len(s)) == t
 }
 
 fn add_place(inout ps: [Str], at: Str) {
@@ -124,6 +124,71 @@ fn copies(g: Prog, p: parse.P, ks: [Int], h: Str, v: Str, f: Str) -> Bool {
     return found
 }
 
+// Whether the statement k can change the variable v, or declares one of the
+// name.
+fn touches(p: parse.P, k: Int, v: Str) -> Bool {
+    let n = parse.node(p, k)
+    if n.kind != "call" {
+        return n.text == v
+    }
+    for c in n.kids {
+        let a = parse.node(p, c)
+        if a.kind == "inout" && a.text == v {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether the value of ks[at], `v[i] = h`, started as the same element of v.
+// For `v[i].a = e` the parser writes
+//
+//     var $place1 = v[i]
+//     $place1.a = e
+//     v[i] = $place1
+//
+// one after the other in a block, where i is a variable or a number. What runs
+// between the first and the last is what stands between them, all in e, so i is
+// the same if nothing there changes it.
+fn taken(p: parse.P, ks: [Int], at: Int, v: Str) -> Bool
+    requires 0 <= at && at < len(ks)
+{
+    let n = parse.node(p, ks[at])
+    let h = parse.node(p, kid(n, 1))
+    let i = parse.node(p, kid(n, 0))
+    if h.kind != "var" || len(h.kids) > 0 || !starts(h.text, "$place") || i.kind != "int" && (i.kind != "var" || len(i.kids) > 0) {
+        return false
+    }
+    var k = at
+    while k > 0 {
+        k = k - 1
+        let d = parse.node(p, ks[k])
+        if d.kind == "var" && d.text == h.text {
+            let from = parse.node(p, kid(d, 1))
+            let base = parse.node(p, kid(from, 0))
+            let j = parse.node(p, kid(from, 1))
+            return from.kind == "index" && base.kind == "var" && base.text == v && len(base.kids) == 0 && j.kind == i.kind && j.text == i.text && j.num == i.num && len(j.kids) == 0
+        }
+        if i.kind == "var" && touches(p, ks[k], i.text) {
+            return false
+        }
+    }
+    return false
+}
+
+// The path of the part k of a variable, `x.a[i]` of x.
+fn path_to(p: parse.P, k: Int, fuel: Int) -> Str
+    requires 0 <= fuel
+    decreases fuel
+{
+    let n = parse.node(p, k)
+    if fuel == 0 || n.kind != "field" && n.kind != "index" {
+        return ""
+    }
+    let around = path_to(p, kid(n, 0), fuel - 1)
+    return place_in(around, if n.kind == "index" { "*" } else { n.text })
+}
+
 // What the statements ks, of a function of unit u, do to the variable v, which
 // is at `at` in the one that is asked about.
 fn note_writes(g: Prog, u: Int, ks: [Int], v: Str, at: Str, inout out: Writes, fuel: Int)
@@ -135,24 +200,29 @@ fn note_writes(g: Prog, u: Int, ks: [Int], v: Str, at: Str, inout out: Writes, f
         return
     }
     let p = unit_p(g, u)
-    for k in ks {
+    for q, k in ks {
         let n = parse.node(p, k)
         if n.kind == "call" {
             let f = ix_get(g.fix, n.text)
             for j, a in n.kids {
                 let x = parse.node(p, a)
                 if x.kind == "inout" && x.text == v {
-                    if len(x.kids) == 0 && 0 <= f && f < len(g.fns) && g.fns[f].kind == "function" && package_at(g, g.fns[f].unit) == package_at(g, u) {
-                        out.given = push(out.given, Given { at: at, fun: f, param: j })
+                    let to = place_in(at, path_to(p, kid(x, 0), 1000))
+                    if 0 <= f && f < len(g.fns) && g.fns[f].kind == "function" && package_at(g, g.fns[f].unit) == package_at(g, u) {
+                        out.given = push(out.given, Given { at: to, fun: f, param: j })
                     } else {
-                        add_place(&out.places, at)
+                        add_place(&out.places, to)
                     }
                 }
             }
         } else if n.text == v && (n.kind == "assign" || n.kind == "inout") {
             add_place(&out.places, at)
         } else if n.text == v && n.kind == "assign-index" {
-            add_place(&out.places, place_in(at, "*"))
+            if taken(p, ks, q, v) {
+                note_writes(g, u, ks, parse.node(p, kid(n, 1)).text, place_in(at, "*"), &out, fuel - 1)
+            } else {
+                add_place(&out.places, place_in(at, "*"))
+            }
         } else if n.text == v && n.kind == "assign-field" {
             let from = parse.node(p, kid(n, 0))
             if from.kind == "var" && len(from.kids) == 0 && copies(g, p, ks, from.text, v, n.aux) {
@@ -319,6 +389,7 @@ fn assume_part(inout g: G, c: Int, first: [Str], ty: Str, was: Str, now: Str, pl
     let b = tbase(g.prog, ty)
     if is_arr(b) {
         push_part(&g, &assume, c, first, "(= " + length_of(g.prog, b, now) + " " + length_of(g.prog, b, was) + ")")
+        assume_inside(&g, c, first, b, was, now, places, &assume)
         return
     }
     let i = struct_of(g.prog, b)
@@ -330,4 +401,75 @@ fn assume_part(inout g: G, c: Int, first: [Str], ty: Str, was: Str, now: Str, pl
             assume_part(&g, c, by, f.ty, "(" + get + " " + was + ")", "(" + get + " " + now + ")", in_field(places, f.name), &assume, fuel - 1)
         }
     }
+}
+
+// Something of each element of an array that is as it was: the selector that
+// reads it, and the fact.
+struct Kept { get: Str, fact: Str }
+
+// Assumes of the elements of the array `now` what is outside `places`, which
+// are places of the array.
+fn assume_inside(inout g: G, c: Int, first: [Str], ty: Str, was: Str, now: Str, places: [Str], inout assume: [Int]) {
+    for s in kept_inside(g.prog, ty, was, now, places, "", DEEP + 1) {
+        push_part(&g, &assume, c, if s.get == "" || has(first, s.get) { first } else { push(first, s.get) }, s.fact)
+    }
+}
+
+// What the elements of the array `now` keep of those of `was`.
+fn kept_inside(g: Prog, ty: Str, was: Str, now: Str, places: [Str], get: Str, fuel: Int) -> [Kept]
+    requires 0 <= fuel
+    decreases fuel
+{
+    let inner = in_field(places, "*")
+    let e = arr_elem(ty)
+    if fuel == 0 || len(inner) == 0 || has(inner, "") || !ported(g, e) {
+        return []
+    }
+    let a = arr_name(g, e)
+    let k = "k$" + to_str(fuel)
+    let was_k = "(select (dat_" + a + " " + was + ") " + k + ")"
+    let now_k = "(select (dat_" + a + " " + now + ") " + k + ")"
+    var out: [Kept] = []
+    for s in kept_parts(g, e, was_k, now_k, inner, get, fuel - 1) {
+        out = push(out, Kept { get: s.get, fact: "(forall ((" + k + " Int)) (=> (and (<= 0 " + k + ") (< " + k + " (ln_" + a + " " + now + "))) " + s.fact + "))" })
+    }
+    return out
+}
+
+// What `now` keeps of `was`, both of type ty; `get` reads what they are in.
+fn kept_parts(g: Prog, ty: Str, was: Str, now: Str, places: [Str], get: Str, fuel: Int) -> [Kept]
+    requires 0 <= fuel
+    decreases fuel
+{
+    if fuel == 0 || has(places, "") || !ported(g, ty) {
+        return []
+    }
+    if len(places) == 0 {
+        return [Kept { get: get, fact: "(= " + now + " " + was + ")" }]
+    }
+    let b = tbase(g, ty)
+    if is_arr(b) {
+        let by = if get == "" { "ln_" + arr_name(g, arr_elem(b)) } else { get }
+        let same = Kept { get: by, fact: "(= " + length_of(g, b, now) + " " + length_of(g, b, was) + ")" }
+        return append_kept([same], kept_inside(g, b, was, now, places, get, fuel - 1))
+    }
+    var out: [Kept] = []
+    let i = struct_of(g, b)
+    if i >= 0 {
+        let sd = g.structs[i]
+        for f in sd.fields {
+            let read = sd.smt + "__" + f.name
+            let by = if get == "" { read } else { get }
+            out = append_kept(out, kept_parts(g, f.ty, "(" + read + " " + was + ")", "(" + read + " " + now + ")", in_field(places, f.name), by, fuel - 1))
+        }
+    }
+    return out
+}
+
+fn append_kept(xs: [Kept], ys: [Kept]) -> [Kept] {
+    var out = xs
+    for y in ys {
+        out = push(out, y)
+    }
+    return out
 }
