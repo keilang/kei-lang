@@ -738,7 +738,7 @@ fn main() {
 ```
 
 - `ensures` の中では `c` は終了時の値、`old(c)` は呼び出し時の値です。`requires` の `c` は呼び出し時の値です。`old(c)` は、本体のループの `invariant`・`decreases`、`assert`、lemma の引数でも使えます（[ADR 0165](adr/0165-entry-values-inside-a-body.md)）。証明のための写しは要りません。計算には使えないので、要るときは `let before = c` と書きます。
-- 呼び出し側の検証では、呼び出し後の `x` について分かるのは引数の型と `ensures` です。同じパッケージの関数なら、その関数がどこでも代入しないフィールドの値と、要素を置き換えるだけの配列の長さが変わらないことも、書かなくても分かります（[ADR 0223](adr/0223-what-a-function-leaves-alone.md)）。別のパッケージの関数では、変わらない部分も `ensures` に書きます。`old(c) with { ... }` を使えば、変わる部分と合わせて 1 本で書けます。
+- 呼び出し側の検証では、呼び出し後の `x` について分かるのは引数の型と `ensures` です。同じパッケージの関数なら、その関数がどこでも代入しないフィールドの値と、要素を置き換えるだけの配列の長さが変わらないことも、書かなくても分かります（[ADR 0223](adr/0223-what-a-function-leaves-alone.md)）。`c.slots[i].next = e` のように要素の中だけを変えるなら、各要素のほかのフィールドと長さも変わらないと分かります（[ADR 0232](adr/0232-what-stays-inside-an-element.md)）。別のパッケージの関数では、変わらない部分も `ensures` に書きます。`old(c) with { ... }` を使えば、変わる部分と合わせて 1 本で書けます。
 - `&x` を含む呼び出しは、文がいつも計算する所なら、式の途中にも書けます（`return Ok(Neg(expr(&p)?))`、[ADR 0163](adr/0163-calls-that-change-a-variable-inside-expressions.md)）。`?` を書ける所と同じで、`while more(&p) decreases p.end - p.at { .. }` のように、ループの条件にも書けます（[ADR 0222](adr/0222-loop-conditions-that-act.md)）。不変条件は、条件を計算する前に成り立つことを書きます。式は左から右に計算するので、`x * 10 + bump(&x)` の左の `x` は、変わる前の値です。`x = f(&x)` は、`f` が `x` に書いた値が消えるのでエラーです。ほかの引数は呼び出しの前に計算するので、`x` を読めます（`push_all(&xs, len(xs))`）。`x` を使う関数の値は渡せません（K0217）。
 - 1 つの変数の 2 か所は、違うフィールドに分かれる所なら、同じ呼び出しに渡せます: `pay(&s.bank, &s.clients[i], 5)`（[ADR 0216](adr/0216-two-places-of-one-variable.md)）。`&x` を 2 回渡すこと、`&x.a` とその中の `&x.a.b` を渡すこと、添字の先で分かれる `&x.a[i]` と `&x.a[j]` を渡すことはできません（K0217）。
 - `inout` 引数を持つ関数は仕様の中では呼べません。`kei test` は、引数の写しを渡して動かします（[ADR 0154](adr/0154-functions-with-inout-parameters-are-tested.md)）。
@@ -970,6 +970,7 @@ for i in lo..hi
   - `v = v + 1` のように定数ずつだけ変わる変数が、ループの前からどれだけ変わったか。`xs[i] = e` と `push` だけで変わる配列の長さも同じです。
   - `while i < n` が、`i` のどの値で止まるか。
   - 構造体のうち、本体で代入しないフィールドは、ループの前と同じであること。`return` か `break` で終わるブロックの中だけで変わる変数は、周回の初めには、いつもループの前の値です（[ADR 0211](adr/0211-what-a-loop-leaves-alone.md)）。
+  - `t[i][j] = e` や `c.slots[i].next = e` のように要素の中だけを変えるなら、各行の長さと、各要素の代入しないフィールドは、ループの前と同じであること（[ADR 0232](adr/0232-what-stays-inside-an-element.md)）。
 - `decreases` を省くと、条件の比較から作ります（`a < b` なら `b - a`）。作った測度も証明義務になります。条件に整数の大小の比較がなければ、書く必要があります（`K0210`）。
 - 式は左から右に計算します。`f(read(io), read(io))` では、左の `read` が先に動きます。`x.a[i] = v` は、添字、値、代入の順です（[ADR 0161](adr/0161-question-marks-inside-expressions.md)）。
 - `for i in lo..hi` は、`i` を `lo` から `hi - 1` まで 1 ずつ増やしながら本体を実行します。`lo` と `hi` は最初に一度だけ評価します。`while` に展開され、範囲の不変条件（範囲が空でなければ `lo <= i <= hi`）と `decreases` が自動で付くので、それ以外の不変条件だけを書きます。本体で `i` に代入することはできません（`K0203`）。`decreases` は書けません（構文エラー）。`i` のスコープはループの中だけです。`for` は文の先頭でだけ特別な意味を持つ語で、予約語ではありません（[ADR 0087](adr/0087-for-loops.md)）。

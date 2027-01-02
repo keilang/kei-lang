@@ -1,0 +1,97 @@
+// What is changed inside the elements of an array leaves the rest of each
+// element as it was: no invariant says so here.
+import "std/math"
+
+struct Slot: Show { key: Int, next: Int }
+struct C: Show { slots: [Slot], name: Str }
+
+fn zero(t: [[Int]]) -> [[Int]]
+    ensures len(result) == len(t)
+{
+    var a = t
+    for i in 0..len(a) {
+        for j in 0..len(a[i]) {
+            a[i][j] = 0
+        }
+    }
+    return a
+}
+
+fn lcs(a: Str, b: Str) -> Int
+    requires len(a) <= 1000 && len(b) <= 1000
+{
+    var t = array(len(a) + 1, array(len(b) + 1, 0))
+    for i in 0..len(a) {
+        for j in 0..len(b) {
+            t[i + 1][j + 1] = if a[i] == b[j] && t[i][j] < 1000 { t[i][j] + 1 } else { math.max(t[i][j + 1], t[i + 1][j]) }
+        }
+    }
+    return t[len(a)][len(b)]
+}
+
+fn links(c0: C, n: Int) -> C
+    ensures len(result.slots) == len(c0.slots) && result.name == c0.name
+    ensures forall i in 0..len(c0.slots): result.slots[i].key == c0.slots[i].key
+{
+    var c = c0
+    for i in 0..n {
+        if i < len(c.slots) {
+            c.slots[i].next = i
+        }
+    }
+    return c
+}
+
+struct Account: Show { owner: Str, sum: Int }
+
+struct Bank: Show { accounts: [Account], log: [Str] }
+
+fn add(inout a: Account, n: Int) {
+    if 0 <= a.sum && a.sum < 1000 && 0 <= n && n < 1000 {
+        a.sum = a.sum + n
+    }
+}
+
+// A function that is given an element changes what it changes in it.
+fn pay(inout b: Bank, i: Int, n: Int)
+    requires 0 <= i && i < len(b.accounts)
+    ensures b.log == old(b).log && len(b.accounts) == len(old(b).accounts)
+    ensures forall k in 0..len(b.accounts): b.accounts[k].owner == old(b).accounts[k].owner
+{
+    add(&b.accounts[i], n)
+}
+
+fn pay_all(b0: Bank, n: Int) -> Bank
+    ensures result.log == b0.log && len(result.accounts) == len(b0.accounts)
+    ensures forall k in 0..len(b0.accounts): result.accounts[k].owner == b0.accounts[k].owner
+{
+    var b = b0
+    for i in 0..len(b.accounts) {
+        pay(&b, i, n)
+        add(&b.accounts[i], 1)
+    }
+    return b
+}
+
+struct Cube { layers: [[[Int]]] }
+
+// Three deep.
+fn mark(c0: Cube, n: Int) -> Cube
+    requires len(c0.layers) > 0 && len(c0.layers[0]) > 2 && len(c0.layers[0][2]) > 1
+    ensures len(result.layers[0][2]) == len(c0.layers[0][2])
+{
+    var c = c0
+    for i in 0..n {
+        c.layers[0][2][i % 2] = i
+    }
+    return c
+}
+
+fn main(io: Io) {
+    println(io, zero([[1, 2], [3]]))
+    println(io, lcs("abcbdab", "bdcaba"))
+    println(io, links(C { slots: [Slot { key: 1, next: 9 }, Slot { key: 2, next: 9 }], name: "n" }, 5))
+    let b = Bank { accounts: [Account { owner: "a", sum: 1 }, Account { owner: "b", sum: 2 }], log: ["x"] }
+    println(io, pay_all(b, 10))
+    println(io, mark(Cube { layers: [[[], [], [5, 6, 7]]] }, 9).layers)
+}

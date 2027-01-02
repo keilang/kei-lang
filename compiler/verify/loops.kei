@@ -417,6 +417,13 @@ fn assume_shown(inout g: G, u: Int, s: parse.Node, all: Changes, before: [Bind],
         if b >= 0 && h >= 0 && c.other {
             assume_left(&g, head[h].ty, before[b].t, head[h].t, places_in(g.prog, u, s, c.name), &assume)
         }
+        if b >= 0 && h >= 0 && !c.other && c.elements && !stays(all, c.name) {
+            let at = extract(head[h].t, len(g.decls), false).syms
+            let t = tbase(g.prog, head[h].ty)
+            if len(at) == 1 && is_arr(t) && ported(g.prog, t) {
+                assume_inside(&g, at[0], [], t, before[b].t, head[h].t, places_in(g.prog, u, s, c.name), &assume)
+            }
+        }
         if !c.other && c.name != rounds.name && b >= 0 && h >= 0 && !stays(all, c.name) {
             let was = measured(g, c, before[b])
             let now = measured(g, c, head[h])

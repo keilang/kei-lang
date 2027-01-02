@@ -1,0 +1,137 @@
+// A change inside an element leaves the rest of the element alone (ADR 0232).
+// Each `wrong_` function says so of something that does change. None of them
+// is proved.
+struct Row { xs: [Int], name: Str, n: Int }
+
+struct Table { rows: [Row], grid: [[Int]] }
+
+fn rename(inout r: Row) {
+    r.name = "new"
+}
+
+fn put(inout xs: [Int]) {
+    xs = push(xs, 1)
+}
+
+fn flip(inout i: Int) -> Int {
+    i = 1
+    return 5
+}
+
+// the field that is assigned
+fn wrong_field(t0: Table) -> Table
+    ensures forall k in 0..len(t0.rows): k < len(result.rows) ==> result.rows[k].n == t0.rows[k].n
+{
+    var t = t0
+    for i in 0..len(t.rows) {
+        t.rows[i].n = 3
+    }
+    return t
+}
+
+// another row, or a longer one, in the place of a row
+fn wrong_row(g0: [[Int]]) -> [[Int]]
+    ensures len(result) == len(g0) && forall k in 0..len(g0): len(result[k]) == len(g0[k])
+{
+    var g = g0
+    for i in 0..len(g) {
+        if len(g[i]) > 0 {
+            g[i][0] = 1
+        }
+        g[i] = [1]
+    }
+    return g
+}
+
+fn wrong_longer(g0: [[Int]]) -> [[Int]]
+    ensures len(result) == len(g0) && forall k in 0..len(g0): len(result[k]) == len(g0[k])
+{
+    var g = g0
+    for i in 0..len(g) {
+        if len(g[i]) < 9 {
+            g[i] = push(g[i], 1)
+        }
+    }
+    return g
+}
+
+// an element that is written back in another place
+fn wrong_moved(g0: [[Int]]) -> [[Int]]
+    requires len(g0) == 2 && len(g0[0]) == 1 && len(g0[1]) == 2
+    ensures len(result) == 2 && len(result[1]) == 2
+{
+    var g = g0
+    for i in 0..2 {
+        var h = g[0]
+        if len(h) > 0 {
+            h[0] = 4
+        }
+        if len(g) == 2 {
+            g[1] = h
+        }
+    }
+    return g
+}
+
+fn wrong_moved_by_a_variable(g0: [[Int]]) -> [[Int]]
+    requires len(g0) == 2 && len(g0[0]) == 1 && len(g0[1]) == 2
+    ensures len(result) == 2 && len(result[1]) == 2
+{
+    var g = g0
+    for i in 0..2 {
+        var j = 0
+        var h = g[j]
+        let _ = flip(&j)
+        g[j] = h
+    }
+    return g
+}
+
+// a function that is given the element
+fn wrong_given(t0: Table) -> Table
+    ensures forall k in 0..len(t0.rows): k < len(result.rows) ==> result.rows[k].name == t0.rows[k].name
+{
+    var t = t0
+    for i in 0..len(t.rows) {
+        rename(&t.rows[i])
+    }
+    return t
+}
+
+fn wrong_given_length(t0: Table) -> Table
+    ensures forall k in 0..len(t0.grid): k < len(result.grid) ==> len(result.grid[k]) == len(t0.grid[k])
+{
+    var t = t0
+    for i in 0..len(t.grid) {
+        put(&t.grid[i])
+    }
+    return t
+}
+
+// the value of an element, where only its length stays
+fn wrong_value(g0: [[Int]]) -> [[Int]]
+    ensures result == g0
+{
+    var g = g0
+    for i in 0..len(g) {
+        for j in 0..len(g[i]) {
+            g[i][j] = 0
+        }
+    }
+    return g
+}
+
+// the lengths of the rows, where the array grows as well
+fn wrong_grown(g0: [[Int]]) -> [[Int]]
+    requires len(g0) < 9
+    ensures len(result) == len(g0)
+{
+    var g = g0
+    for i in 0..2 {
+        if len(g) > 0 && len(g[0]) > 0 {
+            g[0][0] = 1
+        }
+        g = push(g, [])
+    }
+    return g
+}
