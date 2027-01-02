@@ -2690,7 +2690,7 @@ fn while_stmt(toks: [lex.Token], inout p: P) -> Int
     let inv = add(&p, mk("inv", "", t.line, t.col, invs))
     var guessed = ""
     if dec < 0 {
-        dec = measure_of(&p, cond, 1000)
+        dec = measure_of(&p, t, cond, 1000)
         guessed = if dec < 0 { "" } else { "guessed" }
     }
     let outer = p.counter
@@ -2752,8 +2752,10 @@ fn guarded(inout p: P, t: lex.Token, k: Int, fuel: Int) -> Guarded
 
 // The measure that the condition k of a loop without `decreases` suggests, or
 // -1: `b - a` for `a < b` and `a <= b`, `a - b` for `a > b` and `a >= b`. In a
-// chain of `&&` it is the first such comparison.
-fn measure_of(inout p: P, k: Int, fuel: Int) -> Int
+// chain of `&&` it is the first such comparison. For `||` it is the sum of what
+// is left on both sides, each at least 0: one of them can be at its end before
+// the other.
+fn measure_of(inout p: P, t: lex.Token, k: Int, fuel: Int) -> Int
     requires tree(p) && ref(p, k) && 0 <= fuel
     ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
     ensures len(old(p).nodes) <= len(p.nodes)
@@ -2766,11 +2768,19 @@ fn measure_of(inout p: P, k: Int, fuel: Int) -> Int
         return -1
     }
     if n.text == "&&" {
-        let m = measure_of(&p, sides[0], fuel - 1)
+        let m = measure_of(&p, t, sides[0], fuel - 1)
         if m >= 0 {
             return m
         }
-        return measure_of(&p, sides[1], fuel - 1)
+        return measure_of(&p, t, sides[1], fuel - 1)
+    }
+    if n.text == "||" {
+        let a = left_of(&p, t, sides[0], fuel - 1)
+        let b = left_of(&p, t, sides[1], fuel - 1)
+        if a < 0 || b < 0 {
+            return -1
+        }
+        return binary(&p, "+", t with { line = n.line, col = n.col }, a, b)
     }
     let up = n.text == "<" || n.text == "<="
     if !(up || n.text == ">" || n.text == ">=") || !plain(p, sides[0], fuel - 1) || !plain(p, sides[1], fuel - 1) {
@@ -2782,6 +2792,43 @@ fn measure_of(inout p: P, k: Int, fuel: Int) -> Int
     let less = if up { a } else { b }
     let m = add(&p, mk("bin", "-", n.line, n.col, [from, less]))
     return m
+}
+
+// What the side k of an `||` leaves to do, never below 0, or -1:
+// `if b - a > 0 { b - a } else { 0 }` for `a < b`, one more for `a <= b`.
+fn left_of(inout p: P, t: lex.Token, k: Int, fuel: Int) -> Int
+    requires tree(p) && ref(p, k) && 0 <= fuel
+    ensures p.pos == old(p).pos && p.failed == old(p).failed && tree(p)
+    ensures len(old(p).nodes) <= len(p.nodes)
+    ensures ref(p, result)
+    decreases fuel
+{
+    let n = node(p, k)
+    let sides = refs_of(p, n.kids)
+    if n.kind != "bin" || len(sides) != 2 || fuel == 0 {
+        return -1
+    }
+    if n.text == "&&" {
+        let m = left_of(&p, t, sides[0], fuel - 1)
+        if m >= 0 {
+            return m
+        }
+        return left_of(&p, t, sides[1], fuel - 1)
+    }
+    let m = measure_of(&p, t, k, fuel - 1)
+    if m < 0 || n.text == "||" {
+        return m
+    }
+    let at = t with { line = n.line, col = n.col }
+    let zero = add(&p, mk("int", "", n.line, n.col, none()))
+    let more = binary(&p, if n.text == "<=" || n.text == ">=" { ">=" } else { ">" }, at, m, zero)
+    var value = same_again(&p, m, fuel - 1)
+    if n.text == "<=" || n.text == ">=" {
+        let one = add(&p, mk("int", "", n.line, n.col, none()) with { num = 1 })
+        value = binary(&p, "+", at, value, one)
+    }
+    let none_left = add(&p, mk("int", "", n.line, n.col, none()))
+    return choice(&p, "", at, more, value, none_left)
 }
 
 // Whether k can stand in a measure as it is: variables, fields, elements,

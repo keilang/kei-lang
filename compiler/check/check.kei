@@ -2428,6 +2428,29 @@ fn inout_names(f: FDecl) -> [Str] {
     return out
 }
 
+// Whether the measure k that the parser took from the condition of a loop
+// counts with integers: `b - a`, or a sum of such for `||` (see `left_of` in
+// compiler/parse), each in `if b - a > 0 { .. } else { 0 }`.
+fn of_ints(inout c: Ck, k: Int, fuel: Int) -> Bool
+    requires fuel >= 0
+    decreases fuel * 8 + 7
+{
+    let n = nd(c, k)
+    if fuel == 0 {
+        return false
+    }
+    if n.kind == "match" {
+        return of_ints(&c, kid(nd(c, kid(n, 0)), 0), fuel - 1)
+    }
+    if n.text == "+" {
+        let a = of_ints(&c, kid(n, 0), fuel - 1)
+        return a && of_ints(&c, kid(n, 1), fuel - 1)
+    }
+    let ta = expr(&c, kid(n, 0), 1, fuel - 1)
+    let tb = expr(&c, kid(n, 1), 1, fuel - 1)
+    return base(c.prog, ta) == "Int" && base(c.prog, tb) == "Int"
+}
+
 // A `decreases` measure: an Int, a struct or enum value, or an array of such
 // values (by their size: the verifier checks that each recursive call gets a
 // strictly smaller part).
@@ -3610,13 +3633,10 @@ fn stmt_while(inout c: Ck, k: Int, s: parse.Node, ret: Str, h: Int)
     if d >= 0 && s.text == "guessed" {
         // no `decreases` was written: the parser took this one from the
         // condition, which may compare something else than integers
-        let sides = nd(c, d)
         if len(c.diags) > errors {
             return
         }
-        let ta = expr(&c, kid(sides, 0), 1, h)
-        let tb = expr(&c, kid(sides, 1), 1, h)
-        if base(c.prog, ta) != "Int" || base(c.prog, tb) != "Int" {
+        if !of_ints(&c, d, h) {
             d = -1
         }
     }
