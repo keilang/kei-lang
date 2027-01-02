@@ -1,0 +1,79 @@
+// What is counted in a loop that goes round a fixed number of times, in another
+// loop: no invariant says how far it gets.
+const W: Int = 8
+const H: Int = 10
+
+fn neighbours(grid: [[Bool]], x: Int, y: Int) -> Int
+    requires 0 <= x && x <= 1000000 && 0 <= y && y <= 1000000
+    ensures 0 <= result && result <= 9
+{
+    var n = 0
+    for dy in 0..3 {
+        for dx in 0..3 {
+            let r = y + dy - 1
+            let c = x + dx - 1
+            if (dx != 1 || dy != 1) && 0 <= r && r < len(grid) && 0 <= c && c < len(grid[r]) && grid[r][c] {
+                n = n + 1
+            }
+        }
+    }
+    return n
+}
+
+fn positive(grid: [Int]) -> Int
+    ensures 0 <= result && result <= W * H
+{
+    var n = 0
+    for y in 0..H {
+        for x in 0..W {
+            let i = y * W + x
+            if i < len(grid) && grid[i] > 0 {
+                n = n + 1
+            }
+        }
+    }
+    return n
+}
+
+fn divisors(xs: [Int]) -> [Int]
+    ensures len(result) <= 4 * len(xs)
+{
+    var out: [Int] = []
+    for x in xs {
+        for k in 2..6 {
+            if x % k == 0 {
+                out = push(out, k)
+            }
+        }
+    }
+    return out
+}
+
+// The range of the second loop is empty.
+fn both_ways(a: Bool) -> Int
+    ensures 0 - 12 <= result && result <= 18
+{
+    var n = 0
+    for i in 0..3 {
+        for j in 0..2 {
+            for k in 0..2 {
+                n = n - 1
+            }
+            if a {
+                n = n + 3
+            }
+        }
+        for j in 5..2 {
+            n = n + 100
+        }
+    }
+    return n
+}
+
+fn main(io: Io) {
+    let grid = [[true, true, false], [false, true, false], [false, false, true]]
+    println(io, neighbours(grid, 1, 1))
+    println(io, positive([1, 0, 2, 0 - 1]))
+    println(io, divisors([6, 7, 20]))
+    println(io, both_ways(true))
+}

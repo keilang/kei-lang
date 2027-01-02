@@ -1,0 +1,3 @@
+[
+  {"name": "what a loop of a loop counts is bounded by how often both go round", "args": ["run", "--strict", "tests/v45/rounds.kei"], "exit": 0, "stdout": "3\n2\n[2, 3, 2, 4, 5]\n6\n"}
+]

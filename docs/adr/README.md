@@ -226,6 +226,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0231](0231-arms-end-with-their-line.md) | `match` の腕は、行の終わりで終わる | 採用 |
 | [0232](0232-what-stays-inside-an-element.md) | 要素の中を変えても、その要素の残りは変わらないと分かるようにする | 採用 |
 | [0233](0233-loops-that-end-when-both-ends-are-reached.md) | `\|\|` の条件からも `decreases` を決める | 採用 |
+| [0234](0234-loops-of-a-known-number-of-rounds.md) | 回数の決まった内側のループで数えた量に、上限を付ける | 採用 |
 
 ## 書き方
 
