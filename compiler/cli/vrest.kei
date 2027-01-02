@@ -1015,9 +1015,11 @@ fn replay_verdict(nt: Note, name: Str, run: Ran, res: [json.Json], seed: Int, ob
     } else if pbt_here && pbt >= 0 && pbt < len(res) {
         let v = res[pbt]
         confirmed = confirm(confirmed, name, value_of(v, "input"), v)
-        var what = "this counterexample could not be run"
+        let given = input_text(value_of(v, "input"))
+        // a function without parameters has nothing that a counterexample says
+        var what = if given == "" { "" } else { "this counterexample could not be run, but " }
         if own >= 0 && own < len(res) {
-            what = "this counterexample " + when_run(res[own])
+            what = "this counterexample " + when_run(res[own]) + ", but "
         }
         var ms = [member("status", text("reproduced"))]
         ms = push(ms, member("by", text("testing")))
@@ -1025,7 +1027,7 @@ fn replay_verdict(nt: Note, name: Str, run: Ran, res: [json.Json], seed: Int, ob
         ms = push(ms, member("line", value_of(v, "line")))
         ms = push(ms, member("message", value_of(v, "message")))
         ms = push(ms, member("counterexample_run", json.Bool(own >= 0)))
-        ms = push(ms, member("note", text(what + ", but testing found `" + name + "(" + input_text(value_of(v, "input"))
+        ms = push(ms, member("note", text(what + "testing found `" + name + "(" + given
             + ")` failing at line " + field_shown(v, "line") + ": " + member_text(v, "message"))))
         rp = json.Obj(ms)
     } else if own_fail && own >= 0 && own < len(res) {

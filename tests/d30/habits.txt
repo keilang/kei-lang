@@ -1,0 +1,28 @@
+// What is written by habit: `kei fix` turns all of it into Kei.
+
+import "std/strings"
+import "std/strmap"
+
+struct E: Show { key: Str, value: Int }
+
+struct G { ix: strmap.Map<Int>, n: Int }
+
+fn f(s: Str) -> [E] {
+    var out: [E] = []
+    var m: strmap.Map<Int> = strmap.new()
+    var g = G { ix: strmap.new(), n: 0 }
+    var gs = [g]
+    let key = strings.trim(s)
+    let value = len(key)
+    out.push(E { key, value })
+    out.push(E { value: 3, key }) // one more
+    m = strmap.put(m, key, 1)
+    g.ix = strmap.insert(g.ix, key, 1)
+    strmap.put(gs[0].ix, key, 2)
+    out.reverse()
+    return out
+}
+
+fn main(io: Io) {
+    println(io, f(args(io)[0]))
+}

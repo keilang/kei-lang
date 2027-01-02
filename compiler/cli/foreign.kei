@@ -135,6 +135,58 @@ fn append_call(d: load.Diag, line: Str, n: Int) -> Option<Fix> {
     return None
 }
 
+// `Point { x: 1, y }`, with the error after `y`.
+fn short_field(d: load.Diag, line: Str, n: Int) -> Option<Fix> {
+    if d.code != "K0110" || !starts(d.msg, "expected `:`, found `") || !small(d.col) || d.col < 1 {
+        return None
+    }
+    let p = spot_at(line, d.col)
+    let w = last_word(p.before)
+    let head = trim(substr(p.before, 0, len(p.before) - len(w)))
+    if w == "" || !contains(p.before, "{") || !(ends(head, ",") || ends(head, "{")) || !starts(p.rest, "}") && !starts(p.rest, ",") || leads_any(p.line, ["struct", "enum", "pub", "fn"]) {
+        return None
+    }
+    // right after the name, whatever stands before the next sign
+    let cs = chars(line)
+    let at = width(trim_end(join(cs, 0, min(d.col - 1, len(cs))))) + 1
+    return fixed("name the field: `" + w + ": " + w + "`", one(edit(n, at, at, ": " + w)))
+}
+
+// `Point { x, y }`: each part names its field.
+fn short_fields(d: load.Diag, line: Str, n: Int) -> Option<Fix> {
+    if d.code != "K0110" || !ends(d.msg, "found `{`") || !small(d.col) {
+        return None
+    }
+    let p = spot_at(line, d.col)
+    let cs = chars(line)
+    let open = d.col - 1
+    if !starts(p.rest, "{") || !titled(last_word(trim(p.before))) || open < 0 || open >= len(cs) {
+        return None
+    }
+    var es: [Edit] = []
+    var first = ""
+    var from = open + 1
+    for i in open + 1..len(cs)
+        invariant open < from && from <= i
+    {
+        let close = is_byte(cs[i], '}')
+        if close || is_byte(cs[i], ',') {
+            let part = join(cs, from, i)
+            let w = trim(part)
+            if w != "" && !has_any(w, " :.(+-*/\"'") && !('0' <= w[0] && w[0] <= '9') {
+                let at = from + width(part) - width(trim_start(part)) + 1
+                es = push(es, edit(n, at, at, w + ": "))
+                first = if first == "" { w } else { first }
+            }
+            from = i + 1
+        }
+        if close || is_byte(cs[i], '{') || is_byte(cs[i], '(') || is_byte(cs[i], '[') || is_byte(cs[i], '"') {
+            return some_edits("name each field: `" + first + ": " + first + "`", es)
+        }
+    }
+    return None
+}
+
 // The repair of a form of another language at the place of `d`, where the text
 // says all that Kei needs.
 fn foreign_fix(d: load.Diag, line: Str) -> Option<Fix>
@@ -146,7 +198,7 @@ fn foreign_fix(d: load.Diag, line: Str) -> Option<Fix>
     let p = spot_at(line, d.col)
     let n = d.line
     let c = d.col
-    for f in [enum_prefix(d, line, n), range_call(d, line, n), append_call(d, line, n)] {
+    for f in [enum_prefix(d, line, n), range_call(d, line, n), append_call(d, line, n), short_fields(d, line, n), short_field(d, line, n)] {
         if f is Some {
             return f
         }
@@ -227,6 +279,9 @@ fn foreign_hint(d: load.Diag, line: Str) -> Str {
         }
         if starts(d.msg, "expected an import path string") || (starts(p.line, "import ") && starts(d.msg, "expected")) {
             return import_form()
+        }
+        if leads(p.rest, "where") && starts(d.msg, "expected `}`") {
+            return "a condition on a field belongs to its type: `type Cap = Int where self > 0`, then `cap: Cap`"
         }
         let by = if starts(d.msg, "expected type") || leads(p.line, "fn") || starts(p.line, "pub fn ") { signature_hint(d.msg, p) } else { "" }
         return if by != "" { by } else { expression_hint(d.msg, p) }
@@ -509,7 +564,9 @@ fn word_hint(p: Spot) -> Str {
 }
 
 // The word that ends s, or "".
-fn last_word(s: Str) -> Str {
+fn last_word(s: Str) -> Str
+    ensures len(result) <= len(s)
+{
     var n = len(s)
     while n > 0 && is_word(from_byte(s[n - 1]))
         invariant 0 <= n && n <= len(s)
@@ -530,6 +587,29 @@ fn loops_over_range(msg: Str, p: Spot) -> Bool {
 }
 
 // The hint for a character that Kei does not use.
+// Whether the last `{` that is open at the end of `before` starts a block of
+// statements, not the parts of a type, a value or a `match`.
+fn in_block(before: Str) -> Bool {
+    var depth = 0
+    var at = len(before)
+    while at > 0 && depth <= 0
+        invariant at <= len(before) && depth <= 1 && depth >= at - len(before)
+        decreases at
+    {
+        at = at - 1
+        if before[at] == '{' {
+            depth = depth + 1
+        } else if before[at] == '}' {
+            depth = depth - 1
+        }
+    }
+    if depth <= 0 {
+        return false
+    }
+    let head = trim(substr(before, 0, at))
+    return ends(head, "=>") || trails(head, "else") || leads_any(head, ["if", "while", "for", "fn", "} else if"]) || starts(head, "pub fn ")
+}
+
 fn character_hint(p: Spot) -> Str {
     if starts(p.rest, ";") {
         if leads(p.line, "for") {
@@ -538,7 +618,7 @@ fn character_hint(p: Spot) -> Str {
         if contains(p.before, "[") && !contains(p.before, "]") {
             return "`array(n, v)` has `n` copies of `v`, and an array's type is `[Int]`, whatever its length"
         }
-        if len(p.rest) > 1 && contains(p.before, "{") {
+        if len(p.rest) > 1 && contains(p.before, "{") && !in_block(p.before) {
             return "the parts are separated by `,`"
         }
         if trim(substr(p.rest, 1, len(p.rest))) != "" && !starts(trim(substr(p.rest, 1, len(p.rest))), "//") {

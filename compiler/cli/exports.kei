@@ -126,7 +126,7 @@ fn lacking(w: Str, src: Str, types: Bool) -> Str {
     for imp in import_lines(lines(src)) {
         if imp.alias == alias && starts(imp.path, "std/") {
             let text = stdlib.source(imp.path)
-            var names = declared_names(text, "pub fn ")
+            var names = append(declared_names(text, "pub fn "), declared_names(text, "pub extern fn "))
             if types {
                 names = []
                 for head in ["pub struct ", "pub opaque struct ", "pub enum ", "pub type ", "pub capability "] {
@@ -137,6 +137,71 @@ fn lacking(w: Str, src: Str, types: Bool) -> Str {
         }
     }
     return ""
+}
+
+// The name in Kei of a function `w` (`strings.trim`) that a standard package
+// has under another name than most languages, or "".
+fn std_synonym(w: Str, src: Str) -> Str {
+    let dot = dot_at(w)
+    if dot < 0 {
+        return ""
+    }
+    let alias = substr(w, 0, dot)
+    for imp in import_lines(lines(src)) {
+        if imp.alias == alias {
+            let to = renamed(imp.path, substr(w, dot + 1, len(w)))
+            return if to == "" { "" } else { alias + "." + to }
+        }
+    }
+    return ""
+}
+
+fn renamed(path: Str, name: Str) -> Str {
+    return match path {
+        "std/strings" => match name {
+            "trim" | "strip" | "trimmed" => "trim_space",
+            "starts_with" | "startswith" | "startsWith" => "has_prefix",
+            "ends_with" | "endswith" | "endsWith" => "has_suffix",
+            "index_of" | "indexOf" | "find" => "index",
+            "last_index_of" | "rfind" => "last_index",
+            "includes" => "contains",
+            "replace" | "replaceAll" => "replace_all",
+            "lower" | "lowercase" | "to_lowercase" | "toLowerCase" => "to_lower",
+            "upper" | "uppercase" | "to_uppercase" | "toUpperCase" => "to_upper",
+            "strip_prefix" | "removeprefix" => "trim_prefix",
+            "strip_suffix" | "removesuffix" => "trim_suffix",
+            "split_whitespace" => "fields",
+            "split_once" => "cut",
+            _ => "",
+        },
+        "std/strmap" | "std/intmap" | "std/hashmap" => match name {
+            "set" | "insert" => "put",
+            "has" | "contains_key" | "has_key" | "containsKey" => "contains",
+            "len" | "length" | "count" => "size",
+            "delete" | "del" => "remove",
+            "get_or_default" | "get_or_else" => "get_or",
+            "items" => "entries",
+            _ => "",
+        },
+        "std/strconv" => match name {
+            "atoi" | "parse" | "to_int" => "parse_int",
+            "itoa" => "format_int",
+            _ => "",
+        },
+        "std/fs" => match name {
+            "read_file" | "read_to_string" | "read_text" => "read",
+            "write_file" | "write_text" => "write",
+            "delete" | "unlink" => "remove",
+            "read_dir" | "list_dir" | "readdir" => "list",
+            _ => "",
+        },
+        "std/json" => match name {
+            "stringify" | "dumps" | "marshal" => "encode",
+            "loads" | "unmarshal" => "parse",
+            _ => "",
+        },
+        _ => "",
+    }
 }
 
 // The hint for the `spec fn` named `w` (with its package's path) that code

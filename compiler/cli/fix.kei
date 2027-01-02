@@ -872,7 +872,7 @@ fn std_with(name: Str, imps: [Imp]) -> [Str] {
             continue
         }
         let src = stdlib.source(all[i])
-        if contains(src, "\npub fn " + name + "(") || contains(src, "\npub fn " + name + "<") {
+        if contains(src, "\npub fn " + name + "(") || contains(src, "\npub fn " + name + "<") || contains(src, "\npub extern fn " + name + "(") {
             out = push(out, all[i])
         }
     }
@@ -890,7 +890,7 @@ fn taking(has: [Str], w: Str, line: Str, col: Int) -> [Str] {
     var out: [Str] = []
     for path in has {
         for l in lines(stdlib.source(path)) {
-            let named = starts(l, "pub fn " + w + "(") || starts(l, "pub fn " + w + "<")
+            let named = starts(l, "pub fn " + w + "(") || starts(l, "pub fn " + w + "<") || starts(l, "pub extern fn " + w + "(")
             if given >= 0 && named && len(l) <= big() && arguments(l, first_open(l)) == given {
                 out = push(out, path)
             }
@@ -1234,6 +1234,9 @@ pub fn suggest(d: load.Diag, src: Str) -> Option<Fix> {
     if d.code == "K0203" {
         return assigned_let(d, ls, l)
     }
+    if d.code == "K0217" && ends(d.msg, " is `inout`") && starts(d.msg, "parameter ") {
+        return inout_argument(line, d.line, col)
+    }
     if d.code == "K0204" && col >= 1 && foreign_hint(d, line) == "" && chars_start(cs, min(col - 1, len(cs)), "println(") {
         return println_io(ls, l, col)
     }
@@ -1252,6 +1255,40 @@ pub fn suggest(d: load.Diag, src: Str) -> Option<Fix> {
         return fixed("remove the unused import", one(Edit { line: d.line, col: 1, end_line: d.line + 1, end_col: 1, text: "" }))
     }
     return None
+}
+
+// A variable passed without `&` to a parameter that is `inout`, at column `col`.
+// In `m = put(m, k, v)` the call changes `m` itself and gives nothing back.
+fn inout_argument(line: Str, n: Int, col: Int) -> Option<Fix>
+    requires len(line) <= big() && small(n)
+{
+    let cs = chars(line)
+    if col < 1 || col > len(cs) {
+        return None
+    }
+    // a field's place in the text is its dot
+    let start = if is_byte(cs[col - 1], '.') { receiver_start(cs, col - 1) } else { col - 1 }
+    if start < 0 || start >= col {
+        return None
+    }
+    var end = col - 1
+    while end < len(cs) && (is_word(cs[end]) || is_byte(cs[end], '.'))
+        invariant col - 1 <= end && end <= len(cs)
+        decreases len(cs) - end
+    {
+        end = end + 1
+    }
+    let place = join(cs, start, end)
+    if place == "" || '0' <= place[0] && place[0] <= '9' || end >= len(cs) || !(is_byte(cs[end], ',') || is_byte(cs[end], ')')) {
+        return None
+    }
+    let before = trim_start(join(cs, 0, start))
+    let assign = place + " = "
+    if starts(before, assign) && ends(before, "(") && !has_any(substr(before, len(assign), len(before) - 1), "( =") {
+        let at = width(line) - width(trim_start(line)) + 1
+        return fixed("pass `&" + place + "`: the call changes it, and gives nothing back", push(one(edit(n, at, at + width(assign), "")), edit(n, start + 1, start + 1, "&")))
+    }
+    return fixed("pass `&" + place + "`", one(edit(n, start + 1, start + 1, "&")))
 }
 
 // `fn main(con: Console)`: main receives the root capability, which can be
@@ -1346,8 +1383,19 @@ fn method_call(line: Str, n: Int, col: Int) -> Option<Fix> {
     let recv = join(cs, s, dot)
     let f = join(cs, dot + 1, open)
     let none = open + 1 < len(cs) && is_byte(cs[open + 1], ')')
+    // as a statement, a function that gives a changed copy has to put it back
+    if has(["push", "sort", "reverse"], f) && trim(join(cs, 0, s)) == "" && last_code(cs, max_of(0, call_args(cs, open).close + 1)) {
+        return fixed("write `" + recv + "." + f + "(..)` as `" + recv + " = " + f + "(" + recv + (if none { "" } else { ", .." }) + ")`",
+            one(edit(n, s + 1, open + 2, recv + " = " + f + "(" + recv + (if none { "" } else { ", " }))))
+    }
     return fixed("write `" + recv + "." + f + "(..)` as `" + f + "(" + recv + (if none { "" } else { ", .." }) + ")`",
         one(edit(n, s + 1, open + 2, f + "(" + recv + (if none { "" } else { ", " }))))
+}
+
+fn max_of(a: Int, b: Int) -> Int
+    ensures result >= a && result >= b
+{
+    return if a < b { b } else { a }
 }
 
 fn min(a: Int, b: Int) -> Int {
@@ -1630,6 +1678,10 @@ fn unknown_name(d: load.Diag, src: Str, ls: [Str], l: Int, col: Int) -> Option<F
             if starts(d.msg, "unknown function") {
                 if instead(w) != "" {
                     return None
+                }
+                let other = std_synonym(w, src)
+                if other != "" {
+                    return some_edits("`std` calls it `" + other + "`", replace_all(line, n, col, w, other))
                 }
                 match std_function(ls, l, col, w) {
                     Some(f) => {
