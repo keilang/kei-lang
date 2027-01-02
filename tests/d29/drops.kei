@@ -1,0 +1,9 @@
+// Compiles and is proved, but lets an error go unnoticed.
+
+import "std/fs"
+
+fn main(io: Io) {
+    let left = 3
+    fs.remove(io, "no/such/file")
+    println(io, "done")
+}

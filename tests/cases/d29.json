@@ -1,0 +1,8 @@
+[
+  {"name": "the API page shows what a function gives back when it reads fields that everyone sees, also where an `opaque struct` has fields of the same names", "sh": "$KEI doc tests/d29/shapes.kei > $T/out || exit 1\ngrep '^pub fn\\|^    return' $T/out\n", "exit": 0, "stdout": "pub fn flat(s: Size) -> Bool {\n    return s.w == 0 || s.h == 0\npub fn flat_frame(f: Frame) -> Bool {\n    return f.size.w == 0\npub fn wide(b: Box) -> Bool\npub fn flat_box(b: Box) -> Bool\npub fn either(s: Size, b: Option<Box>) -> Bool\npub fn new_box(s: Size) -> Box\n"},
+  {"name": "kei build gives the warnings of kei check, and makes the program", "sh": "$KEI build tests/d29/drops.kei -o $T/app || exit 1\n$T/app", "exit": 0, "stdout": "done\n", "stderr_has": ["drops.kei:6:5: warning[K0247]: `left` is never read", "drops.kei:7:5: warning[K0246]: the `Result` of `fs.remove` is not used", "built "]},
+  {"name": "kei run gives the warnings apart from what the program prints", "args": ["run", "tests/d29/drops.kei"], "exit": 0, "stdout": "done\n", "stderr_has": ["drops.kei:7:5: warning[K0246]"]},
+  {"name": "kei build --json gives the warnings as diagnostics", "sh": "exec $KEI build tests/d29/drops.kei --json -o $T/app", "exit": 0, "json": {"diagnostics": {"$some": {"code": "K0246", "severity": "warning", "line": 7}}}},
+  {"name": "kei build --json prints nothing for a program without warnings", "sh": "exec $KEI build examples/hello.kei --json -o $T/app", "exit": 0, "stdout": ""},
+  {"name": "a build that is refused gives the warnings as well", "sh": "sed 's/println(io, \"done\")/assert 1 == 2/' tests/d29/drops.kei > $T/a.kei\n$KEI build $T/a.kei --json -o $T/app | grep -o 'K02[0-9]*\\|K030' | sort", "exit": 0, "stdout": "K0246\nK0247\nK030\n"}
+]

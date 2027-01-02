@@ -35,6 +35,8 @@ struct Build {
     // what the program of `kei run` is given: all after a `--`
     args: [Str],
     path: Str,
+    // the warnings of the front end, which --json gives with the errors
+    warns: [Note],
 }
 
 // `keifront --cli build [--run] [--json] [--no-verify] [--allow-tested]
@@ -42,7 +44,7 @@ struct Build {
 // [--timeout MS] [--jobs N] [--salt V F] PATH`: the exit status is the
 // build's, or with --run the program's.
 pub fn build_cmd(io: Io, args: [Str]) -> Int {
-    let b = build_flags(args)
+    var b = build_flags(args)
     let t0 = time.monotonic_millis(io)
     let f = front(io, b.path)
     if !f.ok {
@@ -50,16 +52,20 @@ pub fn build_cmd(io: Io, args: [Str]) -> Int {
         return 1
     }
     print_notes(io, f.notes)
+    b.warns = with_sources(io, warning_notes(f.warns))
     let lds = check_core(io, b.path, f.units)
     if len(lds) > 0 {
-        emit(io, notes_of(io, lds), b.as_json, false)
+        emit(io, append_notes(notes_of(io, lds), b.warns), b.as_json, false)
         return 1
     }
     let t1 = time.monotonic_millis(io)
     if !gen.has_main(f.units) {
         let d = load.Diag { code: "K0211", file: b.path, line: 0, col: 0, msg: "no `main` function in the main package", hint: "", reason: "" }
-        emit_plain(io, notes_of(io, [d]), b.as_json)
+        refuse(io, b, notes_of(io, [d]))
         return 1
+    }
+    if !b.as_json && len(b.warns) > 0 {
+        emit_plain(io, b.warns, false)
     }
     match keeps_checks(io, b, f.units) {
         None => {
@@ -97,12 +103,12 @@ fn keeps_checks(io: Io, b: Build, units: [load.Unit]) -> Option<Bool> {
         return Some(false)
     }
     if !b.allow_tested {
-        emit_plain(io, with_sources(io, pv.notes), b.as_json)
+        refuse(io, b, with_sources(io, pv.notes))
         os.eprint(io, "build refused: verification failed (use --allow-tested to accept test-only evidence, or --no-verify)\n")
         return None
     }
     if !tests_passed(tested(io, b.path, units, b.n, b.seed, false), pv.proved) {
-        emit_plain(io, with_sources(io, pv.notes), b.as_json)
+        refuse(io, b, with_sources(io, pv.notes))
         os.eprint(io, "build refused: unproven functions also failed property-based tests, or ran fewer cases than asked\n")
         return None
     }
@@ -154,7 +160,7 @@ fn build_program(io: Io, b: Build, units: [load.Unit], checked: Bool, began: Beg
     let t4 = time.monotonic_millis(io)
     match compile_program(io, b, call, p) {
         Err(msg) => {
-            emit_plain(io, notes_of(io, [k0501(b.path, msg)]), b.as_json)
+            refuse(io, b, notes_of(io, [k0501(b.path, msg)]))
             return 1
         }
         Ok(at) => {
@@ -169,6 +175,8 @@ fn build_program(io: Io, b: Build, units: [load.Unit], checked: Bool, began: Beg
             }
             if !b.as_json {
                 report_built(io, at.out, checked)
+            } else if len(b.warns) > 0 {
+                emit_plain(io, b.warns, true)
             }
             return 0
         }
@@ -288,7 +296,7 @@ fn run_program(io: Io, at: Place, args: [Str]) -> Int {
 }
 
 fn build_flags(args: [Str]) -> Build {
-    var b = Build { run: false, as_json: false, no_verify: false, allow_tested: false, emit_c: false, out: "", target: "", cpu: "", n: 1000, seed: "42", prove: array(0, ""), args: array(0, ""), path: "." }
+    var b = Build { run: false, as_json: false, no_verify: false, allow_tested: false, emit_c: false, out: "", target: "", cpu: "", n: 1000, seed: "42", prove: array(0, ""), args: array(0, ""), path: ".", warns: [] }
     var i = 0
     while i < len(args)
         invariant 0 <= i
@@ -435,6 +443,11 @@ fn reported(reps: [Rep], name: Str) -> Bool {
         i = i + 1
     }
     return false
+}
+
+// Says why there is no program. As text, the warnings are above it already.
+fn refuse(io: Io, b: Build, ns: [Note]) {
+    emit_plain(io, if b.as_json { append_notes(ns, b.warns) } else { ns }, b.as_json)
 }
 
 // Diagnostics as `kei build` prints them: as JSON on standard output

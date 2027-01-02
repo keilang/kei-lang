@@ -482,7 +482,9 @@ result is `name`.
 ### `describe`
 
 ```kei
-pub fn describe(e: Error) -> Str
+pub fn describe(e: Error) -> Str {
+    return e.op + " " + e.path + ": " + e.message
+}
 ```
 
 A one-line description of an error, such as

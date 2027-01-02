@@ -410,7 +410,9 @@ def check(task, answer):
             return "It does not build.\n" + out, False
         problems = certificate_problems(answer) if language_of(answer) == "kei" else []
         rows = run_tests(task, exe, shown_only=True)
-    return "\n".join(["It builds."] + problems + [describe(rows)]), not problems and all(r["ok"] for r in rows)
+    # what the compiler says of a program that it builds: its warnings
+    said = [line for line in out.splitlines() if not line.startswith("built ")]
+    return "\n".join(["It builds."] + said + problems + [describe(rows)]), not problems and all(r["ok"] for r in rows)
 
 
 def score(task, answer):
