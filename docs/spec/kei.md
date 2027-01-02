@@ -177,7 +177,7 @@ enum Tx { Deposit(Amount), Withdraw(Amount), Freeze }
 
 - A struct literal names every field: `Account { id: 1, owner: "kuni", balance: 0 }`. Fields are read and assigned with `a.balance`.
 - A variant without fields is written by its name (`Freeze`); a variant with fields is called like a function (`Deposit(5)`).
-- `match` tries its arms in order and must cover every value (`K0214`). A pattern is a variant with a pattern for each field (`Some(Ok(x))`, `Some(None)`), a name for a field, `_`, `true`/`false`, or a literal for an `Int` or a `Str`, where `_` is required (`match op { '+' | '-' => 1, _ => 0 }`). After `|` comes another pattern for the same arm, without names. A pattern that the arms before it leave no value is an error.
+- `match` tries its arms in order and covers every value (`K0214`). A pattern is a variant with a pattern for each field (`Some(Ok(x))`), a name for a field, `_`, `true`/`false`, or a literal for an `Int` or a `Str`, where `_` is needed (`match op { '+' | '-' => 1, _ => 0 }`). After `|` comes another pattern, without names. An arm no value reaches is an error. A `,` between arms is optional at a line's end unless `-` follows.
 - `e is Freeze` tests the variant without taking it apart.
 
 ### Recursive types
@@ -374,7 +374,7 @@ The check covers the Kei source: what the C compiler and the processor make of i
 - Precedence from lowest: `==>` (right associative, specifications only), `||`, `&&`, comparisons `== != < <= > >=` (no chains: `a < b < c`), `is`, `+ -`, `* / %`, unary `- !`, then calls, indexing `a[i]`, fields `a.f`, `?` and `with`.
 - `/` and `%` truncate toward zero.
 - `&&`, `||` and `==>` short-circuit, so `i < len(xs) && xs[i] > 0` is safe. Everything else is computed from left to right.
-- `if c { a } else { b }` is an expression (the `else` is required; `else if` chains), and so is a `match` with arms `Pattern => expression,`. A branch may have `?` and `f(&x)`; if it is the whole value of a `let`, a `return` or an assignment to a variable, also `return`, `break`, `continue`: `let v = match r { Ok(v) => v, Err(_) => return 0 }`. An arm may then be a block that ends in one or in a call that never returns.
+- `if c { a } else { b }` is an expression (`else` is required; `else if` chains), and so is a `match` with arms `Pattern => expression`. A branch may have `?` and `f(&x)`; if it is the whole value of a `let`, a `return` or an assignment to a variable, also `return`, `break`, `continue`: `let v = match r { Ok(v) => v, Err(_) => return 0 }`. An arm may then be a block that ends in one or a call that never returns.
 - In code, `==` and `!=` work on types with `Eq`, and `<` `<=` `>` `>=` on `Int`, `F64` and types with `Ord` (see Constraints). In specifications `==` and `!=` compare any two values of the same type structurally (fields, elements, variants).
 - `old(p)` is the entry value of an `inout` parameter `p`, in `ensures`, invariants, `assert` and lemma calls.
 - `b with { accounts[i].balance = v, fees = [] }` is b with each place replaced in turn; indexes are obligations as in `a[i]`. `ensures result == b with { ... }` says what changes and that nothing else does. To change a variable, assign to it.

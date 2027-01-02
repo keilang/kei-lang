@@ -223,6 +223,7 @@ Kei の設計で、後から「なぜこうなっているのか」を確かめ�
 | [0228](0228-forms-of-other-languages.md) | ほかの言語の書き方には、Kei での書き方を答える | 採用 |
 | [0229](0229-warnings-of-a-build.md) | 警告は、プログラムを作るコマンドでも出す | 採用 |
 | [0230](0230-integers-in-other-bases.md) | 整数を 16 進・8 進・2 進でも書けるようにする | 採用 |
+| [0231](0231-arms-end-with-their-line.md) | `match` の腕は、行の終わりで終わる | 採用 |
 
 ## 書き方
 

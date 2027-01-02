@@ -280,6 +280,9 @@ fn foreign_hint(d: load.Diag, line: Str) -> Str {
         if starts(d.msg, "expected an import path string") || (starts(p.line, "import ") && starts(d.msg, "expected")) {
             return import_form()
         }
+        if starts(d.msg, "this line goes on with the arm above it") {
+            return ""
+        }
         if leads(p.rest, "where") && starts(d.msg, "expected `}`") {
             return "a condition on a field belongs to its type: `type Cap = Int where self > 0`, then `cap: Cap`"
         }

@@ -1,0 +1,44 @@
+// Arms that end with their line.
+
+enum Shape { Dot, Square(Int), Rect(Int, Int) }
+
+fn area(s: Shape) -> Int
+    requires match s {
+        Dot => true
+        Square(n) => 0 <= n && n <= 1000
+        Rect(w, h) => 0 <= w && w <= 1000
+            && 0 <= h && h <= 1000
+    }
+{
+    return match s {
+        Dot => 0
+        Square(n) => n * n
+        Rect(w, h) =>
+            w * h
+    }
+}
+
+fn sign(n: Int) -> Str {
+    match n {
+        0 => return "zero"
+        1 | 2 => return "small",
+        -1 => { return "minus one" }
+        _ => return "other"
+    }
+}
+
+fn say(io: Io, s: Shape) {
+    match s {
+        Dot => println(io, ".")
+        Square(_) => println(io, match area(Square(2)) { 4 => "four", _ => "?" })
+        // the rest
+        Rect(_, _) => println(io, "rect")
+    }
+}
+
+fn main(io: Io) {
+    for s in [Dot, Square(3), Rect(2, 5)] {
+        say(io, s)
+    }
+    println(io, sign(-1) + sign(0))
+}
