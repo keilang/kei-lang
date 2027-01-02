@@ -109,6 +109,115 @@ pub fn float_end(s: Str, i: Int) -> Int
     return j
 }
 
+// The base of the integer literal that starts at i: 16 after `0x`, 8 after `0o`,
+// 2 after `0b`, and 10 without a prefix.
+pub fn base_at(s: Str, i: Int) -> Int
+    ensures result == 2 || result == 8 || result == 10 || result == 16
+    ensures result != 10 ==> 0 <= i && i + 2 <= len(s)
+{
+    if i < 0 || i > len(s) || at(s, i) != '0' {
+        return 10
+    }
+    let p = at(s, i + 1)
+    if p == 'x' {
+        return 16
+    }
+    if p == 'o' {
+        return 8
+    }
+    if p == 'b' {
+        return 2
+    }
+    return 10
+}
+
+// What the digit c of a literal is worth: -1 if it is none in any base.
+fn digit_worth(c: Int) -> Int
+    ensures -1 <= result && result <= 15
+{
+    if is_digit(c) {
+        return c - '0'
+    }
+    if 'a' <= c && c <= 'f' {
+        return c - 'a' + 10
+    }
+    if 'A' <= c && c <= 'F' {
+        return c - 'A' + 10
+    }
+    return -1
+}
+
+// The end of the letters, digits and `_` from i on: a literal with a prefix is
+// all of them, so a digit that its base lacks is an error, not the next token.
+pub fn word_end(s: Str, i: Int) -> Int
+    requires 0 <= i && i <= len(s)
+    ensures i <= result && result <= len(s)
+{
+    var j = i
+    while j < len(s) && (is_alpha(s[j]) || is_digit(s[j]))
+        invariant i <= j && j <= len(s)
+        decreases len(s) - j
+    {
+        j = j + 1
+    }
+    return j
+}
+
+fn base_name(base: Int) -> Str {
+    return if base == 16 { "a hexadecimal" } else if base == 8 { "an octal" } else { "a binary" }
+}
+
+// The value of the literal s[i..j], which has a prefix for its base, or what is
+// wrong with it. Int's minimum stands for 2^63, as in a decimal literal.
+fn value_in(s: Str, i: Int, j: Int, base: Int) -> Result<Int, Str>
+    requires 0 <= i && i + 2 <= j && j <= len(s) && (base == 2 || base == 8 || base == 16)
+{
+    var v = 0
+    var seen = false
+    var at_min = false
+    for k in i + 2..j
+        invariant 0 <= v
+    {
+        if s[k] != '_' {
+            let d = digit_worth(s[k])
+            if d < 0 || d >= base {
+                return Err("`" + substr(s, k, k + 1) + "` is not a digit of " + base_name(base) + " literal")
+            }
+            seen = true
+            if at_min {
+                return Err(too_large_in(substr(s, i + 2, j), base))
+            }
+            if v <= (9223372036854775807 - d) / base {
+                v = v * base + d
+            } else if d == 0 && v == 9223372036854775807 / base + 1 {
+                at_min = true
+            } else {
+                return Err(too_large_in(substr(s, i + 2, j), base))
+            }
+        }
+    }
+    if !seen {
+        return Err("`" + substr(s, i, i + 2) + "` needs " + base_name(base) + " digit after it")
+    }
+    return Ok(if at_min { -9223372036854775807 - 1 } else { v })
+}
+
+fn too_large() -> Str {
+    return "integer literal does not fit in Int (64-bit)"
+}
+
+// The same for a literal with a prefix. The constants of hash functions have 64
+// bits in hexadecimal: those are a `U64`, made of its halves.
+fn too_large_in(digits: Str, base: Int) -> Str
+    requires small(digits)
+{
+    let t = strip_underscores(digits)
+    if base != 16 || len(t) != 16 {
+        return too_large()
+    }
+    return too_large() + "; as a `U64` it is `u64_of(0x" + substr(t, 0, 8) + ", 0x" + substr(t, 8, 16) + ")`"
+}
+
 fn strip_underscores(t: Str) -> Str
     ensures len(result) <= len(t)
 {
@@ -389,6 +498,7 @@ pub fn lex(s: Str) -> LexResult
         decreases len(s) - p.i
     {
         let c = s[p.i]
+        let base = base_at(s, p.i)
         let line = p.line
         let col = p.col
         let i0 = p.i
@@ -416,6 +526,22 @@ pub fn lex(s: Str) -> LexResult
                 toks = push(toks, Token { tok: Sym(w), line: line, col: col })
             } else {
                 toks = push(toks, Token { tok: Ident(w), line: line, col: col })
+            }
+        } else if base != 10 {
+            let stop = word_end(s, p.i + 2)
+            match value_in(s, p.i, stop, base) {
+                Ok(v) => {
+                    toks = push(toks, Token { tok: IntLit(v), line: line, col: col })
+                }
+                Err(msg) => {
+                    return LexError("K0102", line, col, msg)
+                }
+            }
+            while p.i < stop
+                invariant valid(s, p) && before(line, col, p.line, p.col) && p.i >= i0 && stop <= len(s) && stop > i0
+                decreases len(s) - p.i
+            {
+                p = adv(s, p)
             }
         } else if is_digit(c) {
             // the magnitude 9223372036854775808 is allowed: it is Int's minimum
@@ -459,7 +585,7 @@ pub fn lex(s: Str) -> LexResult
                 }
                 toks = push(toks, Token { tok: FloatLit(text), line: line, col: col })
             } else if too_big {
-                return LexError("K0102", line, col, "integer literal does not fit in Int (64-bit)")
+                return LexError("K0102", line, col, too_large())
             } else if at_min {
                 toks = push(toks, Token { tok: IntLit(-9223372036854775807 - 1), line: line, col: col })
             } else {

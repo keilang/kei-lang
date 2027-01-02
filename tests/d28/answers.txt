@@ -83,7 +83,7 @@ import-as: hint: write `import "std/fs"`, one package a line; its names are then
 import-block: hint: write `import "std/fs"`, one package a line; its names are then used as `fs.read`. `import files "std/fs"` gives it another name
 do-while: hint: write `while true decreases * { .. }`, and leave it with `break`
 fn-untyped: hint: write `fn(x: Int) -> Int { return x + 1 }`
-hex: hint: an integer is written in decimal: `255`
+hex: hint: the prefix of a literal is a small letter: `0xFF`, `0o17`, `0b1010`
 exp: hint: a float has digits on both sides of its point: `1.0e5`
 enumerate: hint: write `for i, x in xs { .. }`
 in-op: hint: `arrays.contains(xs, x)` asks whether an array has an element, `strings.contains(s, t)` a `Str`, and `strmap.contains(m, k)` a map

@@ -33,6 +33,7 @@
     "number": {
       "patterns": [
         { "name": "constant.numeric.float.kei", "match": "\\b[0-9][0-9_]*\\.[0-9][0-9_]*([eE][+-]?[0-9][0-9_]*)?\\b" },
+        { "name": "constant.numeric.integer.kei", "match": "\\b0(x[0-9A-Fa-f_]+|o[0-7_]+|b[01_]+)\\b" },
         { "name": "constant.numeric.integer.kei", "match": "\\b[0-9][0-9_]*\\b" }
       ]
     },
