@@ -7,7 +7,9 @@
 // - A variable whose every change in the body is `v = v + c` for a constant
 //   c >= 0 is never below what it was before the loop. In a `for`, where the
 //   number of rounds so far is known, it has risen by at most c for each of
-//   the assignments and each round. The same downwards for `v = v - c`.
+//   the assignments and each round. The same downwards for `v = v - c`. An
+//   assignment in a `for` of the body whose range is two numbers, `0..3`,
+//   counts as often as that loop goes round (ADR 0234).
 // - If those assignments are statements of the body itself, not of a branch
 //   or a loop in it, and no `continue` skips them, it changes by the same
 //   amount in every round: in a `for` its value follows from the number of
@@ -43,11 +45,12 @@ enum Place {
 // array.
 struct Change {
     name: Str,
-    // the constants that all its assignments in the body add and subtract
+    // the constants that all its assignments in the body add and subtract in a
+    // round, each as often as it can run
     up: Int,
     down: Int,
-    // it is also counted up or down by a loop in the body, so more often
-    // than once in a round
+    // it is also counted up or down by a loop in the body that goes round
+    // nobody knows how often
     up_inside: Bool,
     down_inside: Bool,
     // some of the assignments are in a branch or a loop of the body
@@ -137,18 +140,90 @@ fn goes_on(p: parse.P, k: Int, inner: Bool, fuel: Int) -> Bool
     return false
 }
 
-// Notes what the code below k does to variables. False if it is nested too
-// deeply to be read. `skips` is set if it can go to the next round before the
-// end of the body.
-fn note_changes(inout cs: [Change], inout skips: Bool, p: parse.P, k: Int, place: Place, fuel: Int) -> Bool
-    requires 0 <= fuel
+// The expression k of unit u if it is an integer from 0 to a million or a
+// constant that is one, else -1.
+fn count_at(g: Prog, u: Int, k: Int) -> Int
+    ensures -1 <= result && result <= 1000000
+{
+    var n = parse.node(unit_p(g, u), k)
+    if n.kind == "call" && len(n.kids) == 0 {
+        let i = find_fn(g, n.text)
+        if i >= 0 && len(g.fns[i].params) == 0 {
+            let p = unit_p(g, g.fns[i].unit)
+            let body = parse.node(p, g.fns[i].body)
+            let last = parse.node(p, kid(body, 0))
+            if len(body.kids) == 1 && last.kind == "return" {
+                n = parse.node(p, kid(last, 0))
+            }
+        }
+    }
+    return if n.kind == "int" && 0 <= n.num && n.num <= 1000000 { n.num } else { -1 }
+}
+
+// How often the loop w of a block goes round at most, if it is a `for` over the
+// range of two numbers, else -1. The parser writes `for i in 0..3 { .. }` as
+//
+//     let $lo1 = 0
+//     let $hi1 = 3
+//     var i = $lo1
+//     while i < $hi1 { .. i = i + 1 }
+//
+// and lets nothing else assign to i.
+fn rounds_at_most(g: Prog, u: Int, block: parse.Node, w: parse.Node) -> Int
+    ensures -1 <= result && result <= 1000000
+{
+    let p = unit_p(g, u)
+    let hi = parse.node(p, kid(parse.node(p, kid(w, 0)), 1)).text
+    if block.kind != "block" || !starts(hi, "$hi") {
+        return -1
+    }
+    let lo = "$lo" + substr(hi, 3, len(hi))
+    var from = -1
+    var to = -1
+    for k in block.kids
+        invariant to <= 1000000
+    {
+        let n = parse.node(p, k)
+        if n.kind == "let" && n.text == lo {
+            from = count_at(g, u, kid(n, 1))
+        }
+        if n.kind == "let" && n.text == hi {
+            to = count_at(g, u, kid(n, 1))
+        }
+    }
+    return if from < 0 || to < 0 { -1 } else if to <= from { 0 } else { to - from }
+}
+
+// c for each of `often` times, -1 if nobody knows how much that is.
+fn in_all(c: Int, often: Int) -> Int
+    requires 0 <= c && c <= 1000000
+    ensures -1 <= result && result <= 1000000
+{
+    if often < 0 || often > 1000000 || c * often > 1000000 {
+        return -1
+    }
+    return c * often
+}
+
+// Notes what the code below k does to variables; it is a child of `around` and
+// runs at most `often` times in a round, -1 for any number. False if it is
+// nested too deeply to be read. `skips` is set if it can go to the next round
+// before the end of the body.
+fn note_changes(inout cs: [Change], inout skips: Bool, g: Prog, u: Int, around: parse.Node, k: Int, place: Place, often0: Int, fuel: Int) -> Bool
+    requires 0 <= fuel && -1 <= often0 && often0 <= 1000000
     decreases fuel
 {
     if fuel == 0 {
         return false
     }
+    let p = unit_p(g, u)
     let n = parse.node(p, k)
     let inside = place is Often
+    var often = often0
+    if n.kind == "while" {
+        let rounds = rounds_at_most(g, u, around, n)
+        often = if rounds < 0 || often0 < 0 { -1 } else { in_all(rounds, often0) }
+    }
     if place is Leaving {
         if n.kind == "assign" || n.kind == "assign-index" || n.kind == "assign-field" || n.kind == "inout" {
             let i = change_of(&cs, n.text)
@@ -156,20 +231,24 @@ fn note_changes(inout cs: [Change], inout skips: Bool, p: parse.P, k: Int, place
     } else if n.kind == "assign" {
         let c = constant_step(p, n)
         let adds = adds_element(p, n)
+        let once = if c < 0 { 1 } else { c }
+        let all = in_all(once, often)
+        // (never 0 for what does change: see `stays`)
+        let more = if all < 0 { once } else { all }
         let i = change_of(&cs, n.text)
         cs[i].sometimes = cs[i].sometimes || !(place is Always)
         if n.aux == "step" || c < 0 && !adds || cs[i].up > 1000000000 || cs[i].down > 1000000000 {
             cs[i].other = true
         } else if adds {
             cs[i].elements = true
-            cs[i].up = cs[i].up + 1
-            cs[i].up_inside = cs[i].up_inside || inside
+            cs[i].up = cs[i].up + more
+            cs[i].up_inside = cs[i].up_inside || all < 0
         } else if parse.node(p, kid(n, 0)).text == "+" {
-            cs[i].up = cs[i].up + c
-            cs[i].up_inside = cs[i].up_inside || inside
+            cs[i].up = cs[i].up + more
+            cs[i].up_inside = cs[i].up_inside || all < 0
         } else {
-            cs[i].down = cs[i].down + c
-            cs[i].down_inside = cs[i].down_inside || inside
+            cs[i].down = cs[i].down + more
+            cs[i].down_inside = cs[i].down_inside || all < 0
         }
     } else if n.kind == "assign-index" {
         let i = change_of(&cs, n.text)
@@ -187,7 +266,7 @@ fn note_changes(inout cs: [Change], inout skips: Bool, p: parse.P, k: Int, place
     for i in 0..len(n.kids) {
         if n.kids[i] >= 0 {
             let on = if goes_out(p, n.kids[i], inside || n.kind == "while") { Leaving } else { below }
-            let read = note_changes(&cs, &skips, p, n.kids[i], on, fuel - 1)
+            let read = note_changes(&cs, &skips, g, u, n, n.kids[i], on, often, fuel - 1)
             if !read {
                 return false
             }
@@ -376,7 +455,7 @@ fn changes_of(g: G, u: Int, s: parse.Node) -> Changes {
     var skips = false
     let body = parse.node(p, kid(s, 3)).kids
     for i in 0..len(body) {
-        let read = note_changes(&cs, &skips, p, body[i], Always, 1000)
+        let read = note_changes(&cs, &skips, g.prog, u, parse.node(p, kid(s, 3)), body[i], Always, 1, 1000)
         if !read {
             return Changes { read: false, cs: [], skips: true }
         }

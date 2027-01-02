@@ -1,0 +1,133 @@
+// What is counted in a loop of a loop gets as far as the product of the rounds,
+// and no claim below that is proved.
+const TWO: Int = 2
+
+fn wrong_less() -> Int
+    ensures result <= 8
+{
+    var n = 0
+    for a in 0..3 {
+        for b in 0..3 {
+            n = n + 1
+        }
+    }
+    return n
+}
+
+// Two loops with a variable of the same name.
+fn wrong_same_name() -> Int
+    ensures result <= 18
+{
+    var n = 0
+    for a in 0..3 {
+        for i in 0..10 {
+            n = n + 1
+        }
+        for i in 0..3 {
+            n = n + 1
+        }
+    }
+    return n
+}
+
+fn wrong_and_beside(a: Bool) -> Int
+    ensures result <= 6
+{
+    var n = 0
+    for i in 0..3 {
+        for j in 0..TWO {
+            n = n + 1
+        }
+        if a {
+            n = n + 1
+        }
+    }
+    return n
+}
+
+fn wrong_three() -> Int
+    ensures result <= 26
+{
+    var n = 0
+    for a in 0..3 {
+        for b in 0..3 {
+            for c in 0..3 {
+                n = n + 1
+            }
+        }
+    }
+    return n
+}
+
+fn wrong_down() -> Int
+    ensures result >= 0 - 11
+{
+    var n = 0
+    for a in 1..3 {
+        for b in 0..3 {
+            n = n - 2
+        }
+    }
+    return n
+}
+
+// How often these go round is not in the text of the program.
+fn wrong_while(k: Int) -> Int
+    ensures result <= 3
+{
+    var n = 0
+    for a in 0..3 {
+        var j = 0
+        while j < k && n < 100 {
+            n = n + 1
+            j = j + 1
+        }
+    }
+    return n
+}
+
+fn wrong_variable(k: Int) -> Int
+    requires 0 <= k && k <= 5
+    ensures result <= 3
+{
+    var n = 0
+    for a in 0..3 {
+        for b in 0..k {
+            if n < 100 {
+                n = n + 1
+            }
+        }
+    }
+    return n
+}
+
+fn wrong_rounds_of_a_known_loop_in_an_unknown_one(k: Int) -> Int
+    requires 0 <= k && k <= 5
+    ensures result <= 6
+{
+    var n = 0
+    for a in 0..3 {
+        for b in 0..k {
+            for c in 0..TWO {
+                if n < 100 {
+                    n = n + 1
+                }
+            }
+        }
+    }
+    return n
+}
+
+fn wrong_pushes() -> [Int]
+    ensures len(result) <= 5
+{
+    var out: [Int] = []
+    for a in 0..3 {
+        for b in 0..2 {
+            out = push(out, b)
+        }
+    }
+    return out
+}
+
+fn main() {}
