@@ -30,7 +30,7 @@ top-let: hint: a name for the whole file is a constant: `const MAX: Int = 10`. S
 default: hint: a parameter has no default: every call gives each argument; options go into a `struct`
 named: hint: arguments have no names in a call: give them in order; `P { x: 3 }` names a struct's fields
 update: hint: write `p with { x = 3 }` for `p` with another `x`
-shorthand: hint: a struct's fields are named: `P { x: x, y: y }`
+shorthand: fix: name each field: `x: x`
 go-array: hint: write the element's type inside: `[Int]`
 vec: hint: an array's type is `[Int]`
 map: hint: `strmap.Map<V>` of `std/strmap` has `Str` keys, `intmap.Map<V>` `Int` keys, and `hashmap.Map<K, V>` others
