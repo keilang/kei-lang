@@ -569,6 +569,7 @@ Kei 1.0 は、[互換性を約束する](docs/07-compatibility.md)最初の版�
 - [x] **D29** `kei build` と `kei run` でも警告を出す。`kei doc` は、契約が使う定義を、同じ名前のフィールドが `opaque struct` にあっても見せる
 - [x] **L40** 整数を `0xFF`・`0o644`・`0b1010` と書ける
 - [x] **D30** `kei fix` が、`out.push(x)`・`strings.trim(s)`・`Entry { key, value }` のように習慣で書いた所を、意味の合う Kei に直す
+- [x] **L41** `match` の腕を 1 行ずつ書いたとき、終わりの `,` を省ける
 - [x] **R7** 証明の外にある部分を確かめる: `kei test --erased` は、実行時の検査を消したコードも同じ入力で動かして結果を比べる。CI は、gcc・clang・zig で作った 3 つの `kei` が同じ seed を書き出すことを確かめる
 - [x] **D13** 試用で残った 3 点: `kei fix` が `main` の結果型と `con.println(x)` も直す、後ろの `ensures` の反例を実行して前の `ensures` で止まったら、そう示す、`install.sh` が最新版を調べられないときに `KEI_VERSION` の指定を案内する
 - [x] **D18** `import` を忘れると、足りないパッケージの名前を言い、`kei fix` が足す。`xs.len()` のような呼び出しも `len(xs)` に直す

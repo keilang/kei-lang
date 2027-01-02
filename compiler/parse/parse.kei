@@ -1831,6 +1831,19 @@ fn quant_expr(toks: [lex.Token], inout p: P, t: lex.Token, w: Str) -> Int
     return k
 }
 
+// What is said of an `=>` after an arm: `-1 => ..` on the line after `n` goes
+// on with `n`.
+fn read_on() -> Str {
+    return "this line goes on with the arm above it: an arm before a pattern that starts with `-` ends with `,`"
+}
+
+// Whether the token at pos is the first of its line.
+fn on_new_line(toks: [lex.Token], pos: Int) -> Bool
+    requires 0 <= pos && pos < len(toks)
+{
+    return pos == 0 || toks[pos - 1].line < toks[pos].line
+}
+
 // After `match`: the scrutinee and the arms.
 fn match_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
     requires good(toks, p) && !p.failed
@@ -1864,7 +1877,7 @@ fn match_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
         if p.failed {
             return -1
         }
-        // no `,` is needed after a block, as in the statement
+        // no `,` is needed after a block or at the end of a line, as in the statement
         let braces = is_sym(toks, p.pos, "{")
         let body = arm_value(toks, &p)
         if p.failed {
@@ -1872,10 +1885,14 @@ fn match_expr(toks: [lex.Token], inout p: P, t: lex.Token) -> Int
         }
         let arm = add(&p, mk("arm", "", t.line, t.col, [pat, body]))
         kids = push(kids, arm)
-        more = eat(toks, &p, ",") || braces
+        more = eat(toks, &p, ",") || braces || on_new_line(toks, p.pos)
+    }
+    if is_sym(toks, p.pos, "=>") {
+        fail(toks, &p, read_on())
+        return -1
     }
     if !more && ident_at(toks, p.pos) != "" {
-        fail(toks, &p, "the arms of a `match` that gives a value have a `,` between them")
+        fail(toks, &p, "the arms of a `match` on one line have a `,` between them")
         return -1
     }
     expect(toks, &p, "}", "`}`")
@@ -3171,8 +3188,12 @@ fn match_stmt(toks: [lex.Token], inout p: P) -> Int
         let arm = add(&p, mk("arm", "", t.line, t.col, [pat, body]))
         kids = push(kids, arm)
         let comma = eat(toks, &p, ",")
-        if !comma && !braces && !is_sym(toks, p.pos, "}") {
-            fail(toks, &p, "expected `,` after an arm without braces")
+        if is_sym(toks, p.pos, "=>") {
+            fail(toks, &p, read_on())
+            return -1
+        }
+        if !comma && !braces && !on_new_line(toks, p.pos) && !is_sym(toks, p.pos, "}") {
+            fail(toks, &p, "the arms of a `match` on one line have a `,` between them")
             return -1
         }
     }
