@@ -415,7 +415,7 @@ fn main(io: Io) {
 }
 === hex
 fn main(io: Io) {
-    let x = 0xFF
+    let x = 0XFF
 }
 === exp
 fn main(io: Io) {

@@ -645,8 +645,8 @@ fn statement_hint(msg: Str, p: Spot) -> Str {
             return "write `println(io, x)`, without `!`"
         }
         if len(p.before) > 0 && '0' <= p.before[len(p.before) - 1] && p.before[len(p.before) - 1] <= '9' {
-            if starts(p.rest, "x") || starts(p.rest, "b") || starts(p.rest, "o") {
-                return "an integer is written in decimal: `255`"
+            if starts(p.rest, "X") || starts(p.rest, "O") || starts(p.rest, "B") {
+                return "the prefix of a literal is a small letter: `0xFF`, `0o17`, `0b1010`"
             }
             if starts(p.rest, "e") {
                 return "a float has digits on both sides of its point: `1.0e5`"

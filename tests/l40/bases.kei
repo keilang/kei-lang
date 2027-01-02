@@ -1,0 +1,48 @@
+// Integers written in base 16, 8 and 2.
+
+const MASK: Int = 0xFF_FF
+
+type Small = Int where 0 <= self && self <= 0x3F
+
+fn low(x: U32) -> U32
+    ensures result <= 0xFFFF
+{
+    return wrap_u32(u32_mod(x))
+}
+
+fn u32_mod(x: Int) -> Int
+    requires 0 <= x
+    ensures 0 <= result && result <= MASK
+{
+    return x % 0x1_0000
+}
+
+fn sextet(b: Byte) -> Small {
+    return b % 0x40
+}
+
+// The 64-bit hash FNV-1a.
+fn fnv(s: Str) -> U64 {
+    var h = u64_of(0xCBF29CE4, 0x84222325)
+    for i in 0..len(s) {
+        h = wrapping_mul(bit_xor(h, u64_from(s[i])), u64_of(0x100, 0x1B3))
+    }
+    return h
+}
+
+fn kind(mode: Int) -> Str {
+    return match mode { 0o644 => "file", 0o755 => "program", _ => "other" }
+}
+
+fn main(io: Io) {
+    println(io, 0xFF + 0o17 + 0b1010)
+    println(io, [0x0, 0xdeadBEEF, 0x7FFF_FFFF_FFFF_FFFF, -0x8000_0000_0000_0000, -0b1])
+    println(io, low(0xCAFEBABE))
+    println(io, sextet(0xFF))
+    println(io, fnv("kei") == u64_of(0x3DC95A19, 0x365B2C1C))
+    println(io, kind(420) + " " + kind(493))
+    for i in 0x1..0x3 {
+        println(io, i)
+    }
+    assert 0x10 == 16 && 0o10 == 8 && 0b10 == 2
+}
